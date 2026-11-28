@@ -12,7 +12,7 @@
 
 # fairing
 
-A touchscreen shell for embedded devices, built on [egui](https://github.com/emilk/egui).
+Touchscreen shell for embedded devices, built on [egui](https://github.com/emilk/egui).
 
 Fairing provides the UI around your device application: status and navigation bars,
 a desktop, screen stacks, quick settings, notifications, an on-screen keyboard and
