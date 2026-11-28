@@ -1,6 +1,6 @@
 # fairing
 
-**A touchscreen shell for embedded devices, built on [egui](https://github.com/emilk/egui).**
+Touchscreen shell for embedded devices, built on [egui](https://github.com/emilk/egui).
 
 The status bar, the pull-down shade with quick-settings tiles and notifications, a
 desktop, a screen stack with transitions, a navigation bar, an on-screen keyboard
