@@ -45,14 +45,14 @@ fn login(h: &mut Harness<ProtectedShell>, id: &str, expires: bool) -> SessionCon
             _ => None,
         })
         .unwrap();
-    let now = h.now();
+    let now = h.shell.session_time();
     let (owner, token) = SessionController::issue(
         Subject::default(),
         vec![
             SessionGrant::base_for(Right::Read),
             SessionGrant::inactive_for(Right::Write),
         ],
-        expires.then(|| now + Duration::from_secs(1)),
+        expires.then(|| now.checked_add(Duration::from_secs(1)).unwrap()),
         now,
         fairing::services::Waker::new(&h.ctx),
     )
@@ -140,14 +140,18 @@ fn nested_public_tree_reflows_grants_and_removes_revoked_output() {
                 SessionGrant::base_for(Right::Write),
             ],
             None,
-            h.now(),
+            h.shell.session_time(),
         )
         .unwrap();
     h.frames(2);
     assert!(has_text(&mut h, "WRITE_MARKER"));
     assert!(write.get() > 0);
     owner
-        .replace_grants(vec![SessionGrant::base_for(Right::Read)], None, h.now())
+        .replace_grants(
+            vec![SessionGrant::base_for(Right::Read)],
+            None,
+            h.shell.session_time(),
+        )
         .unwrap();
     let before = write.get();
     h.frames(2);

@@ -15,40 +15,115 @@ def inputs():
         'verification/kani_access.rs', 'verification/kani_session.rs', 'verification/verus/access.py', 'verification/verus/session.py', 'verification/proofs.py', 'verification/proof_obligations.py',
         'verification/session_bindings.py', 'verification/src/session_publication.rs',
         'verification/src/sessions.rs', 'crates/fairing/tests/session_tokens.rs',
+        'crates/fairing/tests/timing_access_regressions.rs', 'verification/controls.py',
     ]]
+
+def ordered(body, fragments):
+    return all(body.count(fragment) == 1 for fragment in fragments) and all(
+        body.index(first) < body.index(second) for first, second in zip(fragments, fragments[1:])
+    )
 
 def audit():
     texts = {str(path.relative_to(ROOT)): path.read_text() for path in inputs()}
     reader = texts['crates/fairing/src/access/session.rs']
     shared = texts['crates/fairing/src/access/session_shared.rs']
+    rules = texts['crates/fairing/src/access/session_rules.rs']
     access = texts['crates/fairing/src/access/mod.rs']
     auth = texts['crates/fairing/src/shell/authentication.rs']
     shell = texts['crates/fairing/src/shell/mod.rs']
+    publisher = shared.split('pub(crate) fn publish(', 1)[1].split('pub(crate) fn revoke(', 1)[0]
+    writing = shared.split("impl<'a> WritingPublication<'a>", 1)[1].split("impl WrittenPublication<'_>", 1)[0]
+    commit = shared.split("impl WrittenPublication<'_>", 1)[1].split('impl Shared', 1)[0]
+    permission_reader = shared.split('pub(crate) fn allows(', 1)[1].split('pub(crate) fn next_deadline(', 1)[0]
+    token_policy = access.split('pub fn allows(&self, gate: &Gate)', 1)[1].split('pub(crate) fn require_mediation(', 1)[0]
+    token_sync = access.split('pub(crate) fn sync_token(', 1)[1].split('pub fn session(', 1)[0]
     checks = {
         'opaque-reader': 'pub struct SessionToken(Arc<SessionInner>);' in reader,
         'private-writer-storage': 'pub struct SessionController {\n    inner: Arc<SessionInner>,\n    waker: Waker,\n}' in reader,
         'single-writer-capability': not re.search(r'#\[derive\([^\]]*Clone[^\]]*\)\]\s*pub struct SessionController', reader),
         'controller-disposal': 'impl Drop for SessionController' in reader and reader.count('self.inner.shared.revoke();') == 2,
         'source-bound-identity': 'super::session_rules::next_identity' in reader,
-        'source-bound-transition': shared.count('session_rules::transition(') == 2,
+        'source-bound-transition': (
+            shared.count('session_rules::transition(') == 1
+            and shared.count('session_rules::prepare_publication(') == 1
+            and 'let next = transition(state, ControlEvent::Publish { now, until });' in rules
+        ),
         'revoke-event-binding': 'session_rules::transition(state, session_rules::ControlEvent::Revoke)' in shared,
-        'actual-control-fields': 'revision: before,' in shared and 'revoked: self.revoked.load(Ordering::SeqCst)' in shared and 'until: self.until.load(Ordering::SeqCst)' in shared,
-        'publication-epoch-stores': 'self.revision.store(before + 1, Ordering::SeqCst)' in shared and 'self.revision.store(after, Ordering::SeqCst)' in shared,
+        'actual-control-fields': (
+            'revision: before,' in writing
+            and 'revoked: shared.revoked.load(Ordering::SeqCst)' in writing
+            and 'prepare_publication(state, now, shared.until.load(Ordering::SeqCst))' in writing
+        ),
+        'publication-epoch-stores': ordered(publisher, [
+            'WritingPublication::begin(self, now, grants)',
+            'publication.write(until).commit();',
+        ]) and ordered(writing, [
+            'session_rules::prepare_publication(state, now, shared.until.load(Ordering::SeqCst))',
+            'shared.revision.store(revision.writing, Ordering::SeqCst);',
+            'commit_revision: revision.committed,',
+            "fn write(self, until: u64) -> WrittenPublication<'a>",
+            'self.shared.until.store(until, Ordering::SeqCst);',
+            'cell.base.store(base, Ordering::SeqCst);',
+            'cell.temporary.store(temporary, Ordering::SeqCst);',
+            'commit_revision: self.commit_revision,',
+        ]) and ordered(commit, [
+            'fn commit(self)',
+            '.store(self.commit_revision, Ordering::SeqCst);',
+        ]) and len(re.findall(r'\brevision\s*\.store\(', shared)) == 2,
         'monotone-revocation-storage': shared.count('self.revoked.store(') == 1 and 'self.revoked.store(next.revoked, Ordering::SeqCst)' in shared,
         'sequential-consistency': set(re.findall(r'Ordering::(\w+)', shared)) == {'SeqCst'},
-        'stable-reader-binding': 'before == expected' in shared and 'session_rules::observe(revoked, before, after, now, until)' in shared,
+        'stable-reader-binding': ordered(permission_reader, [
+            'let before = self.revision.load(Ordering::SeqCst);',
+            'let base = cell.base.load(Ordering::SeqCst);',
+            'let temporary = cell.temporary.load(Ordering::SeqCst);',
+            'let until = self.until.load(Ordering::SeqCst);',
+            'let revoked = self.revoked.load(Ordering::SeqCst);',
+            'let after = self.revision.load(Ordering::SeqCst);',
+            'before == expected',
+            'session_rules::observe(revoked, before, after, now, until)',
+            'session_rules::permission_allows(live, now, base, temporary)',
+        ]),
         'actual-permission-cells': 'cell.base.load(Ordering::SeqCst)' in shared and 'cell.temporary.load(Ordering::SeqCst)' in shared and 'session_rules::permission_allows(live, now, base, temporary)' in shared,
-        'authority-recheck-after-policy': access.count('token_permission(') == 7,
+        'authority-recheck-after-policy': access.count('token_permission(') == 7 and ordered(token_policy, [
+            'let first = token_permission(self.token.as_ref(), self.token_now, gate.as_str());',
+            'self.policy.allows(&self.session.subject, gate));',
+            'let issued = token_permission(self.token.as_ref(), self.token_now, gate.as_str());',
+            'return session_rules::authorize(self.quarantined, issued, policy);',
+        ]),
         'local-policy-intersection': access.count('session_rules::authorize(') == 3,
         'no-one-level-bypass': '!self.token_sessions && (self.table.len() <= 1 || self.mode == AccessMode::Off)' in access,
-        'token-terminal-detach': 'Err(SessionReadError::Revoked | SessionReadError::Expired)' in access and 'self.token.take()' in access,
+        'token-terminal-detach': (
+            re.search(r'SessionReadError::Revoked\s*\| SessionReadError::Expired\s*\| SessionReadError::ClockMismatch,\s*\) => \{\s*let from = self.reset\(now\);', token_sync) is not None
+            and 'self.token.take()' in access
+        ),
         'request-target-binding': (
             'pub(super) struct PendingAuthorization {' in auth
             and 'request: crate::access::AuthRequestId,' in auth
             and 'target: AuthorizationTarget,' in auth
-            and auth.count('response.request.completes(active, target_current)') == 1
+            and 'let active = slot.take().map(|pending| (pending.request(), pending));' in auth
+            and auth.count('response.request.transition(active, current, terminal)') == 1
+            and auth.count('CompletedAuthorization(pending.target, outcome)') == 1
+            and 'completed: authorization::CompletedAuthorization,' in auth
             and 'pending.target.references_declaration(id)' in auth
             and shell.count('self.cancel_authorization_for_decl(') == 2
+        ),
+        'response-deadline-order': (
+            'struct Ready(SessionTime);' in auth
+            and ordered(auth.split('impl Ready {', 1)[1].split('pub(super) fn into_session_time', 1)[0], [
+                'shell.observe_subject_change(app);',
+                'shell.expire_access(now);',
+                'Self(shell.session_time())',
+            ])
+            and 'ready: authorization::Ready,' in auth
+            and 'let time = ready.into_session_time();' in auth
+            and 'self.access.install_session(token, time)' in auth
+        ),
+        'session-clock-binding': (
+            'pub struct SessionDeadline(SessionTime);' in reader
+            and 'now.clock != self.inner.origin.clock' in reader
+            and 'at.clock != origin.clock' in reader
+            and '!self.matches_clock(time)' in reader
+            and 'token.snapshot(time)' in access
         ),
         'legacy-grant-denial': 'self.access.uses_session_tokens()\n                    || !crate::access::rules::grant_allowed' in auth,
     }

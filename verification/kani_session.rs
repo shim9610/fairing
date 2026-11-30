@@ -123,6 +123,26 @@ fn revocation_is_inductive_and_expired_or_exhausted_sessions_cannot_revive() {
 mod session_shared;
 
 #[kani::proof]
+fn publication_stages_receive_consecutive_odd_and_even_revisions() {
+    let state = session_rules::ControlState {
+        revision: kani::any(),
+        revoked: kani::any(),
+    };
+    let now: u64 = kani::any();
+    let until: u64 = kani::any();
+    let plan = session_rules::prepare_publication(state, now, until);
+    let allowed =
+        !state.revoked && now < until && state.revision % 2 == 0 && state.revision < u64::MAX - 1;
+    assert_eq!(plan.is_some(), allowed);
+    if let Some(plan) = plan {
+        assert_eq!(plan.writing, state.revision + 1);
+        assert_eq!(plan.writing % 2, 1);
+        assert_eq!(plan.committed, plan.writing + 1);
+        assert_eq!(plan.committed % 2, 0);
+    }
+}
+
+#[kani::proof]
 #[kani::unwind(16)]
 fn actual_atomic_storage_preserves_independent_permission_cells() {
     let until: u64 = kani::any();

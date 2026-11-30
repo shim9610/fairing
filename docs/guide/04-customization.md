@@ -718,16 +718,17 @@ across feature combinations.
 ```toml
 # Integrator Cargo.toml: a minimal shell with no shade and no keyboard
 [dependencies]
-fairing = { git = "https://github.com/shim9610/fairing", default-features = false }
+fairing = { path = "../fairing/crates/fairing", default-features = false }
 ```
 
 ```toml
 # For development: including the runner
 [dependencies]
-fairing = { git = "https://github.com/shim9610/fairing", features = ["runner-x11", "mock"] }
+fairing = { path = "../fairing/crates/fairing", features = ["runner-x11", "mock"] }
 ```
 
-Until the crates are on crates.io, depend on the repository as above.
+See [Adding it to Cargo.toml](01-getting-started.md#2-adding-it-to-cargotoml)
+for the registry dependency after publication.
 
 `default-features = false` drops `mock` too. Ask for it explicitly if your tests need the mock
 backends.

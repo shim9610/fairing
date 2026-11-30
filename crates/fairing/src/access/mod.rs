@@ -22,8 +22,8 @@ mod session;
 pub(crate) mod session_rules;
 mod session_shared;
 pub use session::{
-    SessionController, SessionError, SessionGrant, SessionId, SessionReadError, SessionSnapshot,
-    SessionToken,
+    SessionClock, SessionController, SessionDeadline, SessionError, SessionGrant, SessionId,
+    SessionReadError, SessionSnapshot, SessionTime, SessionToken,
 };
 mod knock;
 mod painters;
@@ -771,7 +771,7 @@ fn reference_authenticator(
 
 fn token_permission(token: Option<&SessionToken>, now: Instant, name: &str) -> bool {
     token
-        .and_then(|token| token.snapshot(now).ok())
+        .and_then(|token| token.snapshot_at(now).ok())
         .is_some_and(|snapshot| snapshot.allows_name(name))
 }
 
@@ -966,7 +966,7 @@ impl Access {
         }
         let token = self.token.as_ref()?;
         token
-            .snapshot(self.token_now)
+            .snapshot_at(self.token_now)
             .ok()
             .map(|observation| (token.id(), observation.revision()))
     }
@@ -1017,7 +1017,7 @@ impl Access {
         self.token.as_ref()
     }
 
-    pub(crate) fn install_session(&mut self, token: SessionToken, now: Instant) -> bool {
+    pub(crate) fn install_session(&mut self, token: SessionToken, time: SessionTime) -> bool {
         if !self.token_sessions
             || self.quarantined
             || self
@@ -1027,7 +1027,8 @@ impl Access {
         {
             return false;
         }
-        let Ok(snapshot) = token.snapshot(now) else {
+        let now = time.instant();
+        let Ok(snapshot) = token.snapshot(time) else {
             return false;
         };
         if self.table.get(snapshot.subject().level).is_none() {
@@ -1050,10 +1051,14 @@ impl Access {
     pub(crate) fn sync_token(&mut self, now: Instant) -> Option<SessionChange> {
         self.token_now = now;
         let token = self.token.as_ref()?;
-        let revision = match token.snapshot(now) {
+        let revision = match token.snapshot_at(now) {
             Ok(snapshot) => Some(snapshot.revision()),
             Err(SessionReadError::Updating) => None,
-            Err(SessionReadError::Revoked | SessionReadError::Expired) => {
+            Err(
+                SessionReadError::Revoked
+                | SessionReadError::Expired
+                | SessionReadError::ClockMismatch,
+            ) => {
                 let from = self.reset(now);
                 return Some(SessionChange {
                     from,
@@ -1135,7 +1140,7 @@ impl Access {
             return self
                 .token
                 .as_ref()
-                .is_some_and(|token| token.snapshot(self.token_now).is_ok());
+                .is_some_and(|token| token.snapshot_at(self.token_now).is_ok());
         }
         self.session.elevation.is_some() || self.session.subject.level > self.initial.level
     }

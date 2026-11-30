@@ -42,12 +42,12 @@ conditional induction and sequentially consistent (SC) trace lemmas, concrete at
 
 | Tool | Pin | Scope |
 | --- | --- | --- |
-| Kani | 0.68.0; nightly 2026-08-21 | Forty-three harnesses: ACK/access and response correlation, pool/display, production input admission, Back dispatch, session authority, typed callback entry and retained-owner partition/operation/lifetime contracts |
-| Verus | 0.2026.10.26.d17fbd0; Rust 1.99.1 | Contracts on thirty-six production functions plus quiet-pass progress, four concrete-carrier obligations and two session-history/SC-trace lemmas |
+| Kani | 0.68.0; nightly 2026-08-21 | Forty-five harnesses covering ACK/access, owned authentication responses, pool/display, production input admission, Back dispatch, session publication, typed callback entry and retained-owner contracts |
+| Verus | 0.2026.10.26.d17fbd0; Rust 1.99.1 | Contracts on thirty-eight production functions plus quiet-pass progress, concrete-carrier obligations, authentication retirement and session trace lemmas |
 | Miri | nightly 2026-10-30 | Twenty-nine assurance tests, six production interaction-adapter tests, four issuer-admin tests, one typed-scope test and the production payload-cleanup test; rendering witnesses run natively |
-| Loom | 0.7.3 | Six scenarios: four Inbox scenarios and two actual session-publication/revocation scenarios |
+| Loom | 0.7.3 | Seven scenarios covering Inbox behavior, session publication and revocation |
 | proptest | 1.12.0 | CI: 512 cases per property, including shell ordering, transition traces and UI reachability; seed 20261101 |
-| cargo-fuzz | 0.13.2; libfuzzer-sys 0.4.13 | ASan: 20,000 ACK, 10,000 parser, 10,000 API and 2,000 shell inputs |
+| cargo-fuzz | 0.13.2; libfuzzer-sys 0.4.13 | ASan with 20,000 ACK, 10,000 parser, 10,000 API, 2,000 shell and 2,000 routed authentication inputs |
 | cargo-llvm-cov | 0.9.1 | Product and API-contract line/function/region coverage; the latter enforces reviewed per-module line/function floors in `verification/coverage-policy.json` |
 | cargo-cyclonedx | 0.5.9 | Library package dependency BOMs for default/all features on Linux x86_64 and aarch64 |
 
@@ -114,6 +114,12 @@ fixed regression inputs and real channel threads. Random-input generation runs
 natively under proptest and libFuzzer; interpreting the generators themselves
 was unnecessarily expensive. Miri's assurance cases are separate from the full
 product test suite and the generated-input campaigns.
+
+The routed authentication fuzzer reuses the proptest state model. For up to
+48 operations it compares the shell's installed session and continuation calls
+with expected results after each operation. Inputs cover lock, logout, declaration
+changes, expiry, revocation, cancellation, replies at their deadline, and replies
+carrying a token from another session clock.
 
 ## SBOM scope and validation
 

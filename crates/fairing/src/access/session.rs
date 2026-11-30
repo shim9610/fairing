@@ -15,6 +15,58 @@ use std::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SessionId(u64);
 
+/// A separate clock for standalone sessions. Fairing keeps each shell's clock private.
+pub struct SessionClock(u64);
+
+impl SessionClock {
+    #[cfg(test)]
+    pub(crate) const TEST: Self = Self(0);
+
+    /// Allocate a distinct clock identity.
+    ///
+    /// # Errors
+    /// Returns an error if the process has exhausted the identity space.
+    #[allow(deprecated, reason = "fetch_update supports the declared MSRV")]
+    pub fn new() -> Result<Self, SessionError> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .map(Self)
+            .map_err(|_| SessionError::IdentityExhausted)
+    }
+
+    /// Sample this standalone clock. Use one monotonic time source throughout.
+    #[must_use]
+    pub fn sample(&self, now: Instant) -> SessionTime {
+        SessionTime { clock: self.0, now }
+    }
+}
+
+/// A current-time sample tied to one session clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionTime {
+    clock: u64,
+    now: Instant,
+}
+
+/// A deadline computed from a sample on the same session clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionDeadline(SessionTime);
+
+impl SessionTime {
+    /// Compute a deadline on this same clock.
+    #[must_use]
+    pub fn checked_add(self, duration: Duration) -> Option<SessionDeadline> {
+        Some(SessionDeadline(Self {
+            now: self.now.checked_add(duration)?,
+            ..self
+        }))
+    }
+
+    pub(crate) fn instant(self) -> Instant {
+        self.now
+    }
+}
+
 /// One gate's base and additional temporary permission. Omitted gates are denied.
 ///
 /// ```compile_fail
@@ -29,13 +81,17 @@ pub struct SessionGrant {
     /// Permit this gate for the session's lifetime.
     base: bool,
     /// Additional permission expires at this exact shell-clock deadline.
-    temporary_until: Option<Instant>,
+    temporary_until: Option<SessionDeadline>,
 }
 
 impl SessionGrant {
     /// Build the complete base/temporary grant without an exhaustive struct literal.
     #[must_use]
-    pub fn new(gate: impl Into<Gate>, base: bool, temporary_until: Option<Instant>) -> Self {
+    pub fn new(
+        gate: impl Into<Gate>,
+        base: bool,
+        temporary_until: Option<SessionDeadline>,
+    ) -> Self {
         Self {
             gate: gate.into(),
             base,
@@ -54,7 +110,7 @@ impl SessionGrant {
     }
     /// The optional additional permission deadline.
     #[must_use]
-    pub const fn temporary_until(&self) -> Option<Instant> {
+    pub const fn temporary_until(&self) -> Option<SessionDeadline> {
         self.temporary_until
     }
 
@@ -65,7 +121,7 @@ impl SessionGrant {
     }
     /// A temporary grant for an application permission value.
     #[must_use]
-    pub fn temporary_for<P: super::Permission>(permission: P, until: Instant) -> Self {
+    pub fn temporary_for<P: super::Permission>(permission: P, until: SessionDeadline) -> Self {
         Self::temporary(permission.gate(), until)
     }
     /// Reserve an application permission value for later issuance.
@@ -84,7 +140,7 @@ impl SessionGrant {
     }
     /// An additional expiring permission.
     #[must_use]
-    pub fn temporary(gate: impl Into<Gate>, until: Instant) -> Self {
+    pub fn temporary(gate: impl Into<Gate>, until: SessionDeadline) -> Self {
         Self {
             gate: gate.into(),
             base: false,
@@ -114,6 +170,8 @@ pub enum SessionError {
     IdentityExhausted,
     /// A deadline exceeds the representable nanosecond range.
     DeadlineRange,
+    /// A time sample or deadline belongs to a different session clock.
+    ClockMismatch,
     /// The controller was revoked or exhausted its publication revisions.
     Ended,
 }
@@ -127,7 +185,7 @@ impl std::error::Error for SessionError {}
 struct SessionInner {
     id: SessionId,
     subject: Subject,
-    origin: Instant,
+    origin: SessionTime,
     catalog: Vec<Gate>,
     shared: Shared,
 }
@@ -135,9 +193,9 @@ struct SessionInner {
 /// Sole mutation capability. Keep this in the trusted authenticator, never in a screen.
 ///
 /// ```
-/// use fairing::access::{SessionController, SessionGrant, Subject};
+/// use fairing::access::{SessionClock, SessionController, SessionGrant, Subject};
 /// let ctx = egui::Context::default();
-/// let now = std::time::Instant::now();
+/// let now = SessionClock::new().unwrap().sample(std::time::Instant::now());
 /// let (mut owner, reader) = SessionController::issue(
 ///     Subject::default(), vec![SessionGrant::base("results.view")], None,
 ///     now, fairing::services::Waker::new(&ctx),
@@ -197,6 +255,8 @@ impl fmt::Debug for SessionController {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SessionReadError {
+    /// The supplied time sample belongs to another session clock.
+    ClockMismatch,
     /// Issuer revocation or controller disposal. Terminal.
     Revoked,
     /// Session deadline reached. Terminal for the observing shell.
@@ -250,9 +310,12 @@ impl SessionSnapshot<'_> {
     }
 }
 
-fn deadline(origin: Instant, at: Option<Instant>) -> Result<u64, SessionError> {
-    at.map_or(Ok(u64::MAX), |at| {
-        u64::try_from(at.saturating_duration_since(origin).as_nanos())
+fn deadline(origin: SessionTime, at: Option<SessionDeadline>) -> Result<u64, SessionError> {
+    at.map_or(Ok(u64::MAX), |SessionDeadline(at)| {
+        if at.clock != origin.clock {
+            return Err(SessionError::ClockMismatch);
+        }
+        u64::try_from(at.now.saturating_duration_since(origin.now).as_nanos())
             .ok()
             .filter(|n| *n != u64::MAX)
             .ok_or(SessionError::DeadlineRange)
@@ -268,7 +331,7 @@ fn normalize(mut grants: Vec<SessionGrant>) -> Result<Vec<SessionGrant>, Session
     }
     Ok(grants)
 }
-fn times(origin: Instant, grants: &[SessionGrant]) -> Result<Vec<(u64, u64)>, SessionError> {
+fn times(origin: SessionTime, grants: &[SessionGrant]) -> Result<Vec<(u64, u64)>, SessionError> {
     grants
         .iter()
         .map(|grant| {
@@ -297,8 +360,8 @@ impl SessionController {
     pub fn issue(
         subject: Subject,
         grants: Vec<SessionGrant>,
-        expires_at: Option<Instant>,
-        now: Instant,
+        expires_at: Option<SessionDeadline>,
+        now: SessionTime,
         waker: Waker,
     ) -> Result<(Self, SessionToken), SessionError> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -333,6 +396,7 @@ impl SessionController {
     pub fn id(&self) -> SessionId {
         self.inner.id
     }
+
     /// Atomically replace all permissions and the overall expiry. Omitted catalog gates lose
     /// both base and temporary rights. Validation completes before any publication.
     /// Do not publish a late canceled authentication attempt; return its request-bound token
@@ -343,9 +407,12 @@ impl SessionController {
     pub fn replace_grants(
         &mut self,
         grants: Vec<SessionGrant>,
-        expires_at: Option<Instant>,
-        now: Instant,
+        expires_at: Option<SessionDeadline>,
+        now: SessionTime,
     ) -> Result<(), SessionError> {
+        if now.clock != self.inner.origin.clock {
+            return Err(SessionError::ClockMismatch);
+        }
         let grants = normalize(grants)?;
         if grants.iter().any(|grant| {
             self.inner
@@ -369,8 +436,12 @@ impl SessionController {
                 }
             }
         }
-        let elapsed = u64::try_from(now.saturating_duration_since(self.inner.origin).as_nanos())
-            .unwrap_or(u64::MAX);
+        let elapsed = u64::try_from(
+            now.now
+                .saturating_duration_since(self.inner.origin.now)
+                .as_nanos(),
+        )
+        .unwrap_or(u64::MAX);
         let ok = self.inner.shared.publish(elapsed, until, &values);
         self.waker.wake();
         if ok {
@@ -393,6 +464,9 @@ impl Drop for SessionController {
     }
 }
 impl SessionToken {
+    pub(crate) fn matches_clock(&self, now: SessionTime) -> bool {
+        self.0.origin.clock == now.clock
+    }
     /// Immutable identity of this pair.
     #[must_use]
     pub fn id(&self) -> SessionId {
@@ -402,9 +476,21 @@ impl SessionToken {
     /// The returned observation retains `now` for subsequent deadline checks.
     ///
     /// # Errors
-    /// Revoked sessions, expiry at `now`, or an overlapping publication return an error.
-    pub fn snapshot(&self, now: Instant) -> Result<SessionSnapshot<'_>, SessionReadError> {
-        let elapsed = u64::try_from(now.saturating_duration_since(self.0.origin).as_nanos())
+    /// Returns an error for a foreign clock, a revoked or expired session, or an
+    /// overlapping publication.
+    pub fn snapshot(&self, time: SessionTime) -> Result<SessionSnapshot<'_>, SessionReadError> {
+        if !self.matches_clock(time) {
+            return Err(SessionReadError::ClockMismatch);
+        }
+        self.snapshot_at(time.instant())
+    }
+
+    /// Read on the already-bound clock during internal shell updates.
+    pub(super) fn snapshot_at(
+        &self,
+        now: Instant,
+    ) -> Result<SessionSnapshot<'_>, SessionReadError> {
+        let elapsed = u64::try_from(now.saturating_duration_since(self.0.origin.now).as_nanos())
             .unwrap_or(u64::MAX);
         match self.0.shared.observe(elapsed) {
             Observation::Active(revision) => Ok(SessionSnapshot {
@@ -418,12 +504,12 @@ impl SessionToken {
         }
     }
     pub(crate) fn next_deadline(&self, now: Instant) -> Option<Instant> {
-        let elapsed = u64::try_from(now.saturating_duration_since(self.0.origin).as_nanos())
+        let elapsed = u64::try_from(now.saturating_duration_since(self.0.origin.now).as_nanos())
             .unwrap_or(u64::MAX);
         self.0
             .shared
             .next_deadline(elapsed)
-            .and_then(|n| self.0.origin.checked_add(Duration::from_nanos(n)))
+            .and_then(|n| self.0.origin.now.checked_add(Duration::from_nanos(n)))
     }
 }
 
@@ -492,7 +578,7 @@ mod tests {
                 SessionGrant::base("settings.credentials.remove"),
             ],
             None,
-            now,
+            crate::access::SessionClock::TEST.sample(now),
             Waker::new(&ctx),
         )
         .map_err(|e| crate::Error::Config(e.to_string()))?;
@@ -508,7 +594,7 @@ mod tests {
             calls: Rc::clone(&calls),
             lists: Rc::new(Cell::new(0)),
         }));
-        assert!(access.install_session(token, now));
+        assert!(access.install_session(token, crate::access::SessionClock::TEST.sample(now)));
         access.apply_admin(
             vec![
                 CredentialOp::SetSecret {
@@ -542,7 +628,7 @@ mod tests {
             Subject::default(),
             vec![SessionGrant::base("settings.credentials")],
             None,
-            now,
+            crate::access::SessionClock::TEST.sample(now),
             Waker::new(&ctx),
         )
         .map_err(|e| crate::Error::Config(e.to_string()))?;
@@ -557,7 +643,7 @@ mod tests {
             calls: Rc::clone(&calls),
             lists: Rc::new(Cell::new(0)),
         }));
-        assert!(access.install_session(token, now));
+        assert!(access.install_session(token, crate::access::SessionClock::TEST.sample(now)));
         access.apply_admin(
             vec![
                 CredentialOp::Remove { id: "one".into() },
@@ -584,7 +670,7 @@ mod tests {
             Subject::default(),
             vec![SessionGrant::inactive("settings.credentials")],
             None,
-            now,
+            crate::access::SessionClock::TEST.sample(now),
             Waker::new(&ctx),
         )
         .map_err(|e| crate::Error::Config(e.to_string()))?;
@@ -600,16 +686,21 @@ mod tests {
             calls: Rc::new(Cell::new(0)),
             lists: Rc::clone(&lists),
         }));
-        assert!(access.install_session(token, now));
+        assert!(access.install_session(token, crate::access::SessionClock::TEST.sample(now)));
         access.refresh_credentials();
         assert_eq!(
             lists.get(),
             0,
             "unissued view permission fetched account entries"
         );
+        let sample = crate::access::SessionClock::TEST.sample(now);
         owner
             .borrow_mut()
-            .replace_grants(vec![SessionGrant::base("settings.credentials")], None, now)
+            .replace_grants(
+                vec![SessionGrant::base("settings.credentials")],
+                None,
+                sample,
+            )
             .map_err(|e| crate::Error::Config(e.to_string()))?;
         let _ = access.sync_token(now);
         access.refresh_credentials();
@@ -635,7 +726,7 @@ mod tests {
             Subject::default(),
             vec![SessionGrant::base("settings.credentials.remove")],
             None,
-            now,
+            crate::access::SessionClock::TEST.sample(now),
             Waker::new(&ctx),
         )
         .map_err(|e| crate::Error::Config(e.to_string()))?;
@@ -651,7 +742,7 @@ mod tests {
             calls: Rc::clone(&calls),
             lists: Rc::new(Cell::new(0)),
         }));
-        assert!(access.install_session(token, now));
+        assert!(access.install_session(token, crate::access::SessionClock::TEST.sample(now)));
         access.set_policy(Box::new(RevokePolicy(owner)));
         access.apply_admin(vec![CredentialOp::Remove { id: "one".into() }], true);
         assert_eq!(

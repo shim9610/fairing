@@ -93,6 +93,26 @@ if "test result: ok. 5 passed;" not in (OUT / "session-capability-types.log").re
     raise SystemExit("Expected one positive and four compile-fail session capability clients")
 receipt("session", session_inputs(), session_before)
 
+for name, generated, before, after, marker in [
+    ("challenge-identity-reuse", "verus-access.rs",
+     "b.last_issued > a.last_issued", "b.last_issued >= a.last_issued", "failed this postcondition"),
+    ("session-store-in-even-epoch", "verus-session.rs",
+     "PublicationStep::Store => before % 2 == 1 && after == before",
+     "PublicationStep::Store => after == before", "assertion failed"),
+    ("auth-terminal-retention", "verus-access.rs",
+     "                ResponseTransition::Completed(request, outcome)",
+     "                ResponseTransition::Waiting(request)", "failed this postcondition"),
+    ("session-even-writing-stage", "verus-session.rs",
+     "writing: state.revision + 1,", "writing: state.revision,", "failed this postcondition"),
+]:
+    source = (OUT.parent / generated).read_text()
+    if source.count(before) != 1:
+        raise SystemExit("Review abstract protocol mutation: " + name)
+    mutant = OUT / (name + ".rs")
+    mutant.write_text(source.replace(before, after, 1))
+    results.append(execute("verus-" + name, [verus, "--crate-type=lib", mutant], environment,
+                           expected_failure=True, marker=marker))
+
 # Complete external implementations isolate the sealed/private/type boundaries.
 for name, fragment in [
     ("sealed-host-types", "shell::host::HostedShell"),
@@ -169,7 +189,7 @@ for name, old, new in [
 shared_source = (ROOT / "crates/fairing/src/access/session_shared.rs").read_text()
 for name, old, new in [
     ("session-storage-revocation", "self.revoked.store(next.revoked, Ordering::SeqCst);", "self.revoked.store(false, Ordering::SeqCst);"),
-    ("session-storage-epoch", "self.revision.store(after, Ordering::SeqCst);", "self.revision.store(before, Ordering::SeqCst);"),
+    ("session-storage-epoch", ".store(self.commit_revision, Ordering::SeqCst);", ".store(self.commit_revision - 2, Ordering::SeqCst);"),
     ("session-storage-permission", "let temporary = cell.temporary.load(Ordering::SeqCst);", "let temporary = cell.base.load(Ordering::SeqCst);"),
 ]:
     if shared_source.count(old) != 1: raise SystemExit("Review concrete storage mutation: " + name)

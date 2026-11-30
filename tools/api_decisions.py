@@ -153,6 +153,35 @@ def change_details(key, decision):
             'replacement': 'fairing::VERSION',
             'compatibility': 'The string value changes to the beta version; the constant retains its &str type and public path.',
         }
+    if decision == 'change' and kind == 'function' and path in {
+        'fairing::access::session::SessionController::issue',
+        'fairing::access::session::SessionController::replace_grants',
+    }:
+        return {
+            'current_usage': 'Supply a SessionTime from the issuing shell and an optional SessionDeadline from SessionTime::checked_add.',
+            'reason': 'Bind issuance and grant updates to the session clock. A foreign sample or deadline is refused before publication.',
+            'replacement': path,
+            'compatibility': 'Replace raw Instant arguments with a sample and deadline from the session clock.',
+        }
+    if decision == 'change' and path == 'fairing::access::session::SessionToken::snapshot' and kind == 'function':
+        return {
+            'current_usage': 'Pass a current SessionTime from the clock that issued the token.',
+            'reason': 'Reject a foreign clock before evaluating the token or any permission deadline.',
+            'replacement': path,
+            'compatibility': 'Use a SessionTime sample in place of a raw Instant.',
+        }
+    if decision == 'change' and kind == 'function' and path in {
+        'fairing::access::session::SessionGrant::new',
+        'fairing::access::session::SessionGrant::temporary',
+        'fairing::access::session::SessionGrant::temporary_for',
+        'fairing::access::session::SessionGrant::temporary_until',
+    }:
+        return {
+            'current_usage': 'Use SessionTime::checked_add to construct a temporary SessionDeadline.',
+            'reason': 'Keep temporary grant deadlines on the same clock as the controller that publishes them.',
+            'replacement': path,
+            'compatibility': 'Temporary deadline parameters and the deadline accessor use SessionDeadline.',
+        }
     if decision == 'remove' and component_replacement(path) is not None:
         return {
             'current_usage': 'Unused component value removed; configure the canonical input consumed by the built-in widget.',

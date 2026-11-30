@@ -40,8 +40,11 @@ application code does not insert guards around every child.
 Kani checks unchanged production admission, dispatch, payload selection and
 binding bodies. Refusal has no payload entry, effect or result; binding preserves
 the requested identifier. Verus checks the production ancestor constructor/walk
-for arbitrary finite depth and an unbounded permission-identity set. Narrowing
-permission decisions may reject nondeterministically.
+for arbitrary finite depth with independent first and final observations.
+Admission requires both observations to match the path stamp. When the
+observations match, successful gate checks must refer to the same grant set.
+Verus rejects omitting either observation. A separate Kani harness runs the
+unchanged walk with up to two gates and rejects a missing final recheck.
 
 The compiler checker derives its targets from the runtime contracts. It checks
 raw protocol storage/references, opaque field visibility, deep return types,
@@ -106,11 +109,12 @@ and cacheability methods, and session snapshot/identity/revision methods.
 It checks minting against both authority observations, binding preservation,
 frame/time/session identity/revision matching, reusable unchanged data, custom
 policy rechecks, and rejection of revoked, expired or incoherent observations.
-Ten mutations must fail their specific security assertions, including elapsed-time
-overflow incorrectly wrapping to zero.
+Eleven mutations must fail their specific security assertions, including an
+incorrect session time origin and elapsed-time overflow wrapping to zero.
 
-The proof represents `Instant` with symbolic nanosecond ticks and models atomic
-read schedules through the production `session_rules::observe` decision.
+The proof represents `Instant` with symbolic nanosecond ticks and varies the
+session origin independently of the current time. It models atomic read schedules
+through the production `session_rules::observe` decision.
 Frame/time observations, the existing permission-decision contract and immutable
 Access configuration within one layout remain premises. This extends layout
 lifetime evidence; the session concurrency proofs retain their separate scope.

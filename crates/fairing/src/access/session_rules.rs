@@ -96,3 +96,25 @@ pub(crate) fn transition(state: ControlState, event: ControlEvent) -> ControlSta
         }
     }
 }
+
+/// Revisions for the two writes that bracket publication of one payload.
+pub(crate) struct PublicationRevision {
+    pub writing: u64,
+    pub committed: u64,
+}
+
+pub(crate) fn prepare_publication(
+    state: ControlState,
+    now: u64,
+    until: u64,
+) -> Option<PublicationRevision> {
+    let next = transition(state, ControlEvent::Publish { now, until });
+    if next.revoked {
+        None
+    } else {
+        Some(PublicationRevision {
+            writing: state.revision + 1,
+            committed: next.revision,
+        })
+    }
+}

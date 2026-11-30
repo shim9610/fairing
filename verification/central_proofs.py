@@ -115,6 +115,53 @@ fn common_admission_is_necessary_for_every_operation() {
 }
 '''
 
+PATH_CLIENT = '''
+mod changing_authority {
+    use std::cell::Cell;
+    type Stamp = (u64, u64);
+    struct Gate(usize);
+    struct Cx<'a> {
+        token: bool,
+        first: Option<Stamp>,
+        last: Option<Stamp>,
+        grants: &'a [bool; 2],
+        observed: Cell<bool>,
+    }
+    impl Cx<'_> {
+        fn token_mode(&self) -> bool { self.token }
+        fn authority_stamp(&self) -> Option<Stamp> {
+            if self.observed.replace(true) { self.last } else { self.first }
+        }
+        fn allows_gate(&self, gate: &Gate) -> bool { self.grants[gate.0] }
+    }
+    struct AuthorityPath<'a> {
+        gate: &'a Gate, stamp: Stamp, parent: Option<&'a AuthorityPath<'a>>,
+    }
+    impl<'a> AuthorityPath<'a> {
+        @CONSTRUCTOR@
+        @WALK@
+    }
+
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn path_requires_a_fresh_authority_observation_after_all_gates() {
+        let stamp: Stamp = kani::any();
+        let parent_stamp: Stamp = kani::any();
+        let grants: [bool; 2] = kani::any();
+        let token: bool = kani::any();
+        let first: Option<Stamp> = if kani::any() { Some(stamp) } else { kani::any() };
+        let last: Option<Stamp> = if kani::any() { Some(stamp) } else { kani::any() };
+        let cx = Cx { token, first, last, grants: &grants, observed: Cell::new(false) };
+        let parent = AuthorityPath::new(&Gate(0), parent_stamp, None);
+        let has_parent: bool = kani::any();
+        let path = AuthorityPath::new(&Gate(1), stamp, has_parent.then_some(&parent));
+        let expected = token && first == Some(stamp) && grants[1]
+            && (!has_parent || parent_stamp == stamp && grants[0]) && last == Some(stamp);
+        assert_eq!(path.allows(&cx), expected, "path accepted a stale final authority observation");
+    }
+}
+'''
+
 
 def generate(text, path):
     enum_start = text.index("enum Admission<'a>")
@@ -126,6 +173,8 @@ def generate(text, path):
     source += "impl<'a> AuthorityPath<'a> {\n" + constructor + '\n}\n'
     source += text[enum_start:enum_end] + "\nimpl Admission<'_> {\n" + admission + '\n}\n' + invoke + '\n'
     source += function(text, 'fn invoke_bound<R>(') + '\n' + function(text, 'pub(crate) fn invoke_requirement<R>(') + '\n' + CLIENT + CARRIER_CLIENT.replace('@REQUIREMENT@', 'impl Requirement { '+function(text[text.index('impl Requirement {'):], 'fn admission(')+' }').replace('@SELECTOR@',function((ROOT/'crates/fairing/src/access/mediation/execution.rs').read_text().split('impl<T: ?Sized> Callback<T>')[1], 'fn invoke<R>(')).replace('@BINDING@',function((ROOT/'crates/fairing/src/access/mediation/contract.rs').read_text(),'pub(crate) fn required<P:'))
+    source += PATH_CLIENT.replace('@CONSTRUCTOR@', constructor).replace(
+        '@WALK@', function(text, 'pub(crate) fn allows(&self, cx: &Cx'))
     path.write_text(source)
     return path
 
@@ -151,7 +200,7 @@ def main():
     env['LD_LIBRARY_PATH'] = os.pathsep.join([str(sysroot / 'lib'), env.get('LD_LIBRARY_PATH', '')])
     source = paths[0].read_text()
     result = execute(generate(source, OUT / 'kernel.rs'), env, kani)
-    if result.returncode or '2 successfully verified harnesses, 0 failures, 2 total' not in result.stdout + result.stderr:
+    if result.returncode or '3 successfully verified harnesses, 0 failures, 3 total' not in result.stdout + result.stderr:
         raise SystemExit((result.stdout + result.stderr)[-12000:])
     controls = []
     for label, old, new, assertion in [
@@ -159,6 +208,7 @@ def main():
         ('legacy-in-protected-mode', 'Self::Legacy => !cx.requires_mediation(),', 'Self::Legacy => true,', 'common admission was bypassed or duplicated'),
         ('skip-resource-isolation', 'cx.with_protected_resources(path, operation)', 'operation(cx)', 'protected resources were bypassed'),
         ('discard-parent-at-entry', 'AuthorityPath::new(gate, stamp, cx.authority_path())', 'AuthorityPath::new(gate, stamp, None)', 'ancestor context was not inherited'),
+        ('omit-final-path-observation', '        cx.authority_stamp() == Some(self.stamp)', '        true', 'path accepted a stale final authority observation'),
     ]:
         require(source.count(old) == 1, 'Assurance condition failed: source.count(old) == 1')
         result = execute(generate(source.replace(old, new, 1), OUT / (label + '-kani.rs')), env, kani)
@@ -170,7 +220,7 @@ def main():
         controls.append({'case': label, 'status': 'security-assertion-rejected'})
     require(before == hashes(), 'Proof inputs changed during checking')
     receipt.write_text(json.dumps({'status': 'shared-production-admission-kernel-verified', 'inputs': before, 'controls': controls,
-        'assumptions': 'Cx methods satisfy their observation and invocation-resource contracts; AuthorityPath is abstracted by its separately verified boolean decision. Kernel source bodies and branch predicates are unchanged. Concrete Cx resource storage, atomic trace refinement and whole-library routing are separate obligations.',
+        'assumptions': 'Cx methods satisfy their observation and invocation-resource contracts. The ancestor walk uses separate Verus depth and Kani changing-observation contracts, the latter with up to two gates. Kernel source bodies and branch predicates are unchanged. Concrete Cx resource storage, full atomic trace refinement and whole-library routing are separate obligations.',
         'role': 'kernel-contract'}, indent=2) + '\n')
     print('shared-production-admission-kernel-verified (semantic mutation controls rejected)')
 

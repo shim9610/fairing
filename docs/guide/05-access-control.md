@@ -317,8 +317,8 @@ With authenticator callbacks that return promptly, the prompt applies these rule
   `Shell::set_subject` changes are observed before the next frame or launch;
   both it and queued `ShellHandle::set_subject` use the shell's monotonic clock.
 - **An authenticator that offers nothing** (`methods()` empty) behaves as
-  `routing` (§6): no prompt and no lock screen, and the lock and logout controls
-  are only reported.
+  `routing` (§6). The host provides the lock UI. In token mode, the shell still
+  detaches its session and cancels pending authentication on lock or logout.
 - **What the pads cannot draw is logged.** A `Pin` `len` or `max_len` above 16, a
   `Pattern` `grid` outside 3 to 5 or a `min_points` over the dots there are: the
   pad draws the nearest it can, and the first prompt with those methods says so
@@ -520,6 +520,8 @@ Fairing stores the request identity, gate and exact continuation as one private 
 authorization. A new continuation cannot inherit an earlier response merely because it
 uses the same gate. Replacing or removing the screen/action declaration named by a pending
 continuation cancels that authorization before the declaration identity can change.
+The same change discards an action deferred behind the lock screen while keeping
+the lock challenge active.
 `PinTable::check` remains available for synchronous use outside a shell.
 
 ### 5.4 `settings.credentials` — when the authenticator manages its entries
@@ -729,13 +731,13 @@ work.
 "Checking…" is up, so the next attempt calls the stalled check off and goes in —
 on the lock screen too, which has no Cancel (§5, "A wait is one flag").
 
-**The lock and logout controls do something in `prompt` mode.** `tile.lock`, the
-shade footer's lock button and `LaunchAction::Lock` bring up the lock screen;
-`LaunchAction::Logout` and `ShellHandle::logout()` take the session back to its
-start. Both are still reported as `ShellEvent::LockRequested` /
-`LogoutRequested`. In `routing` mode (or with no authenticator) they are only
-reported, as [03 §2.4](03-chrome.md#24-controls-the-shell-draws-but-does-not-act-on)
-describes: what locking means there is yours.
+**Lock and logout always emit events.** With a usable prompt, `tile.lock`, the shade
+footer's lock button and `LaunchAction::Lock` bring up the lock screen.
+`LaunchAction::Logout` and `ShellHandle::logout()` take the session back to its start.
+In token mode, explicit lock, idle lock and logout detach the current session and
+cancel pending authentication even when the host provides the lock UI. In legacy
+mode without a usable prompt, the host handles explicit lock and logout requests.
+See [03 §2.4](03-chrome.md#24-controls-the-shell-draws-but-does-not-act-on).
 
 `status.lock` in a status-bar slot shows an open padlock while the session is
 above its start; a tap is a logout. Give it a gate everyone passes

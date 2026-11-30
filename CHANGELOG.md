@@ -4,7 +4,7 @@ Notable changes to the fairing crates are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). From 0.1.0 the crates follow
 [Semantic Versioning](https://semver.org/). APIs may change between beta releases.
 
-## Unreleased
+## 0.1.0-beta.2 — release candidate
 
 ### Added
 
@@ -17,6 +17,16 @@ Notable changes to the fairing crates are recorded here. The format follows
 - Replace the unmaintained `chrono` dependency with optional `jiff` for the local
   clock. The `chrono` feature and `ChronoClock` API remain available. UTC time and
   its local offset now come from the same instant.
+- Align the README and package description around the embedded touchscreen
+  shell built on egui.
+
+### Fixed
+
+- Invalidate outstanding host authentication on explicit or idle lock, even
+  before a session is installed. Replacing or removing a declaration also
+  discards any action targeting it that was deferred behind the lock screen.
+- Apply due expiry and idle locking before processing authentication responses.
+  Direct delivery in a logic-driven host samples the shell clock on entry.
 
 ### Security
 
@@ -24,6 +34,10 @@ Notable changes to the fairing crates are recorded here. The format follows
   Repeating the same operation may retain its challenge; another operation, including
   one using the same gate, cancels it and receives a new request identity. Replacing or
   removing a declaration also invalidates a pending continuation that names it.
+- Consume the pending authorization when applying a matching terminal reply.
+  Session publication now uses separate writing and commit stages. The actual
+  response transition and publication revision calculation are checked with
+  Kani and Verus. See [session verification](docs/session-tokens.md#security-evidence-and-assumptions).
 
 ## 0.1.0-beta.1 — unpublished prerelease
 
@@ -212,9 +226,6 @@ for source changes, queue/display defaults and recovery behavior.
   installation both before and after initial text layout.
 - Avoid heads-up deadline overflow for `Duration::MAX`; unrepresentable deadlines
   retain the banner until dismissal.
-
-Nothing has been published to crates.io yet. This checkout prepares 0.1.0-beta.1;
-the stable 0.1.0 release remains planned.
 
 Project-authored code is licensed under MIT. Imported Lucide/Feather icon geometry
 retains its ISC/MIT notices; the `fairing-widgets` package includes `LICENSE-lucide`
@@ -539,3 +550,5 @@ next to the generated geometry. See [third-party notices](THIRD_PARTY.md).
   one: both come after 0.1, as does arranging desktop icons. A band of your own goes inside your
   screens (`layout::action_bar`, `layout::tab_bar`).
 - No accessibility tree and no right-to-left layout.
+- Bind session issuance and deadlines to a shell clock through separate time
+  sample and deadline types, and reject tokens issued on a different clock.

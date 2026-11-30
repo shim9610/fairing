@@ -94,13 +94,13 @@ fn issue(
     h: &Harness,
     name: &str,
     grants: Vec<SessionGrant>,
-    expiry: Option<Instant>,
+    expiry: Option<fairing::access::SessionDeadline>,
 ) -> (SessionController, SessionToken) {
     SessionController::issue(
         subject(name),
         grants,
         expiry,
-        h.shell.now(),
+        h.shell.session_time(),
         Waker::new(&h.ctx),
     )
     .unwrap()
@@ -117,40 +117,96 @@ fn login(h: &mut Harness, state: &Rc<RefCell<Authority>>, token: SessionToken) {
 }
 
 #[test]
+fn controller_rejects_times_and_deadlines_from_a_different_clock() {
+    use fairing::access::SessionClock;
+    let now = Instant::now();
+    let local = SessionClock::new().unwrap().sample(now);
+    let foreign = SessionClock::new().unwrap().sample(now);
+    let foreign_deadline = foreign.checked_add(Duration::from_secs(10)).unwrap();
+    let ctx = egui::Context::default();
+    let waker = Waker::new(&ctx);
+    assert!(matches!(
+        SessionController::issue(
+            subject("a"),
+            Vec::new(),
+            Some(foreign_deadline),
+            local,
+            waker.clone()
+        ),
+        Err(SessionError::ClockMismatch)
+    ));
+    let (mut owner, token) = SessionController::issue(
+        subject("a"),
+        vec![SessionGrant::base("read")],
+        None,
+        local,
+        waker,
+    )
+    .unwrap();
+    assert_eq!(
+        owner.replace_grants(Vec::new(), None, foreign),
+        Err(SessionError::ClockMismatch)
+    );
+    assert_eq!(
+        owner.replace_grants(
+            vec![SessionGrant::temporary("read", foreign_deadline)],
+            None,
+            local
+        ),
+        Err(SessionError::ClockMismatch)
+    );
+    assert!(matches!(
+        token.snapshot(foreign),
+        Err(SessionReadError::ClockMismatch)
+    ));
+    assert!(token.snapshot(local).unwrap().allows(&Gate::from("read")));
+}
+
+#[test]
 fn controller_revoke_and_disposal_invalidate_all_readers_without_resurrection() {
     let now = Instant::now();
+    let clock = fairing::access::SessionClock::new().unwrap();
     let ctx = egui::Context::default();
     let (mut controller, token) = SessionController::issue(
         subject("a"),
         vec![SessionGrant::base("read")],
         None,
-        now,
+        clock.sample(now),
         Waker::new(&ctx),
     )
     .unwrap();
     let peer = token.clone();
-    assert!(token.snapshot(now).unwrap().allows(&Gate::from("read")));
+    assert!(token
+        .snapshot(clock.sample(now))
+        .unwrap()
+        .allows(&Gate::from("read")));
     controller.revoke();
     assert!(matches!(
-        token.snapshot(now),
+        token.snapshot(clock.sample(now)),
         Err(SessionReadError::Revoked)
     ));
-    assert!(matches!(peer.snapshot(now), Err(SessionReadError::Revoked)));
+    assert!(matches!(
+        peer.snapshot(clock.sample(now)),
+        Err(SessionReadError::Revoked)
+    ));
     assert_eq!(
-        controller.replace_grants(vec![SessionGrant::base("read")], None, now),
+        controller.replace_grants(vec![SessionGrant::base("read")], None, clock.sample(now)),
         Err(SessionError::Ended)
     );
     let (controller, token) = SessionController::issue(
         subject("b"),
         vec![SessionGrant::base("read")],
         None,
-        now,
+        clock.sample(now),
         Waker::new(&ctx),
     )
     .unwrap();
     drop(controller);
     assert!(
-        matches!(token.snapshot(now), Err(SessionReadError::Revoked)),
+        matches!(
+            token.snapshot(clock.sample(now)),
+            Err(SessionReadError::Revoked)
+        ),
         "controller disposal left authority alive"
     );
 }
@@ -158,6 +214,7 @@ fn controller_revoke_and_disposal_invalidate_all_readers_without_resurrection() 
 #[test]
 fn independent_permissions_and_temporary_expiry_never_restore_removed_base_rights() {
     let now = Instant::now();
+    let clock = fairing::access::SessionClock::new().unwrap();
     let ctx = egui::Context::default();
     let end = now + Duration::from_secs(10);
     let (mut controller, token) = SessionController::issue(
@@ -167,26 +224,39 @@ fn independent_permissions_and_temporary_expiry_never_restore_removed_base_right
             SessionGrant::base("export"),
         ],
         None,
-        now,
+        clock.sample(now),
         Waker::new(&ctx),
     )
     .unwrap();
-    let old = token.snapshot(now).unwrap();
+    let old = token.snapshot(clock.sample(now)).unwrap();
     controller
-        .replace_grants(vec![SessionGrant::temporary("configure", end)], None, now)
+        .replace_grants(
+            vec![SessionGrant::temporary(
+                "configure",
+                clock
+                    .sample(now)
+                    .checked_add(Duration::from_secs(10))
+                    .unwrap(),
+            )],
+            None,
+            clock.sample(now),
+        )
         .unwrap();
     assert!(
         !old.allows(&Gate::from("export")),
         "old snapshot survived a new publication"
     );
     assert!(token
-        .snapshot(now)
+        .snapshot(clock.sample(now))
         .unwrap()
         .allows(&Gate::from("configure")));
-    assert!(!token.snapshot(now).unwrap().allows(&Gate::from("export")));
+    assert!(!token
+        .snapshot(clock.sample(now))
+        .unwrap()
+        .allows(&Gate::from("export")));
     assert!(
         !token
-            .snapshot(end)
+            .snapshot(clock.sample(end))
             .unwrap()
             .allows(&Gate::from("configure")),
         "expired elevation restored old rights"
@@ -196,31 +266,35 @@ fn independent_permissions_and_temporary_expiry_never_restore_removed_base_right
 #[test]
 fn expired_sessions_cannot_be_renewed_and_invalid_publications_preserve_previous_rights() {
     let now = Instant::now();
+    let clock = fairing::access::SessionClock::new().unwrap();
     let end = now + Duration::from_secs(2);
     let ctx = egui::Context::default();
     let (mut controller, token) = SessionController::issue(
         subject("a"),
         vec![SessionGrant::base("read")],
-        Some(end),
-        now,
+        clock.sample(now).checked_add(Duration::from_secs(2)),
+        clock.sample(now),
         Waker::new(&ctx),
     )
     .unwrap();
     assert_eq!(
-        controller.replace_grants(vec![SessionGrant::base("other")], None, now),
+        controller.replace_grants(vec![SessionGrant::base("other")], None, clock.sample(now)),
         Err(SessionError::UnknownGate)
     );
-    assert!(token.snapshot(now).unwrap().allows(&Gate::from("read")));
+    assert!(token
+        .snapshot(clock.sample(now))
+        .unwrap()
+        .allows(&Gate::from("read")));
     assert!(matches!(
-        token.snapshot(end),
+        token.snapshot(clock.sample(end)),
         Err(SessionReadError::Expired)
     ));
     assert_eq!(
-        controller.replace_grants(vec![SessionGrant::base("read")], None, end),
+        controller.replace_grants(vec![SessionGrant::base("read")], None, clock.sample(end)),
         Err(SessionError::Ended)
     );
     assert!(matches!(
-        token.snapshot(end),
+        token.snapshot(clock.sample(end)),
         Err(SessionReadError::Revoked)
     ));
 }
@@ -313,7 +387,7 @@ fn same_level_permission_publication_revalidates_open_screens_without_login() ->
         .replace_grants(
             vec![SessionGrant::base("measurement.run")],
             None,
-            h.shell.now(),
+            h.shell.session_time(),
         )
         .unwrap();
     h.frame();
@@ -371,7 +445,7 @@ fn custom_policy_cannot_add_unissued_rights_and_logout_drops_tokens_without_meth
         "local policy failed to narrow token rights"
     );
     controller
-        .replace_grants(Vec::new(), None, h.shell.now())
+        .replace_grants(Vec::new(), None, h.shell.session_time())
         .unwrap();
     h.frame();
     assert!(
@@ -463,6 +537,101 @@ fn routed_authentication_requires_a_current_challenge_and_never_accepts_unsolici
 }
 
 #[test]
+fn routed_lock_invalidates_pending_authentication_at_the_initial_subject() -> fairing::Result<()> {
+    for idle in [false, true] {
+        let mut cfg = ShellConfig::default();
+        cfg.access.session_tokens = true;
+        cfg.access.mode = "routing".into();
+        cfg.access.idle_lock_secs = u64::from(idle);
+        let mut h = Harness::new(cfg, fairing::Services::builder().build())?;
+        let calls = Rc::new(Cell::new(0));
+        let work = Rc::clone(&calls);
+        h.shell
+            .add(action("operate", move |_| work.set(work.get() + 1)).gate("measurement.run"));
+        h.frame();
+        let request_operation = |h: &mut Harness| {
+            h.shell.launch(LaunchAction::run("operate"));
+            h.shell
+                .poll_events()
+                .into_iter()
+                .find_map(|event| match event {
+                    fairing::ShellEvent::Access(
+                        fairing::access::AccessEvent::SessionRequested { request, .. },
+                    ) => Some(request),
+                    _ => None,
+                })
+                .expect("routing must issue a request for the operation")
+        };
+        let before_lock = request_operation(&mut h);
+        if idle {
+            h.sleep(2.0);
+            h.frame();
+        } else {
+            h.shell.launch(LaunchAction::Lock);
+        }
+        assert!(h
+            .shell
+            .poll_events()
+            .into_iter()
+            .any(|event| matches!(event, fairing::ShellEvent::LockRequested)));
+        let (_controller, token) = issue(
+            &h,
+            "routed",
+            vec![SessionGrant::base("measurement.run")],
+            None,
+        );
+        h.shell
+            .accept_auth_response(before_lock.respond(AuthOutcome::Session(token.clone())));
+        assert!(
+            h.shell.access().session_token().is_none(),
+            "pre-lock response installed a session, idle={idle}"
+        );
+        assert_eq!(calls.get(), 0, "idle={idle}");
+
+        let after_lock = request_operation(&mut h);
+        assert_ne!(before_lock, after_lock);
+        h.shell
+            .accept_auth_response(after_lock.respond(AuthOutcome::Session(token)));
+        assert!(h.shell.access().session_token().is_some(), "idle={idle}");
+        assert_eq!(calls.get(), 1, "idle={idle}");
+    }
+    Ok(())
+}
+
+#[test]
+fn relocking_after_prompt_methods_disappear_retires_the_old_lock_challenge() -> fairing::Result<()>
+{
+    let (mut h, state, _) = harness()?;
+    h.shell.launch(LaunchAction::Lock);
+    let before_lock = state.borrow().request.expect("lock challenge");
+    assert!(h.shell.lock_screen_visible());
+    h.shell.poll_events();
+
+    state.borrow_mut().methods = false;
+    h.shell.launch(LaunchAction::Lock);
+    assert!(!h.shell.lock_screen_visible());
+    assert!(h.shell.poll_events().into_iter().any(|event| matches!(
+        event,
+        fairing::ShellEvent::Access(fairing::access::AccessEvent::LockScreenToggled(false))
+    )));
+
+    state.borrow_mut().methods = true;
+    h.shell.launch(LaunchAction::Lock);
+    let after_lock = state.borrow().request.expect("new lock challenge");
+    assert_ne!(before_lock, after_lock);
+    let (_controller, token) = issue(&h, "lock", vec![], None);
+    state.borrow_mut().response = Some(before_lock.respond(AuthOutcome::Session(token.clone())));
+    h.frame();
+    assert!(h.shell.lock_screen_visible());
+    assert!(h.shell.access().session_token().is_none());
+    state.borrow_mut().response = Some(after_lock.respond(AuthOutcome::Session(token)));
+    h.frame();
+    assert!(!h.shell.lock_screen_visible());
+    assert!(h.shell.access().session_token().is_some());
+    Ok(())
+}
+
+#[test]
 fn one_command_revoking_its_session_prevents_the_next_command_in_the_same_update(
 ) -> fairing::Result<()> {
     let (mut h, state, count) = harness()?;
@@ -513,15 +682,18 @@ fn legacy_grants_and_off_mode_cannot_authorize_token_mode() -> fairing::Result<(
 #[test]
 fn shell_expiry_and_temporary_permissions_use_the_current_update_clock() -> fairing::Result<()> {
     let (mut h, state, count) = harness()?;
-    let end = h.shell.now() + Duration::from_secs(1);
+    let now = h.shell.session_time();
     let (_controller, token) = issue(
         &h,
         "a",
         vec![
             SessionGrant::base("measurement.run"),
-            SessionGrant::temporary("results.view", end),
+            SessionGrant::temporary(
+                "results.view",
+                now.checked_add(Duration::from_secs(1)).unwrap(),
+            ),
         ],
-        Some(end + Duration::from_secs(1)),
+        now.checked_add(Duration::from_secs(2)),
     );
     login(&mut h, &state, token);
     h.shell.launch(LaunchAction::open("report"));

@@ -5,6 +5,97 @@ use super::{
     Instant, LaunchAction, Lifecycle, Purpose, SessionChange, Shell, ShellEvent, OVERLAY_OPEN_GATE,
     RECENTS_GATE, SPLIT_GATE,
 };
+use crate::access::AuthResponse;
+
+mod authorization {
+    use super::{
+        AppRef, AuthOutcome, AuthResponse, AuthorizationTarget, PendingAuthorization, Shell,
+    };
+    use crate::access::SessionTime;
+    use crate::access::{prompt::Prompt, rules::ResponseTransition};
+
+    pub(super) enum TerminalOutcome {
+        Granted(crate::access::Subject),
+        Session(crate::access::SessionToken),
+        Denied {
+            message: crate::i18n::LabelKey,
+        },
+        Locked {
+            until: std::time::Instant,
+            message: crate::i18n::LabelKey,
+        },
+    }
+
+    /// A terminal answer owns the continuation. Only matching and consuming the
+    /// pending request can construct this value.
+    pub(super) struct CompletedAuthorization(AuthorizationTarget, TerminalOutcome);
+
+    impl CompletedAuthorization {
+        pub(super) fn into_parts(self) -> (AuthorizationTarget, TerminalOutcome) {
+            (self.0, self.1)
+        }
+    }
+
+    pub(super) enum Answer {
+        Ignored,
+        Waiting,
+        Completed(CompletedAuthorization),
+    }
+
+    /// The shell has processed access deadlines at this response's time.
+    pub(super) struct Ready(SessionTime);
+
+    impl Ready {
+        pub(super) fn prepare(shell: &mut Shell, app: &mut AppRef<'_>) -> Self {
+            shell.observe_subject_change(app);
+            let now = shell.mono;
+            shell.expire_access(now);
+            Self(shell.session_time())
+        }
+
+        pub(super) fn into_session_time(self) -> SessionTime {
+            self.0
+        }
+    }
+
+    pub(super) fn receive(
+        slot: &mut Option<PendingAuthorization>,
+        prompt: &Prompt,
+        response: AuthResponse,
+    ) -> Answer {
+        let current = slot
+            .as_ref()
+            .is_some_and(|pending| pending.target_current(prompt));
+        let terminal = match response.outcome {
+            AuthOutcome::Granted(subject) => Some(TerminalOutcome::Granted(subject)),
+            AuthOutcome::Session(token) => Some(TerminalOutcome::Session(token)),
+            AuthOutcome::Denied { message } => Some(TerminalOutcome::Denied { message }),
+            AuthOutcome::Locked { until, message } => {
+                Some(TerminalOutcome::Locked { until, message })
+            }
+            AuthOutcome::Pending => None,
+        };
+        let active = slot.take().map(|pending| (pending.request(), pending));
+        match response.request.transition(active, current, terminal) {
+            ResponseTransition::Ignored(pending) => {
+                *slot = pending;
+                Answer::Ignored
+            }
+            ResponseTransition::Waiting(pending) => {
+                let prompt = matches!(pending.target, AuthorizationTarget::Prompt(_));
+                *slot = Some(pending);
+                if prompt {
+                    Answer::Waiting
+                } else {
+                    Answer::Ignored
+                }
+            }
+            ResponseTransition::Completed(pending, outcome) => {
+                Answer::Completed(CompletedAuthorization(pending.target, outcome))
+            }
+        }
+    }
+}
 
 /// One authentication result is bound to one immutable continuation.
 ///
@@ -43,12 +134,15 @@ impl AuthorizationTarget {
             Self::Prompt(Purpose::Unlock { then, .. }) | Self::Routed { then, .. } => then,
             Self::Prompt(Purpose::Lock) => return false,
         };
-        matches!(
-            action,
-            Some(LaunchAction::Open { id: target, .. } | LaunchAction::Run(target))
-                if target == id
-        )
+        references_declaration(action.as_ref(), id)
     }
+}
+
+fn references_declaration(action: Option<&LaunchAction>, id: &str) -> bool {
+    matches!(
+        action,
+        Some(LaunchAction::Open { id: target, .. } | LaunchAction::Run(target)) if target == id
+    )
 }
 
 /// Split capability for one authentication attempt: the authenticator receives only `request`,
@@ -284,17 +378,23 @@ impl Shell {
     /// Deliver a request-bound result from a host-owned authentication UI in token mode.
     /// `SessionRequested` supplies the opaque request. This cannot install an unsolicited
     /// token; cancellation, subject change and replacement invalidate the request.
+    /// Clock-driven hosts sample elapsed time on entry. Frame-only hosts use the latest
+    /// supplied frame time. Due expiry and idle lock are processed before the result.
     pub fn accept_auth_response(&mut self, response: crate::access::AuthResponse) {
-        self.contain_fault(|shell| shell.accept_auth_response_in(response, &mut None));
+        self.contain_fault(|shell| {
+            shell.receive_timed_auth_response(response, &mut None, Instant::now);
+        });
     }
 
     /// Deliver a host-owned authentication result with state available to its continuation.
     pub fn accept_auth_response_with(
         &mut self,
-        response: crate::access::AuthResponse,
+        response: AuthResponse,
         app: &mut dyn std::any::Any,
     ) {
-        self.contain_fault(|shell| shell.accept_auth_response_in(response, &mut Some(app)));
+        self.contain_fault(|shell| {
+            shell.receive_timed_auth_response(response, &mut Some(app), Instant::now);
+        });
     }
 
     /// Cancel either a built-in prompt or a host-owned token authentication challenge.
@@ -302,24 +402,15 @@ impl Shell {
         self.contain_fault(Self::cancel_prompt);
     }
 
-    fn accept_auth_response_in(
+    fn receive_timed_auth_response(
         &mut self,
         response: crate::access::AuthResponse,
         app: &mut AppRef<'_>,
+        wall: impl FnOnce() -> Instant,
     ) {
-        self.sync_session(app);
-        self.observe_subject_change(app);
-        let active = self
-            .pending_auth
-            .as_ref()
-            .map(PendingAuthorization::request);
-        let target_current = self
-            .pending_auth
-            .as_ref()
-            .is_some_and(|pending| pending.target_current(&self.prompt));
-        if response.request.completes(active, target_current) {
-            self.finish_auth_outcome(response.outcome, app);
-        }
+        self.advance_auth_time(wall);
+        let ready = authorization::Ready::prepare(self, app);
+        self.receive_auth_response(ready, response, app);
     }
 
     /// Observe issuer updates independently of the bounded command queue and prompt state.
@@ -355,7 +446,7 @@ impl Shell {
                 .authenticator_mut()
                 .and_then(|auth| auth.poll(now));
             if let Some(response) = outcome {
-                self.accept_auth_response_in(response, app);
+                self.receive_timed_auth_response(response, app, Instant::now);
             }
         }
     }
@@ -431,8 +522,8 @@ impl Shell {
     ///
     /// Emits [`ShellEvent::LockRequested`]. With a prompt to draw the
     /// shell carries it out: the session goes back to where it started and the lock screen
-    /// comes up. Without one the idle lock still takes the session back — that is the timer's
-    /// job — and the control is the integrator's.
+    /// comes up. Idle locks and token-mode locks still reset authority and invalidate pending
+    /// authentication without an internal prompt.
     pub(super) fn lock_now(&mut self, idle: bool) {
         self.events.push(ShellEvent::LockRequested);
         let methods = self.prompt_methods();
@@ -451,6 +542,15 @@ impl Shell {
             });
         }
         let Some(methods) = methods else {
+            self.after_lock = None;
+            let was_locked = self.prompt.is_lock_screen();
+            if self.pending_auth.is_some() || self.prompt.is_open() {
+                self.cancel_prompt();
+            }
+            if was_locked {
+                self.events
+                    .push(ShellEvent::Access(AccessEvent::LockScreenToggled(false)));
+            }
             return;
         };
         self.show_lock(methods);
@@ -551,29 +651,25 @@ impl Shell {
             auth.submit(request, credential, now)
         });
         if let Some(outcome) = outcome {
-            self.finish_auth_outcome(outcome, app);
+            self.receive_timed_auth_response(request.respond(outcome), app, Instant::now);
         }
     }
-    pub(super) fn finish_auth_outcome(&mut self, outcome: AuthOutcome, app: &mut AppRef<'_>) {
-        if !self
-            .pending_auth
-            .as_ref()
-            .is_some_and(|pending| pending.target_current(&self.prompt))
-        {
-            self.cancel_prompt();
-            return;
+    fn receive_auth_response(
+        &mut self,
+        ready: authorization::Ready,
+        response: AuthResponse,
+        app: &mut AppRef<'_>,
+    ) {
+        match authorization::receive(&mut self.pending_auth, &self.prompt, response) {
+            authorization::Answer::Ignored => return,
+            authorization::Answer::Waiting => {
+                self.prompt.wait();
+                return;
+            }
+            authorization::Answer::Completed(completed) => {
+                self.apply_auth_completion(ready, completed, app);
+            }
         }
-        let target = if matches!(outcome, AuthOutcome::Pending) {
-            self.pending_auth
-                .as_ref()
-                .map(|pending| pending.target.clone())
-        } else {
-            self.pending_auth.take().map(|pending| pending.target)
-        };
-        let Some(target) = target else {
-            return;
-        };
-        self.apply_outcome_for(target, outcome, app);
         // A terminal refusal consumes its token too. External readers need a fresh
         // challenge to accept another credential without closing/reopening the prompt.
         if self.pending_auth.is_none() && !self.faulted {
@@ -592,17 +688,55 @@ impl Shell {
     }
     /// Apply the authenticator's answer. Legacy grants use `unlock_mode`; session grants
     /// install the issuer's token. Successful continuations re-enter the launch gate.
-    fn apply_outcome_for(
+    fn apply_auth_completion(
         &mut self,
-        target: AuthorizationTarget,
-        outcome: AuthOutcome,
+        ready: authorization::Ready,
+        completed: authorization::CompletedAuthorization,
         app: &mut AppRef<'_>,
     ) {
-        let now = self.mono;
+        let (target, outcome) = completed.into_parts();
+        let time = ready.into_session_time();
+        let now = time.instant();
         let gate = target.gate();
         match outcome {
-            AuthOutcome::Session(token) => self.apply_session_outcome(token, target, now, app),
-            AuthOutcome::Granted(subject) => {
+            authorization::TerminalOutcome::Session(token) => {
+                let lock = target.is_lock();
+                let from = self.access.session().subject.level;
+                if !self.access.install_session(token, time) {
+                    self.events
+                        .push(ShellEvent::Access(AccessEvent::Denied { gate }));
+                    if matches!(target, AuthorizationTarget::Prompt(_)) {
+                        self.prompt
+                            .denied(crate::access::prompt::labels::NOT_ENOUGH.to_owned(), now);
+                    }
+                    return;
+                }
+                if matches!(target, AuthorizationTarget::Prompt(_)) {
+                    self.prompt.close(now);
+                }
+                let subject = &self.access.session().subject;
+                let level = subject.level;
+                self.events.push(ShellEvent::Access(AccessEvent::Unlocked {
+                    gate,
+                    subject_id: subject.id.clone(),
+                    level,
+                    mode: crate::access::UnlockMode::Switch,
+                }));
+                self.session_changed(SessionChange {
+                    from,
+                    to: level,
+                    reason: ChangeReason::Unlock,
+                });
+                if lock {
+                    self.events
+                        .push(ShellEvent::Access(AccessEvent::LockScreenToggled(false)));
+                    self.ask_after_lock(app);
+                }
+                if let Some(action) = target.into_action() {
+                    self.launch_in(action, app);
+                }
+            }
+            authorization::TerminalOutcome::Granted(subject) => {
                 let lock = target.is_lock();
                 let level = subject.level;
                 // A level the table does not have would pass every gate; and on the unlock
@@ -620,26 +754,7 @@ impl Shell {
                 if self.access.uses_session_tokens()
                     || !crate::access::rules::grant_allowed(!unknown, lock, held.0, level.0)
                 {
-                    // Not a way in, so not a right answer either: the authenticator counts it,
-                    // and a lockout it reaches is applied as one.
-                    let counted = self
-                        .access
-                        .authenticator_mut()
-                        .and_then(|auth| auth.refused(now));
-                    match counted {
-                        Some(locked @ AuthOutcome::Locked { .. }) => {
-                            self.apply_outcome_for(target, locked, app);
-                        }
-                        Some(AuthOutcome::Denied { message }) => {
-                            self.apply_outcome_for(target, AuthOutcome::Denied { message }, app);
-                        }
-                        _ => {
-                            self.events
-                                .push(ShellEvent::Access(AccessEvent::Denied { gate }));
-                            let text = crate::access::prompt::labels::NOT_ENOUGH.to_owned();
-                            self.prompt.denied(text, now);
-                        }
-                    }
+                    self.refuse_legacy_grant(gate, now);
                     return;
                 }
                 if matches!(target, AuthorizationTarget::Prompt(_)) {
@@ -668,65 +783,41 @@ impl Shell {
                     self.launch_in(action, app);
                 }
             }
-            AuthOutcome::Denied { message } => {
+            authorization::TerminalOutcome::Denied { message } => {
                 self.events
                     .push(ShellEvent::Access(AccessEvent::Denied { gate }));
                 self.prompt.denied(message, now);
             }
-            AuthOutcome::Locked { until, message } => {
+            authorization::TerminalOutcome::Locked { until, message } => {
                 self.events
                     .push(ShellEvent::Access(AccessEvent::Locked { gate, until }));
                 self.prompt.locked(until, message);
             }
-            AuthOutcome::Pending => {
-                if matches!(target, AuthorizationTarget::Prompt(_)) {
-                    self.prompt.wait();
-                }
-            }
         }
     }
-    fn apply_session_outcome(
-        &mut self,
-        token: crate::access::SessionToken,
-        target: AuthorizationTarget,
-        now: Instant,
-        app: &mut AppRef<'_>,
-    ) {
-        let gate = target.gate();
-        let lock = target.is_lock();
-        let from = self.access.session().subject.level;
-        if !self.access.install_session(token, now) {
-            self.events
-                .push(ShellEvent::Access(AccessEvent::Denied { gate }));
-            if matches!(target, AuthorizationTarget::Prompt(_)) {
-                self.prompt
-                    .denied(crate::access::prompt::labels::NOT_ENOUGH.to_owned(), now);
+    /// Count a rejected legacy grant as a refusal and apply any resulting lockout.
+    fn refuse_legacy_grant(&mut self, gate: Gate, now: Instant) {
+        let counted = self
+            .access
+            .authenticator_mut()
+            .and_then(|auth| auth.refused(now));
+        match counted {
+            Some(AuthOutcome::Locked { until, message }) => {
+                self.events
+                    .push(ShellEvent::Access(AccessEvent::Locked { gate, until }));
+                self.prompt.locked(until, message);
             }
-            return;
-        }
-        if matches!(target, AuthorizationTarget::Prompt(_)) {
-            self.prompt.close(now);
-        }
-        let subject = &self.access.session().subject;
-        let level = subject.level;
-        self.events.push(ShellEvent::Access(AccessEvent::Unlocked {
-            gate,
-            subject_id: subject.id.clone(),
-            level,
-            mode: crate::access::UnlockMode::Switch,
-        }));
-        self.session_changed(SessionChange {
-            from,
-            to: level,
-            reason: ChangeReason::Unlock,
-        });
-        if lock {
-            self.events
-                .push(ShellEvent::Access(AccessEvent::LockScreenToggled(false)));
-            self.ask_after_lock(app);
-        }
-        if let Some(action) = target.into_action() {
-            self.launch_in(action, app);
+            Some(AuthOutcome::Denied { message }) => {
+                self.events
+                    .push(ShellEvent::Access(AccessEvent::Denied { gate }));
+                self.prompt.denied(message, now);
+            }
+            _ => {
+                self.events
+                    .push(ShellEvent::Access(AccessEvent::Denied { gate }));
+                let text = crate::access::prompt::labels::NOT_ENOUGH.to_owned();
+                self.prompt.denied(text, now);
+            }
         }
     }
     /// Issue a fresh request identity bound to one exact target, quarantining the shell if
@@ -735,7 +826,7 @@ impl Shell {
         &mut self,
         target: AuthorizationTarget,
     ) -> Option<crate::access::AuthRequestId> {
-        let request = crate::access::AuthRequestId::issue();
+        let request = crate::access::AuthRequestId::issue(self.session_time());
         self.pending_auth = request.map(|request| PendingAuthorization { request, target });
         if request.is_none() {
             // Exhaustion never reuses an identifier, including across shell replacements.
@@ -752,8 +843,8 @@ impl Shell {
         self.prompt.close(self.mono);
     }
 
-    /// A declaration replacement changes the meaning of an id-based continuation. Its previous
-    /// authentication cannot authorize the replacement body, even when its gate is unchanged.
+    /// Invalidate continuations targeting a changed declaration, including work waiting behind
+    /// the lock screen. Discarding that work leaves the lock challenge itself intact.
     pub(super) fn cancel_authorization_for_decl(&mut self, id: &str) {
         if self
             .pending_auth
@@ -761,6 +852,13 @@ impl Shell {
             .is_some_and(|pending| pending.target.references_declaration(id))
         {
             self.cancel_prompt();
+        }
+        if self
+            .after_lock
+            .as_ref()
+            .is_some_and(|(_, then)| references_declaration(then.as_ref(), id))
+        {
+            self.after_lock = None;
         }
     }
     /// The lock screen's Continue: leave as the starting subject, which the lock already made the
@@ -773,5 +871,73 @@ impl Shell {
         self.events
             .push(ShellEvent::Access(AccessEvent::LockScreenToggled(false)));
         self.ask_after_lock(app);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::access::{SessionController, SessionGrant, Subject};
+    use crate::{action, Error, ShellConfig};
+    use std::{cell::Cell, rc::Rc, time::Duration};
+
+    #[test]
+    fn direct_response_checks_wall_deadlines_before_installing_or_dispatching() -> crate::Result<()>
+    {
+        // Each tuple describes a real-time response one second after the last update.
+        for (idle_seconds, lifetime_seconds, foreign_clock, runs) in [
+            (0, 2, false, true),
+            (0, 1, false, false),
+            (1, 2, false, false),
+            (0, 2, true, false),
+        ] {
+            let ctx = egui::Context::default();
+            let mut config = ShellConfig::default();
+            config.access.mode = "routing".into();
+            config.access.session_tokens = true;
+            config.access.idle_lock_secs = idle_seconds;
+            let mut shell = Shell::builder(config).build(&ctx)?;
+            let calls = Rc::new(Cell::new(0));
+            let counter = Rc::clone(&calls);
+            shell.add(action("operate", move |_| counter.set(counter.get() + 1)).gate("operate"));
+            let wall = shell.clock_wall;
+            let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
+                shell.logic_at(ctx, &mut None, wall);
+            });
+            shell.launch(LaunchAction::run("operate"));
+            let request = shell
+                .poll_events()
+                .into_iter()
+                .find_map(|event| match event {
+                    ShellEvent::Access(AccessEvent::SessionRequested { request, .. }) => {
+                        Some(request)
+                    }
+                    _ => None,
+                })
+                .ok_or_else(|| Error::Config("missing authentication request".into()))?;
+            let time = if foreign_clock {
+                Shell::builder(ShellConfig::default())
+                    .build(&ctx)?
+                    .session_time()
+            } else {
+                request.session_time()
+            };
+            let (_owner, token) = SessionController::issue(
+                Subject::default(),
+                vec![SessionGrant::base("operate")],
+                time.checked_add(Duration::from_secs(lifetime_seconds)),
+                time,
+                shell.handle().waker().clone(),
+            )
+            .map_err(|error| Error::Config(error.to_string()))?;
+            shell.receive_timed_auth_response(
+                request.respond(AuthOutcome::Session(token)),
+                &mut None,
+                || wall + Duration::from_secs(1),
+            );
+            assert_eq!(shell.access().session_token().is_some(), runs);
+            assert_eq!(calls.get(), usize::from(runs));
+        }
+        Ok(())
     }
 }

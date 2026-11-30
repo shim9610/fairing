@@ -37,3 +37,30 @@ pub(crate) fn response_completes_target(
 ) -> bool {
     response_is_current(active, response) && target_current
 }
+
+/// The owned request is either retained or transferred to the recipient, once.
+pub(crate) enum ResponseTransition<T, O> {
+    Ignored(Option<T>),
+    Waiting(T),
+    Completed(T, O),
+}
+
+pub(crate) fn transition_response<T, O>(
+    active: Option<(usize, T)>,
+    response: usize,
+    target_current: bool,
+    terminal: Option<O>,
+) -> ResponseTransition<T, O> {
+    match active {
+        None => ResponseTransition::Ignored(None),
+        Some((id, request)) => {
+            if !response_completes_target(Some(id), response, target_current) {
+                ResponseTransition::Ignored(Some(request))
+            } else if let Some(outcome) = terminal {
+                ResponseTransition::Completed(request, outcome)
+            } else {
+                ResponseTransition::Waiting(request)
+            }
+        }
+    }
+}

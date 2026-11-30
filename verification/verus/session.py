@@ -22,6 +22,14 @@ contracts = {
  }''',
  'permission_allows': 'result == (live && (base_until > now || temporary_until > now))',
  'authorize': 'result == (!quarantined && issued && policy)',
+ 'prepare_publication': '''match result {
+ Some(revision) => !state.revoked && now < until && state.revision % 2 == 0
+   && revision.writing as int == state.revision as int + 1 && revision.writing % 2 == 1
+   && revision.committed as int == state.revision as int + 2 && revision.committed % 2 == 0
+   && publication_step(PublicationStep::Begin, state.revision, revision.writing)
+   && publication_step(PublicationStep::Commit, revision.writing, revision.committed),
+ None => state.revoked || now >= until || state.revision % 2 != 0 || state.revision >= u64::MAX - 1,
+ }''',
  'transition': '''result.revision >= state.revision,
  state.revoked ==> result.revoked && result.revision == state.revision,
  match event {
@@ -78,20 +86,109 @@ pub proof fn terminal_history(states: Seq<ControlState>, n: int)
  }
 }
 '''
-# Under the SC atomic contract, a nonwrapping revision is monotone. Permission
-# stores occur only at odd revisions. This lemma applies to arbitrary trace lengths,
-# indices and permission-cell counts; the concrete Rust SC trace refinement is
-# guarded structurally and exercised separately with Loom, not assumed proved here.
+# Model individual steps of the single-writer publication protocol. The source
+# wiring checks and Loom tie these steps to concrete stores; Verus reasons over
+# arbitrary interleavings of the abstract steps.
 lemma += r'''
-pub proof fn stable_even_interval(epochs: Seq<u64>, lo: int, hi: int)
- requires 0 <= lo <= hi < epochs.len(), epochs[lo] == epochs[hi], epochs[lo] % 2 == 0,
-          forall|i: int, j: int| 0 <= i <= j < epochs.len() ==> #[trigger] epochs[i] <= #[trigger] epochs[j],
+pub enum PublicationStep { Begin, Store, Commit, Other }
+
+pub open spec fn publication_step(step: PublicationStep, before: u64, after: u64) -> bool {
+ match step {
+  PublicationStep::Begin => before % 2 == 0 && after as int == before as int + 1,
+  PublicationStep::Store => before % 2 == 1 && after == before,
+  PublicationStep::Commit => before % 2 == 1 && after as int == before as int + 1,
+  PublicationStep::Other => after == before,
+ }
+}
+
+pub open spec fn follows_publication(epochs: Seq<u64>, steps: Seq<PublicationStep>) -> bool {
+ epochs.len() == steps.len() + 1 &&
+ forall|i: int| 0 <= i < steps.len()
+   ==> publication_step(#[trigger] steps[i], epochs[i], epochs[i+1])
+}
+
+proof fn revision_order(epochs: Seq<u64>, steps: Seq<PublicationStep>, lo: int, hi: int)
+ requires follows_publication(epochs, steps), 0 <= lo <= hi < epochs.len(),
+ ensures epochs[lo] <= epochs[hi],
+ decreases hi - lo,
+{
+ if lo < hi {
+  revision_order(epochs, steps, lo, hi - 1);
+  let i = hi - 1;
+  assert(0 <= i < steps.len());
+  assert(publication_step(steps[i], epochs[i], epochs[i+1]));
+ }
+}
+
+pub proof fn stable_even_interval(
+ epochs: Seq<u64>, steps: Seq<PublicationStep>, lo: int, hi: int,
+)
+ requires follows_publication(epochs, steps),
+          0 <= lo <= hi < epochs.len(), epochs[lo] == epochs[hi], epochs[lo] % 2 == 0,
  ensures forall|k: int| lo <= k <= hi ==> #[trigger] epochs[k] == epochs[lo] && epochs[k] % 2 == 0,
+         forall|k: int| lo <= k < hi ==> #[trigger] steps[k] is Other,
 {
  assert forall|k: int| lo <= k <= hi implies #[trigger] epochs[k] == epochs[lo] && epochs[k] % 2 == 0 by {
-  assert(epochs[lo] <= epochs[k]);
-  assert(epochs[k] <= epochs[hi]);
+  revision_order(epochs, steps, lo, k);
+  revision_order(epochs, steps, k, hi);
  }
+ assert forall|k: int| lo <= k < hi implies #[trigger] steps[k] is Other by {
+  assert(epochs[k] == epochs[k+1] && epochs[k] % 2 == 0);
+  assert(publication_step(steps[k], epochs[k], epochs[k+1]));
+ }
+}
+
+// A payload contains the deadline and any number of base/temporary grant words.
+// Only a publication store can change it in the SC abstraction.
+pub open spec fn follows_payload(steps: Seq<PublicationStep>, payload: Seq<Seq<u64>>) -> bool {
+ payload.len() == steps.len() + 1 &&
+ forall|i: int| 0 <= i < steps.len() && !(steps[i] is Store)
+   ==> #[trigger] payload[i+1] == payload[i]
+}
+
+proof fn payload_preserved(payload: Seq<Seq<u64>>, steps: Seq<PublicationStep>, lo: int, hi: int)
+ requires follows_payload(steps, payload), 0 <= lo <= hi < payload.len(),
+          forall|i: int| lo <= i < hi ==> #[trigger] steps[i] is Other,
+ ensures payload[lo] == payload[hi],
+ decreases hi - lo,
+{
+ if lo < hi {
+  payload_preserved(payload, steps, lo, hi - 1);
+  let i = hi - 1;
+  assert(0 <= i < steps.len());
+  assert(steps[i] is Other);
+  assert(payload[i+1] == payload[i]);
+ }
+}
+
+// Use the contract of the production observation decision to obtain the stable
+// interval. Values read at distinct points in an accepted observation all belong
+// to the same payload, even for arbitrarily many reads and publications.
+pub fn observe_coherent_payload(
+ revoked: bool, before: u64, after: u64, now: u64, until: u64,
+ Ghost(epochs): Ghost<Seq<u64>>, Ghost(steps): Ghost<Seq<PublicationStep>>,
+ Ghost(payload): Ghost<Seq<Seq<u64>>>, Ghost(lo): Ghost<int>, Ghost(hi): Ghost<int>,
+ Ghost(deadline_read): Ghost<int>,
+) -> (observed: Observation)
+ requires follows_publication(epochs, steps), follows_payload(steps, payload),
+          0 <= lo <= hi < epochs.len(), before == epochs[lo], after == epochs[hi],
+          lo <= deadline_read <= hi, payload[deadline_read].len() > 0,
+          until == payload[deadline_read][0],
+ ensures observed is Active ==> !revoked && now < until
+          && payload[lo].len() > 0 && now < payload[lo][0]
+          && forall|i: int| lo <= i <= hi ==> #[trigger] payload[i] == payload[lo],
+{
+ let observed = observe(revoked, before, after, now, until);
+ proof {
+  if observed is Active {
+   stable_even_interval(epochs, steps, lo, hi);
+   assert forall|i: int| lo <= i <= hi implies #[trigger] payload[i] == payload[lo] by {
+    payload_preserved(payload, steps, lo, i);
+   }
+   assert(payload[deadline_read] == payload[lo]);
+  }
+ }
+ observed
 }
 '''
 a.output.parent.mkdir(parents=True, exist_ok=True)

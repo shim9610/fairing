@@ -51,11 +51,11 @@ fn login(h: &mut Harness<ProtectedShell>, expires: bool) -> SessionController {
             _ => None,
         })
         .unwrap();
-    let now = h.now();
+    let now = h.shell.session_time();
     let (owner, token) = SessionController::issue(
         Subject::default(),
         vec![SessionGrant::base_for(Operate)],
-        expires.then(|| now + Duration::from_secs(1)),
+        expires.then(|| now.checked_add(Duration::from_secs(1)).unwrap()),
         now,
         fairing::services::Waker::new(&h.ctx),
     )

@@ -47,11 +47,11 @@ fn fixture_with_policy(
             SessionGrant::inactive_for(Rights::Edit),
         ],
         None,
-        runtime.now,
+        crate::access::SessionClock::TEST.sample(runtime.now),
         Waker::new(&egui::Context::default()),
     )
     .map_err(|error| crate::Error::Config(error.to_string()))?;
-    assert!(access.install_session(token, runtime.now));
+    assert!(access.install_session(token, crate::access::SessionClock::TEST.sample(runtime.now)));
     runtime.set_access(access);
     Ok((runtime, owner))
 }
@@ -201,7 +201,7 @@ fn nested_layout_excludes_denied_sizes_and_gaps_and_reflows_after_grant_changes(
                 SessionGrant::base_for(Rights::Edit),
             ],
             None,
-            runtime.now,
+            crate::access::SessionClock::TEST.sample(runtime.now),
         )
         .map_err(|e| crate::Error::Config(e.to_string()))?;
     draw(&mut tree, &mut runtime);
@@ -220,7 +220,7 @@ fn nested_layout_excludes_denied_sizes_and_gaps_and_reflows_after_grant_changes(
         .replace_grants(
             vec![SessionGrant::base_for(Rights::View)],
             None,
-            runtime.now,
+            crate::access::SessionClock::TEST.sample(runtime.now),
         )
         .map_err(|e| crate::Error::Config(e.to_string()))?;
     let counts = (
@@ -268,7 +268,7 @@ fn revocation_during_measurement_discards_all_prepared_paint_and_geometry() -> c
 fn publication_during_measurement_invalidates_layout_even_if_the_gate_stays_allowed(
 ) -> crate::Result<()> {
     let (mut runtime, owner) = fixture()?;
-    let now = runtime.now;
+    let now = crate::access::SessionClock::TEST.sample(runtime.now);
     let owner = Rc::new(RefCell::new(owner));
     let issuer = Rc::clone(&owner);
     let (mut leaf, seen) = probe(Rights::View, egui::vec2(30.0, 10.0));
@@ -393,7 +393,7 @@ fn ancestor_policy_changes_block_later_children_without_an_issuer_revision() -> 
                     SessionGrant::base_for(Rights::Edit),
                 ],
                 None,
-                runtime.now,
+                crate::access::SessionClock::TEST.sample(runtime.now),
             )
             .map_err(|error| crate::Error::Config(error.to_string()))?;
         let stamp = runtime.parts().access.authority_stamp();
@@ -460,7 +460,7 @@ fn layout_token_reuses_data_only_in_the_same_frame_time_and_revision() -> crate:
         .replace_grants(
             vec![SessionGrant::base_for(Rights::View)],
             None,
-            runtime.now,
+            crate::access::SessionClock::TEST.sample(runtime.now),
         )
         .map_err(|e| crate::Error::Config(e.to_string()))?;
     assert!(!valid(&mut runtime), "a new revision reused stale layout");

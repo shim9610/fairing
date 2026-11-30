@@ -67,15 +67,12 @@ two-set layout) is a separate switch: `[osk] layout = "hangul"`.
 
 ## 2. Adding it to Cargo.toml
 
-This checkout is `0.1.0-beta.1`; APIs may change between betas. It is not published
-on crates.io, so depend on a reviewed Git revision or a local checkout.
+This checkout is the `0.1.0-beta.2` candidate. APIs may change between betas.
+Use this path from an application next to the Fairing checkout.
 
 ```toml
 [dependencies]
-# 0.1.0-beta.1 is not published on crates.io; use a reviewed Git revision
-fairing = { git = "https://github.com/shim9610/fairing", rev = "d22d28c823f4570014349a5733a5afdfa41aac4b", features = ["runner"] }
-# or the repository checked out next door
-# fairing = { path = "../fairing/crates/fairing", features = ["runner"] }
+fairing = { path = "../fairing/crates/fairing", features = ["runner"] }
 
 # egui itself is optional.
 # Use `fairing::egui` to use the egui version selected by Fairing.
@@ -83,6 +80,9 @@ fairing = { git = "https://github.com/shim9610/fairing", rev = "d22d28c823f45700
 # of egui and the types stop matching.
 # egui = "0.37"
 ```
+
+Once the version appears on crates.io, use
+`fairing = { version = "=0.1.0-beta.2", features = ["runner"] }`.
 
 Screen closures take `&mut egui::Ui`, so the egui types have to be reachable.
 Either of these works:

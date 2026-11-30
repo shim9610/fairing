@@ -24,15 +24,17 @@ panel metadata and host scale, and needs checking on the target display.
 
 ## Using a widget
 
-This checkout is `0.1.0-beta.1`. APIs may change between beta releases.
-The crates have not been published yet; pin a reviewed Git revision:
+APIs may change between beta releases. To try `0.1.0-beta.2` from a Fairing
+checkout next to your application, add a path dependency.
 
 ```toml
 [dependencies]
-fairing-widgets = { git = "https://github.com/shim9610/fairing", rev = "d22d28c823f4570014349a5733a5afdfa41aac4b" }
+fairing-widgets = { path = "../fairing/crates/fairing-widgets" }
 egui = "0.37"
 ```
 
+Once this version appears on crates.io, use
+`fairing-widgets = "=0.1.0-beta.2"`.
 
 A widget is drawn with a `WidgetCx`: the theme, the icon set and the animation store,
 which your app keeps between frames. Advance `AnimationStore::tick(dt, frame)` once

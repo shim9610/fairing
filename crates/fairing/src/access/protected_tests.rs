@@ -40,11 +40,11 @@ fn fixture() -> crate::Result<(Fixture, SessionController)> {
             SessionGrant::inactive_for(Edit),
         ],
         None,
-        fixture.now,
+        crate::access::SessionClock::TEST.sample(fixture.now),
         Waker::new(&egui::Context::default()),
     )
     .map_err(|error| crate::Error::Config(error.to_string()))?;
-    assert!(access.install_session(token, fixture.now));
+    assert!(access.install_session(token, crate::access::SessionClock::TEST.sample(fixture.now)));
     fixture.set_access(access);
     Ok((fixture, controller))
 }
@@ -67,7 +67,11 @@ fn protected_scope_uses_current_context_and_never_caches_admission() -> crate::R
         assert_eq!(view.run(&mut cx), Some(41));
         assert_eq!(edit.run(&mut cx), None);
         owner
-            .replace_grants(vec![SessionGrant::base_for(Edit)], None, cx.now)
+            .replace_grants(
+                vec![SessionGrant::base_for(Edit)],
+                None,
+                crate::access::SessionClock::TEST.sample(cx.now),
+            )
             .map_err(|error| crate::Error::Config(error.to_string()))?;
         assert_eq!(
             view.run(&mut cx),
@@ -296,7 +300,7 @@ fn protected_shell_requires_token_mode_and_dispatches_only_current_grants() -> c
             _ => None,
         })
         .ok_or_else(|| crate::Error::Config("no session challenge".into()))?;
-    let now = shell.now();
+    let now = shell.session_time();
     let (mut owner, token) = SessionController::issue(
         Subject::default(),
         vec![SessionGrant::base_for(View)],

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Reviewed release tag (for example v0.1.0-beta.1)
+        description: Reviewed release tag (for example v0.1.0-beta.2)
         required: true
         type: string
       mode:
@@ -53,11 +53,17 @@ jobs:
           python3 tools/release_check.py "$RELEASE_TAG" --checkout
           mv release-source.json "$RUNNER_TEMP/release-source.json"
       - name: Verify publication without uploading
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           cargo publish --locked --registry crates-io --dry-run --all-features \
             -p fairing-widgets -p fairing 2>&1 | tee "$RUNNER_TEMP/publish-dry-run.log"
-          sha256sum target/package/fairing{,-widgets}-*.crate > "$RUNNER_TEMP/archive-sha256.txt"
+          # Dry-run stages archives internally; cargo package writes the release artifacts.
+          cargo package --locked --no-verify --all-features -p fairing-widgets -p fairing
+          version="${RELEASE_TAG#v}"
+          (cd target/package && sha256sum "fairing-widgets-$version.crate" "fairing-$version.crate") \
+            > "$RUNNER_TEMP/archive-sha256.txt"
           rustc -vV > "$RUNNER_TEMP/release-toolchain.txt"
           cargo --version >> "$RUNNER_TEMP/release-toolchain.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
