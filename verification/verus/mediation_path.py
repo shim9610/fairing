@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Verify the production ancestor walk for arbitrary finite borrowed paths.
 
-Only signatures and ghost contracts are added to the production body. Cx models
-an issuer observation interval; narrowing decisions may reject nondeterministically. Its authority contract is an explicit
-premise, not a proof of the concrete atomic implementation or narrowing policy.
+The two production stamp reads are mapped to independent observations. Gate
+checks may reject nondeterministically, and their results constrain the grant set
+only when the first and last observations match a live stamp.
 """
 import argparse
 import hashlib
@@ -37,13 +37,15 @@ verus! {
 type Stamp = (u64, u64);
 // Grant identities model normalized strings; no permission vocabulary is bounded.
 struct Gate { ghost key: int }
-struct Cx<'a> { token: bool, stamp: Option<Stamp>, grants: &'a Ghost<Set<int>> }
+struct Cx<'a> { token: bool, first: Option<Stamp>, last: Option<Stamp>, grants: &'a Ghost<Set<int>> }
 impl Cx<'_> {
     fn token_mode(&self) -> (r: bool) ensures r == self.token, { self.token }
-    fn authority_stamp(&self) -> (r: Option<Stamp>) ensures r == self.stamp, { self.stamp }
+    fn first_authority_stamp(&self) -> (r: Option<Stamp>) ensures r == self.first, { self.first }
+    fn last_authority_stamp(&self) -> (r: Option<Stamp>) ensures r == self.last, { self.last }
     #[verifier::external_body]
     fn allows_gate(&self, gate: &Gate) -> (r: bool)
-        ensures r ==> self.grants@.contains(gate.key),
+        ensures r && self.first.is_some() && self.first == self.last
+            ==> self.grants@.contains(gate.key),
     { unimplemented!() }
 }
 struct AuthorityPath<'a> { gate: &'a Gate, stamp: Stamp, parent: Option<&'a AuthorityPath<'a>> }
@@ -79,25 +81,36 @@ def generate(text):
     signature = "pub(crate) fn allows(&self, cx: &Cx<'_>) -> bool"
     require(original.startswith(signature), 'Assurance condition failed: original.startswith(signature)')
     contract = '''fn allows(&self, cx: &Cx<'_>) -> (allowed: bool)
-        ensures allowed ==> cx.token && cx.stamp == Some(self.stamp)
+        ensures allowed ==> cx.token && cx.first == Some(self.stamp) && cx.last == cx.first
             && forall |e:(Stamp,int)| #[trigger] self.entries().contains(e)
                 ==> Self::valid_entry(e, self.stamp, cx),
     '''
     adapted = original.replace(signature, contract, 1)
+    observations = (
+        ('cx.authority_stamp() !=', 'cx.first_authority_stamp() !='),
+        ('cx.authority_stamp() ==', 'cx.last_authority_stamp() =='),
+    )
+    for read, model in observations:
+        require(adapted.count(read) <= 1, 'Ambiguous authority stamp read: ' + read)
+        adapted = adapted.replace(read, model)
+    require('cx.authority_stamp()' not in adapted, 'Unmodeled authority stamp read')
     loop = 'while next.is_some() {'
     invariant = '''while next.is_some()
             invariant
-                cx.token, cx.stamp == Some(self.stamp),
+                cx.token, cx.first == Some(self.stamp),
                 forall |e:(Stamp,int)| #[trigger] self.entries().contains(e)
                     && !match next { Some(p) => p.entries().contains(e), None => false }
-                    ==> Self::valid_entry(e, self.stamp, cx),
+                    ==> e.0 == self.stamp
+                        && (cx.last == cx.first ==> cx.grants@.contains(e.1)),
             decreases match next { Some(p) => p.height(), None => 0 },
         {'''
     require(adapted.count(loop) == 1, 'Assurance condition failed: adapted.count(loop) == 1')
     adapted = adapted.replace(loop, invariant, 1)
-    # The complete executable body must round-trip exactly. No replacement of
-    # accesses, branch predicates, loop steps or returns is allowed.
+    # The complete executable body must round-trip after removing the proof
+    # annotations and restoring the real observer at both call sites.
     restored = adapted.replace(contract, signature, 1).replace(invariant, loop, 1)
+    for read, model in observations:
+        restored = restored.replace(model, read)
     require(restored == original, 'Assurance condition failed: restored == original')
     return SUPPORT + checked_constructor + '\n' + adapted + '\n}\n}\n', constructor + '\n' + original
 
@@ -133,6 +146,8 @@ def main():
         ('omit-grant', 'path.stamp != self.stamp || !cx.allows_gate(path.gate)', 'path.stamp != self.stamp'),
         ('omit-ancestor-revision', 'path.stamp != self.stamp || !cx.allows_gate(path.gate)', '!cx.allows_gate(path.gate)'),
         ('omit-token-mode', '!cx.token_mode() || cx.authority_stamp() != Some(self.stamp)', 'cx.authority_stamp() != Some(self.stamp)'),
+        ('omit-first-path-observation', '!cx.token_mode() || cx.authority_stamp() != Some(self.stamp)', '!cx.token_mode()'),
+        ('omit-last-path-observation', '        cx.authority_stamp() == Some(self.stamp)', '        true'),
     ]:
         require(args.source.read_text().count(old) == 1, 'Assurance condition failed: args.source.read_text().count(old) == 1')
         mutant = OUT / (label + '-source.rs')
@@ -144,8 +159,8 @@ def main():
     require(hashes() == before, 'Proof sources changed during verification')
     report = {'status': 'unbounded-production-path-verified', 'inputs': before,
         'production_body_sha256': hashlib.sha256(body.encode()).hexdigest(), 'command': command,
-        'controls': controls, 'property': 'Successful admission checks every entry in any finite borrowed ancestor chain against one expected stamp and granted identity set, with token mode enabled.',
-        'assumptions': 'Stable observation interval contract for Cx/token/grants; its grant observer is an explicit external contract over an abstract set of unbounded mathematical identities. Normalized string equality preserves identity; standard Rust borrowing/Option semantics. Concrete SC atomics, concurrent policy behavior and completeness of all library routes are separate obligations.',
+        'controls': controls, 'property': 'For any finite borrowed ancestor chain, admission requires both observations to equal the path stamp, token mode, and every entry to be granted.',
+        'assumptions': 'Matching live stamps imply that successful gate checks within that interval refer to one grant set. Grant identities model normalized strings. Standard Rust borrowing and Option semantics apply. Concrete atomic executions and policy behavior have separate evidence.',
         'role': 'kernel-path-contract'}
     receipt.write_text(json.dumps(report, indent=2) + '\n')
     print(report['status'], '(arbitrary finite depth; semantic mutation controls rejected)')

@@ -6,9 +6,9 @@ use loom::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 #[cfg(not(fairing_loom))]
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-pub(crate) struct GrantCell {
-    pub(crate) base: AtomicU64,
-    pub(crate) temporary: AtomicU64,
+struct GrantCell {
+    base: AtomicU64,
+    temporary: AtomicU64,
 }
 
 pub(crate) struct Shared {
@@ -16,6 +16,64 @@ pub(crate) struct Shared {
     revoked: AtomicBool,
     until: AtomicU64,
     grants: Vec<GrantCell>,
+}
+
+// Neither stage can be cloned. The only path to commit consumes a stage that
+// has already stored the complete payload under an odd revision.
+struct WritingPublication<'a> {
+    shared: &'a Shared,
+    commit_revision: u64,
+    grants: &'a [(u64, u64)],
+}
+
+struct WrittenPublication<'a> {
+    shared: &'a Shared,
+    commit_revision: u64,
+}
+
+impl<'a> WritingPublication<'a> {
+    fn begin(shared: &'a Shared, now: u64, grants: &'a [(u64, u64)]) -> Option<Self> {
+        if grants.len() != shared.grants.len() {
+            return None;
+        }
+        let before = shared.revision.load(Ordering::SeqCst);
+        let state = session_rules::ControlState {
+            revision: before,
+            revoked: shared.revoked.load(Ordering::SeqCst),
+        };
+        let Some(revision) =
+            session_rules::prepare_publication(state, now, shared.until.load(Ordering::SeqCst))
+        else {
+            shared.revoke();
+            return None;
+        };
+        shared.revision.store(revision.writing, Ordering::SeqCst);
+        Some(Self {
+            shared,
+            commit_revision: revision.committed,
+            grants,
+        })
+    }
+
+    fn write(self, until: u64) -> WrittenPublication<'a> {
+        self.shared.until.store(until, Ordering::SeqCst);
+        for (cell, &(base, temporary)) in self.shared.grants.iter().zip(self.grants) {
+            cell.base.store(base, Ordering::SeqCst);
+            cell.temporary.store(temporary, Ordering::SeqCst);
+        }
+        WrittenPublication {
+            shared: self.shared,
+            commit_revision: self.commit_revision,
+        }
+    }
+}
+
+impl WrittenPublication<'_> {
+    fn commit(self) {
+        self.shared
+            .revision
+            .store(self.commit_revision, Ordering::SeqCst);
+    }
 }
 
 impl Shared {
@@ -36,33 +94,10 @@ impl Shared {
 
     /// A controller is the sole writer; neither this method nor its state is public API.
     pub(crate) fn publish(&self, now: u64, until: u64, grants: &[(u64, u64)]) -> bool {
-        if grants.len() != self.grants.len() {
+        let Some(publication) = WritingPublication::begin(self, now, grants) else {
             return false;
-        }
-        let before = self.revision.load(Ordering::SeqCst);
-        let state = session_rules::ControlState {
-            revision: before,
-            revoked: self.revoked.load(Ordering::SeqCst),
         };
-        let next = session_rules::transition(
-            state,
-            session_rules::ControlEvent::Publish {
-                now,
-                until: self.until.load(Ordering::SeqCst),
-            },
-        );
-        if next.revoked {
-            self.revoke();
-            return false;
-        }
-        let after = next.revision;
-        self.revision.store(before + 1, Ordering::SeqCst);
-        self.until.store(until, Ordering::SeqCst);
-        for (cell, &(base, temporary)) in self.grants.iter().zip(grants) {
-            cell.base.store(base, Ordering::SeqCst);
-            cell.temporary.store(temporary, Ordering::SeqCst);
-        }
-        self.revision.store(after, Ordering::SeqCst);
+        publication.write(until).commit();
         true
     }
 
@@ -121,5 +156,29 @@ impl Shared {
         } else {
             next
         }
+    }
+}
+
+#[cfg(all(test, not(fairing_loom)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_written_payload_is_hidden_until_its_stage_commits() -> Result<(), &'static str> {
+        let shared = Shared::new(100, &[(100, 0)]);
+        let writing =
+            WritingPublication::begin(&shared, 1, &[(0, 100)]).ok_or("publication must begin")?;
+        assert_eq!(shared.observe(1), Observation::Busy);
+        assert!(!shared.allows(0, 1, 0));
+
+        let written = writing.write(50);
+        assert_eq!(shared.observe(1), Observation::Busy);
+        assert!(!shared.allows(0, 1, 2));
+
+        written.commit();
+        assert_eq!(shared.observe(1), Observation::Active(2));
+        assert!(shared.allows(0, 1, 2));
+        assert_eq!(shared.observe(50), Observation::Expired);
+        Ok(())
     }
 }

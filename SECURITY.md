@@ -4,7 +4,7 @@
 
 | Version | Security fixes |
 |---|---|
-| 0.1.0-beta.1 (unpublished prerelease) | Fixes land on the current development branch |
+| 0.1.0-beta.2 (unpublished prerelease) | Fixes land on the current development branch |
 
 During beta development, fixes target the latest beta revision. For stable
 releases before 1.0, fixes target the latest minor release only.

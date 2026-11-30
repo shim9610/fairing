@@ -12,7 +12,7 @@
 
 # fairing
 
-A touchscreen shell for embedded devices, built on [egui](https://github.com/emilk/egui).
+Touchscreen shell for embedded devices, built on [egui](https://github.com/emilk/egui).
 
 Fairing provides the UI around your device application: status and navigation bars,
 a desktop, screen stacks, quick settings, notifications, an on-screen keyboard and
@@ -25,10 +25,9 @@ and shared theme and motion tokens. egui supplies the underlying
 runner uses [eframe](https://docs.rs/eframe/0.37.0/eframe/). See the
 [responsibility map](docs/architecture.md#egui-and-eframe-responsibilities) for the boundary.
 
-**0.1.0-beta.1 — prerelease toward 0.1.0.** APIs may change between beta releases.
-The crates are not published yet; pin a reviewed Git revision. Start with the
-[integrator guide](docs/guide/README.md),
-or read the [migration guide](docs/guide/10-migration.md) when updating an existing app.
+**0.1.0-beta.2 — release candidate.** APIs may change between beta releases.
+See the [integrator guide](docs/guide/README.md) to get started and the
+[migration guide](docs/guide/10-migration.md) when updating an existing app.
 
 <table>
   <tr>
@@ -76,13 +75,16 @@ integrations may need additional dependencies.
 
 ## Quick start
 
-For a Linux desktop, enable `runner-x11`; a Wayland device can use `runner`.
-Pin a reviewed Git revision when integrating a device build.
+For a Linux desktop, enable `runner-x11`. A Wayland device can use `runner`.
+To try this candidate, use a Fairing checkout next to your application.
 
 ```toml
 [dependencies]
-fairing = { git = "https://github.com/shim9610/fairing", rev = "d22d28c823f4570014349a5733a5afdfa41aac4b", features = ["runner-x11"] }
+fairing = { path = "../fairing/crates/fairing", features = ["runner-x11"] }
 ```
+
+Once the version appears on crates.io, use
+`fairing = { version = "=0.1.0-beta.2", features = ["runner-x11"] }`.
 
 This minimal app uses the ordinary `Shell` API. Its default configuration does
 not require a login; typed session enforcement is a separate choice below.

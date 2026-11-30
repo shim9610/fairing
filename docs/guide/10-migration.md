@@ -1,6 +1,21 @@
 # 10. Migration from an earlier checkout
 
-This checkout is `0.1.0-beta.1`, an unpublished prerelease. The migration baseline is `main` at
+## Updating from 0.1.0-beta.1
+
+- The optional `chrono` feature and `ChronoClock` API now use `jiff` internally.
+  Existing feature flags and clock construction remain valid.
+- Keep each asynchronous outcome tied to its original `AuthRequestId`. A changed
+  continuation, lock, or replacement or removal of its declaration can invalidate
+  that request. The shell discards a late result for the retired request.
+- Pass `shell.session_time()` or `request.session_time()` to session issuance.
+  Use a new `shell.session_time()` sample for permission updates and token
+  snapshots. Convert a
+  duration into a deadline with `SessionTime::checked_add` for session and
+  temporary grant expiry. Each shell accepts tokens issued on its own clock.
+
+## Updating from an earlier checkout
+
+The migration baseline for the rest of this guide is `main` at
 `f4ca28ce21a3227d35805a3d9e325ec64f42b25f`, before the authentication, recovery and
 resource-boundary changes in PR #8.
 

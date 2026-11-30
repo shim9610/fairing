@@ -1,9 +1,8 @@
 # Release archive checks
 
-The current candidate is `0.1.0-beta.1`, an unpublished prerelease. Merging the
-candidate does not publish it to crates.io. When publishing a beta, publish
-`fairing-widgets` first, then `fairing` at the same version; record the release
-commit and retain its verification artifacts. Stable 0.1.0 remains a separate release.
+The current candidate is `0.1.0-beta.2`. The first publication uploads
+`fairing-widgets` first, then `fairing` at the same version. Record the release
+commit and retain its verification artifacts.
 
 ## Publish a reviewed beta
 
@@ -12,26 +11,26 @@ dispatched from `main`. Enter the release tag and choose a mode:
 
 | Mode | Action |
 | --- | --- |
-| `verify` (default) | Check the tag and CI, build both archives with `cargo publish --dry-run`, retain the preflight artifacts. No registry credential is used. |
+| `verify` (default) | Check the tag and CI, run `cargo publish --dry-run`, then use `cargo package` to retain both archives and their checksums. No registry credential is used. |
 | `bootstrap` | Run verification, then publish with the `crates-io` environment's token. Use for the first release. |
-| `trusted` | Run verification, then publish with a short-lived OIDC token. Configure both crates as trusted publishers first. |
+| `trusted` | Run verification, then publish with a short-lived OpenID Connect (OIDC) token. Configure both crates as trusted publishers first. |
 
 The tag must match the workspace version and point to a commit already merged
-into `main`. Audit, MSRV, GUI tours, UI histories, proofs, Miri, assurance-gate
-and the three CodeQL analyses must have succeeded on that exact commit. A pending
+into `main`. Audit, the minimum supported Rust version (MSRV) check, GUI tours,
+UI histories, proofs, Miri, assurance-gate and the three CodeQL analyses must
+have succeeded on that exact commit. A pending
 or failed rerun blocks publication. Verification resolves the tag to a commit;
 the publication job rechecks the tag and CI and requires that same commit before
 building. A changed tag blocks publication. Existing tags are not moved.
+Ferrocene source compatibility runs on its own schedule. The publication
+workflow's required checks are listed in [the release validator](../tools/release_check.py).
 
-The existing `v0.1.0-beta.1` tag points to
-`d22d28c823f4570014349a5733a5afdfa41aac4b`. Merging publication setup or later
-documentation changes does not add them to that tag's archives. To include later
-crate changes, prepare a new version and tag after its CI passes. Publication
-tooling runs from `main`; the crates are built from the selected release commit.
-
-That existing tag still uses `chrono`, now marked unmaintained by
-`RUSTSEC-2026-0543`. The replacement with `jiff` is recorded under Unreleased;
-create a new beta version and tag containing that replacement before publishing.
+After the candidate is merged and its CI passes, tag that exact commit
+`v0.1.0-beta.2`. Publication tools run from `main` and build the selected tagged
+commit. The historical `v0.1.0-beta.1` tag points to
+`d22d28c823f4570014349a5733a5afdfa41aac4b`. It predates the authentication fixes
+and the replacement of the unmaintained `chrono` dependency with `jiff`.
+See the [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0543.html).
 
 Cargo publishes only `fairing-widgets` and `fairing`, in dependency order, with
 the lockfile and all features. `xtask`, `fairing-fixed-heap` and `verification`
@@ -51,10 +50,9 @@ on pushes or tag creation.
 4. Run `Publish crates` from `main` with mode `verify`. Inspect the
    `release-preflight` artifact, including the source commit, archive hashes,
    toolchain and dry-run log. Then run the same tag with mode `bootstrap` to publish.
-5. Confirm both versions on crates.io and check their docs.rs builds. Update the
-   README and getting-started installation sections from Git dependencies to
-   registry dependencies after publication. For this beta, the exact requirements
-   are `fairing = "=0.1.0-beta.1"` and `fairing-widgets = "=0.1.0-beta.1"`.
+5. Confirm both versions on crates.io and check their docs.rs builds. The exact
+   registry requirements for this candidate are `fairing = "=0.1.0-beta.2"` and
+   `fairing-widgets = "=0.1.0-beta.2"`.
 
 Publication cannot overwrite an existing version. If only widgets was published
 before an interruption, do not rerun the two-package upload blindly. Confirm its
@@ -95,6 +93,16 @@ python3 tools/package_check.py
 For an uncommitted local review, add `--allow-dirty`. CI runs without that option
 after the strict audit and rejects dirty package inputs. This command builds and
 tests archives; it does not publish to a registry.
+
+Run the hosted preflight's Cargo dry run from a candidate checkout.
+
+```sh
+cargo publish --locked --registry crates-io --dry-run --all-features \
+  -p fairing-widgets -p fairing
+```
+
+For a local working-tree review, add `--allow-dirty`. GitHub's `verify` mode
+checks the merged tag and the CI results for that exact commit before the dry run.
 
 ## What is checked
 

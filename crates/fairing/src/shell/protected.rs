@@ -49,6 +49,12 @@ impl ProtectedShell {
         self.inner.now()
     }
 
+    /// Sample this shell's session clock at its current update time.
+    #[must_use]
+    pub fn session_time(&self) -> crate::access::SessionTime {
+        self.inner.session_time()
+    }
+
     /// Replace with a validated protected shell, closing old admission first.
     ///
     /// # Errors

@@ -826,7 +826,7 @@ needed capability. To register them during development regardless, use
 # The default features are ["mock", "overlay", "osk", "brand", "settings"].
 # Drop what you want gone and **re-list the rest**, or it disappears quietly.
 [dependencies.fairing]
-git = "https://github.com/shim9610/fairing"
+path = "../fairing/crates/fairing"
 default-features = false
 features = ["mock", "overlay", "osk", "runner"]
 #            ↑ without brand (manta, abyss) and settings (the built-in screens)

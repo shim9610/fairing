@@ -182,6 +182,7 @@ pub struct Shell {
     /// Monotonic time: input deltas for a frame-only host, wall deltas once the host
     /// uses `logic`. Headless frame-only tests retain their virtual `RawInput::time`.
     mono: Instant,
+    session_clock: crate::access::SessionClock,
     /// Last wall-clock observation, also refreshed by input-driven frames before opting in.
     clock_wall: Instant,
     /// Present once the host uses `App::logic`; UI passes then share its wall clock.
@@ -887,6 +888,21 @@ impl Shell {
     #[must_use]
     pub fn now(&self) -> Instant {
         self.mono
+    }
+
+    /// Sample this shell's session clock at its current update time.
+    ///
+    /// ```compile_fail,E0308
+    /// use fairing::access::{SessionDeadline, SessionTime};
+    /// fn use_sample(_: SessionTime) {}
+    /// fn wrong(raw: std::time::Instant, deadline: SessionDeadline) {
+    ///     use_sample(raw);
+    ///     use_sample(deadline);
+    /// }
+    /// ```
+    #[must_use]
+    pub fn session_time(&self) -> crate::access::SessionTime {
+        self.session_clock.sample(self.mono)
     }
 
     /// Observe supported host state without borrowing component internals.

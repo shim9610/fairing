@@ -1,6 +1,6 @@
 # fairing
 
-**A touchscreen shell for embedded devices, built on [egui](https://github.com/emilk/egui).**
+**Touchscreen shell for embedded devices, built on [egui](https://github.com/emilk/egui).**
 
 The status bar, the pull-down shade with quick-settings tiles and notifications, a
 desktop, a screen stack with transitions, a navigation bar, an on-screen keyboard
@@ -9,13 +9,16 @@ access gates run in the host process. Your application owns business state,
 credential verification and device backends. Register screens as egui closures or custom `Screen` implementations;
 Fairing coordinates their layout, lifecycle and dispatch in its runner or your host.
 
-This checkout is `0.1.0-beta.1`, a prerelease toward 0.1.0. APIs may change between
-beta releases. The crates have not been published yet; use a reviewed Git revision:
+APIs may change between beta releases. To try `0.1.0-beta.2` from a Fairing
+checkout next to your application, add a path dependency.
 
 ```toml
 [dependencies]
-fairing = { git = "https://github.com/shim9610/fairing", rev = "d22d28c823f4570014349a5733a5afdfa41aac4b", features = ["runner-x11"] }
+fairing = { path = "../fairing/crates/fairing", features = ["runner-x11"] }
 ```
+
+Once this version appears on crates.io, use
+`fairing = { version = "=0.1.0-beta.2", features = ["runner-x11"] }`.
 
 The following app uses the ordinary `Shell` API with no login required by its
 default configuration. For typed, issuer-controlled UI, see **Sessions and

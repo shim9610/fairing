@@ -24,13 +24,11 @@ use fairing::access::{
     SessionGrant, Subject,
 };
 use fairing::services::Waker;
-use std::time::Instant;
 
 // Call only after the authenticator has verified this subject.
 fn finish_verified_login(
     request: AuthRequestId,
     subject: Subject,
-    now: Instant,
     waker: Waker,
 ) -> Result<(SessionController, AuthResponse), SessionError> {
     let grants = vec![
@@ -39,7 +37,11 @@ fn finish_verified_login(
         SessionGrant::base("results.export"),
         SessionGrant::inactive("device.configure"),
     ];
-    let (controller, token) = SessionController::issue(subject, grants, None, now, waker)?;
+    let now = request.session_time();
+    let expires_at = now.checked_add(std::time::Duration::from_secs(600))
+        .ok_or(SessionError::DeadlineRange)?;
+    let (controller, token) =
+        SessionController::issue(subject, grants, Some(expires_at), now, waker)?;
     Ok((controller, request.respond(AuthOutcome::Session(token))))
 }
 ```
@@ -51,8 +53,14 @@ temporary permissions. Duplicate or unknown gates and unrepresentable deadlines
 reject the update before publication. A new gate or a different user requires a
 new pair. This bounds each controller's authority to its issued catalog.
 
-Use the shell's monotonic `now` when issuing and updating sessions. Scheduled
-session and temporary-grant deadlines participate in Fairing's next-wake selection.
+Issue and update sessions with a `SessionTime` from `Shell::session_time()`,
+`ProtectedShell::session_time()`, or the original request's
+`AuthRequestId::session_time()`. The request carries its issuance time. If the
+host issues the token after a slow credential check, it can take a newer sample
+from the same shell. Use `SessionTime::checked_add(Duration)` to compute a
+`SessionDeadline` for a session or temporary grant. Tokens and deadlines from
+another shell's clock are rejected. Standalone controllers can use a dedicated
+`SessionClock`. Scheduled deadlines participate in Fairing's next-wake selection.
 Pass the shell-connected `Waker` to `issue`: retain the value supplied to
 `Authenticator::attach`, or clone `shell.handle().waker()` for a host-owned issuer.
 Token installation does not rebind that waker. Publication and revocation use it
@@ -66,6 +74,9 @@ the issued catalog and gate-name lengths, without a universal execution-time bou
 In `routing` mode, or without a built-in prompt method, token mode emits
 `AccessEvent::SessionRequested { request, gate }`. The host authenticates and calls
 `Shell::accept_auth_response(request.respond(AuthOutcome::Session(token)))`.
+For hosts that use `logic`, direct delivery samples elapsed monotonic time.
+Frame-only hosts retain the last supplied egui time. Both paths enforce due
+expiry and idle locking before correlating and applying the response.
 `Shell::cancel_authentication` invalidates that challenge. Unsolicited, stale and
 consumed responses cannot install a session. The normal `UnlockRequested` event
 remains available for presentation/auditing.
@@ -159,27 +170,47 @@ network authentication tokens or cryptographic nonces.
 Typed application declarations and nested scopes have an additional callback-entry
 contract described below. This does not change the issuer/storage assumptions.
 
-Kani and Verus verify the exact six production functions in
-`access/session_rules.rs`, not reimplemented decision functions. They cover all
+Kani and Verus verify seven production functions in
+`access/session_rules.rs`. They cover all
 u64 identity/revision/deadline values, the total observation partition, issued-grant
 and local-policy intersection, and terminal authority transitions. Three additional Kani harnesses compile the
 actual atomic publisher/readers with two permission cells and arbitrary u64
 values, checking stored permissions, stale snapshots and terminal revocation.
+The publisher obtains a writing stage only after the production revision
+decision succeeds. Writing consumes that stage and returns the only value
+that can commit the even revision.
 These storage executions are sequential; concurrent executions have separate
 Loom/SC evidence. Verus also proves
-an arbitrary-length terminal-history lemma and a stable-even-interval lemma over
-monotone sequentially consistent (SC) revision traces.
+an arbitrary-length terminal-history lemma and a stable-even-interval lemma for
+the single-writer sequentially consistent (SC) publication protocol. The latter
+derives revision monotonicity from individual publication steps and excludes
+grant or deadline stores between two matching even observations. A further
+contract uses the production observation decision to prove that an accepted
+read sees one payload across arbitrary trace lengths and grant counts.
 
-The SC trace lemma is conditional on the trace/publisher discipline. Structural
-source tripwires bind the production publisher and readers to those decisions;
-they are review guards, not a complete Rust concurrency refinement proof. Loom
-exhausts two bounded scenarios using the actual publication atomics: mixed-version
-permission reads and revocation racing publication. Native public-API histories,
+The SC trace lemma assumes that concrete executions follow the modeled protocol.
+Source checks guard the order of the production stores and permission reads.
+Loom exhausts three bounded scenarios using the actual publication atomics:
+mixed-version permission reads, a retained revision across two publications, and
+revocation racing publication. Native public-API histories,
 512-case generated histories, Miri and the API fuzzer exercise the real capabilities.
 Positive and compile-fail clients check controller non-clonability and the reader's
 lack of revoke/promotion APIs. Negative controls must reject semantic defects in
 both verifiers, three additional concrete-storage mutations in Kani, and
 separate defects through product witnesses.
+
+Verus also checks that a retired authentication request cannot complete after
+any number of modeled issuance, invalidation, and reply steps. The routed-shell
+oracle compares actual request identities, installed sessions, and callback
+effects after every step of generated histories with queued requests, declaration
+changes, lock, logout, expiration, revocation, cancellation, and delayed or
+duplicate replies.
+The shell uses the proved production response transition for both synchronous
+and asynchronous replies. A private value created after deadline processing
+supplies the time needed to apply either reply. The pending request is moved out
+of its slot.
+Only a matching terminal answer yields the private completion value that
+authorizes applying the result.
 
 The authenticator is trusted to verify credentials, expand roles correctly and use
 its controller only for authorized changes. Controller updates are authoritative;

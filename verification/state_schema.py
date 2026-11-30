@@ -95,6 +95,8 @@ def extract(path):
             value['proof_input'] = 'lifecycle-kernel'
         elif name.startswith('fairing::access::session_rules::'):
             value['proof_input'] = 'session-authority-kernel'
+        elif name == 'fairing::access::rules::ResponseTransition':
+            value['proof_input'] = 'authentication-response-transition'
         elif name.startswith('fairing::access::session_shared::'):
             value['proof_input'] = 'session-atomic-storage-two-cell-sequential'
         else:

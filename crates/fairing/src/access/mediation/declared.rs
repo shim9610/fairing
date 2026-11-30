@@ -106,11 +106,13 @@ mod tests {
             Subject::default(),
             vec![SessionGrant::base_for(View)],
             None,
-            fixture.now,
+            crate::access::SessionClock::TEST.sample(fixture.now),
             Waker::new(&egui::Context::default()),
         )
         .map_err(|e| crate::Error::Config(e.to_string()))?;
-        assert!(access.install_session(token, fixture.now));
+        assert!(
+            access.install_session(token, crate::access::SessionClock::TEST.sample(fixture.now))
+        );
         fixture.set_access(access);
         let calls = Rc::new(Cell::new(0));
         let mut body = Declared {

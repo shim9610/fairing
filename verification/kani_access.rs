@@ -73,3 +73,29 @@ fn replies_require_both_the_live_identity_and_its_bound_target() {
         assert!(!completes);
     }
 }
+
+#[kani::proof]
+fn terminal_response_transfers_the_exact_owned_request_and_answer() {
+    use rules::ResponseTransition;
+    let active: Option<(usize, u64)> = kani::any();
+    let response: usize = kani::any();
+    let current: bool = kani::any();
+    let terminal: Option<u64> = kani::any();
+    let accepted = active.is_some_and(|(id, _)| id == response) && current;
+    let pending = active.map(|(_, request)| request);
+    match rules::transition_response(active, response, current, terminal) {
+        ResponseTransition::Ignored(request) => {
+            assert!(!accepted);
+            assert_eq!(request, pending);
+        }
+        ResponseTransition::Waiting(request) => {
+            assert!(accepted && terminal.is_none());
+            assert_eq!(Some(request), pending);
+        }
+        ResponseTransition::Completed(request, answer) => {
+            assert!(accepted);
+            assert_eq!(Some(request), pending);
+            assert_eq!(Some(answer), terminal);
+        }
+    }
+}

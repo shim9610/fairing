@@ -1312,6 +1312,8 @@ impl ShellBuilder {
             frame_no: 0,
             last_dt: 0.0,
             mono,
+            session_clock: crate::access::SessionClock::new()
+                .map_err(|error| crate::Error::Config(error.to_string()))?,
             clock_wall: mono,
             logic_state: None,
             stale_wake_frames: 0,

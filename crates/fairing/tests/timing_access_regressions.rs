@@ -3,7 +3,7 @@
 use fairing::access::{AuthMethod, AuthOutcome, Authenticator, Credential, Gate, Subject};
 use fairing::settings::{SettingKey, SettingValue};
 use fairing::testing::{access_config, Harness};
-use fairing::{action, LaunchAction, Level, Shell};
+use fairing::{action, screen, LaunchAction, Level, Shell};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
@@ -246,6 +246,81 @@ fn relocking_cancels_pending_answers_and_drops_deferred_actions() -> fairing::Re
     rig.h.frame();
     assert!(!rig.h.shell.lock_screen_visible());
     assert_eq!(rig.runs.get(), 0, "the old deferred action was dropped");
+    Ok(())
+}
+
+#[test]
+fn declaration_changes_discard_only_matching_work_deferred_behind_lock() -> fairing::Result<()> {
+    for change in ["replace", "remove and re-register", "unrelated"] {
+        let mut rig = rig()?;
+        rig.h.shell.launch(LaunchAction::Lock);
+        start_check(&mut rig);
+        let unrelated = change == "unrelated";
+        if change == "remove and re-register" {
+            assert!(rig.h.shell.remove("first"));
+        }
+        let replacement_runs = Rc::new(Cell::new(0));
+        let count = Rc::clone(&replacement_runs);
+        rig.h.shell.add(action(
+            if unrelated { "second" } else { "first" },
+            move |_| count.set(count.get() + 1),
+        ));
+        assert!(rig.h.shell.lock_screen_visible(), "{change}");
+        rig.ready.set(true);
+        rig.h.frame();
+        assert!(!rig.h.shell.lock_screen_visible(), "{change}");
+        assert_eq!(rig.runs.get(), u32::from(unrelated), "{change}");
+        assert_eq!(
+            replacement_runs.get(),
+            0,
+            "deferred work ran the new declaration: {change}"
+        );
+
+        rig.h.shell.launch(LaunchAction::run(if unrelated {
+            "second"
+        } else {
+            "first"
+        }));
+        assert_eq!(replacement_runs.get(), 1, "{change}");
+    }
+    Ok(())
+}
+
+#[test]
+#[allow(clippy::expect_used, reason = "assert lock challenge issuance")]
+fn removing_a_deferred_screen_does_not_reopen_authentication_after_unlock() -> fairing::Result<()> {
+    let requests = Rc::new(RefCell::new(Vec::new()));
+    let replies = Rc::new(RefCell::new(std::collections::VecDeque::new()));
+    let auth = RetainingReader {
+        requests: Rc::clone(&requests),
+        replies: Rc::clone(&replies),
+    };
+    let mut h = Harness::from_builder(move |ctx| {
+        let mut shell = Shell::builder(access_config(&["viewer", "admin"], Some("top")))
+            .authenticator(auth)
+            .build(ctx)?;
+        shell.add(screen(
+            "operation",
+            |_: &mut egui::Ui, _: &mut fairing::Cx| {},
+        ));
+        Ok(shell)
+    })?;
+    h.shell.launch(LaunchAction::Lock);
+    let lock = *requests.borrow().last().expect("lock challenge");
+    h.shell.launch(LaunchAction::open("operation"));
+    assert!(h.shell.remove("operation"));
+
+    // The initial level can leave the lock screen but cannot open the removed screen's gate.
+    replies
+        .borrow_mut()
+        .push_back(lock.respond(AuthOutcome::Granted(Subject::default())));
+    h.frame();
+    assert!(!h.shell.lock_screen_visible());
+    assert!(
+        !h.shell.unlock_prompt_visible(),
+        "removing a deferred screen left an obsolete authentication request"
+    );
+    assert_eq!(requests.borrow().as_slice(), &[lock]);
     Ok(())
 }
 

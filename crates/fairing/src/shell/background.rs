@@ -98,6 +98,12 @@ impl Shell {
         self.mono = self.mono.checked_add(elapsed).unwrap_or(self.mono);
     }
 
+    pub(super) fn advance_auth_time(&mut self, wall: impl FnOnce() -> Instant) {
+        if self.logic_state.is_some() {
+            self.advance_wall_time(wall());
+        }
+    }
+
     pub(super) fn advance_frame_time(&mut self, elapsed: Duration) {
         if self.logic_state.is_some() {
             // Never add the UI gap again after logic-only calls already accounted for it.
@@ -146,7 +152,7 @@ impl Shell {
         self.tick_access(now, input_activity, app);
         FrameWake {
             next_wake,
-            now,
+            now: self.mono,
             commands_pending,
         }
     }

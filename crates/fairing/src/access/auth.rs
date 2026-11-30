@@ -36,20 +36,36 @@ use std::time::{Duration, Instant};
 /// Retain the token with the original operation, never attach the latest token to a late reply.
 /// This is not a cryptographic nonce or proof of authentication.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AuthRequestId(usize);
+pub struct AuthRequestId(usize, super::SessionTime);
 
 impl AuthRequestId {
     #[allow(deprecated, reason = "fetch_update supports the declared MSRV")]
-    pub(crate) fn issue() -> Option<Self> {
+    pub(crate) fn issue(now: super::SessionTime) -> Option<Self> {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static NEXT: AtomicUsize = AtomicUsize::new(1);
         NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
             .ok()
-            .map(Self)
+            .map(|id| Self(id, now))
     }
 
-    pub(crate) fn completes(self, active: Option<Self>, target_current: bool) -> bool {
-        super::rules::response_completes_target(active.map(|id| id.0), self.0, target_current)
+    /// The issuing shell's time when this challenge was created.
+    #[must_use]
+    pub fn session_time(self) -> super::SessionTime {
+        self.1
+    }
+
+    pub(crate) fn transition<T, O>(
+        self,
+        active: Option<(Self, T)>,
+        target_current: bool,
+        terminal: Option<O>,
+    ) -> super::rules::ResponseTransition<T, O> {
+        super::rules::transition_response(
+            active.map(|(id, request)| (id.0, request)),
+            self.0,
+            target_current,
+            terminal,
+        )
     }
 
     /// Associate an outcome with the operation which produced it.
@@ -860,6 +876,10 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::AuthRequestId;
+
+    fn test_request() -> AuthRequestId {
+        AuthRequestId(1, crate::access::SessionClock::TEST.sample(Instant::now()))
+    }
     use super::{
         parse_pattern, pattern_text, same, AuthMethod, AuthOutcome, Authenticator, Credential,
         PinTable,
@@ -946,15 +966,15 @@ mod tests {
         )?;
         let now = Instant::now();
         assert_eq!(
-            granted(&pins.submit(AuthRequestId(1), Credential::Pin("987654".to_owned()), now)),
+            granted(&pins.submit(test_request(), Credential::Pin("987654".to_owned()), now)),
             Some(Level(2))
         );
         assert_eq!(
-            granted(&pins.submit(AuthRequestId(1), Credential::Pin("1234".to_owned()), now)),
+            granted(&pins.submit(test_request(), Credential::Pin("1234".to_owned()), now)),
             Some(Level(1))
         );
         assert!(matches!(
-            pins.submit(AuthRequestId(1), Credential::Pin("0000".to_owned()), now),
+            pins.submit(test_request(), Credential::Pin("0000".to_owned()), now),
             AuthOutcome::Denied { .. }
         ));
         Ok(())
@@ -1053,14 +1073,14 @@ mod tests {
         let now = Instant::now();
         assert_eq!(
             granted(&table.submit(
-                AuthRequestId(1),
+                test_request(),
                 Credential::Pattern(vec![0, 1, 2, 4, 6, 7, 8]),
                 now
             )),
             Some(Level(2))
         );
         assert!(matches!(
-            table.submit(AuthRequestId(1), Credential::Pattern(vec![0, 1, 2, 4]), now),
+            table.submit(test_request(), Credential::Pattern(vec![0, 1, 2, 4]), now),
             AuthOutcome::Denied { message } if message == "Wrong pattern"
         ));
         // A pattern table alone is an authenticator too.
@@ -1112,12 +1132,12 @@ mod tests {
         let mut table = PinTable::from_tables(&pins, &dots, &levels())?;
         let now = Instant::now();
         assert!(matches!(
-            table.submit(AuthRequestId(1), Credential::Pin("0000".to_owned()), now),
+            table.submit(test_request(), Credential::Pin("0000".to_owned()), now),
             AuthOutcome::Denied { .. }
         ));
         // The stricter limit (two) and the longer lockout (90 s) hold.
         assert!(matches!(
-            table.submit(AuthRequestId(1), Credential::Pattern(vec![8, 7, 6, 3]), now),
+            table.submit(test_request(), Credential::Pattern(vec![8, 7, 6, 3]), now),
             AuthOutcome::Locked { until, .. } if until == now + Duration::from_secs(90)
         ));
         Ok(())
@@ -1132,10 +1152,10 @@ mod tests {
         let start = Instant::now();
         let wrong = || Credential::Pin("9999".to_owned());
         assert!(matches!(
-            pins.submit(AuthRequestId(1), wrong(), start),
+            pins.submit(test_request(), wrong(), start),
             AuthOutcome::Denied { .. }
         ));
-        let until = match pins.submit(AuthRequestId(1), wrong(), start) {
+        let until = match pins.submit(test_request(), wrong(), start) {
             AuthOutcome::Locked { until, .. } => until,
             other => return Err(crate::Error::Config(format!("expected a lock: {other:?}"))),
         };
@@ -1143,7 +1163,7 @@ mod tests {
         // Even the right PIN is refused while locked.
         assert!(matches!(
             pins.submit(
-                AuthRequestId(1),
+                test_request(),
                 Credential::Pin("1234".to_owned()),
                 start + Duration::from_secs(29)
             ),
@@ -1152,11 +1172,11 @@ mod tests {
         // Afterwards there are two fresh tries, not one.
         let later = start + Duration::from_secs(31);
         assert!(matches!(
-            pins.submit(AuthRequestId(1), wrong(), later),
+            pins.submit(test_request(), wrong(), later),
             AuthOutcome::Denied { .. }
         ));
         assert_eq!(
-            granted(&pins.submit(AuthRequestId(1), Credential::Pin("1234".to_owned()), later)),
+            granted(&pins.submit(test_request(), Credential::Pin("1234".to_owned()), later)),
             Some(Level(1))
         );
         Ok(())
@@ -1213,11 +1233,11 @@ mod tests {
         auth.failures = u32::MAX;
         let now = std::time::Instant::now();
         assert!(matches!(
-            auth.submit(AuthRequestId(1), super::Credential::Pin("0000".into()), now),
+            auth.submit(test_request(), super::Credential::Pin("0000".into()), now),
             super::AuthOutcome::Denied { .. }
         ));
         assert_eq!(auth.failures, u32::MAX);
-        let _ = auth.submit(AuthRequestId(1), super::Credential::Pin("7391".into()), now);
+        let _ = auth.submit(test_request(), super::Credential::Pin("7391".into()), now);
         assert!(auth.refused(now).is_none());
         assert_eq!(auth.failures, u32::MAX);
         Ok(())

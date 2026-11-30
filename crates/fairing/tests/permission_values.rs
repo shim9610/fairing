@@ -52,7 +52,7 @@ fn authenticate(shell: &mut ProtectedShell, ctx: &egui::Context) -> SessionContr
             SessionGrant::inactive_for(AppPermission::Edit),
         ],
         None,
-        shell.now(),
+        shell.session_time(),
         fairing::services::Waker::new(ctx),
     )
     .unwrap();
@@ -135,7 +135,7 @@ fn customer_enum_and_trait_elements_are_dispatched_without_manual_child_guards(
     assert!(rects[0].get().is_none());
     let compact = rects[1].get().unwrap();
     let token = shell.observe().session_token().unwrap();
-    let snapshot = token.snapshot(shell.now()).unwrap();
+    let snapshot = token.snapshot(shell.session_time()).unwrap();
     assert!(snapshot.allows_permission(AppPermission::View));
     assert!(
         !snapshot.allows_permission(AppPermission::Edit),
@@ -148,7 +148,7 @@ fn customer_enum_and_trait_elements_are_dispatched_without_manual_child_guards(
                 SessionGrant::base_for(AppPermission::Edit),
             ],
             None,
-            shell.now(),
+            shell.session_time(),
         )
         .unwrap();
     frame(&mut shell, &ctx);
@@ -198,7 +198,7 @@ fn denied_custom_nav_values_do_not_reserve_cells_before_layout() -> fairing::Res
                 SessionGrant::base_for(AppPermission::Edit),
             ],
             None,
-            shell.now(),
+            shell.session_time(),
         )
         .unwrap();
     frame(&mut shell, &ctx);
@@ -213,7 +213,7 @@ fn denied_custom_nav_values_do_not_reserve_cells_before_layout() -> fairing::Res
         .replace_grants(
             vec![SessionGrant::base_for(AppPermission::View)],
             None,
-            shell.now(),
+            shell.session_time(),
         )
         .unwrap();
     let count = calls.get();

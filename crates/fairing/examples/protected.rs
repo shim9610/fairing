@@ -38,7 +38,12 @@ impl Authenticator for DemoIssuer {
             label: "Development only: type DEMO and press Enter".into(),
         }]
     }
-    fn submit(&mut self, _: AuthRequestId, credential: Credential, now: Instant) -> AuthOutcome {
+    fn submit(
+        &mut self,
+        request: AuthRequestId,
+        credential: Credential,
+        _: Instant,
+    ) -> AuthOutcome {
         if !matches!(credential, Credential::External(bytes) if bytes == b"DEMO") {
             return AuthOutcome::Denied {
                 message: "Type the public demonstration marker DEMO".into(),
@@ -51,7 +56,7 @@ impl Authenticator for DemoIssuer {
                 SessionGrant::base_for(Access::Operate),
             ],
             None,
-            now,
+            request.session_time(),
             self.waker.clone(),
         ) {
             Ok((controller, token)) => {

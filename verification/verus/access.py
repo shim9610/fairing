@@ -14,6 +14,7 @@ source = args.source.read_text()
 contracts = {
     "response_is_current": "result == match active { Some(id) => id == response, None => false }",
     "response_completes_target": "result == ((match active { Some(id) => id == response, None => false }) && target_current)",
+    "transition_response<T, O>": "result == expected_response(active, response, target_current, terminal)",
     "level_allows": "result == (held >= required)",
     "grant_allowed": "result == (known && (candidate > held || (lock && candidate == held)))",
     "next_failure": "result >= current, result as int == if current < u32::MAX { current as int + 1 } else { current as int }",
@@ -45,6 +46,95 @@ for name, contract in contracts.items():
         raise SystemExit("Unbalanced production function")
     if body(source, original_start) != body(generated, changed_start):
         raise SystemExit("Access adapter changed a production function body")
+lifetime = r"""
+pub open spec fn expected_response<T, O>(
+    active: Option<(usize, T)>, response: usize, current: bool, terminal: Option<O>,
+) -> ResponseTransition<T, O> {
+    match active {
+        None => ResponseTransition::Ignored(None),
+        Some((id, request)) =>
+            if id != response || !current {
+                ResponseTransition::Ignored(Some(request))
+            } else {
+                match terminal {
+                    Some(outcome) => ResponseTransition::Completed(request, outcome),
+                    None => ResponseTransition::Waiting(request),
+                }
+            },
+    }
+}
+
+pub struct ChallengeState {
+    pub last_issued: usize,
+    pub active: Option<usize>,
+}
+
+pub enum ChallengeEvent {
+    Issue,
+    Invalidate,
+    Answer { request: usize, current: bool, terminal: bool },
+    Other,
+}
+
+pub open spec fn challenge_step(a: ChallengeState, event: ChallengeEvent, b: ChallengeState) -> bool {
+    match event {
+        ChallengeEvent::Issue => b.last_issued > a.last_issued && b.active == Some(b.last_issued),
+        ChallengeEvent::Invalidate => b.last_issued == a.last_issued && b.active.is_none(),
+        ChallengeEvent::Answer { request, current, terminal } => {
+            let active = match a.active { Some(id) => Some((id, id)), None => None };
+            let outcome = if terminal { Some(()) } else { None };
+            let retained = match expected_response(active, request, current, outcome) {
+                ResponseTransition::Ignored(pending) => pending,
+                ResponseTransition::Waiting(id) => Some(id),
+                ResponseTransition::Completed(_, _) => None,
+            };
+            b.last_issued == a.last_issued && b.active == retained
+        },
+        ChallengeEvent::Other => b.last_issued == a.last_issued && b.active == a.active,
+    }
+}
+
+pub open spec fn follows_challenge_lifecycle(states: Seq<ChallengeState>, events: Seq<ChallengeEvent>) -> bool {
+    states.len() == events.len() + 1
+    && forall|i: int| 0 <= i < events.len()
+        ==> challenge_step(states[i], #[trigger] events[i], states[i+1])
+}
+
+pub proof fn retired_challenge_never_reactivates(
+    states: Seq<ChallengeState>, events: Seq<ChallengeEvent>, id: usize, lo: int, hi: int,
+)
+    requires follows_challenge_lifecycle(states, events), 0 <= lo <= hi < states.len(),
+             id <= states[lo].last_issued, states[lo].active != Some(id),
+    ensures id <= states[hi].last_issued, states[hi].active != Some(id),
+    decreases hi - lo,
+{
+    if lo < hi {
+        let i = hi - 1;
+        retired_challenge_never_reactivates(states, events, id, lo, i);
+        assert(0 <= i < events.len());
+        assert(challenge_step(states[i], events[i], states[i+1]));
+    }
+}
+
+// Instantiate the production ownership transfer with the identity as payload.
+// The history contract uses the very same response specification.
+pub fn retired_challenge_cannot_complete(
+    request: usize, active: Option<usize>, current: bool,
+    Ghost(states): Ghost<Seq<ChallengeState>>, Ghost(events): Ghost<Seq<ChallengeEvent>>,
+    Ghost(lo): Ghost<int>, Ghost(hi): Ghost<int>,
+) -> (result: ResponseTransition<usize, ()>)
+    requires follows_challenge_lifecycle(states, events), 0 <= lo <= hi < states.len(),
+             request <= states[lo].last_issued, states[lo].active != Some(request),
+             active == states[hi].active,
+    ensures result == ResponseTransition::Ignored(active),
+{
+    proof { retired_challenge_never_reactivates(states, events, request, lo, hi); }
+    let owned = match active { Some(id) => Some((id, id)), None => None };
+    transition_response(owned, request, current, Some(()))
+}
+"""
 args.output.parent.mkdir(parents=True, exist_ok=True)
-args.output.write_text(header + "\nuse vstd::prelude::*;\nverus! {\n" + generated + "\n}\n")
+args.output.write_text(header + "\nuse vstd::prelude::*;\nverus! {\n" +
+                       generated.replace("pub(crate) enum ResponseTransition", "pub enum ResponseTransition") +
+                       lifetime + "\n}\n")
 subprocess.run([os.environ["VERUS"], "--crate-type=lib", str(args.output)], check=True)

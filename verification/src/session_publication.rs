@@ -30,6 +30,29 @@ fn permission_publication_never_combines_two_different_versions() {
 }
 
 #[test]
+fn later_grants_never_appear_in_a_retained_older_revision() {
+    loom::model(|| {
+        let shared = loom::sync::Arc::new(session_shared::Shared::new(100, &[(0, 0)]));
+        let session_rules::Observation::Active(initial) = shared.observe(2) else {
+            panic!("initial publication unavailable")
+        };
+        let writer = loom::sync::Arc::clone(&shared);
+        let work = loom::thread::spawn(move || {
+            assert!(writer.publish(0, 100, &[(0, 100)]));
+            assert!(writer.publish(1, 100, &[(0, 0)]));
+        });
+        assert!(
+            !shared.allows(0, 2, initial),
+            "a later grant appeared in the original revision"
+        );
+        work.join().unwrap();
+        assert_eq!(shared.observe(2), session_rules::Observation::Active(4));
+        assert!(!shared.allows(0, 2, initial));
+        assert!(!shared.allows(0, 2, 4));
+    });
+}
+
+#[test]
 fn revocation_cannot_be_undone_by_an_inflight_publication() {
     loom::model(|| {
         let shared = loom::sync::Arc::new(session_shared::Shared::new(100, &[(100, 0)]));
