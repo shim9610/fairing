@@ -1,8 +1,10 @@
 # Release archive checks
 
-The current candidate is `0.1.0-beta.2`. The first publication uploads
-`fairing-widgets` first, then `fairing` at the same version. Record the release
-commit and retain its verification artifacts.
+The first published beta, `0.1.0-beta.2`, went to crates.io on November 30, 2026.
+The [release tag](https://github.com/shim9610/fairing/tree/v0.1.0-beta.2)
+identifies the source for both crates. The [release preflight](https://github.com/shim9610/fairing/actions/runs/46408876123)
+ran in `verify` mode. Cargo uploaded `fairing-widgets` and then `fairing` from
+the clean tagged checkout, and the crates.io checksums matched the upload archives.
 
 ## Publish a reviewed beta
 
@@ -25,8 +27,8 @@ building. A changed tag blocks publication. Existing tags are not moved.
 Ferrocene source compatibility runs on its own schedule. The publication
 workflow's required checks are listed in [the release validator](../tools/release_check.py).
 
-After the candidate is merged and its CI passes, tag that exact commit
-`v0.1.0-beta.2`. Publication tools run from `main` and build the selected tagged
+After the candidate is merged and its CI passes, tag that exact commit as
+`v<workspace-version>`. Publication tools run from `main` and build the selected tagged
 commit. The historical `v0.1.0-beta.1` tag points to
 `d22d28c823f4570014349a5733a5afdfa41aac4b`. It predates the authentication fixes
 and the replacement of the unmaintained `chrono` dependency with `jiff`.
@@ -37,7 +39,7 @@ the lockfile and all features. `xtask`, `fairing-fixed-heap` and `verification`
 remain unpublished. The workflow serializes publication runs and does not publish
 on pushes or tag creation.
 
-### First publication: account and environment
+### Token-based publishing
 
 1. Sign into [crates.io](https://crates.io/) with `shim9610` and verify the account's
    email. Check that both crate names are available or owned by this account.
@@ -50,9 +52,7 @@ on pushes or tag creation.
 4. Run `Publish crates` from `main` with mode `verify`. Inspect the
    `release-preflight` artifact, including the source commit, archive hashes,
    toolchain and dry-run log. Then run the same tag with mode `bootstrap` to publish.
-5. Confirm both versions on crates.io and check their docs.rs builds. The exact
-   registry requirements for this candidate are `fairing = "=0.1.0-beta.2"` and
-   `fairing-widgets = "=0.1.0-beta.2"`.
+5. Confirm both versions on crates.io and check their docs.rs builds.
 
 Publication cannot overwrite an existing version. If only widgets was published
 before an interruption, do not rerun the two-package upload blindly. Confirm its
@@ -108,7 +108,7 @@ checks the merged tag and the CI results for that exact commit before the dry ru
 
 1. `cargo package --locked -p fairing-widgets -p fairing --all-features` creates
    and verifies both release archives. Cargo stages the sibling crate locally
-   while checking the unpublished pair.
+   while verifying the two candidate archives.
 2. The script extracts the `.crate` files into a temporary directory outside the
    checkout. It runs `cargo test` on the extracted widgets crate and all-feature
    `cargo test` on the extracted shell, including unit, integration and API doctests.
@@ -119,9 +119,9 @@ checks the merged tag and the CI results for that exact commit before the dry ru
    public features. Cargo metadata must identify both dependencies as the extracted
    archives, never the source checkout. The external project also checks formatting.
 
-Before the first release, `fairing-widgets` is unavailable on crates.io. Temporary
-manifests therefore patch that sibling to its extracted archive and update only
-temporary lockfiles, seeded from the package lockfile. Other dependencies keep their
+Temporary manifests patch `fairing-widgets` to its extracted archive and update only
+temporary lockfiles, seeded from the package lockfile. This tests the two candidate
+archives together before their versions are available on crates.io. Other dependencies keep their
 pinned versions and registry identities. Package construction uses the repository
 lockfile, and extracted tests/consumers use offline,
 locked resolution after their temporary lockfiles are prepared. Repository manifests,
@@ -141,7 +141,7 @@ This separate CI gate extracts both archives and creates an external application
 without a lockfile. It resolves permitted registry versions online, runs the
 minimal/default/all-feature consumer with the declared minimum Rust version,
 and checks advisories, bans, licences and sources with `deny.toml` for its
-configured Linux targets. Only the unpublished sibling uses a local patch.
+configured Linux targets. The candidate sibling uses a local patch.
 The repository lockfile is unchanged. Logs, the newly resolved lockfile, metadata,
 archive hashes and results are retained under `target/fresh-consumer-check/`.
 Use `--allow-dirty` for local uncommitted reviews.
@@ -183,5 +183,5 @@ is not the release evidence archive.
 
 These checks cover the current host toolchain, packaged test suite and headless
 consumer. They do not open a window, validate GPU presentation, publish either
-crate, or test downloading the unpublished sibling from crates.io. For the first
-release, publish the widgets dependency before the shell.
+crate, or test downloading the candidate sibling from crates.io. Publish the
+widgets dependency before the shell.

@@ -718,17 +718,17 @@ across feature combinations.
 ```toml
 # Integrator Cargo.toml: a minimal shell with no shade and no keyboard
 [dependencies]
-fairing = { path = "../fairing/crates/fairing", default-features = false }
+fairing = { version = "=0.1.0-beta.2", default-features = false }
 ```
 
 ```toml
 # For development: including the runner
 [dependencies]
-fairing = { path = "../fairing/crates/fairing", features = ["runner-x11", "mock"] }
+fairing = { version = "=0.1.0-beta.2", features = ["runner-x11", "mock"] }
 ```
 
 See [Adding it to Cargo.toml](01-getting-started.md#2-adding-it-to-cargotoml)
-for the registry dependency after publication.
+for the full feature list.
 
 `default-features = false` drops `mock` too. Ask for it explicitly if your tests need the mock
 backends.

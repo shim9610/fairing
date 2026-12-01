@@ -67,12 +67,11 @@ two-set layout) is a separate switch: `[osk] layout = "hangul"`.
 
 ## 2. Adding it to Cargo.toml
 
-This checkout is the `0.1.0-beta.2` candidate. APIs may change between betas.
-Use this path from an application next to the Fairing checkout.
+Add `0.1.0-beta.2` from crates.io. APIs may change between betas.
 
 ```toml
 [dependencies]
-fairing = { path = "../fairing/crates/fairing", features = ["runner"] }
+fairing = { version = "=0.1.0-beta.2", features = ["runner"] }
 
 # egui itself is optional.
 # Use `fairing::egui` to use the egui version selected by Fairing.
@@ -80,9 +79,6 @@ fairing = { path = "../fairing/crates/fairing", features = ["runner"] }
 # of egui and the types stop matching.
 # egui = "0.37"
 ```
-
-Once the version appears on crates.io, use
-`fairing = { version = "=0.1.0-beta.2", features = ["runner"] }`.
 
 Screen closures take `&mut egui::Ui`, so the egui types have to be reachable.
 Either of these works:
@@ -111,7 +107,7 @@ The default set is `["mock", "overlay", "osk", "brand", "settings"]`. A device w
 keyboard and no need for a shade can drop them all:
 
 ```toml
-fairing = { path = "…", default-features = false, features = ["runner"] }
+fairing = { version = "=0.1.0-beta.2", default-features = false, features = ["runner"] }
 ```
 
 Disabling a library feature removes its gated code; shared configuration and
