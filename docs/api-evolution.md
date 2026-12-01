@@ -1,8 +1,8 @@
 # Public API evolution policy
 
 The reference checkout for this change is `217373f`. This policy covers both
-product crates and all supported public feature combinations. The first release
-is the unpublished `0.1.0-beta.2` prerelease; intentional source changes are listed in the migration
+product crates and all supported public feature combinations. The first published
+version is `0.1.0-beta.2`. Intentional source changes are listed in the migration
 guide rather than attributed to a published upgrade.
 
 ## Inventory and comparison

@@ -4,7 +4,7 @@ Notable changes to the fairing crates are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). From 0.1.0 the crates follow
 [Semantic Versioning](https://semver.org/). APIs may change between beta releases.
 
-## 0.1.0-beta.2 — release candidate
+## 0.1.0-beta.2 — 2026-11-30
 
 ### Added
 
