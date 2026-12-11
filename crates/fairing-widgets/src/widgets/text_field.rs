@@ -96,7 +96,7 @@ const LINES_F: f32 = 3.0;
 /// masked. This does not erase the caller-owned text buffer.
 #[allow(clippy::struct_excessive_bools)] // Independent builder options, not a state machine.
 pub struct TextField<'a> {
-    text: &'a mut (dyn egui::TextBuffer + Send + Sync),
+    text: &'a mut (dyn egui::TextBuffer + Send + Sync + std::panic::RefUnwindSafe),
     hint: Option<String>,
     multiline: bool,
     width: Option<f32>,
@@ -161,7 +161,9 @@ impl<'a> TextField<'a> {
     }
 
     /// Edit a caller-provided buffer, for example one that enforces an input limit.
-    pub fn from_buffer(text: &'a mut (dyn egui::TextBuffer + Send + Sync)) -> Self {
+    pub fn from_buffer(
+        text: &'a mut (dyn egui::TextBuffer + Send + Sync + std::panic::RefUnwindSafe),
+    ) -> Self {
         Self {
             text,
             hint: None,
@@ -390,5 +392,16 @@ impl<'a> TextField<'a> {
             state.clear_undoer();
             state.store(ui.ctx(), id);
         }
+    }
+}
+
+#[cfg(test)]
+mod compatibility_tests {
+    use super::TextField;
+
+    #[test]
+    fn text_field_retains_its_existing_auto_traits() {
+        fn check<T: Send + Sync + Unpin + std::panic::RefUnwindSafe>() {}
+        check::<TextField<'static>>();
     }
 }
