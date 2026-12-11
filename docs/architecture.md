@@ -64,7 +64,7 @@ devices for development ([guide 06](guide/06-services.md)).
 | `fairing-fixed-heap` | Unpublished diagnostic | Isolated allocation-failure diagnostic; no product dependency; one scoped unsafe arena claim |
 | `xtask` | Unpublished tool | The audit gate, the icon compiler, the license report and the other maintenance commands |
 
-The current beta is `0.1.0-beta.2`. `verification/` is a
+The development workspace is `0.2.0-beta.1`. `verification/` is a
 separate unpublished Cargo workspace for assurance and is not a product dependency.
 
 `fairing` depends on `fairing-widgets`, `egui`, `serde`, `toml` and `log`, plus `eframe` behind `runner` and `jiff`
