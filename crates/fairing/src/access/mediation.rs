@@ -22,9 +22,9 @@ impl Requirement {
 type Stamp = (super::SessionId, u64);
 /// Immutable requirements along a live dispatch path, never an authorization result.
 pub(crate) struct AuthorityPath<'a> {
-    gate: &'a Gate,
+    pub(super) gate: &'a Gate,
     stamp: Stamp,
-    parent: Option<&'a AuthorityPath<'a>>,
+    pub(super) parent: Option<&'a AuthorityPath<'a>>,
 }
 impl<'a> AuthorityPath<'a> {
     fn new(gate: &'a Gate, stamp: Stamp, parent: Option<&'a Self>) -> Self {
@@ -148,3 +148,188 @@ mod element;
 pub(crate) use element::ElementHandle;
 
 protected_contract!(binding [] ScreenHandle);
+
+#[cfg(all(test, feature = "settings", feature = "mock"))]
+mod device_operation_tests {
+    use super::invoke_bound;
+    use crate::access::{
+        Access, AccessPolicy, Gate, SessionClock, SessionController, SessionGrant, Subject,
+    };
+    use crate::config::AccessConfig;
+    use crate::screen::cx::fixture::{pane, Fixture};
+    use crate::services::{ErrorKind, ServiceRequest, Waker, WifiState};
+    use crate::settings::keys;
+    use crate::workspace::InstanceId;
+    use std::{cell::Cell, rc::Rc};
+
+    struct ParentPolicy(Rc<Cell<bool>>);
+    impl AccessPolicy for ParentPolicy {
+        fn allows(&self, _: &Subject, gate: &Gate) -> bool {
+            gate.as_str() != "test.parent" || self.0.get()
+        }
+    }
+
+    #[test]
+    fn device_dispatch_requires_the_live_operation_and_inherited_grants() -> crate::Result<()> {
+        let mut fixture = Fixture::new()?;
+        let now = SessionClock::TEST.sample(fixture.now);
+        let (mut controller, token) = SessionController::issue(
+            Subject::default(),
+            vec![
+                SessionGrant::base("test.parent"),
+                SessionGrant::base("test.screen"),
+                SessionGrant::base(keys::WIFI_SCAN),
+            ],
+            None,
+            now,
+            Waker::new(&egui::Context::default()),
+        )
+        .map_err(|error| crate::Error::Config(error.to_string()))?;
+        let mut access = Access::from_config(&AccessConfig {
+            session_tokens: true,
+            ..Default::default()
+        })?;
+        assert!(access.install_session(token, now));
+        access.require_mediation();
+        let parent_allowed = Rc::new(Cell::new(true));
+        access.set_policy(Box::new(ParentPolicy(Rc::clone(&parent_allowed))));
+        fixture.set_access(access);
+        let mut parts = fixture.parts();
+        parts.services.wifi = Box::new(crate::services::mock::MockWifi::new());
+        parts
+            .services
+            .wifi
+            .set_enabled(true)
+            .map_err(|error| crate::Error::Config(error.to_string()))?;
+        let mut cx = parts.cx(pane(InstanceId(1)), None);
+        assert!(cx
+            .request_settings_service(ServiceRequest::WifiScan)
+            .is_err());
+        assert_eq!(cx.services.wifi.snapshot().state, WifiState::Idle);
+
+        let checked = invoke_bound(&Gate::borrowed("test.parent"), None, &mut cx, |cx| {
+            invoke_bound(&Gate::borrowed("test.screen"), None, cx, |cx| {
+                for request in [
+                    ServiceRequest::BluetoothDiscovering(true),
+                    ServiceRequest::BluetoothPair("test-device"),
+                    ServiceRequest::BluetoothConnect {
+                        addr: "test-device",
+                        connected: true,
+                    },
+                    ServiceRequest::BluetoothRespondPairing {
+                        accept: true,
+                        passkey: None,
+                    },
+                    ServiceRequest::NetworkHostname("device"),
+                ] {
+                    assert!(
+                        matches!(cx.request_settings_service(request), Err(error) if error.kind == ErrorKind::Denied)
+                    );
+                }
+                assert!(cx
+                    .request_settings_service(ServiceRequest::WifiScan)
+                    .is_ok());
+                assert_eq!(cx.services.wifi.snapshot().state, WifiState::Scanning);
+                parent_allowed.set(false);
+                assert!(
+                    matches!(cx.request_settings_service(ServiceRequest::WifiScan), Err(error) if error.kind == ErrorKind::Denied)
+                );
+                parent_allowed.set(true);
+                controller.revoke();
+                assert!(
+                    matches!(cx.request_settings_service(ServiceRequest::WifiScan), Err(error) if error.kind == ErrorKind::Denied)
+                );
+            })
+        });
+        assert_eq!(checked, Some(Some(())));
+        Ok(())
+    }
+
+    #[test]
+    fn radio_backend_mutates_only_with_the_specific_grant() -> crate::Result<()> {
+        const DEVICE: &str = "AA:BB:CC:00:00:01";
+        let mut fixture = Fixture::new()?;
+        let now = SessionClock::TEST.sample(fixture.now);
+        let operations = || {
+            [
+                ServiceRequest::BluetoothConnect {
+                    addr: DEVICE,
+                    connected: false,
+                },
+                ServiceRequest::BluetoothConnect {
+                    addr: DEVICE,
+                    connected: true,
+                },
+                ServiceRequest::BluetoothDiscovering(true),
+                ServiceRequest::BluetoothPair(DEVICE),
+                ServiceRequest::BluetoothRespondPairing {
+                    accept: false,
+                    passkey: None,
+                },
+                ServiceRequest::BluetoothPair(DEVICE),
+                ServiceRequest::BluetoothRespondPairing {
+                    accept: true,
+                    passkey: None,
+                },
+                ServiceRequest::WifiScan,
+                ServiceRequest::NetworkHostname("device-test"),
+            ]
+        };
+        for permitted in [false, true] {
+            let mut grants = vec![SessionGrant::base("test.screen")];
+            if permitted {
+                grants.extend(
+                    [
+                        keys::BLUETOOTH_CONNECT,
+                        keys::BLUETOOTH_DISCOVER,
+                        keys::BLUETOOTH_PAIR,
+                        keys::BLUETOOTH_PAIR_RESPONSE,
+                        keys::WIFI_SCAN,
+                        keys::NETWORK_EDIT,
+                    ]
+                    .map(SessionGrant::base),
+                );
+            }
+            let (_controller, token) = SessionController::issue(
+                Subject::default(),
+                grants,
+                None,
+                now,
+                Waker::new(&egui::Context::default()),
+            )
+            .map_err(|error| crate::Error::Config(error.to_string()))?;
+            let mut access = Access::from_config(&AccessConfig {
+                session_tokens: true,
+                ..Default::default()
+            })?;
+            assert!(access.install_session(token, now));
+            access.require_mediation();
+            fixture.set_access(access);
+            let mut parts = fixture.parts();
+            *parts.services = crate::services::mock::services();
+            parts
+                .services
+                .wifi
+                .set_enabled(true)
+                .map_err(|error| crate::Error::Config(error.to_string()))?;
+            let mut cx = parts.cx(pane(InstanceId(1)), None);
+            let tested = invoke_bound(&Gate::borrowed("test.screen"), None, &mut cx, |cx| {
+                for operation in operations() {
+                    let result = cx.request_settings_service(operation);
+                    if permitted {
+                        assert!(result.is_ok(), "{result:?}");
+                    } else {
+                        assert!(matches!(result, Err(error) if error.kind == ErrorKind::Denied));
+                    }
+                }
+                assert_eq!(cx.services.bluetooth.snapshot().discovering, permitted);
+                assert_eq!(
+                    matches!(cx.services.wifi.snapshot().state, WifiState::Scanning),
+                    permitted
+                );
+            });
+            assert_eq!(tested, Some(()));
+        }
+        Ok(())
+    }
+}

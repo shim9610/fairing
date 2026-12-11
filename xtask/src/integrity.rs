@@ -142,25 +142,48 @@ fn manifest_paths(root: &Path, members: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
+// Restrict security-sensitive top-level structure to plain ASCII Cargo table
+// paths. The scanner does not decode quoted or escaped TOML key segments.
+fn plain_key(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+fn check_manifest_keys(
+    sections: &[String],
+    items: &[tomlish::Item],
+    shown: &str,
+    problems: &mut Vec<String>,
+) {
+    for section in sections {
+        let top = section.split('.').next().unwrap_or_default();
+        if !section.split('.').all(plain_key) || matches!(top, "target" | "patch" | "replace") {
+            problems.push(format!(
+                "unsupported or unaudited manifest table `[{section}]` in {shown}"
+            ));
+        }
+    }
+    for item in items.iter().filter(|item| item.section.is_empty()) {
+        let key = item.key.as_str();
+        if !plain_key(key) || matches!(key, "target" | "patch" | "replace") {
+            problems.push(format!(
+                "unsupported or unaudited top-level key `{key}` in {shown}:{}",
+                item.line
+            ));
+        }
+    }
+}
+
 fn manifests(root: &Path, members: &[PathBuf], problems: &mut Vec<String>) -> Result<()> {
     for file in manifest_paths(root, members) {
         let text = util::read_file(&file)?;
         let shown = display(root, &file);
         let is_root = file == root.join("Cargo.toml");
-        for section in tomlish::sections(&text)? {
-            if section == "patch" || section.starts_with("patch.") || section == "replace" {
-                problems.push(format!(
-                    "`[{section}]` in {shown} — it changes the source while leaving the name and version as they are"
-                ));
-            }
-            if section.starts_with("target.") && section.ends_with("dependencies") {
-                problems.push(format!(
-                    "`[{section}]` in {shown} — a dependency outside the audited targets \
-(x86_64/aarch64-unknown-linux-gnu) appears in neither deps.allow nor cargo-deny"
-                ));
-            }
-        }
+        let sections = tomlish::sections(&text)?;
         let items = tomlish::items(&text)?;
+        check_manifest_keys(&sections, &items, &shown, problems);
         if is_root {
             let forbidden = tomlish::find(&items, "workspace.lints.rust", "unsafe_code")
                 .and_then(tomlish::Item::string);
@@ -314,6 +337,40 @@ mod tests {
     use super::CRATES_IO;
     use crate::tomlish;
     use crate::util::Result;
+
+    #[test]
+    fn cargo_manifest_policy_rejects_ambiguous_and_unaudited_paths() -> Result<()> {
+        for text in [
+            "[target.'cfg(windows)'.dependencies]",
+            r#"["target".'cfg(windows)'."dependencies"]"#,
+            r#"["t\u0061rget".windows.dependencies.example]"#,
+            r#"target.windows.dependencies.example = "1""#,
+            r#"target = { windows = { dependencies = { example = "1" } } }"#,
+            "[target]",
+            r#"["patch".crates-io]"#,
+            "replace = {}",
+        ] {
+            let mut problems = Vec::new();
+            super::check_manifest_keys(
+                &tomlish::sections(text)?,
+                &tomlish::items(text)?,
+                "Cargo.toml",
+                &mut problems,
+            );
+            assert!(!problems.is_empty(), "{text}");
+        }
+        let text =
+            "[package]\nversion.workspace = true\n[dependencies]\nexample = { workspace = true }";
+        let mut problems = Vec::new();
+        super::check_manifest_keys(
+            &tomlish::sections(text)?,
+            &tomlish::items(text)?,
+            "Cargo.toml",
+            &mut problems,
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        Ok(())
+    }
 
     #[test]
     fn a_source_replacement_shows_up_as_a_section() -> Result<()> {

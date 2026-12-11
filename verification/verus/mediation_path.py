@@ -139,6 +139,7 @@ def main():
     result, body, command = verify(args.source, OUT / 'authority-path.rs', verus)
     if result.returncode:
         raise SystemExit((result.stdout + result.stderr)[-12000:])
+    source = args.source.read_text()
     controls = []
     for label, old, new in [
         ('omit-parent-at-construction', '            parent,', '            parent: None,'),
@@ -149,9 +150,14 @@ def main():
         ('omit-first-path-observation', '!cx.token_mode() || cx.authority_stamp() != Some(self.stamp)', '!cx.token_mode()'),
         ('omit-last-path-observation', '        cx.authority_stamp() == Some(self.stamp)', '        true'),
     ]:
-        require(args.source.read_text().count(old) == 1, 'Assurance condition failed: args.source.read_text().count(old) == 1')
+        # Target the production function under proof. Other permission walks
+        # may legitimately have the same traversal statement.
+        marker = "fn new(gate: &'a Gate" if label == 'omit-parent-at-construction' else 'pub(crate) fn allows(&self, cx: &Cx'
+        body_to_mutate = function(source, marker)
+        require(source.count(body_to_mutate) == 1 and body_to_mutate.count(old) == 1,
+                f'Control no longer names one statement in its production function: {label}')
         mutant = OUT / (label + '-source.rs')
-        mutant.write_text(args.source.read_text().replace(old, new, 1))
+        mutant.write_text(source.replace(body_to_mutate, body_to_mutate.replace(old, new, 1), 1))
         result, _, _ = verify(mutant, OUT / (label + '.rs'), verus)
         diagnostic = result.stdout + result.stderr
         require(result.returncode and ('postcondition not satisfied' in diagnostic or 'invariant not satisfied' in diagnostic), 'Control did not fail a proof obligation: ' + label)

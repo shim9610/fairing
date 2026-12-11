@@ -604,6 +604,7 @@ mod tests {
                 CredentialOp::Remove { id: "two".into() },
             ],
             true,
+            None,
         );
         assert_eq!(
             calls.get(),
@@ -653,6 +654,7 @@ mod tests {
                 },
             ],
             true,
+            None,
         );
         assert_eq!(
             calls.get(),
@@ -744,7 +746,7 @@ mod tests {
         }));
         assert!(access.install_session(token, crate::access::SessionClock::TEST.sample(now)));
         access.set_policy(Box::new(RevokePolicy(owner)));
-        access.apply_admin(vec![CredentialOp::Remove { id: "one".into() }], true);
+        access.apply_admin(vec![CredentialOp::Remove { id: "one".into() }], true, None);
         assert_eq!(
             calls.get(),
             0,

@@ -134,6 +134,24 @@ impl SettingsView {
 pub mod keys {
     /// Wi-Fi on (`tile.wifi` → `WifiBackend::set_enabled`).
     pub const WIFI_ENABLED: &str = "wifi.enabled";
+    /// Start an active Wi-Fi scan.
+    pub const WIFI_SCAN: &str = "wifi.scan";
+    /// Request a Wi-Fi connection through the host.
+    pub const WIFI_CONNECT: &str = "wifi.connect";
+    /// Request saved-network management through the host.
+    pub const WIFI_MANAGE: &str = "wifi.manage";
+    /// Change Bluetooth discoverability.
+    pub const BLUETOOTH_DISCOVER: &str = "bluetooth.discover";
+    /// Connect or disconnect an existing Bluetooth device.
+    pub const BLUETOOTH_CONNECT: &str = "bluetooth.connect";
+    /// Start Bluetooth pairing.
+    pub const BLUETOOTH_PAIR: &str = "bluetooth.pair";
+    /// Accept or reject an outstanding Bluetooth pairing request.
+    pub const BLUETOOTH_PAIR_RESPONSE: &str = "bluetooth.pair.respond";
+    /// Configure a network interface or the hostname.
+    pub const NETWORK_EDIT: &str = "settings.network.edit";
+    /// Request a power transition through the host.
+    pub const POWER_REQUEST: &str = "power.request";
     /// Bluetooth on (`tile.bluetooth` → `BluetoothBackend::set_enabled`).
     pub const BLUETOOTH_ENABLED: &str = "bluetooth.enabled";
     /// Brightness 0..=100 (`tile.brightness` → `DisplayBackend::set_brightness`).
@@ -316,7 +334,8 @@ pub fn add_all_with(
 
 /// Register built-in screens with application-owned permission values.
 /// The mapper selects each screen's requirement during registration; it grants no authority.
-/// Screen write operations retain their separate setting/credential gates.
+/// Screen write operations retain their separate setting/credential and device-operation
+/// gates. Include the needed operation keys from [`keys`] in the issuer grant catalog.
 #[cfg(feature = "settings")]
 pub fn add_all_protected<P: crate::access::Permission>(
     shell: &mut crate::ProtectedShell,

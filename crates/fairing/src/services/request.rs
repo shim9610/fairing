@@ -73,3 +73,52 @@ pub enum ServiceRequest<'a> {
     /// Set the network hostname.
     NetworkHostname(&'a str),
 }
+
+impl ServiceRequest<'_> {
+    #[cfg(feature = "settings")]
+    pub(crate) fn settings_gate(&self) -> Option<&'static str> {
+        use crate::settings::keys;
+        match self {
+            Self::WifiScan => Some(keys::WIFI_SCAN),
+            Self::BluetoothDiscovering(_) => Some(keys::BLUETOOTH_DISCOVER),
+            Self::BluetoothConnect { .. } => Some(keys::BLUETOOTH_CONNECT),
+            Self::BluetoothPair(_) => Some(keys::BLUETOOTH_PAIR),
+            Self::BluetoothRespondPairing { .. } => Some(keys::BLUETOOTH_PAIR_RESPONSE),
+            Self::NetworkConfigure { .. } | Self::NetworkHostname(_) => Some(keys::NETWORK_EDIT),
+            _ => None,
+        }
+    }
+}
+
+impl super::Services {
+    pub(crate) fn execute(&mut self, request: ServiceRequest<'_>) -> super::ServiceResult {
+        use ServiceRequest as R;
+        match request {
+            R::SetTime(seconds) => self.clock.set_time(seconds),
+            R::Power(request) => self.power.request(request),
+            R::WifiEnabled(on) => self.wifi.set_enabled(on),
+            R::WifiScan => self.wifi.scan(),
+            R::WifiConnect { ssid, psk, hidden } => self.wifi.connect(ssid, psk, hidden),
+            R::WifiDisconnect => self.wifi.disconnect(),
+            R::WifiForget(ssid) => self.wifi.forget(ssid),
+            R::BluetoothEnabled(on) => self.bluetooth.set_enabled(on),
+            R::BluetoothDiscovering(on) => self.bluetooth.set_discovering(on),
+            R::BluetoothPair(addr) => self.bluetooth.pair(addr),
+            R::BluetoothRespondPairing { accept, passkey } => {
+                self.bluetooth.respond_pairing(accept, passkey)
+            }
+            R::BluetoothConnect { addr, connected } => self.bluetooth.connect(addr, connected),
+            R::BluetoothRemove(addr) => self.bluetooth.remove(addr),
+            R::DisplayBrightness(value) => self.display.set_brightness(value),
+            R::DisplayPower(on) => self.display.set_power(on),
+            R::AudioVolume(value) => self.audio.set_volume(value),
+            R::AudioMuted(on) => self.audio.set_muted(on),
+            R::AudioCue(cue) => {
+                self.audio.play_cue(cue);
+                Ok(())
+            }
+            R::NetworkConfigure { iface, config } => self.network.configure(iface, config),
+            R::NetworkHostname(name) => self.network.set_hostname(name),
+        }
+    }
+}

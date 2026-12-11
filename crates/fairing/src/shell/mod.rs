@@ -344,12 +344,19 @@ const STALE_WAKE_FRAMES: u64 = 120;
 const LIFECYCLE_ROUNDS: usize = 4;
 
 /// One sent target and the latest intent waiting behind it.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct PendingBool {
     sent: bool,
     desired: bool,
     /// A pre-existing failed connection is not a rejection of this later radio command.
     was_failed: bool,
+    authority: Option<SettingAuthority>,
+}
+
+#[derive(Clone)]
+struct SettingAuthority {
+    admission: crate::access::operation_admission::OperationAdmission,
+    airplane: bool,
 }
 
 /// Stage 7: draw the status bar into a panel (or, under `BarMode::Overlay`, a `Foreground` Area).

@@ -12,9 +12,10 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tarfile
 import tempfile
 import tomllib
+
+from release_upload import archive_members, open_crate
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,9 +30,14 @@ def registry_entries(lockfile):
     }
 
 
-def check(allow_dirty=False):
+def check(allow_dirty=False, archives=None, version=None):
     cargo = os.environ.get("CARGO", "cargo")
     env = os.environ.copy()
+    sealed = archives is not None
+    if sealed and any(
+        key.startswith("CARGO_REGISTR") and key.endswith("_TOKEN") for key in env
+    ):
+        raise RuntimeError("Archive validation requires a credential-free environment")
     # Temporary projects have no rust-toolchain.toml. Keep the root's selected
     # toolchain without installing a default or changing rustup configuration.
     toolchain = subprocess.check_output(
@@ -72,20 +78,23 @@ def check(allow_dirty=False):
         print(f"{name}: passed", flush=True)
 
     try:
-        args = ["package", "--locked", "-p", "fairing-widgets", "-p", "fairing",
-                "--all-features"]
-        if allow_dirty:
-            args.append("--allow-dirty")
-        run("package", args, ROOT)
-        version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+        if archives is None:
+            args = ["package", "--locked", "-p", "fairing-widgets", "-p", "fairing",
+                    "--all-features"]
+            if allow_dirty:
+                args.append("--allow-dirty")
+            run("package", args, ROOT)
+            archives = target / "package"
+            version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
         with tempfile.TemporaryDirectory(prefix="fairing-package-check-") as temporary:
             scratch = Path(temporary)
             for name in ["fairing-widgets", "fairing"]:
-                archive = target / "package" / f"{name}-{version}.crate"
+                archive = archives / f"{name}-{version}.crate"
                 report["archives"].append({"name": name, "version": version,
                     "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()})
-                with tarfile.open(archive) as packed:
-                    packed.extractall(scratch, filter="data")
+                with archive.open("rb") as stream, open_crate(stream) as packed:
+                    entries = archive_members(packed, f"{name}-{version}")
+                    packed.extractall(scratch, members=entries.values(), filter="data")
             widgets = scratch / f"fairing-widgets-{version}"
             shell = scratch / f"fairing-{version}"
             pinned = registry_entries(shell / "Cargo.lock")
@@ -94,11 +103,17 @@ def check(allow_dirty=False):
                              + json.dumps(str(widgets)) + " }\n")
             # Retain the archive's pinned dependency versions while resolving
             # the unpublished sibling from its extracted archive.
-            run("shell-lockfile", ["metadata", "--offline", "--all-features",
+            offline = [] if sealed else ["--offline"]
+            run("shell-lockfile", ["metadata", *offline, "--all-features",
                                    "--filter-platform", host, "--format-version", "1",
                                    "--manifest-path", shell / "Cargo.toml", "--config", patch], scratch)
             if not registry_entries(shell / "Cargo.lock") <= pinned:
                 raise RuntimeError("sibling substitution changed pinned third-party dependencies")
+            if sealed:
+                run("widgets-fetch", ["fetch", "--locked", "--manifest-path",
+                                      widgets / "Cargo.toml"], scratch)
+                run("shell-fetch", ["fetch", "--locked", "--manifest-path",
+                                    shell / "Cargo.toml", "--config", patch], scratch)
             run("widgets-tests", ["test", "--offline", "--locked", "--manifest-path",
                                   widgets / "Cargo.toml"], scratch)
             run("shell-tests", ["test", "--offline", "--locked", "--all-features",
@@ -161,8 +176,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--allow-dirty", action="store_true",
                         help="Review uncommitted local changes; CI requires a clean tree")
+    parser.add_argument("--archives", type=Path, help="Test previously sealed .crate files")
+    parser.add_argument("--version", help="Version of the sealed archives")
     args = parser.parse_args()
+    if (args.archives is None) != (args.version is None) or (args.archives and args.allow_dirty):
+        parser.error("--archives and --version must be supplied together, without --allow-dirty")
     try:
-        check(args.allow_dirty)
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+        check(args.allow_dirty, args.archives, args.version)
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
         raise SystemExit(str(error)) from error

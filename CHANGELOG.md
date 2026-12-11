@@ -4,6 +4,22 @@ Notable changes to the fairing crates are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). From 0.1.0 the crates follow
 [Semantic Versioning](https://semver.org/). APIs may change between beta releases.
 
+## 0.2.0-beta.1 — unreleased
+
+### Added
+
+- Operation permission keys for built-in device controls in token mode.
+- `TextField::from_buffer` for caller-supplied text buffers.
+
+### Security
+
+- Build and test sealed crate archives without registry credentials. Publication
+  verifies the archived source and digests and uploads the same bytes.
+- Recheck device operation grants and retain their originating authority through
+  deferred dispatch, including radio changes requested by airplane mode.
+- Bound pre-authentication credential input and dropdown layout and search work.
+- Reject ambiguous manifest key forms before auditing workspace dependencies.
+
 ## 0.1.0-beta.2 — 2026-11-30
 
 ### Added

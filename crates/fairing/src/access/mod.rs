@@ -14,6 +14,7 @@
 mod auth;
 pub use mediation::protected;
 pub(crate) mod mediation;
+pub(crate) mod operation_admission;
 mod protected_dispatch;
 pub use protected::{
     Permission, PermissionBinding, PermissionBound, Protected, ProtectedDeclaration,
@@ -971,6 +972,20 @@ impl Access {
             .map(|observation| (token.id(), observation.revision()))
     }
 
+    pub(crate) fn still_allows_operation(
+        &self,
+        admission: &operation_admission::OperationAdmission,
+    ) -> bool {
+        !self.quarantined
+            && self.token_sessions
+            && admission.still_allows(
+                self.token.as_ref(),
+                self.token_now,
+                self.token_policy.then_some(self.policy.as_ref()),
+                &self.session.subject,
+            )
+    }
+
     /// Check a gate by name, using the same decision as [`Access::allows`].
     /// The legacy bypass can return without constructing a `Gate`. Token mode still
     /// checks explicit authority. Store a normalized gate in a declaration when it is
@@ -1262,7 +1277,16 @@ impl Access {
     /// applies its level ceiling unless the configured bypass is active. Token mode
     /// checks each management-operation grant instead of ordering display levels.
     /// The authenticator receives the actor and enforces its account/role rules.
-    pub(crate) fn apply_admin(&mut self, ops: Vec<CredentialOp>, allowed: bool) {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "Keep the authorization and all credential sink branches together"
+    )]
+    pub(crate) fn apply_admin(
+        &mut self,
+        ops: Vec<CredentialOp>,
+        allowed: bool,
+        admission: Option<&operation_admission::OperationAdmission>,
+    ) {
         let seq = self
             .admin_note
             .as_ref()
@@ -1284,6 +1308,11 @@ impl Access {
         let token_mode = self.token_sessions;
         let custom_policy = self.token_policy;
         let faulted = self.quarantined;
+        let authority = || {
+            admission.is_none_or(|admission| {
+                admission.still_allows(token, now, custom_policy.then_some(policy.as_ref()), actor)
+            })
+        };
         let op_allowed = |name: &'static str| {
             if faulted {
                 return false;
@@ -1294,9 +1323,12 @@ impl Access {
             let first = token_permission(token, now, name);
             let policy = first && (!custom_policy || policy.allows(actor, &Gate::borrowed(name)));
             session_rules::authorize(faulted, token_permission(token, now, name), policy)
+                && authority()
         };
-        let admin = self.authenticator.as_deref_mut().and_then(|a| a.admin());
-        let Some(admin) = admin.filter(|_| allowed) else {
+        let admin = (allowed && authority())
+            .then(|| self.authenticator.as_deref_mut().and_then(|a| a.admin()))
+            .flatten();
+        let Some(admin) = admin else {
             let why = if allowed {
                 admin_says::NO_ADMIN
             } else {
@@ -1840,6 +1872,7 @@ mod tests {
                 },
             ],
             true,
+            None,
         );
         // The lines are keys worded where they are drawn; in English they read as written.
         let en = crate::i18n::Strings::new("en");
@@ -1899,6 +1932,7 @@ mod tests {
                 id: "op".to_owned(),
             }],
             false,
+            None,
         );
         let en = crate::i18n::Strings::new("en");
         let note = access.admin_note().cloned();

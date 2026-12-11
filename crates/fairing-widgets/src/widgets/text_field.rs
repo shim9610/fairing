@@ -96,7 +96,7 @@ const LINES_F: f32 = 3.0;
 /// masked. This does not erase the caller-owned text buffer.
 #[allow(clippy::struct_excessive_bools)] // Independent builder options, not a state machine.
 pub struct TextField<'a> {
-    text: &'a mut String,
+    text: &'a mut (dyn egui::TextBuffer + Send + Sync + std::panic::RefUnwindSafe),
     hint: Option<String>,
     multiline: bool,
     width: Option<f32>,
@@ -157,6 +157,13 @@ impl std::fmt::Debug for TextField<'_> {
 impl<'a> TextField<'a> {
     /// Edits `text`.
     pub fn new(text: &'a mut String) -> Self {
+        Self::from_buffer(text)
+    }
+
+    /// Edit a caller-provided buffer, for example one that enforces an input limit.
+    pub fn from_buffer(
+        text: &'a mut (dyn egui::TextBuffer + Send + Sync + std::panic::RefUnwindSafe),
+    ) -> Self {
         Self {
             text,
             hint: None,
@@ -253,7 +260,7 @@ impl<'a> TextField<'a> {
         let width = self.width.unwrap_or_else(|| ui.available_width());
         let is_password = self.password;
         let (empty, multiline, enabled) = (
-            self.text.is_empty(),
+            self.text.as_str().is_empty(),
             self.multiline,
             self.enabled && ui.is_enabled(),
         );
@@ -276,21 +283,17 @@ impl<'a> TextField<'a> {
             margin.right = round_i8(height.min(width));
         }
 
-        let mut edit = egui::TextEdit::singleline(self.text)
-            .hint_text(self.hint.clone().unwrap_or_default())
-            .password(is_password && !shown)
+        let edit = if multiline {
+            egui::TextEdit::multiline(self.text)
+                .password(self.password)
+                .desired_rows(LINES)
+        } else {
+            egui::TextEdit::singleline(self.text).password(is_password && !shown)
+        };
+        let mut edit = edit
+            .hint_text(self.hint.unwrap_or_default())
             .margin(margin)
             .desired_width(width);
-        if self.multiline {
-            // The multi-line edit is a new builder: it keeps the mask only if it is given it
-            // again.
-            edit = egui::TextEdit::multiline(self.text)
-                .hint_text(self.hint.unwrap_or_default())
-                .password(self.password)
-                .margin(margin)
-                .desired_width(width)
-                .desired_rows(LINES);
-        }
         let custom = cx
             .painters
             .as_deref_mut()
@@ -389,5 +392,16 @@ impl<'a> TextField<'a> {
             state.clear_undoer();
             state.store(ui.ctx(), id);
         }
+    }
+}
+
+#[cfg(test)]
+mod compatibility_tests {
+    use super::TextField;
+
+    #[test]
+    fn text_field_retains_its_existing_auto_traits() {
+        fn check<T: Send + Sync + Unpin + std::panic::RefUnwindSafe>() {}
+        check::<TextField<'static>>();
     }
 }

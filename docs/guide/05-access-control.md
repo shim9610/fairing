@@ -129,6 +129,20 @@ to the lowest level in legacy mode if they should be generally reachable; token
 mode requires their explicit grants too. Their screen contents do not bypass
 the opening gate.
 
+In token mode, device actions require their own grants in addition to any
+originating protected screen grant. Wi-Fi scan, connection intent and saved
+network management intent use `wifi.scan`, `wifi.connect` and `wifi.manage`.
+Bluetooth uses `bluetooth.discover`, `bluetooth.connect`, `bluetooth.pair` and
+`bluetooth.pair.respond`. Network configuration and hostname changes use
+`settings.network.edit`. A power request uses `power.request`.
+Wi-Fi connection and management intents and power requests still go through
+the host's decision before the device acts on them.
+
+Direct radio toggles use `wifi.enabled` and `bluetooth.enabled`. Changing
+`radio.airplane` requires both radio grants in token mode. A pending follow-up
+radio or mute command retains its original authority and is discarded if that
+authority changes before the command can be sent.
+
 ### 2.2 `Capabilities` and gates are different questions
 
 A gate asks "may this level use the feature". `Capabilities`
@@ -458,6 +472,10 @@ old one is told to `cancel` first.
 | `Pattern { grid, min_points, show_path }` | The [`PatternPad`](#55-a-keypad-or-a-pattern-in-a-login-screen-of-your-own): `grid` × `grid` dots. A path under `min_points` is answered on the spot ("Connect at least 4 dots") and never reaches `submit`; a refused one stays on the dots in red until the next stroke. `show_path: false` keeps the path off the glass. It arrives as `Credential::Pattern(dots)`, the dots counted row by row **from 0** |
 | `Password { needs_user, keys }` | A user field (where asked for), a secret field and Unlock; Enter in the secret submits. The on-screen keyboard comes up **above** the prompt, on `keys` (`Keys::Latin` for a password, `Keys::Digits` for a numeric one) whatever the device's layout is, and `settings.credentials` sets the secret on the same keys. A refusal gives the secret field the focus back with the keyboard up, so the next try is typed straight in. The secret field has the eye that shows what was typed, as `TextField::password` does by default (it can be disabled with `.reveal(false)`) |
 | `External { label }` | `label` and a ring going round (requests a repaint after 250 ms while waiting; other UI activity can repaint it sooner), until `poll` answers. A keyboard-emulating reader submits its input on Enter or Tab as `Credential::External(bytes)`, and a pause of more than 0.8 s between characters starts a new read, so half a swipe does not spoil the next one |
+
+The built-in prompt limits usernames, passwords and external-reader credentials
+to 1,024 UTF-8 bytes per field or read. An oversized edit or reader transaction
+is discarded and never submitted as a shortened credential.
 
 Several methods show as tabs, labelled `PIN`, `Pattern`, `Password` and the
 external method's `label`; the card keeps one size whichever tab is on show. The

@@ -34,6 +34,9 @@ pub struct PaneInfo {
     pub instance: InstanceId,
 }
 
+type OperationStamp = Option<(crate::access::SessionId, u64)>;
+use crate::access::operation_admission::OperationAdmission;
+
 /// A request `Cx` leaves for the shell. Handled in stage 14 of the frame.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum CxRequest {
@@ -71,7 +74,7 @@ pub(crate) enum CxRequest {
     /// authenticator is the shell's, so the screen leaves the calls here and the shell makes them
     /// in stage 14.
     #[cfg(feature = "settings")]
-    Credentials(Vec<crate::access::CredentialOp>),
+    Credentials(Vec<crate::access::CredentialOp>, Option<OperationAdmission>),
     /// `settings.credentials` came into view: list the entries again before the next frame —
     /// something outside the shell may have changed them, and on the settings home's right it
     /// is drawn without ever being opened.
@@ -80,12 +83,14 @@ pub(crate) enum CxRequest {
     /// `cx.request_power(req)` — **request** a power action. The shell does not
     /// carry it out; it only emits
     /// [`ShellEvent::PowerRequest`](crate::ShellEvent::PowerRequest).
-    Power(crate::services::PowerRequest),
+    Power(crate::services::PowerRequest, Option<OperationAdmission>),
     /// A network row on `settings.wifi` was tapped. Like [`CxRequest::Power`] the shell does not
     /// carry it out — it only emits
     /// [`ShellEvent::WifiNetworkTapped`](crate::ShellEvent::WifiNetworkTapped).
     #[cfg(feature = "settings")]
     WifiNetworkTapped {
+        /// Authority observed on the originating callback.
+        admission: Option<OperationAdmission>,
         /// The SSID.
         ssid: String,
         /// Secured.
@@ -97,6 +102,8 @@ pub(crate) enum CxRequest {
     /// [`CxRequest::WifiNetworkTapped`].
     #[cfg(feature = "settings")]
     WifiNetworkLongPressed {
+        /// Authority observed on the originating callback.
+        admission: Option<OperationAdmission>,
         /// The SSID.
         ssid: String,
         /// A saved profile exists.
@@ -104,6 +111,8 @@ pub(crate) enum CxRequest {
     },
     /// `cx.set_setting(key, value)` — change a setting.
     SetSetting {
+        /// Authority observed on the originating callback.
+        admission: Option<OperationAdmission>,
         /// The key.
         key: crate::settings::SettingKey,
         /// The new value.
@@ -648,7 +657,12 @@ impl<'a> Cx<'a> {
         key: impl Into<crate::settings::SettingKey>,
         value: crate::settings::SettingValue,
     ) {
+        let stamp = self.authority_stamp();
+        if !self.can_queue_operation(stamp) {
+            return;
+        }
         self.requests.push(CxRequest::SetSetting {
+            admission: self.operation_admission(stamp),
             key: key.into(),
             value,
         });
@@ -677,7 +691,13 @@ impl<'a> Cx<'a> {
     /// # }
     /// ```
     pub fn request_power(&mut self, request: crate::services::PowerRequest) {
-        self.requests.push(CxRequest::Power(request));
+        let stamp = self.authority_stamp();
+        if (!self.token_mode() || self.allows(crate::settings::keys::POWER_REQUEST))
+            && self.can_queue_operation(stamp)
+        {
+            self.requests
+                .push(CxRequest::Power(request, self.operation_admission(stamp)));
+        }
     }
 
     /// Report that a Wi-Fi network row was tapped, and **do nothing else** — the shell turns it
@@ -685,7 +705,12 @@ impl<'a> Cx<'a> {
     /// is the integrator's. Used by the built-in `settings.wifi`.
     #[cfg(feature = "settings")]
     pub(crate) fn wifi_network_tapped(&mut self, ssid: &str, secured: bool, known: bool) {
+        let stamp = self.authority_stamp();
+        if !self.allows_settings_operation(crate::settings::keys::WIFI_CONNECT, stamp) {
+            return;
+        }
         self.requests.push(CxRequest::WifiNetworkTapped {
+            admission: self.operation_admission(stamp),
             ssid: ssid.to_owned(),
             secured,
             known,
@@ -697,7 +722,12 @@ impl<'a> Cx<'a> {
     /// forgetting the network is the integrator's.
     #[cfg(feature = "settings")]
     pub(crate) fn wifi_network_long_pressed(&mut self, ssid: &str, known: bool) {
+        let stamp = self.authority_stamp();
+        if !self.allows_settings_operation(crate::settings::keys::WIFI_MANAGE, stamp) {
+            return;
+        }
         self.requests.push(CxRequest::WifiNetworkLongPressed {
+            admission: self.operation_admission(stamp),
             ssid: ssid.to_owned(),
             known,
         });
@@ -708,7 +738,11 @@ impl<'a> Cx<'a> {
     /// next frame.
     #[cfg(feature = "settings")]
     pub(crate) fn credential_ops(&mut self, ops: Vec<crate::access::CredentialOp>) {
-        self.requests.push(CxRequest::Credentials(ops));
+        let stamp = self.authority_stamp();
+        if self.can_queue_operation(stamp) {
+            self.requests
+                .push(CxRequest::Credentials(ops, self.operation_admission(stamp)));
+        }
     }
 
     /// Ask for the entries to be listed again before the next frame (`settings.credentials`).
@@ -750,6 +784,46 @@ impl<'a> Cx<'a> {
     /// An arbitrary launch action (the shell checks the gate).
     pub fn launch(&mut self, action: LaunchAction) {
         self.requests.push(CxRequest::Launch(action));
+    }
+
+    fn operation_admission(&self, stamp: OperationStamp) -> Option<OperationAdmission> {
+        stamp.map(|stamp| OperationAdmission::new(stamp, self.authority_path()))
+    }
+
+    fn can_queue_operation(&self, stamp: OperationStamp) -> bool {
+        (!self.token_mode() || stamp.is_some())
+            && self
+                .authority_path()
+                .map_or_else(|| !self.requires_mediation(), |path| path.allows(self))
+            && self.authority_stamp() == stamp
+    }
+
+    #[cfg(feature = "settings")]
+    fn allows_settings_operation(&self, gate: &str, stamp: OperationStamp) -> bool {
+        if !self.token_mode() {
+            // Preserve the existing edit policy for ordinary shells.
+            return !self.requires_mediation()
+                && (gate != crate::settings::keys::NETWORK_EDIT || self.allows(gate));
+        }
+        self.allows(gate) && self.can_queue_operation(stamp)
+    }
+
+    #[cfg(feature = "settings")]
+    pub(crate) fn request_settings_service(
+        &mut self,
+        request: crate::services::ServiceRequest<'_>,
+    ) -> crate::services::ServiceResult {
+        use crate::services::{ErrorKind, ServiceError};
+        if !request
+            .settings_gate()
+            .is_some_and(|gate| self.allows_settings_operation(gate, self.authority_stamp()))
+        {
+            return Err(ServiceError::new(
+                ErrorKind::Denied,
+                "device operation denied",
+            ));
+        }
+        self.services.execute(request)
     }
 
     /// Observe the current access decision for conditional content. Token mode checks

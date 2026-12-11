@@ -1186,3 +1186,104 @@ pub fn bounded_display_contract(bytes: &[u8]) {
     assert!(paint_display_warning(&mut target, [usize::MAX, 2], usize::MAX).is_err());
     assert_eq!(target, before);
 }
+
+#[cfg(all(test, not(miri)))]
+mod device_authority_contracts {
+    use fairing::access::{
+        AccessEvent, AuthOutcome, Permission, Protected, SessionController, SessionGrant, Subject,
+    };
+    use fairing::services::{mock, Waker};
+    use fairing::settings::{keys, SettingValue};
+    use fairing::testing::Harness;
+    use fairing::{action, Gate, LaunchAction, ProtectedShell, Shell, ShellConfig, ShellEvent};
+    use std::{cell::RefCell, rc::Rc};
+
+    #[derive(Clone, Copy)]
+    struct View;
+    impl Permission for View {
+        fn gate(self) -> Gate {
+            Gate::borrowed("test.device.view")
+        }
+    }
+
+    fn issue(harness: &mut Harness<ProtectedShell>, radio_grants: bool) -> SessionController {
+        harness
+            .shell
+            .handle()
+            .request_unlock("test.device.view", None);
+        harness.frame();
+        let request = harness
+            .shell
+            .poll_events()
+            .into_iter()
+            .find_map(|event| match event {
+                ShellEvent::Access(AccessEvent::SessionRequested { request, .. }) => Some(request),
+                _ => None,
+            })
+            .expect("session challenge");
+        let mut grants = vec![
+            SessionGrant::base_for(View),
+            SessionGrant::base(keys::RADIO_AIRPLANE),
+        ];
+        if radio_grants {
+            grants.extend([keys::WIFI_ENABLED, keys::BLUETOOTH_ENABLED].map(SessionGrant::base));
+        }
+        let (controller, token) = SessionController::issue(
+            Subject::default(),
+            grants,
+            None,
+            harness.shell.session_time(),
+            Waker::new(&harness.ctx),
+        )
+        .expect("issue session");
+        harness
+            .shell
+            .accept_auth_response_with(request.respond(AuthOutcome::Session(token)), &mut ());
+        controller
+    }
+
+    #[test]
+    fn queued_airplane_mode_requires_both_radio_grants_and_the_original_session() {
+        for (radio_grants, revoke_on_enqueue) in [(false, false), (true, false), (true, true)] {
+            let mut harness = Harness::from_builder(|ctx| {
+                let config =
+                    ShellConfig::default().configure(|config| config.access.session_tokens = true);
+                Shell::builder(config)
+                    .services(mock::services())
+                    .build_protected(ctx)
+            })
+            .expect("build protected shell");
+            let issuer = Rc::new(RefCell::new(Some(issue(&mut harness, radio_grants))));
+            let callback_issuer = Rc::clone(&issuer);
+            harness.shell.add(Protected::new(
+                View,
+                action("airplane", move |cx| {
+                    cx.set_setting(keys::RADIO_AIRPLANE, SettingValue::Bool(true));
+                    if revoke_on_enqueue {
+                        callback_issuer
+                            .borrow_mut()
+                            .as_mut()
+                            .expect("session owner")
+                            .revoke();
+                    }
+                }),
+            ));
+            harness.shell.handle().launch(LaunchAction::run("airplane"));
+            harness.frame();
+            let view = harness.shell.observe();
+            let accepted = radio_grants && !revoke_on_enqueue;
+            assert_eq!(
+                view.settings().get(&keys::RADIO_AIRPLANE.into()),
+                accepted.then_some(&SettingValue::Bool(true)),
+            );
+            assert_eq!(
+                view.settings().get(&keys::WIFI_ENABLED.into()),
+                accepted.then_some(&SettingValue::Bool(false)),
+            );
+            assert_eq!(
+                view.settings().get(&keys::BLUETOOTH_ENABLED.into()),
+                accepted.then_some(&SettingValue::Bool(false)),
+            );
+        }
+    }
+}

@@ -22,42 +22,10 @@ impl Shell {
         &mut self,
         request: crate::services::ServiceRequest<'_>,
     ) -> crate::services::ServiceResult {
-        use crate::services::{ErrorKind, ServiceError, ServiceRequest as R};
+        use crate::services::{ErrorKind, ServiceError};
         let mut result = Err(ServiceError::new(ErrorKind::Other, "shell unavailable"));
         self.contain_fault(|shell| {
-            result = match request {
-                R::SetTime(seconds) => shell.services.clock.set_time(seconds),
-                R::Power(request) => shell.services.power.request(request),
-                R::WifiEnabled(on) => shell.services.wifi.set_enabled(on),
-                R::WifiScan => shell.services.wifi.scan(),
-                R::WifiConnect { ssid, psk, hidden } => {
-                    shell.services.wifi.connect(ssid, psk, hidden)
-                }
-                R::WifiDisconnect => shell.services.wifi.disconnect(),
-                R::WifiForget(ssid) => shell.services.wifi.forget(ssid),
-                R::BluetoothEnabled(on) => shell.services.bluetooth.set_enabled(on),
-                R::BluetoothDiscovering(on) => shell.services.bluetooth.set_discovering(on),
-                R::BluetoothPair(addr) => shell.services.bluetooth.pair(addr),
-                R::BluetoothRespondPairing { accept, passkey } => {
-                    shell.services.bluetooth.respond_pairing(accept, passkey)
-                }
-                R::BluetoothConnect { addr, connected } => {
-                    shell.services.bluetooth.connect(addr, connected)
-                }
-                R::BluetoothRemove(addr) => shell.services.bluetooth.remove(addr),
-                R::DisplayBrightness(value) => shell.services.display.set_brightness(value),
-                R::DisplayPower(on) => shell.services.display.set_power(on),
-                R::AudioVolume(value) => shell.services.audio.set_volume(value),
-                R::AudioMuted(on) => shell.services.audio.set_muted(on),
-                R::AudioCue(cue) => {
-                    shell.services.audio.play_cue(cue);
-                    Ok(())
-                }
-                R::NetworkConfigure { iface, config } => {
-                    shell.services.network.configure(iface, config)
-                }
-                R::NetworkHostname(name) => shell.services.network.set_hostname(name),
-            };
+            result = shell.services.execute(request);
             shell.handle.waker().wake();
         });
         result

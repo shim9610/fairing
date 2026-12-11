@@ -115,6 +115,7 @@ jobs:
           python3 tools/test_api_surface.py
           python3 tools/test_api_decisions.py
           python3 tools/test_release_check.py
+          python3 tools/test_release_upload.py
           python3 tools/api_surface.py
           python3 tools/api_decisions.py
 
@@ -125,8 +126,15 @@ jobs:
           path: target/api-surface/
           retention-days: 14
 
-      - name: Test release archives and an external consumer
-        run: python3 tools/package_check.py
+      - name: Test sealed release archives and an external consumer
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          cargo package --locked --no-verify --all-features -p fairing-widgets -p fairing
+          read -r widgets_sha _ < <(sha256sum "target/package/fairing-widgets-$version.crate")
+          read -r shell_sha _ < <(sha256sum "target/package/fairing-$version.crate")
+          python3 -I tools/release_upload.py check target/package "v$version" "$(git rev-parse HEAD)" "$widgets_sha" "$shell_sha"
+          python3 tools/package_check.py --archives target/package --version "$version"
 
       - name: Check fresh consumer resolution on the minimum Rust version
         run: |

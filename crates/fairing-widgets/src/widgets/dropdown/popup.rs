@@ -1,11 +1,11 @@
 //! Popup for `Dropdown<'a>`.
 
 use super::{
-    bottom_corners, builtin, dismissed, divider, edge_fades, icon_at, no_match_row, paint_panel,
-    panel, place_list, round_u8, row_corners, scroll_rows, search_edit, sheet_close, shield,
-    text_width, top_corners, truncated, CornerRadius, Cx, Dropdown, DropdownPart, Face, FieldLook,
-    GridShape, Ink, Open, Pick, Placement, Pos2, PressedIf, Rect, RowSlot, Sense, Skin, Stroke,
-    StrokeKind, Tokens, Trigger, ValueSlot, Vec2, FADE_ROWS, GRID_FRACTION, HINT_FRACTION,
+    bottom_corners, bounded_text, builtin, dismissed, divider, edge_fades, icon_at, no_match_row,
+    paint_panel, panel, place_list, round_u8, row_corners, scroll_rows, search_edit, sheet_close,
+    shield, text_width, top_corners, truncated, CornerRadius, Cx, Dropdown, DropdownPart, Face,
+    FieldLook, GridShape, Ink, Open, Pick, Placement, Pos2, PressedIf, Rect, RowSlot, Sense, Skin,
+    Stroke, StrokeKind, Tokens, Trigger, ValueSlot, Vec2, FADE_ROWS, GRID_FRACTION, HINT_FRACTION,
     LIST_FRACTION, MAX_ROWS, SHEET_FRACTION,
 };
 
@@ -14,7 +14,7 @@ impl Dropdown<'_> {
 
     /// The widest row's text, in the body face: the option and, where it has one, its hint.
     pub(super) fn widest_row(&self, ui: &egui::Ui, t: &Tokens) -> f32 {
-        self.options
+        self.popup_options()
             .iter()
             .enumerate()
             .map(|(i, o)| {
@@ -257,14 +257,14 @@ impl Dropdown<'_> {
             .bounds
             .intersect(skin.unrolled(place.trigger, place.unroll));
         let mut pick = Pick::None;
-        let last = self.options.len().saturating_sub(1);
+        let last = self.popup_options().len().saturating_sub(1);
         panel(ui, id, skin.rect, shown, |ui| {
             let ground = self.ground(ui, cx, &skin, shown, place.unroll);
             if self.head(ui, cx, t, id, &open) {
                 pick = Pick::Dismissed;
             }
             let out = scroll_rows(ui, id, rows, scrolls, |ui| {
-                for index in 0..self.options.len() {
+                for index in 0..self.popup_options().len() {
                     let slot = RowSlot {
                         width: rows.width(),
                         index,
@@ -292,7 +292,7 @@ impl Dropdown<'_> {
         ink: Ink,
     ) -> Pick {
         let widest = self
-            .options
+            .popup_options()
             .iter()
             .map(|o| text_width(ui, o, &t.body))
             .fold(0.0, f32::max);
@@ -329,7 +329,7 @@ impl Dropdown<'_> {
             let out = scroll_rows(ui, id, rows, scrolls, |ui| {
                 let (block, _) =
                     ui.allocate_exact_size(Vec2::new(rows.width(), shape.height()), Sense::hover());
-                for index in 0..self.options.len().min(usize::from(MAX_ROWS)) {
+                for index in 0..self.popup_options().len() {
                     let cell = shape.cell(block.min, index);
                     if self.grid_cell(ui, cx, t, id, (cell, index), ink) {
                         pick = Pick::At(index);
@@ -438,7 +438,7 @@ impl Dropdown<'_> {
             let body =
                 Rect::from_min_max(Pos2::new(shown.min.x, shown.min.y + t.target), shown.max);
             let out = scroll_rows(ui, id, body, scrolls, |ui| {
-                for index in 0..self.options.len() {
+                for index in 0..self.popup_options().len() {
                     let slot = RowSlot {
                         width: body.width(),
                         index,
@@ -570,13 +570,12 @@ impl Dropdown<'_> {
     /// The options that contain `query`, case-insensitively, in their own order. An empty query
     /// matches everything.
     pub(super) fn matches(&self, query: &str) -> Vec<usize> {
-        let needle = query.trim().to_lowercase();
-        self.options
+        let needle = bounded_text(query).trim().to_lowercase();
+        self.popup_options()
             .iter()
             .enumerate()
-            .filter(|(_, o)| needle.is_empty() || o.to_lowercase().contains(&needle))
+            .filter(|(_, o)| needle.is_empty() || bounded_text(o).to_lowercase().contains(&needle))
             .map(|(i, _)| i)
-            .take(usize::from(MAX_ROWS))
             .collect()
     }
     /// One option: a tick where it is the chosen one, the text, and its hint at the right.
