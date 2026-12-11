@@ -1262,6 +1262,10 @@ impl Access {
     /// applies its level ceiling unless the configured bypass is active. Token mode
     /// checks each management-operation grant instead of ordering display levels.
     /// The authenticator receives the actor and enforces its account/role rules.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "Keep the authorization and all credential sink branches together"
+    )]
     pub(crate) fn apply_admin(
         &mut self,
         ops: Vec<CredentialOp>,

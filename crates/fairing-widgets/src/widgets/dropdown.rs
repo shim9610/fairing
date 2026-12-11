@@ -122,7 +122,9 @@ pub struct Dropdown<'a> {
 
 impl<'a> Dropdown<'a> {
     fn popup_options(&self) -> &[&str] {
-        &self.options[..self.options.len().min(usize::from(MAX_ROWS))]
+        self.options
+            .get(..usize::from(MAX_ROWS))
+            .unwrap_or(self.options)
     }
 
     /// The options, and the index of the chosen one. The salt names the open state.
@@ -943,15 +945,19 @@ mod option_limit_tests {
     #[test]
     fn popup_rows_and_search_share_a_bounded_prefix() {
         let mut selected = 0;
-        let mut options = vec!["ordinary"; 10_000];
-        options[63] = "included";
-        options[64] = "ignored";
+        let options: Vec<_> = (0..10_000)
+            .map(|index| match index {
+                63 => "included",
+                64 => "ignored",
+                _ => "ordinary",
+            })
+            .collect();
         let dropdown = Dropdown::new("bounded", &options, &mut selected);
         assert_eq!(dropdown.popup_options().len(), 64);
         assert_eq!(dropdown.matches("INCLUDED"), [63]);
-        assert!(dropdown.matches("ignored").is_empty());
+        assert_eq!(dropdown.matches("ignored"), Vec::<usize>::new());
 
-        let ordinary = Dropdown::new("short", &options[..2], &mut selected);
+        let ordinary = Dropdown::new("short", &["ordinary", "ordinary"], &mut selected);
         assert_eq!(ordinary.popup_options().len(), 2);
         assert_eq!(ordinary.matches("ordinary"), [0, 1]);
     }

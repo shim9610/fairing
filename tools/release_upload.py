@@ -2,6 +2,7 @@
 """Check sealed release archives and upload their bytes without invoking Cargo."""
 
 import argparse
+import gzip
 import hashlib
 import http.client
 import io
@@ -21,6 +22,14 @@ INDEX_HOST = "index.crates.io"
 MAX_ARCHIVE = 10 * 1024 * 1024
 MAX_UNPACKED = 64 * 1024 * 1024
 MAX_MEMBERS = 4096
+
+
+def open_crate(stream):
+    with gzip.GzipFile(fileobj=stream) as compressed:
+        data = compressed.read(MAX_UNPACKED + 1)
+    if len(data) > MAX_UNPACKED:
+        raise ValueError("Crate expands beyond the verification limit")
+    return tarfile.open(fileobj=io.BytesIO(data), mode="r:")
 
 
 def archive_members(archive, prefix):
@@ -72,7 +81,7 @@ def dependencies(manifest, target=None):
 
 def metadata(data, name, version, commit):
     prefix = f"{name}-{version}"
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+    with open_crate(io.BytesIO(data)) as archive:
         entries = archive_members(archive, prefix)
         manifest = tomllib.loads(member(archive, entries, f"{prefix}/Cargo.toml"))
         vcs = json.loads(member(archive, entries, f"{prefix}/.cargo_vcs_info.json"))["git"]
@@ -201,7 +210,7 @@ def main():
             publish(archives, token)
         else:
             print("Release archive hashes, source commit and package identities checked")
-    except (OSError, ValueError, RuntimeError, KeyError, TypeError, tarfile.TarError,
+    except (OSError, EOFError, ValueError, RuntimeError, KeyError, TypeError, tarfile.TarError,
             http.client.HTTPException) as error:
         # Error messages from our checks contain no credentials. Third-party
         # exceptions can include remote data or HTTP header values.

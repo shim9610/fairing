@@ -179,12 +179,22 @@ protected_contract!(binding [] ScreenHandle);
 #[cfg(all(test, feature = "settings", feature = "mock"))]
 mod device_operation_tests {
     use super::invoke_bound;
-    use crate::access::{Access, Gate, SessionClock, SessionController, SessionGrant, Subject};
+    use crate::access::{
+        Access, AccessPolicy, Gate, SessionClock, SessionController, SessionGrant, Subject,
+    };
     use crate::config::AccessConfig;
     use crate::screen::cx::fixture::{pane, Fixture};
     use crate::services::{ErrorKind, ServiceRequest, Waker, WifiState};
     use crate::settings::keys;
     use crate::workspace::InstanceId;
+    use std::{cell::Cell, rc::Rc};
+
+    struct ParentPolicy(Rc<Cell<bool>>);
+    impl AccessPolicy for ParentPolicy {
+        fn allows(&self, _: &Subject, gate: &Gate) -> bool {
+            gate.as_str() != "test.parent" || self.0.get()
+        }
+    }
 
     #[test]
     fn device_dispatch_requires_the_live_operation_and_inherited_grants() -> crate::Result<()> {
@@ -208,6 +218,8 @@ mod device_operation_tests {
         })?;
         assert!(access.install_session(token, now));
         access.require_mediation();
+        let parent_allowed = Rc::new(Cell::new(true));
+        access.set_policy(Box::new(ParentPolicy(Rc::clone(&parent_allowed))));
         fixture.set_access(access);
         let mut parts = fixture.parts();
         parts.services.wifi = Box::new(crate::services::mock::MockWifi::new());
@@ -245,6 +257,11 @@ mod device_operation_tests {
                     .request_settings_service(ServiceRequest::WifiScan)
                     .is_ok());
                 assert_eq!(cx.services.wifi.snapshot().state, WifiState::Scanning);
+                parent_allowed.set(false);
+                assert!(
+                    matches!(cx.request_settings_service(ServiceRequest::WifiScan), Err(error) if error.kind == ErrorKind::Denied)
+                );
+                parent_allowed.set(true);
                 controller.revoke();
                 assert!(
                     matches!(cx.request_settings_service(ServiceRequest::WifiScan), Err(error) if error.kind == ErrorKind::Denied)

@@ -569,6 +569,10 @@ impl Shell {
             })
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "Process the ordered request queue at one dispatch boundary"
+    )]
     pub(super) fn process_requests(&mut self, app: &mut AppRef<'_>) {
         let requests = std::mem::take(&mut self.requests);
         for request in requests {

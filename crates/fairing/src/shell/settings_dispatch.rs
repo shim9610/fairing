@@ -159,7 +159,7 @@ impl Shell {
             failed,
         ) {
             bool_ack::Decision::Send(desired) => {
-                self.send_bool_target(&key, desired, request.authority.as_ref())
+                self.send_bool_target(&key, desired, request.authority.as_ref());
             }
             bool_ack::Decision::Keep(failed) => {
                 request.was_failed = failed;

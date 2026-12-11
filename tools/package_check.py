@@ -12,11 +12,10 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tarfile
 import tempfile
 import tomllib
 
-from release_upload import archive_members
+from release_upload import archive_members, open_crate
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,7 +92,7 @@ def check(allow_dirty=False, archives=None, version=None):
                 archive = archives / f"{name}-{version}.crate"
                 report["archives"].append({"name": name, "version": version,
                     "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()})
-                with tarfile.open(archive) as packed:
+                with archive.open("rb") as stream, open_crate(stream) as packed:
                     entries = archive_members(packed, f"{name}-{version}")
                     packed.extractall(scratch, members=entries.values(), filter="data")
             widgets = scratch / f"fairing-widgets-{version}"
@@ -184,5 +183,5 @@ if __name__ == "__main__":
         parser.error("--archives and --version must be supplied together, without --allow-dirty")
     try:
         check(args.allow_dirty, args.archives, args.version)
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
         raise SystemExit(str(error)) from error

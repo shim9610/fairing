@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 import unittest
 
-from release_upload import CRATES, load_archives, publish
+from release_upload import CRATES, archive_members, load_archives, publish
 
 VERSION = "0.1.0-beta.2"
 COMMIT = "a" * 40
@@ -80,6 +80,22 @@ class ReleaseUploadTest(unittest.TestCase):
             (root / f"fairing-{VERSION}.crate").write_bytes(b"replacement")
             with self.assertRaisesRegex(ValueError, "checksum"):
                 load_archives(root, f"v{VERSION}", COMMIT, hashes)
+
+    def test_archive_members_cannot_alias_or_overwrite_a_sibling_package(self):
+        cases = [
+            ("fairing-1.0.0/Cargo.toml", "fairing-widgets-1.0.0/Cargo.toml"),
+            ("fairing-1.0.0/Cargo.toml", "fairing-1.0.0/./Cargo.toml"),
+        ]
+        for paths in cases:
+            with self.subTest(paths=paths):
+                stream = io.BytesIO()
+                with tarfile.open(fileobj=stream, mode="w") as archive:
+                    for path in paths:
+                        archive.addfile(tarfile.TarInfo(path))
+                stream.seek(0)
+                with tarfile.open(fileobj=stream) as archive:
+                    with self.assertRaisesRegex(ValueError, "Invalid path, duplicate"):
+                        archive_members(archive, "fairing-1.0.0")
 
     def test_source_identity_is_checked_even_with_the_right_digest(self):
         with tempfile.TemporaryDirectory() as temporary:

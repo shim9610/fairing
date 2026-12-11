@@ -473,6 +473,10 @@ old one is told to `cancel` first.
 | `Password { needs_user, keys }` | A user field (where asked for), a secret field and Unlock; Enter in the secret submits. The on-screen keyboard comes up **above** the prompt, on `keys` (`Keys::Latin` for a password, `Keys::Digits` for a numeric one) whatever the device's layout is, and `settings.credentials` sets the secret on the same keys. A refusal gives the secret field the focus back with the keyboard up, so the next try is typed straight in. The secret field has the eye that shows what was typed, as `TextField::password` does by default (it can be disabled with `.reveal(false)`) |
 | `External { label }` | `label` and a ring going round (requests a repaint after 250 ms while waiting; other UI activity can repaint it sooner), until `poll` answers. A keyboard-emulating reader submits its input on Enter or Tab as `Credential::External(bytes)`, and a pause of more than 0.8 s between characters starts a new read, so half a swipe does not spoil the next one |
 
+The built-in prompt limits usernames, passwords and external-reader credentials
+to 1,024 UTF-8 bytes per field or read. An oversized edit or reader transaction
+is discarded and never submitted as a shortened credential.
+
 Several methods show as tabs, labelled `PIN`, `Pattern`, `Password` and the
 external method's `label`; the card keeps one size whichever tab is on show. The
 small line at the top names the gate: it is `AccessPolicy::hint` — the level's

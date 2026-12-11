@@ -341,14 +341,14 @@ mod tests {
     #[test]
     fn cargo_manifest_policy_rejects_ambiguous_and_unaudited_paths() -> Result<()> {
         for text in [
-            r#"[target.'cfg(windows)'.dependencies]"#,
+            "[target.'cfg(windows)'.dependencies]",
             r#"["target".'cfg(windows)'."dependencies"]"#,
             r#"["t\u0061rget".windows.dependencies.example]"#,
             r#"target.windows.dependencies.example = "1""#,
             r#"target = { windows = { dependencies = { example = "1" } } }"#,
-            r#"[target]"#,
+            "[target]",
             r#"["patch".crates-io]"#,
-            r#"replace = {}"#,
+            "replace = {}",
         ] {
             let mut problems = Vec::new();
             super::check_manifest_keys(
