@@ -1,11 +1,11 @@
 //! Popup for `Dropdown<'a>`.
 
 use super::{
-    bottom_corners, builtin, dismissed, divider, edge_fades, icon_at, no_match_row, paint_panel,
-    panel, place_list, round_u8, row_corners, scroll_rows, search_edit, sheet_close, shield,
-    text_width, top_corners, truncated, CornerRadius, Cx, Dropdown, DropdownPart, Face, FieldLook,
-    GridShape, Ink, Open, Pick, Placement, Pos2, PressedIf, Rect, RowSlot, Sense, Skin, Stroke,
-    StrokeKind, Tokens, Trigger, ValueSlot, Vec2, FADE_ROWS, GRID_FRACTION, HINT_FRACTION,
+    bottom_corners, bounded_text, builtin, dismissed, divider, edge_fades, icon_at, no_match_row,
+    paint_panel, panel, place_list, round_u8, row_corners, scroll_rows, search_edit, sheet_close,
+    shield, text_width, top_corners, truncated, CornerRadius, Cx, Dropdown, DropdownPart, Face,
+    FieldLook, GridShape, Ink, Open, Pick, Placement, Pos2, PressedIf, Rect, RowSlot, Sense, Skin,
+    Stroke, StrokeKind, Tokens, Trigger, ValueSlot, Vec2, FADE_ROWS, GRID_FRACTION, HINT_FRACTION,
     LIST_FRACTION, MAX_ROWS, SHEET_FRACTION,
 };
 
@@ -292,7 +292,7 @@ impl Dropdown<'_> {
         ink: Ink,
     ) -> Pick {
         let widest = self
-            .options
+            .popup_options()
             .iter()
             .map(|o| text_width(ui, o, &t.body))
             .fold(0.0, f32::max);
@@ -570,11 +570,11 @@ impl Dropdown<'_> {
     /// The options that contain `query`, case-insensitively, in their own order. An empty query
     /// matches everything.
     pub(super) fn matches(&self, query: &str) -> Vec<usize> {
-        let needle = query.trim().to_lowercase();
+        let needle = bounded_text(query).trim().to_lowercase();
         self.popup_options()
             .iter()
             .enumerate()
-            .filter(|(_, o)| needle.is_empty() || o.to_lowercase().contains(&needle))
+            .filter(|(_, o)| needle.is_empty() || bounded_text(o).to_lowercase().contains(&needle))
             .map(|(i, _)| i)
             .collect()
     }

@@ -201,7 +201,11 @@ pub(super) fn edge_fades(
 /// The width of `text` on one line in `font`.
 pub(super) fn text_width(ui: &egui::Ui, text: &str, font: &egui::FontId) -> f32 {
     ui.painter()
-        .layout_no_wrap(text.to_owned(), font.clone(), Color32::PLACEHOLDER)
+        .layout_no_wrap(
+            super::bounded_text(text).to_owned(),
+            font.clone(),
+            Color32::PLACEHOLDER,
+        )
         .size()
         .x
 }
@@ -213,7 +217,7 @@ pub(super) fn truncated(
     colour: Color32,
     max_width: f32,
 ) -> std::sync::Arc<egui::Galley> {
-    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, colour);
+    let mut job = LayoutJob::simple_singleline(super::bounded_text(text).to_owned(), font, colour);
     job.wrap = TextWrapping::truncate_at_width(max_width.max(8.0));
     ui.painter().layout_job(job)
 }

@@ -271,4 +271,92 @@ mod device_operation_tests {
         assert_eq!(checked, Some(Some(())));
         Ok(())
     }
+
+    #[test]
+    fn radio_backend_mutates_only_with_the_specific_grant() -> crate::Result<()> {
+        const DEVICE: &str = "AA:BB:CC:00:00:01";
+        let mut fixture = Fixture::new()?;
+        let now = SessionClock::TEST.sample(fixture.now);
+        let operations = || {
+            [
+                ServiceRequest::BluetoothConnect {
+                    addr: DEVICE,
+                    connected: false,
+                },
+                ServiceRequest::BluetoothConnect {
+                    addr: DEVICE,
+                    connected: true,
+                },
+                ServiceRequest::BluetoothDiscovering(true),
+                ServiceRequest::BluetoothPair(DEVICE),
+                ServiceRequest::BluetoothRespondPairing {
+                    accept: false,
+                    passkey: None,
+                },
+                ServiceRequest::BluetoothPair(DEVICE),
+                ServiceRequest::BluetoothRespondPairing {
+                    accept: true,
+                    passkey: None,
+                },
+                ServiceRequest::WifiScan,
+                ServiceRequest::NetworkHostname("device-test"),
+            ]
+        };
+        for permitted in [false, true] {
+            let mut grants = vec![SessionGrant::base("test.screen")];
+            if permitted {
+                grants.extend(
+                    [
+                        keys::BLUETOOTH_CONNECT,
+                        keys::BLUETOOTH_DISCOVER,
+                        keys::BLUETOOTH_PAIR,
+                        keys::BLUETOOTH_PAIR_RESPONSE,
+                        keys::WIFI_SCAN,
+                        keys::NETWORK_EDIT,
+                    ]
+                    .map(SessionGrant::base),
+                );
+            }
+            let (_controller, token) = SessionController::issue(
+                Subject::default(),
+                grants,
+                None,
+                now,
+                Waker::new(&egui::Context::default()),
+            )
+            .map_err(|error| crate::Error::Config(error.to_string()))?;
+            let mut access = Access::from_config(&AccessConfig {
+                session_tokens: true,
+                ..Default::default()
+            })?;
+            assert!(access.install_session(token, now));
+            access.require_mediation();
+            fixture.set_access(access);
+            let mut parts = fixture.parts();
+            *parts.services = crate::services::mock::services();
+            parts
+                .services
+                .wifi
+                .set_enabled(true)
+                .map_err(|error| crate::Error::Config(error.to_string()))?;
+            let mut cx = parts.cx(pane(InstanceId(1)), None);
+            let tested = invoke_bound(&Gate::borrowed("test.screen"), None, &mut cx, |cx| {
+                for operation in operations() {
+                    let result = cx.request_settings_service(operation);
+                    if permitted {
+                        assert!(result.is_ok(), "{result:?}");
+                    } else {
+                        assert!(matches!(result, Err(error) if error.kind == ErrorKind::Denied));
+                    }
+                }
+                assert_eq!(cx.services.bluetooth.snapshot().discovering, permitted);
+                assert_eq!(
+                    matches!(cx.services.wifi.snapshot().state, WifiState::Scanning),
+                    permitted
+                );
+            });
+            assert_eq!(tested, Some(()));
+        }
+        Ok(())
+    }
 }

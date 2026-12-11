@@ -44,6 +44,14 @@ const FADE_ROWS: f32 = 0.6;
 /// The most rows any opener lays out. A list past a few dozen rows is not a dropdown, and the
 /// cap keeps the arithmetic in a range an `f32` counts exactly.
 const MAX_ROWS: u16 = 64;
+const MAX_TEXT_BYTES: usize = 1024;
+const MAX_SEARCH_CHARS: usize = 256;
+
+fn bounded_text(text: &str) -> &str {
+    text.get(..text.floor_char_boundary(MAX_TEXT_BYTES))
+        .unwrap_or(text)
+}
+
 /// The most of a row a hint may take before it is cut, so a long hint never squeezes the option
 /// it belongs to.
 const HINT_FRACTION: f32 = 0.4;
@@ -129,7 +137,9 @@ impl<'a> Dropdown<'a> {
 
     /// The options, and the index of the chosen one. The salt names the open state.
     /// Every opener, including search, considers the first 64 options. Page or
-    /// filter larger collections before passing them to the dropdown.
+    /// filter larger collections before passing them to the dropdown. Layout
+    /// and search consider at most 1,024 UTF-8 bytes per label, and the search
+    /// field retains at most 256 characters.
     #[must_use]
     pub fn new(id_salt: &'a str, options: &'a [&'a str], selected: &'a mut usize) -> Self {
         Self {
@@ -618,7 +628,8 @@ fn search_edit(
                         .id(id.with("field"))
                         .font(t.body.clone())
                         .text_color(colour)
-                        .hint_text(hint)
+                        .hint_text(bounded_text(hint))
+                        .char_limit(MAX_SEARCH_CHARS)
                         .frame(egui::Frame::NONE)
                         .desired_width(edit.width()),
                 )
@@ -940,7 +951,19 @@ mod tests {
 
 #[cfg(test)]
 mod option_limit_tests {
-    use super::Dropdown;
+    use super::{bounded_text, Dropdown, MAX_TEXT_BYTES};
+
+    #[test]
+    fn search_and_layout_text_share_a_utf8_safe_byte_budget() {
+        let mut long = "é".repeat(MAX_TEXT_BYTES / 2 - 1);
+        long.push_str("€oversized");
+        assert_eq!(bounded_text(&long).len(), MAX_TEXT_BYTES - 2);
+        let mut selected = 0;
+        let options = ["ordinary", long.as_str()];
+        let dropdown = Dropdown::new("limited-text", &options, &mut selected);
+        assert_eq!(dropdown.matches("é"), [1]);
+        assert_eq!(dropdown.matches("oversized"), Vec::<usize>::new());
+    }
 
     #[test]
     fn popup_rows_and_search_share_a_bounded_prefix() {

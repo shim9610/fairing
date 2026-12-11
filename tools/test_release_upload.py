@@ -4,11 +4,16 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import struct
+import subprocess
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
+
+from package_check import check
 
 from release_upload import CRATES, archive_members, load_archives, publish
 
@@ -96,6 +101,31 @@ class ReleaseUploadTest(unittest.TestCase):
                 with tarfile.open(fileobj=stream) as archive:
                     with self.assertRaisesRegex(ValueError, "Invalid path, duplicate"):
                         archive_members(archive, "fairing-1.0.0")
+
+    def test_archive_checks_reject_credential_bearing_environment(self):
+        for name in ("CARGO_REGISTRY_TOKEN", "CARGO_REGISTRIES_CRATES_IO_TOKEN"):
+            with self.subTest(name=name), patch.dict(os.environ, {name: "fixture-token"}):
+                with self.assertRaisesRegex(RuntimeError, "credential-free"):
+                    check(archives=Path("."), version=VERSION)
+
+    def test_build_script_receives_no_registry_credential(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "Cargo.toml").write_text(
+                '[package]\nname = "archive-check-canary"\nversion = "0.1.0"\nedition = "2021"\n'
+            )
+            (root / "src").mkdir()
+            (root / "src/lib.rs").write_text("pub fn canary() {}\n")
+            (root / "build.rs").write_text(
+                'fn main() { for (name, _) in std::env::vars_os() {'
+                ' let name = name.to_string_lossy();'
+                ' assert!(!(name.starts_with("CARGO_REGISTR") && name.ends_with("_TOKEN"))); } }'
+            )
+            for command in (["package", "--offline"], ["test", "--offline"]):
+                result = subprocess.run(
+                    ["cargo", *command], cwd=root, text=True, capture_output=True, timeout=120,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_source_identity_is_checked_even_with_the_right_digest(self):
         with tempfile.TemporaryDirectory() as temporary:
