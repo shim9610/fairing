@@ -14,6 +14,7 @@
 mod auth;
 pub use mediation::protected;
 pub(crate) mod mediation;
+pub(crate) mod operation_admission;
 mod protected_dispatch;
 pub use protected::{
     Permission, PermissionBinding, PermissionBound, Protected, ProtectedDeclaration,
@@ -971,6 +972,20 @@ impl Access {
             .map(|observation| (token.id(), observation.revision()))
     }
 
+    pub(crate) fn still_allows_operation(
+        &self,
+        admission: &operation_admission::OperationAdmission,
+    ) -> bool {
+        !self.quarantined
+            && self.token_sessions
+            && admission.still_allows(
+                self.token.as_ref(),
+                self.token_now,
+                self.token_policy.then_some(self.policy.as_ref()),
+                &self.session.subject,
+            )
+    }
+
     /// Check a gate by name, using the same decision as [`Access::allows`].
     /// The legacy bypass can return without constructing a `Gate`. Token mode still
     /// checks explicit authority. Store a normalized gate in a declaration when it is
@@ -1270,7 +1285,7 @@ impl Access {
         &mut self,
         ops: Vec<CredentialOp>,
         allowed: bool,
-        admission: Option<&mediation::OperationAdmission>,
+        admission: Option<&operation_admission::OperationAdmission>,
     ) {
         let seq = self
             .admin_note
@@ -1295,20 +1310,7 @@ impl Access {
         let faulted = self.quarantined;
         let authority = || {
             admission.is_none_or(|admission| {
-                admission.still_allows(
-                    || {
-                        token.and_then(|token| {
-                            token
-                                .snapshot_at(now)
-                                .ok()
-                                .map(|snapshot| (token.id(), snapshot.revision()))
-                        })
-                    },
-                    |gate| {
-                        token_permission(token, now, gate.as_str())
-                            && (!custom_policy || policy.allows(actor, gate))
-                    },
-                )
+                admission.still_allows(token, now, custom_policy.then_some(policy.as_ref()), actor)
             })
         };
         let op_allowed = |name: &'static str| {

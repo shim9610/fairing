@@ -355,7 +355,7 @@ struct PendingBool {
 
 #[derive(Clone)]
 struct SettingAuthority {
-    admission: crate::access::mediation::OperationAdmission,
+    admission: crate::access::operation_admission::OperationAdmission,
     airplane: bool,
 }
 

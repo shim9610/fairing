@@ -556,16 +556,13 @@ impl Shell {
     }
     fn allows_queued_operation(
         &self,
-        admission: Option<&crate::access::mediation::OperationAdmission>,
+        admission: Option<&crate::access::operation_admission::OperationAdmission>,
         gate: Option<&str>,
     ) -> bool {
         !self.access.uses_session_tokens()
             || admission.is_some_and(|admission| {
                 gate.is_none_or(|name| self.access.allows_name(name))
-                    && admission.still_allows(
-                        || self.access.authority_stamp(),
-                        |gate| self.access.allows(gate),
-                    )
+                    && self.access.still_allows_operation(admission)
             })
     }
 

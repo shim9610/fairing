@@ -35,7 +35,7 @@ pub struct PaneInfo {
 }
 
 type OperationStamp = Option<(crate::access::SessionId, u64)>;
-use crate::access::mediation::OperationAdmission;
+use crate::access::operation_admission::OperationAdmission;
 
 /// A request `Cx` leaves for the shell. Handled in stage 14 of the frame.
 #[derive(Debug, Clone, PartialEq)]

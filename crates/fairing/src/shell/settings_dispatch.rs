@@ -1,6 +1,6 @@
 //! Settings dispatch for `Shell`.
 
-use crate::access::mediation::OperationAdmission;
+use crate::access::operation_admission::OperationAdmission;
 
 use super::{
     bool_ack, keys, percent_from_f64, Gate, LaunchAction, PendingBool, SettingAuthority,
@@ -251,10 +251,7 @@ impl Shell {
         authority.is_none_or(|authority| {
             self.access.allows_name(&key.0)
                 && (!authority.airplane || self.access.allows_name(keys::RADIO_AIRPLANE))
-                && authority.admission.still_allows(
-                    || self.access.authority_stamp(),
-                    |gate| self.access.allows(gate),
-                )
+                && self.access.still_allows_operation(&authority.admission)
         })
     }
 

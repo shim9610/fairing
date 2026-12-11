@@ -20,38 +20,11 @@ impl Requirement {
 }
 
 type Stamp = (super::SessionId, u64);
-/// The token and gates of a callback that requested deferred work.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct OperationAdmission {
-    pub(crate) stamp: Stamp,
-    gates: Vec<Gate>,
-}
-
-impl OperationAdmission {
-    pub(crate) fn new(stamp: Stamp, path: Option<&AuthorityPath<'_>>) -> Self {
-        let mut gates = Vec::new();
-        let mut next = path;
-        while let Some(path) = next {
-            gates.push(path.gate.clone());
-            next = path.parent;
-        }
-        Self { stamp, gates }
-    }
-
-    pub(crate) fn still_allows(
-        &self,
-        stamp: impl Fn() -> Option<Stamp>,
-        allows: impl Fn(&Gate) -> bool,
-    ) -> bool {
-        stamp() == Some(self.stamp) && self.gates.iter().all(allows) && stamp() == Some(self.stamp)
-    }
-}
-
 /// Immutable requirements along a live dispatch path, never an authorization result.
 pub(crate) struct AuthorityPath<'a> {
-    gate: &'a Gate,
+    pub(super) gate: &'a Gate,
     stamp: Stamp,
-    parent: Option<&'a AuthorityPath<'a>>,
+    pub(super) parent: Option<&'a AuthorityPath<'a>>,
 }
 impl<'a> AuthorityPath<'a> {
     fn new(gate: &'a Gate, stamp: Stamp, parent: Option<&'a Self>) -> Self {
