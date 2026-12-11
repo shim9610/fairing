@@ -160,6 +160,7 @@ pub(crate) mod labels {
 /// A keyboard-wedge reader types a whole badge in a burst: a pause longer than this starts a new
 /// read, so half a read that lost its end does not spoil the next badge.
 const READ_GAP: Duration = Duration::from_millis(800);
+const MAX_CREDENTIAL_BYTES: usize = 1024;
 
 /// How often the badge wait's ring is redrawn — it can stand all night on a lock screen.
 const WAIT_REPAINT: Duration = Duration::from_millis(250);
@@ -215,6 +216,7 @@ struct Open {
     wedge: String,
     /// When the reader last typed — a pause starts a new read.
     wedge_at: Option<Instant>,
+    wedge_rejected: bool,
     /// The dots a shake shows — the digits themselves went with the submit.
     shaken_digits: usize,
     order: [u8; 10],
@@ -248,9 +250,37 @@ impl Open {
         self.pattern.clear();
         self.user.clear();
         self.secret.clear();
+        self.reset_wedge();
+        self.shaken_digits = 0;
+    }
+
+    fn reset_wedge(&mut self) {
         self.wedge.clear();
         self.wedge_at = None;
-        self.shaken_digits = 0;
+        self.wedge_rejected = false;
+    }
+
+    fn append_wedge(&mut self, text: &str, now: Instant) {
+        self.wedge_at = Some(now);
+        if self.wedge_rejected {
+            return;
+        }
+        if reserve_credential(&mut self.wedge, text) {
+            self.wedge.push_str(text);
+        } else {
+            self.wedge.clear();
+            self.wedge_rejected = true;
+        }
+    }
+
+    fn finish_wedge(&mut self, now: Instant) -> Option<PromptAction> {
+        if self.wedge_rejected || self.locked(now) || self.wedge.is_empty() {
+            self.reset_wedge();
+            return None;
+        }
+        let bytes = std::mem::take(&mut self.wedge).into_bytes();
+        self.wedge_at = None;
+        Some(PromptAction::Submit(Credential::External(bytes)))
     }
 
     fn locked(&self, now: Instant) -> bool {
@@ -476,6 +506,7 @@ impl Prompt {
             secret: String::new(),
             wedge: String::new(),
             wedge_at: None,
+            wedge_rejected: false,
             shaken_digits: 0,
             order,
             hint,
@@ -1166,8 +1197,7 @@ fn method_column(
             // A path left on the dots belongs to the tab it was drawn on — red or not, it would
             // come back without its message; half a badge read belongs to no tab.
             open.pattern.clear();
-            open.wedge.clear();
-            open.wedge_at = None;
+            open.reset_wedge();
             open.fresh = true;
         }
     }
@@ -1325,6 +1355,79 @@ fn pattern_body(
     None
 }
 
+fn reserve_credential(buffer: &mut String, incoming: &str) -> bool {
+    incoming.len() <= MAX_CREDENTIAL_BYTES.saturating_sub(buffer.len())
+        && buffer.try_reserve_exact(incoming.len()).is_ok()
+}
+
+struct CredentialField<'a> {
+    text: &'a mut String,
+    rejected: &'a mut bool,
+}
+
+impl egui::TextBuffer for CredentialField<'_> {
+    fn is_mutable(&self) -> bool {
+        true
+    }
+
+    fn as_str(&self) -> &str {
+        self.text
+    }
+
+    fn insert_text(&mut self, text: &str, at: egui::text::CharIndex) -> usize {
+        if !*self.rejected && reserve_credential(self.text, text) {
+            egui::TextBuffer::insert_text(self.text, text, at)
+        } else {
+            *self.rejected = true;
+            0
+        }
+    }
+
+    fn delete_char_range(&mut self, range: std::ops::Range<egui::text::CharIndex>) {
+        egui::TextBuffer::delete_char_range(self.text, range);
+    }
+
+    fn type_id(&self) -> std::any::TypeId {
+        std::any::TypeId::of::<CredentialField<'static>>()
+    }
+}
+
+// Filter oversized events before TextEdit clones its input event list or
+// normalizes a paste. The host already owns the original event allocation.
+fn credential_event_bytes(event: &egui::Event) -> Option<usize> {
+    match event {
+        egui::Event::Text(text)
+        | egui::Event::Paste(text)
+        | egui::Event::Ime(egui::ImeEvent::Commit(text) | egui::ImeEvent::Preedit { text, .. }) => {
+            Some(text.len())
+        }
+        egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+            data: Some(egui::accesskit::ActionData::Value(text)),
+            ..
+        }) => Some(text.len()),
+        _ => None,
+    }
+}
+
+fn filter_credential_events(events: &mut Vec<egui::Event>) -> bool {
+    let mut bytes_left = 2 * MAX_CREDENTIAL_BYTES;
+    let mut events_left = 64;
+    let mut rejected = false;
+    events.retain(|event| {
+        let Some(bytes) = credential_event_bytes(event) else {
+            return true;
+        };
+        if bytes > MAX_CREDENTIAL_BYTES || bytes > bytes_left || events_left == 0 {
+            rejected = true;
+            return false;
+        }
+        bytes_left -= bytes;
+        events_left -= 1;
+        true
+    });
+    rejected
+}
+
 /// A user field (where asked for), the secret on the method's keys, and Unlock. Enter in the
 /// secret submits too. `method` is the method's `(needs_user, keys)`.
 fn password_body(
@@ -1337,14 +1440,23 @@ fn password_body(
 ) -> Option<PromptAction> {
     let (needs_user, keys) = method;
     let strings = cx.strings;
+    let mut rejected = ui.input_mut(|input| filter_credential_events(&mut input.events));
     let mut first = None;
     if needs_user {
-        let user = TextField::new(&mut open.user)
+        let mut field = CredentialField {
+            text: &mut open.user,
+            rejected: &mut rejected,
+        };
+        let user = TextField::from_buffer(&mut field)
             .hint(strings.get(labels::USER))
             .show(ui, &mut cx.widgets);
         first = Some(user);
     }
-    let secret = TextField::new(&mut open.secret)
+    let mut field = CredentialField {
+        text: &mut open.secret,
+        rejected: &mut rejected,
+    };
+    let secret = TextField::from_buffer(&mut field)
         .password(true)
         .keys(keys)
         .hint(strings.get(labels::PASSWORD))
@@ -1354,7 +1466,11 @@ fn password_body(
     }
     // A lockout holds here as on the keypad: Unlock and Enter wait it out. An answer awaited does
     // not — a new secret calls the old check off.
-    let ready = !open.locked(now) && !open.secret.is_empty();
+    if rejected {
+        open.user.clear();
+        open.secret.clear();
+    }
+    let ready = !rejected && !open.locked(now) && !open.secret.is_empty();
     let entered = secret.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
     let unlock = BigButton::new(strings.get(labels::UNLOCK))
         .kind(ButtonKind::Primary)
@@ -1400,16 +1516,14 @@ fn external_body(
         .wedge_at
         .is_some_and(|at| now.saturating_duration_since(at) > READ_GAP)
     {
-        open.wedge.clear();
-        open.wedge_at = None;
+        open.reset_wedge();
     }
     let mut submit = false;
     ui.input(|i| {
         for event in &i.events {
             match event {
                 egui::Event::Text(text) => {
-                    open.wedge.push_str(text);
-                    open.wedge_at = Some(now);
+                    open.append_wedge(text, now);
                 }
                 // Readers end a read with Enter, or with Tab.
                 egui::Event::Key {
@@ -1422,17 +1536,7 @@ fn external_body(
             }
         }
     });
-    if !submit || open.wedge.is_empty() {
-        return None;
-    }
-    let bytes = std::mem::take(&mut open.wedge).into_bytes();
-    open.wedge_at = None;
-    // Not while the authenticator has locked the way in. Over an answer still awaited it goes in,
-    // and the check it replaces is called off.
-    if open.locked(now) {
-        return None;
-    }
-    Some(PromptAction::Submit(Credential::External(bytes)))
+    submit.then(|| open.finish_wedge(now)).flatten()
 }
 
 /// One line of text, centred and cut to `width`.
@@ -1486,6 +1590,52 @@ mod tests {
             max_len: 0,
             shuffle: false,
         }]
+    }
+
+    #[test]
+    fn credential_insertions_reject_whole_utf8_edits_at_the_byte_limit() {
+        use egui::{text::CharIndex, TextBuffer};
+        let mut text = "é".repeat(super::MAX_CREDENTIAL_BYTES / 2 - 1);
+        let mut rejected = false;
+        let mut input = super::CredentialField {
+            text: &mut text,
+            rejected: &mut rejected,
+        };
+        assert_eq!(input.insert_text("é", CharIndex(0)), 1);
+        assert_eq!(input.insert_text("x", CharIndex(0)), 0);
+        assert_eq!(input.insert_text("y", CharIndex(0)), 0);
+        assert_eq!(input.as_str().len(), super::MAX_CREDENTIAL_BYTES);
+        assert!(rejected);
+        let mut events = vec![
+            egui::Event::Paste("a".repeat(super::MAX_CREDENTIAL_BYTES + 1)),
+            egui::Event::Text("ok".into()),
+        ];
+        assert!(super::filter_credential_events(&mut events));
+        assert_eq!(events, [egui::Event::Text("ok".into())]);
+        assert!(!super::filter_credential_events(&mut events));
+        let mut batch = vec![egui::Event::Text("a".repeat(super::MAX_CREDENTIAL_BYTES)); 8];
+        assert!(super::filter_credential_events(&mut batch));
+        assert_eq!(batch.len(), 2);
+    }
+
+    #[test]
+    fn wedge_rejects_an_entire_read_across_multiple_frames() -> crate::Result<()> {
+        let now = Instant::now();
+        let mut prompt = Prompt::default();
+        prompt.open(Purpose::Lock, pin(), None, now);
+        let open = prompt
+            .open
+            .as_mut()
+            .ok_or_else(|| crate::Error::Config("missing prompt".into()))?;
+        open.append_wedge(&"é".repeat(super::MAX_CREDENTIAL_BYTES / 2), now);
+        open.append_wedge("x", now + Duration::from_millis(10));
+        open.append_wedge("short suffix", now + Duration::from_millis(20));
+        assert!(open.finish_wedge(now).is_none());
+        open.append_wedge("badge", now);
+        assert!(
+            matches!(open.finish_wedge(now), Some(super::PromptAction::Submit(super::Credential::External(bytes))) if bytes == b"badge")
+        );
+        Ok(())
     }
 
     #[test]

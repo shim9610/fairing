@@ -121,7 +121,13 @@ pub struct Dropdown<'a> {
 }
 
 impl<'a> Dropdown<'a> {
+    fn popup_options(&self) -> &[&str] {
+        &self.options[..self.options.len().min(usize::from(MAX_ROWS))]
+    }
+
     /// The options, and the index of the chosen one. The salt names the open state.
+    /// Every opener, including search, considers the first 64 options. Page or
+    /// filter larger collections before passing them to the dropdown.
     #[must_use]
     pub fn new(id_salt: &'a str, options: &'a [&'a str], selected: &'a mut usize) -> Self {
         Self {
@@ -927,5 +933,26 @@ mod tests {
             (shape.width() - 400.0).abs() < 1e-3,
             "the block did not span the trigger"
         );
+    }
+}
+
+#[cfg(test)]
+mod option_limit_tests {
+    use super::Dropdown;
+
+    #[test]
+    fn popup_rows_and_search_share_a_bounded_prefix() {
+        let mut selected = 0;
+        let mut options = vec!["ordinary"; 10_000];
+        options[63] = "included";
+        options[64] = "ignored";
+        let dropdown = Dropdown::new("bounded", &options, &mut selected);
+        assert_eq!(dropdown.popup_options().len(), 64);
+        assert_eq!(dropdown.matches("INCLUDED"), [63]);
+        assert!(dropdown.matches("ignored").is_empty());
+
+        let ordinary = Dropdown::new("short", &options[..2], &mut selected);
+        assert_eq!(ordinary.popup_options().len(), 2);
+        assert_eq!(ordinary.matches("ordinary"), [0, 1]);
     }
 }

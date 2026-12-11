@@ -20,6 +20,33 @@ impl Requirement {
 }
 
 type Stamp = (super::SessionId, u64);
+/// The token and gates of a callback that requested deferred work.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct OperationAdmission {
+    pub(crate) stamp: Stamp,
+    gates: Vec<Gate>,
+}
+
+impl OperationAdmission {
+    pub(crate) fn new(stamp: Stamp, path: Option<&AuthorityPath<'_>>) -> Self {
+        let mut gates = Vec::new();
+        let mut next = path;
+        while let Some(path) = next {
+            gates.push(path.gate.clone());
+            next = path.parent;
+        }
+        Self { stamp, gates }
+    }
+
+    pub(crate) fn still_allows(
+        &self,
+        stamp: impl Fn() -> Option<Stamp>,
+        allows: impl Fn(&Gate) -> bool,
+    ) -> bool {
+        stamp() == Some(self.stamp) && self.gates.iter().all(allows) && stamp() == Some(self.stamp)
+    }
+}
+
 /// Immutable requirements along a live dispatch path, never an authorization result.
 pub(crate) struct AuthorityPath<'a> {
     gate: &'a Gate,
@@ -148,3 +175,83 @@ mod element;
 pub(crate) use element::ElementHandle;
 
 protected_contract!(binding [] ScreenHandle);
+
+#[cfg(all(test, feature = "settings", feature = "mock"))]
+mod device_operation_tests {
+    use super::invoke_bound;
+    use crate::access::{Access, Gate, SessionClock, SessionController, SessionGrant, Subject};
+    use crate::config::AccessConfig;
+    use crate::screen::cx::fixture::{pane, Fixture};
+    use crate::services::{ErrorKind, ServiceRequest, Waker, WifiState};
+    use crate::settings::keys;
+    use crate::workspace::InstanceId;
+
+    #[test]
+    fn device_dispatch_requires_the_live_operation_and_inherited_grants() -> crate::Result<()> {
+        let mut fixture = Fixture::new()?;
+        let now = SessionClock::TEST.sample(fixture.now);
+        let (mut controller, token) = SessionController::issue(
+            Subject::default(),
+            vec![
+                SessionGrant::base("test.parent"),
+                SessionGrant::base("test.screen"),
+                SessionGrant::base(keys::WIFI_SCAN),
+            ],
+            None,
+            now,
+            Waker::new(&egui::Context::default()),
+        )
+        .map_err(|error| crate::Error::Config(error.to_string()))?;
+        let mut access = Access::from_config(&AccessConfig {
+            session_tokens: true,
+            ..Default::default()
+        })?;
+        assert!(access.install_session(token, now));
+        access.require_mediation();
+        fixture.set_access(access);
+        let mut parts = fixture.parts();
+        parts.services.wifi = Box::new(crate::services::mock::MockWifi::new());
+        parts
+            .services
+            .wifi
+            .set_enabled(true)
+            .map_err(|error| crate::Error::Config(error.to_string()))?;
+        let mut cx = parts.cx(pane(InstanceId(1)), None);
+        assert!(cx
+            .request_settings_service(ServiceRequest::WifiScan)
+            .is_err());
+        assert_eq!(cx.services.wifi.snapshot().state, WifiState::Idle);
+
+        let checked = invoke_bound(&Gate::borrowed("test.parent"), None, &mut cx, |cx| {
+            invoke_bound(&Gate::borrowed("test.screen"), None, cx, |cx| {
+                for request in [
+                    ServiceRequest::BluetoothDiscovering(true),
+                    ServiceRequest::BluetoothPair("test-device"),
+                    ServiceRequest::BluetoothConnect {
+                        addr: "test-device",
+                        connected: true,
+                    },
+                    ServiceRequest::BluetoothRespondPairing {
+                        accept: true,
+                        passkey: None,
+                    },
+                    ServiceRequest::NetworkHostname("device"),
+                ] {
+                    assert!(
+                        matches!(cx.request_settings_service(request), Err(error) if error.kind == ErrorKind::Denied)
+                    );
+                }
+                assert!(cx
+                    .request_settings_service(ServiceRequest::WifiScan)
+                    .is_ok());
+                assert_eq!(cx.services.wifi.snapshot().state, WifiState::Scanning);
+                controller.revoke();
+                assert!(
+                    matches!(cx.request_settings_service(ServiceRequest::WifiScan), Err(error) if error.kind == ErrorKind::Denied)
+                );
+            })
+        });
+        assert_eq!(checked, Some(Some(())));
+        Ok(())
+    }
+}

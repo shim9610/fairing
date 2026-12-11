@@ -4,12 +4,12 @@ use super::{
     form_field, held, keys, tr, tr_key, ui, ColorRole, Cx, ErrorKind, IconRef, IfaceKind,
     IfaceSnapshot, IpAddr, IpConfig, Ipv4Addr, Ipv4Net, ServiceError, SettingValue, Strings, Ui,
 };
+use crate::services::ServiceRequest;
 
 /// The `settings.wifi` body — **it shows, it does not connect**.
 ///
-/// The radio toggle and the scan button are the screen's, because neither carries a secret nor a
-/// choice: they map straight onto [`WifiBackend::set_enabled`](crate::services::WifiBackend::set_enabled)
-/// and [`scan`](crate::services::WifiBackend::scan). **Connecting is not.** A tap on a network row
+/// The radio toggle uses the Wi-Fi setting gate, and active scans require the
+/// scan grant in token mode. A tap on a network row
 /// leaves through [`ShellEvent::WifiNetworkTapped`](crate::ShellEvent::WifiNetworkTapped) carrying
 /// the SSID, whether it is secured and whether a profile is already saved, and the integrator
 /// decides what happens — the password, what to ask with, where it is stored, whether a saved
@@ -74,7 +74,7 @@ pub fn wifi_body(ui: &mut Ui, cx: &mut Cx<'_>) {
         )
         .clicked()
         {
-            let _ = cx.services.wifi.scan();
+            let _ = cx.request_settings_service(ServiceRequest::WifiScan);
         }
         for network in &snapshot.networks {
             let known = snapshot.known.iter().any(|saved| saved == &network.ssid);
@@ -132,7 +132,7 @@ pub fn network_body(ui: &mut Ui, cx: &mut Cx<'_>) {
     });
 }
 /// The gate an edit on `settings.network` sits behind.
-const NETWORK_EDIT: &str = "settings.network.edit";
+const NETWORK_EDIT: &str = keys::NETWORK_EDIT;
 /// An edit in progress on `settings.network`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct NetworkForm {
@@ -322,10 +322,11 @@ fn ip_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut NetworkForm, name: &str) -> 
         } else {
             parse_static(&form.addr, &form.prefix, &form.gateway, &form.dns, s)?
         };
-        cx.services
-            .network
-            .configure(name, config)
-            .map_err(|e| describe_service_error(&e, s))
+        cx.request_settings_service(ServiceRequest::NetworkConfigure {
+            iface: name,
+            config,
+        })
+        .map_err(|e| describe_service_error(&e, s))
     })
 }
 /// The hostname form. `true` when it is finished.
@@ -353,9 +354,7 @@ fn hostname_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut NetworkForm) -> bool {
         if !valid_hostname(name) {
             return Err(tr!(s, "`{name}` is not a valid hostname.").replace("{name}", name));
         }
-        cx.services
-            .network
-            .set_hostname(name)
+        cx.request_settings_service(ServiceRequest::NetworkHostname(name))
             .map_err(|e| describe_service_error(&e, s))
     })
 }

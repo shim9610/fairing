@@ -129,6 +129,20 @@ to the lowest level in legacy mode if they should be generally reachable; token
 mode requires their explicit grants too. Their screen contents do not bypass
 the opening gate.
 
+In token mode, device actions require their own grants in addition to any
+originating protected screen grant. Wi-Fi scan, connection intent and saved
+network management intent use `wifi.scan`, `wifi.connect` and `wifi.manage`.
+Bluetooth uses `bluetooth.discover`, `bluetooth.connect`, `bluetooth.pair` and
+`bluetooth.pair.respond`. Network configuration and hostname changes use
+`settings.network.edit`. A power request uses `power.request`.
+Wi-Fi connection and management intents and power requests still go through
+the host's decision before the device acts on them.
+
+Direct radio toggles use `wifi.enabled` and `bluetooth.enabled`. Changing
+`radio.airplane` requires both radio grants in token mode. A pending follow-up
+radio or mute command retains its original authority and is discarded if that
+authority changes before the command can be sent.
+
 ### 2.2 `Capabilities` and gates are different questions
 
 A gate asks "may this level use the feature". `Capabilities`

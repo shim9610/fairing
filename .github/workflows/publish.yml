@@ -32,57 +32,96 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  verify:
+  package:
     if: github.repository == 'shim9610/fairing' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 25
     outputs:
       commit: ${{ steps.source.outputs.commit }}
+      widgets_sha: ${{ steps.package.outputs.widgets_sha }}
+      shell_sha: ${{ steps.package.outputs.shell_sha }}
+      artifact_id: ${{ steps.seal.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Test release tools
+        run: |
+          python3 tools/test_release_check.py
+          python3 tools/test_release_upload.py
       - name: Require a merged tag with successful CI
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          python3 tools/test_release_check.py
           python3 tools/release_check.py "$RELEASE_TAG" --checkout
-          mv release-source.json "$RUNNER_TEMP/release-source.json"
-      - name: Verify publication without uploading
+          mkdir -p "$RUNNER_TEMP/sealed"
+          mv release-source.json "$RUNNER_TEMP/sealed/release-source.json"
+      - name: Package and hash the release
+        id: package
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          cargo publish --locked --registry crates-io --dry-run --all-features \
-            -p fairing-widgets -p fairing 2>&1 | tee "$RUNNER_TEMP/publish-dry-run.log"
-          # Dry-run stages archives internally; cargo package writes the release artifacts.
           cargo package --locked --no-verify --all-features -p fairing-widgets -p fairing
           version="${RELEASE_TAG#v}"
-          (cd target/package && sha256sum "fairing-widgets-$version.crate" "fairing-$version.crate") \
-            > "$RUNNER_TEMP/archive-sha256.txt"
-          rustc -vV > "$RUNNER_TEMP/release-toolchain.txt"
-          cargo --version >> "$RUNNER_TEMP/release-toolchain.txt"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+          cp "target/package/fairing-widgets-$version.crate" "target/package/fairing-$version.crate" "$RUNNER_TEMP/sealed/"
+          rustc -vV > "$RUNNER_TEMP/sealed/release-toolchain.txt"
+          cargo --version >> "$RUNNER_TEMP/sealed/release-toolchain.txt"
+          cd "$RUNNER_TEMP/sealed"
+          widgets=$(sha256sum "fairing-widgets-$version.crate")
+          shell=$(sha256sum "fairing-$version.crate")
+          printf '%s\n' "$widgets" "$shell" > "$RUNNER_TEMP/sealed/archive-sha256.txt"
+          printf 'widgets_sha=%s\nshell_sha=%s\n' "${widgets%% *}" "${shell%% *}" >> "$GITHUB_OUTPUT"
+      - name: Seal release archives from the tagged source
+        id: seal
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-preflight
           retention-days: 90
-          path: |
-            ${{ runner.temp }}/release-source.json
-            ${{ runner.temp }}/publish-dry-run.log
-            ${{ runner.temp }}/archive-sha256.txt
-            ${{ runner.temp }}/release-toolchain.txt
-            target/package/*.crate
+          if-no-files-found: error
+          path: ${{ runner.temp }}/sealed/
 
-  publish:
-    needs: verify
-    if: inputs.mode == 'bootstrap' || inputs.mode == 'trusted'
+  verify:
+    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+      - name: Test the sealed archives without registry credentials
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_COMMIT: ${{ needs.package.outputs.commit }}
+          WIDGETS_SHA: ${{ needs.package.outputs.widgets_sha }}
+          SHELL_SHA: ${{ needs.package.outputs.shell_sha }}
+        run: |
+          set -euo pipefail
+          archives="$RUNNER_TEMP/release"
+          python3 -I tools/release_upload.py check "$archives" "$RELEASE_TAG" "$RELEASE_COMMIT" "$WIDGETS_SHA" "$SHELL_SHA"
+          python3 tools/package_check.py --archives "$archives" --version "${RELEASE_TAG#v}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: release-verification
+          path: target/package-check/
+          retention-days: 90
+
+  publish:
+    needs: [package, verify]
+    if: inputs.mode == 'bootstrap' || inputs.mode == 'trusted'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     environment: crates-io
     permissions:
       contents: read
@@ -91,25 +130,30 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Revalidate and select the preflight source
+      - name: Revalidate the selected release source
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
-          RELEASE_COMMIT: ${{ needs.verify.outputs.commit }}
-        run: |
-          python3 tools/release_check.py "$RELEASE_TAG" --expected-commit "$RELEASE_COMMIT" --checkout
-          mv release-source.json "$RUNNER_TEMP/release-source.json"
+          RELEASE_COMMIT: ${{ needs.package.outputs.commit }}
+        run: python3 -I tools/release_check.py "$RELEASE_TAG" --expected-commit "$RELEASE_COMMIT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
       - name: Authenticate with the configured trusted publisher
         if: inputs.mode == 'trusted'
         id: auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1
-      - name: Publish widgets followed by shell
+      - name: Check and upload sealed widgets and shell archives
         env:
           CARGO_REGISTRY_TOKEN: ${{ inputs.mode == 'bootstrap' && secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_COMMIT: ${{ needs.package.outputs.commit }}
+          WIDGETS_SHA: ${{ needs.package.outputs.widgets_sha }}
+          SHELL_SHA: ${{ needs.package.outputs.shell_sha }}
         run: |
-          set -euo pipefail
-          test -n "$CARGO_REGISTRY_TOKEN" || { echo 'Configure the crates-io environment credential first'; exit 1; }
-          cargo publish --locked --registry crates-io --all-features \
-            -p fairing-widgets -p fairing
+          python3 -I tools/release_upload.py publish "$RUNNER_TEMP/release" "$RELEASE_TAG" "$RELEASE_COMMIT" "$WIDGETS_SHA" "$SHELL_SHA"

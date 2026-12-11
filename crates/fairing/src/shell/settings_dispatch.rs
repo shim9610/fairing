@@ -1,8 +1,10 @@
 //! Settings dispatch for `Shell`.
 
+use crate::access::mediation::OperationAdmission;
+
 use super::{
-    bool_ack, keys, percent_from_f64, Gate, LaunchAction, PendingBool, SettingKey, SettingValue,
-    Shell, ShellEvent, ThemeFade,
+    bool_ack, keys, percent_from_f64, Gate, LaunchAction, PendingBool, SettingAuthority,
+    SettingKey, SettingValue, Shell, ShellEvent, ThemeFade,
 };
 
 impl Shell {
@@ -16,10 +18,30 @@ impl Shell {
     pub(super) fn set_setting_inner(&mut self, key: SettingKey, value: SettingValue) {
         self.sync_session(&mut None);
         self.observe_subject_change(&mut None);
+        let stamp = self.access.authority_stamp();
         if !self.setting_allowed(&key, || LaunchAction::Set(key.clone(), value.clone())) {
             return;
         }
-        self.write_setting(key, value);
+        self.write_setting(
+            key,
+            value,
+            stamp.map(|stamp| OperationAdmission::new(stamp, None)),
+        );
+    }
+
+    pub(super) fn set_setting_from_callback(
+        &mut self,
+        key: SettingKey,
+        value: SettingValue,
+        admission: Option<OperationAdmission>,
+    ) {
+        self.contain_fault(|shell| {
+            if shell.access.uses_session_tokens() {
+                shell.write_setting(key, value, admission);
+            } else {
+                shell.set_setting_inner(key, value);
+            }
+        });
     }
     /// **Put saved settings back** — at start, from wherever the device keeps them.
     ///
@@ -53,13 +75,13 @@ impl Shell {
             match (key.0.as_ref(), &value) {
                 (keys::RADIO_AIRPLANE, on) => airplane = matches!(on, SettingValue::Bool(true)),
                 (keys::THEME_DARK, SettingValue::Bool(dark)) => self.snap_theme_dark(*dark),
-                _ => self.apply_setting_to_backend(&key, &value),
+                _ => self.apply_setting_to_backend(&key, &value, None),
             }
             self.settings.set(key, value);
         }
         if airplane {
             let key = SettingKey::from(keys::RADIO_AIRPLANE);
-            self.apply_setting_to_backend(&key, &SettingValue::Bool(true));
+            self.apply_setting_to_backend(&key, &SettingValue::Bool(true), None);
             for radio in [keys::WIFI_ENABLED, keys::BLUETOOTH_ENABLED] {
                 self.settings.set(radio, SettingValue::Bool(false));
             }
@@ -82,6 +104,7 @@ impl Shell {
     /// value for built-in keys, and otherwise the memory view. Going by the memory view alone
     /// would make a fresh shell turn already-enabled Wi-Fi on again.
     pub(super) fn toggle_setting(&mut self, key: SettingKey) {
+        let stamp = self.access.authority_stamp();
         if !self.setting_allowed(&key, || LaunchAction::Toggle(key.clone())) {
             return;
         }
@@ -101,7 +124,11 @@ impl Shell {
         let Some(current) = current else {
             return;
         };
-        self.write_setting(key, SettingValue::Bool(!current));
+        self.write_setting(
+            key,
+            SettingValue::Bool(!current),
+            stamp.map(|stamp| OperationAdmission::new(stamp, None)),
+        );
     }
     /// A built-in Bool key's **current value** — only for keys the backend is the single source of (for the `Toggle` decision).
     pub(super) fn builtin_bool(&self, key: &SettingKey) -> Option<bool> {
@@ -131,7 +158,9 @@ impl Shell {
             reported,
             failed,
         ) {
-            bool_ack::Decision::Send(desired) => self.send_bool_target(&key, desired),
+            bool_ack::Decision::Send(desired) => {
+                self.send_bool_target(&key, desired, request.authority.as_ref())
+            }
             bool_ack::Decision::Keep(failed) => {
                 request.was_failed = failed;
                 self.pending_bools.insert(key, request);
@@ -146,22 +175,33 @@ impl Shell {
                 crate::services::WifiState::Failed { .. }
             )
     }
-    pub(super) fn accept_bool_target(&mut self, key: &SettingKey, desired: bool) {
+    fn accept_bool_target(
+        &mut self,
+        key: &SettingKey,
+        desired: bool,
+        authority: Option<&SettingAuthority>,
+    ) {
         if self.builtin_bool(key).is_none() {
             // Audio may accept writes without reporting a state. There is no acknowledgement
             // to wait for; keep dispatching in order and let SettingsView carry the intent.
             self.pending_bools.remove(key);
-            self.send_bool_target(key, desired);
+            self.send_bool_target(key, desired, authority);
             return;
         }
         if let Some(mut pending) = self.pending_bools.remove(key) {
             pending.desired = desired;
+            pending.authority = authority.cloned();
             self.reconcile_bool(key.clone(), pending);
         } else {
-            self.send_bool_target(key, desired);
+            self.send_bool_target(key, desired, authority);
         }
     }
-    pub(super) fn send_bool_target(&mut self, key: &SettingKey, desired: bool) {
+    fn send_bool_target(
+        &mut self,
+        key: &SettingKey,
+        desired: bool,
+        authority: Option<&SettingAuthority>,
+    ) {
         // An already satisfied target is a no-op. Sending it would have no observable
         // acknowledgement and could remain outstanding behind a later external change.
         let reported = self.builtin_bool(key);
@@ -169,6 +209,9 @@ impl Shell {
             return;
         }
         let was_failed = self.wifi_failed(key);
+        if !self.accepts_setting_authority(key, authority) {
+            return;
+        }
         let result = match key.0.as_ref() {
             keys::WIFI_ENABLED => self.services.wifi.set_enabled(desired),
             keys::BLUETOOTH_ENABLED => self.services.bluetooth.set_enabled(desired),
@@ -182,6 +225,7 @@ impl Shell {
                     sent: desired,
                     desired,
                     was_failed,
+                    authority: authority.cloned(),
                 },
             );
         }
@@ -199,19 +243,80 @@ impl Shell {
         self.request_unlock(gate, Some(then()));
         false
     }
+    fn accepts_setting_authority(
+        &self,
+        key: &SettingKey,
+        authority: Option<&SettingAuthority>,
+    ) -> bool {
+        authority.is_none_or(|authority| {
+            self.access.allows_name(&key.0)
+                && (!authority.airplane || self.access.allows_name(keys::RADIO_AIRPLANE))
+                && authority.admission.still_allows(
+                    || self.access.authority_stamp(),
+                    |gate| self.access.allows(gate),
+                )
+        })
+    }
+
     /// Refresh the memory view, plus the backend wiring for built-in keys, plus a
     /// `SettingChanged` — the integrator's cue to store the value.
-    pub(super) fn write_setting(&mut self, key: SettingKey, value: SettingValue) {
+    fn write_setting(
+        &mut self,
+        key: SettingKey,
+        value: SettingValue,
+        admission: Option<OperationAdmission>,
+    ) {
+        let airplane = key.0.as_ref() == keys::RADIO_AIRPLANE;
+        if matches!(
+            key.0.as_ref(),
+            keys::RADIO_AIRPLANE | keys::WIFI_ENABLED | keys::BLUETOOTH_ENABLED | keys::AUDIO_MUTED
+        ) && !matches!(value, SettingValue::Bool(_))
+        {
+            return;
+        }
+        let authority = if self.access.uses_session_tokens() {
+            let Some(admission) = admission else {
+                return;
+            };
+            Some(SettingAuthority {
+                admission,
+                airplane,
+            })
+        } else {
+            None
+        };
+        let authority = authority.as_ref();
+        if !self.accepts_setting_authority(&key, authority)
+            || (airplane
+                && authority.is_some()
+                && ![keys::WIFI_ENABLED, keys::BLUETOOTH_ENABLED]
+                    .into_iter()
+                    .all(|radio| self.accepts_setting_authority(&radio.into(), authority)))
+        {
+            return;
+        }
+        self.write_admitted_setting(key, value, authority);
+    }
+
+    fn write_admitted_setting(
+        &mut self,
+        key: SettingKey,
+        value: SettingValue,
+        authority: Option<&SettingAuthority>,
+    ) {
+        if !self.accepts_setting_authority(&key, authority) {
+            return;
+        }
         self.settings.set(key.clone(), value.clone());
         if key.0.as_ref() == keys::RADIO_AIRPLANE {
             let on = matches!(value, SettingValue::Bool(true));
             for radio in [keys::WIFI_ENABLED, keys::BLUETOOTH_ENABLED] {
-                self.write_setting(radio.into(), SettingValue::Bool(!on));
+                self.write_admitted_setting(radio.into(), SettingValue::Bool(!on), authority);
             }
             self.events.push(ShellEvent::SettingChanged { key, value });
             return;
         }
-        self.apply_setting_to_backend(&key, &value);
+        self.apply_setting_to_backend(&key, &value, authority);
         // Enabling one radio leaves airplane mode without changing the other radio.
         if matches!(key.0.as_ref(), keys::WIFI_ENABLED | keys::BLUETOOTH_ENABLED)
             && matches!(value, SettingValue::Bool(true))
@@ -227,13 +332,18 @@ impl Shell {
         self.events.push(ShellEvent::SettingChanged { key, value });
     }
     /// A built-in key → the backend ("call the related backend"). A failure is only logged — the value is already in memory.
-    pub(super) fn apply_setting_to_backend(&mut self, key: &SettingKey, value: &SettingValue) {
+    fn apply_setting_to_backend(
+        &mut self,
+        key: &SettingKey,
+        value: &SettingValue,
+        authority: Option<&SettingAuthority>,
+    ) {
         let as_bool = matches!(value, SettingValue::Bool(true));
         if matches!(
             key.0.as_ref(),
             keys::WIFI_ENABLED | keys::BLUETOOTH_ENABLED | keys::AUDIO_MUTED
         ) {
-            self.accept_bool_target(key, as_bool);
+            self.accept_bool_target(key, as_bool, authority);
             return;
         }
         let as_u8 = match value {
@@ -247,7 +357,11 @@ impl Shell {
             keys::AUDIO_VOLUME => self.services.audio.set_volume(as_u8),
             keys::RADIO_AIRPLANE => {
                 for radio in [keys::WIFI_ENABLED, keys::BLUETOOTH_ENABLED] {
-                    self.apply_setting_to_backend(&radio.into(), &SettingValue::Bool(!as_bool));
+                    self.apply_setting_to_backend(
+                        &radio.into(),
+                        &SettingValue::Bool(!as_bool),
+                        authority,
+                    );
                 }
                 return;
             }
@@ -285,5 +399,98 @@ impl Shell {
             return;
         }
         self.status_bar.forget_texts();
+    }
+}
+
+#[cfg(all(test, feature = "mock"))]
+mod operation_tests {
+    use super::{keys, OperationAdmission, PendingBool, SettingAuthority, SettingValue, Shell};
+    use crate::access::{SessionController, SessionGrant, Subject};
+    use crate::services::{mock, Waker};
+    use crate::ShellConfig;
+
+    fn token_shell(grants: &[&'static str]) -> crate::Result<(Shell, SessionController)> {
+        let ctx = egui::Context::default();
+        let config = ShellConfig::default().configure(|config| config.access.session_tokens = true);
+        let mut shell = Shell::builder(config)
+            .services(mock::services())
+            .build(&ctx)?;
+        let now = shell.session_time();
+        let (issuer, token) = SessionController::issue(
+            Subject::default(),
+            grants.iter().copied().map(SessionGrant::base).collect(),
+            None,
+            now,
+            Waker::new(&ctx),
+        )
+        .map_err(|error| crate::Error::Config(error.to_string()))?;
+        assert!(shell.access.install_session(token, now));
+        Ok((shell, issuer))
+    }
+
+    #[test]
+    fn airplane_cannot_modify_radios_without_both_grants() -> crate::Result<()> {
+        let (mut shell, _issuer) = token_shell(&[keys::RADIO_AIRPLANE, keys::WIFI_ENABLED])?;
+        let current = (
+            shell.services.wifi.enabled(),
+            shell.services.bluetooth.enabled(),
+        );
+        let key = keys::RADIO_AIRPLANE.into();
+        shell.set_setting(keys::RADIO_AIRPLANE.into(), SettingValue::Bool(false));
+        shell.set_setting(keys::RADIO_AIRPLANE.into(), SettingValue::Bool(true));
+        assert_eq!(shell.settings.get(&key), None);
+        assert_eq!(
+            (
+                shell.services.wifi.enabled(),
+                shell.services.bluetooth.enabled()
+            ),
+            current
+        );
+
+        let (mut shell, _issuer) = token_shell(&[
+            keys::RADIO_AIRPLANE,
+            keys::WIFI_ENABLED,
+            keys::BLUETOOTH_ENABLED,
+        ])?;
+        shell.set_setting(
+            keys::RADIO_AIRPLANE.into(),
+            SettingValue::Text("invalid".into()),
+        );
+        assert_eq!(shell.settings.get(&key), None);
+        shell.set_setting(keys::RADIO_AIRPLANE.into(), SettingValue::Bool(true));
+        assert_eq!(shell.settings.get(&key), Some(&SettingValue::Bool(true)));
+        assert!(!shell.services.wifi.enabled() && !shell.services.bluetooth.enabled());
+        Ok(())
+    }
+
+    #[test]
+    fn follow_up_radio_command_requires_its_original_authority() -> crate::Result<()> {
+        for revoke in [false, true] {
+            let (mut shell, mut issuer) = token_shell(&[keys::WIFI_ENABLED])?;
+            shell
+                .services
+                .wifi
+                .set_enabled(true)
+                .map_err(|error| crate::Error::Config(error.to_string()))?;
+            let stamp = shell
+                .access
+                .authority_stamp()
+                .ok_or_else(|| crate::Error::Config("no session".into()))?;
+            let request = PendingBool {
+                sent: true,
+                desired: false,
+                was_failed: false,
+                authority: Some(SettingAuthority {
+                    admission: OperationAdmission::new(stamp, None),
+                    airplane: false,
+                }),
+            };
+            if revoke {
+                issuer.revoke();
+            }
+            shell.reconcile_bool(keys::WIFI_ENABLED.into(), request);
+            assert_eq!(shell.services.wifi.enabled(), revoke);
+        }
+        Ok(())
     }
 }

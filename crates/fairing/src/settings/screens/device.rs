@@ -4,6 +4,7 @@ use super::{
     describe, format_clock, format_offset, format_uptime, held, keys, percent, stored_percent, tr,
     ui, Capabilities, ColorRole, Cx, IconRef, PowerRequest, SettingValue, Ui,
 };
+use crate::services::ServiceRequest;
 
 /// The `settings.display` screen's body, **without** the scroll wrapper.
 ///
@@ -257,7 +258,8 @@ pub fn bluetooth_body(ui: &mut Ui, cx: &mut Cx<'_>) {
                 &mut discovering,
                 true,
             ) {
-                let _ = cx.services.bluetooth.set_discovering(discovering);
+                let _ =
+                    cx.request_settings_service(ServiceRequest::BluetoothDiscovering(discovering));
             }
         }
     });
@@ -291,10 +293,10 @@ pub fn bluetooth_body(ui: &mut Ui, cx: &mut Cx<'_>) {
                 )
                 .clicked()
                 {
-                    let _ = cx
-                        .services
-                        .bluetooth
-                        .connect(&device.addr, !device.connected);
+                    let _ = cx.request_settings_service(ServiceRequest::BluetoothConnect {
+                        addr: &device.addr,
+                        connected: !device.connected,
+                    });
                 }
             }
         });
@@ -314,7 +316,8 @@ pub fn bluetooth_body(ui: &mut Ui, cx: &mut Cx<'_>) {
                 )
                 .clicked()
                 {
-                    let _ = cx.services.bluetooth.pair(&device.addr);
+                    let _ =
+                        cx.request_settings_service(ServiceRequest::BluetoothPair(&device.addr));
                 }
             }
         });
@@ -361,7 +364,10 @@ fn pairing_card(ui: &mut Ui, cx: &mut Cx<'_>, snapshot: &crate::services::BtSnap
         {
             // `None` — the shell answers a passkey it was **shown**. A PIN to be typed is the
             // integrator's to collect and pass in here.
-            let _ = cx.services.bluetooth.respond_pairing(true, None);
+            let _ = cx.request_settings_service(ServiceRequest::BluetoothRespondPairing {
+                accept: true,
+                passkey: None,
+            });
         }
         if ui::icon_row(
             ui,
@@ -373,7 +379,10 @@ fn pairing_card(ui: &mut Ui, cx: &mut Cx<'_>, snapshot: &crate::services::BtSnap
         )
         .clicked()
         {
-            let _ = cx.services.bluetooth.respond_pairing(false, None);
+            let _ = cx.request_settings_service(ServiceRequest::BluetoothRespondPairing {
+                accept: false,
+                passkey: None,
+            });
         }
     });
     true

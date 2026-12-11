@@ -13,7 +13,7 @@ dispatched from `main`. Enter the release tag and choose a mode:
 
 | Mode | Action |
 | --- | --- |
-| `verify` (default) | Check the tag and CI, run `cargo publish --dry-run`, then use `cargo package` to retain both archives and their checksums. No registry credential is used. |
+| `verify` (default) | Check the tag and CI, seal both archives with SHA-256 digests, and test those exact archives on a runner with no registry credential. |
 | `bootstrap` | Run verification, then publish with the `crates-io` environment's token. Use for the first release. |
 | `trusted` | Run verification, then publish with a short-lived OpenID Connect (OIDC) token. Configure both crates as trusted publishers first. |
 
@@ -23,7 +23,7 @@ UI histories, proofs, Miri, assurance-gate and the three CodeQL analyses must
 have succeeded on that exact commit. A pending
 or failed rerun blocks publication. Verification resolves the tag to a commit;
 the publication job rechecks the tag and CI and requires that same commit before
-building. A changed tag blocks publication. Existing tags are not moved.
+uploading. A changed tag blocks publication. Existing tags are not moved.
 Ferrocene source compatibility runs on its own schedule. The publication
 workflow's required checks are listed in [the release validator](../tools/release_check.py).
 
@@ -34,8 +34,11 @@ commit. The historical `v0.1.0-beta.1` tag points to
 and the replacement of the unmaintained `chrono` dependency with `jiff`.
 See the [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0543.html).
 
-Cargo publishes only `fairing-widgets` and `fairing`, in dependency order, with
-the lockfile and all features. `xtask`, `fairing-fixed-heap` and `verification`
+The workflow packages only `fairing-widgets` and `fairing` with the lockfile and
+all features. After archive verification, the publisher downloads the sealed
+artifact by ID, confirms the source commit and both SHA-256 digests, and sends
+the exact bytes to crates.io in dependency order. The publisher runs the
+workflow revision's uploader without building candidate code. `xtask`, `fairing-fixed-heap` and `verification`
 remain unpublished. The workflow serializes publication runs and does not publish
 on pushes or tag creation.
 
@@ -51,14 +54,14 @@ on pushes or tag creation.
    `CARGO_REGISTRY_TOKEN`; do not put it in a workflow input, Git or a chat message.
 4. Run `Publish crates` from `main` with mode `verify`. Inspect the
    `release-preflight` artifact, including the source commit, archive hashes,
-   toolchain and dry-run log. Then run the same tag with mode `bootstrap` to publish.
+   toolchain. Inspect the test logs in `release-verification`. Start a run
+   in `bootstrap` mode to have the workflow verify and publish its own sealed pair.
 5. Confirm both versions on crates.io and check their docs.rs builds.
 
-Publication cannot overwrite an existing version. If only widgets was published
-before an interruption, do not rerun the two-package upload blindly. Confirm its
-version and archive checksum against the retained preflight archive, then publish
-only `fairing` from the same clean release commit with
-`cargo publish --locked --registry crates-io --all-features -p fairing`.
+If an upload is interrupted, re-run only failed jobs from the same run to reuse
+the sealed archives. The uploader skips a crate if its public index checksum
+matches and rejects a yanked version or a different checksum. The shell upload
+waits for the registry to confirm the widgets checksum.
 
 ### Later releases: trusted publishing
 
@@ -94,21 +97,17 @@ For an uncommitted local review, add `--allow-dirty`. CI runs without that optio
 after the strict audit and rejects dirty package inputs. This command builds and
 tests archives; it does not publish to a registry.
 
-Run the hosted preflight's Cargo dry run from a candidate checkout.
+To test an existing pair of sealed archives without repackaging it:
 
 ```sh
-cargo publish --locked --registry crates-io --dry-run --all-features \
-  -p fairing-widgets -p fairing
+python3 tools/package_check.py --archives /path/to/archives --version 0.1.0-beta.2
 ```
-
-For a local working-tree review, add `--allow-dirty`. GitHub's `verify` mode
-checks the merged tag and the CI results for that exact commit before the dry run.
 
 ## What is checked
 
 1. `cargo package --locked -p fairing-widgets -p fairing --all-features` creates
-   and verifies both release archives. Cargo stages the sibling crate locally
-   while verifying the two candidate archives.
+   and verifies both archives locally. In the publication workflow, packaging
+   seals the archives first and the separate verify job tests the sealed bytes.
 2. The script extracts the `.crate` files into a temporary directory outside the
    checkout. It runs `cargo test` on the extracted widgets crate and all-feature
    `cargo test` on the extracted shell, including unit, integration and API doctests.

@@ -8,6 +8,7 @@ def inputs():
     return [ROOT / path for path in [
         'crates/fairing/src/access/session_rules.rs', 'crates/fairing/src/access/session_shared.rs',
         'crates/fairing/src/access/session.rs', 'crates/fairing/src/access/mod.rs',
+        'crates/fairing/src/access/mediation.rs', 'crates/fairing/src/screen/cx.rs',
         'crates/fairing/src/access/auth.rs', 'crates/fairing/src/access/rules.rs', 'crates/fairing/src/config.rs',
         'crates/fairing/src/shell/authentication.rs', 'crates/fairing/src/shell/navigation.rs',
         'crates/fairing/src/shell/settings_dispatch.rs', 'crates/fairing/src/shell/background.rs', 'crates/fairing/src/shell/update.rs',
@@ -37,6 +38,9 @@ def audit():
     permission_reader = shared.split('pub(crate) fn allows(', 1)[1].split('pub(crate) fn next_deadline(', 1)[0]
     token_policy = access.split('pub fn allows(&self, gate: &Gate)', 1)[1].split('pub(crate) fn require_mediation(', 1)[0]
     token_sync = access.split('pub(crate) fn sync_token(', 1)[1].split('pub fn session(', 1)[0]
+    mediation = texts['crates/fairing/src/access/mediation.rs']
+    navigation = texts['crates/fairing/src/shell/navigation.rs']
+    settings = texts['crates/fairing/src/shell/settings_dispatch.rs']
     checks = {
         'opaque-reader': 'pub struct SessionToken(Arc<SessionInner>);' in reader,
         'private-writer-storage': 'pub struct SessionController {\n    inner: Arc<SessionInner>,\n    waker: Waker,\n}' in reader,
@@ -84,12 +88,18 @@ def audit():
             'session_rules::permission_allows(live, now, base, temporary)',
         ]),
         'actual-permission-cells': 'cell.base.load(Ordering::SeqCst)' in shared and 'cell.temporary.load(Ordering::SeqCst)' in shared and 'session_rules::permission_allows(live, now, base, temporary)' in shared,
-        'authority-recheck-after-policy': access.count('token_permission(') == 7 and ordered(token_policy, [
+        'authority-recheck-after-policy': access.count('token_permission(') == 8 and ordered(token_policy, [
             'let first = token_permission(self.token.as_ref(), self.token_now, gate.as_str());',
             'self.policy.allows(&self.session.subject, gate));',
             'let issued = token_permission(self.token.as_ref(), self.token_now, gate.as_str());',
             'return session_rules::authorize(self.quarantined, issued, policy);',
         ]),
+        'deferred-operation-keeps-original-authority': (
+            'stamp() == Some(self.stamp) && self.gates.iter().all(allows) && stamp() == Some(self.stamp)' in mediation
+            and 'self.set_setting_from_callback(key, value, admission);' in navigation
+            and 'pending.authority = authority.cloned();' in settings
+            and 'self.send_bool_target(&key, desired, request.authority.as_ref())' in settings
+        ),
         'local-policy-intersection': access.count('session_rules::authorize(') == 3,
         'no-one-level-bypass': '!self.token_sessions && (self.table.len() <= 1 || self.mode == AccessMode::Off)' in access,
         'token-terminal-detach': (
