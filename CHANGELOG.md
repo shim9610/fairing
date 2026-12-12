@@ -12,6 +12,10 @@ Notable changes to the fairing crates are recorded here. The format follows
   hook says why the shell detached the session (logout, lock, timeout, expiry,
   replacement, authenticator change, integrator subject, fault). The default
   forwards to `session_ended`, so existing authenticators are unchanged.
+- `ProtectedShell::register_icon`, `set_osk_layout` and `toggle_osk_language`, and
+  `ShellView::osk_layout`. A protected host can register its own vector icons and
+  pick the keyboard per field. None installs a callback; painter icons and
+  `request_service` stay ordinary-only.
 
 ## 0.2.0-beta.1 — unreleased
 

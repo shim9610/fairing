@@ -153,3 +153,36 @@ fn virtual_deadline_is_enforced_before_queued_protected_work() -> fairing::Resul
     assert!(h.shell.observe().session_token().is_none());
     Ok(())
 }
+
+#[test]
+fn protected_hosts_register_vector_icons() -> fairing::Result<()> {
+    let mut h = Harness::from_builder(build)?;
+    let def = |name| fairing::icons::IconDef {
+        name,
+        segs: &[],
+        fill: false,
+    };
+    let first = h.shell.register_icon(def("first"));
+    let second = h.shell.register_icon(def("second"));
+    assert_ne!(first, second, "each registration names its own icon");
+    Ok(())
+}
+
+#[cfg(feature = "osk")]
+#[test]
+fn protected_hosts_choose_the_keyboard_per_field() -> fairing::Result<()> {
+    use fairing::osk::OskLayout;
+    let mut h = Harness::from_builder(build)?;
+    let pad = OskLayout::NumPad {
+        decimal: true,
+        sign: false,
+    };
+    h.shell.set_osk_layout(pad.clone());
+    assert_eq!(h.shell.observe().osk_layout(), &pad);
+    h.shell.set_osk_layout(OskLayout::Hangul);
+    h.shell.toggle_osk_language();
+    assert_eq!(h.shell.observe().osk_layout(), &OskLayout::Qwerty);
+    h.shell.toggle_osk_language();
+    assert_eq!(h.shell.observe().osk_layout(), &OskLayout::Hangul);
+    Ok(())
+}
