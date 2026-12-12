@@ -24,11 +24,11 @@ panel metadata and host scale, and needs checking on the target display.
 
 ## Using a widget
 
-Add `0.1.0-beta.2` from crates.io. APIs may change between beta releases.
+Add `0.2.0-beta.2` from crates.io. APIs may change between beta releases.
 
 ```toml
 [dependencies]
-fairing-widgets = "=0.1.0-beta.2"
+fairing-widgets = "=0.2.0-beta.2"
 egui = "0.37"
 ```
 
@@ -69,7 +69,7 @@ let _ = Stepper::new(&mut count).show(ui, &mut cx);
 
 The same widget calls run as a doctest in `src/lib.rs`. Build the local API reference
 with `cargo doc -p fairing-widgets --no-deps --open`. The published reference is on
-[docs.rs](https://docs.rs/fairing-widgets/0.1.0-beta.2/fairing_widgets/).
+[docs.rs](https://docs.rs/fairing-widgets/0.2.0-beta.2/fairing_widgets/).
 
 These standalone widgets do not authenticate or enforce shell session permissions.
 For library-managed protected measurement and paint, use Fairing's `ElementTree`
