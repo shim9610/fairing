@@ -94,6 +94,12 @@ const LINES_F: f32 = 3.0;
 ///
 /// Reveal state expires after a gap in drawing the field; its next appearance is
 /// masked. This does not erase the caller-owned text buffer.
+///
+/// # Sensitive text
+///
+/// [`TextField::sensitive`] clears egui's undo/redo snapshots after every draw without
+/// masking the text. Password fields are always sensitive. This does not erase the
+/// caller-owned text buffer or zero previously allocated memory.
 #[allow(clippy::struct_excessive_bools)] // Independent builder options, not a state machine.
 pub struct TextField<'a> {
     text: &'a mut (dyn egui::TextBuffer + Send + Sync + std::panic::RefUnwindSafe),
@@ -102,6 +108,7 @@ pub struct TextField<'a> {
     width: Option<f32>,
     id_salt: Option<&'static str>,
     password: bool,
+    sensitive: bool,
     reveal: bool,
     enabled: bool,
     keys: Keys,
@@ -147,6 +154,7 @@ impl std::fmt::Debug for TextField<'_> {
             .field("multiline", &self.multiline)
             .field("width", &self.width)
             .field("password", &self.password)
+            .field("sensitive", &self.sensitive)
             .field("reveal", &self.reveal)
             .field("enabled", &self.enabled)
             .field("keys", &self.keys)
@@ -171,6 +179,7 @@ impl<'a> TextField<'a> {
             width: None,
             id_salt: None,
             password: false,
+            sensitive: false,
             reveal: true,
             enabled: true,
             keys: Keys::Any,
@@ -211,6 +220,17 @@ impl<'a> TextField<'a> {
     #[must_use]
     pub const fn password(mut self, masked: bool) -> Self {
         self.password = masked;
+        self
+    }
+
+    /// Treat the text as sensitive without changing whether it is visibly masked.
+    ///
+    /// Sensitive fields clear egui's retained undo/redo snapshots after every draw. The
+    /// caller still owns and clears the text buffer itself. Password fields are sensitive
+    /// regardless of this setting.
+    #[must_use]
+    pub const fn sensitive(mut self, sensitive: bool) -> Self {
+        self.sensitive = sensitive;
         self
     }
 
@@ -259,6 +279,7 @@ impl<'a> TextField<'a> {
         };
         let width = self.width.unwrap_or_else(|| ui.available_width());
         let is_password = self.password;
+        let is_sensitive = is_password || self.sensitive;
         let (empty, multiline, enabled) = (
             self.text.as_str().is_empty(),
             self.multiline,
@@ -341,7 +362,7 @@ impl<'a> TextField<'a> {
         if eye {
             Self::eye(ui, cx, &response, shown);
         }
-        if is_password {
+        if is_sensitive {
             Self::forget_undo_history(ui, response.id);
         }
         response
@@ -382,11 +403,11 @@ impl<'a> TextField<'a> {
         cx.icons.paint(ui.painter(), glyph, &icon, &style, cx.theme);
     }
 
-    /// Clear egui undo history after drawing a password field.
+    /// Clear egui undo history after drawing a sensitive field.
     ///
-    /// egui text editing may place plaintext snapshots in its undoer even with password
-    /// masking. Clearing removes the retained undo/redo entries; it is not secure
-    /// zeroization of previously allocated memory. The application owns its text buffer.
+    /// egui text editing may place sensitive plaintext snapshots in its undoer. Clearing
+    /// removes the retained undo/redo entries; it is not secure zeroization of previously
+    /// allocated memory. The application owns its text buffer.
     fn forget_undo_history(ui: &egui::Ui, id: egui::Id) {
         if let Some(mut state) = egui::text_edit::TextEditState::load(ui.ctx(), id) {
             state.clear_undoer();

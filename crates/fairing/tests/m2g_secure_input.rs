@@ -1,10 +1,10 @@
-//! Password-field undo retention.
+//! Sensitive-field undo retention.
 //!
 //! The caller supplies the text buffer. These tests inspect egui's retained `TextEdit`
-//! state after input, checking that password-field undo snapshots are cleared. A
-//! plain field is the control, so absent typing or focus cannot make the password
-//! assertion pass by itself. This checks undo retention, not all credential storage
-//! or memory-erasure behavior.
+//! state after input, checking that sensitive and password-field undo snapshots are
+//! cleared. A plain field is the control, so absent typing or focus cannot make the
+//! protected-field assertions pass by themselves. This checks undo retention, not
+//! all credential storage or memory-erasure behavior.
 //!
 //! The tests use `fairing::Result<()>` without `panic!` or `unwrap`.
 
@@ -26,8 +26,12 @@ struct Typed {
 }
 
 /// It taps one field, types into it, and waits past `Undoer::stable_time` (1 s) so egui has had
-/// every chance to save an undo point. `mask_input` selects masked or plain rendering.
-fn type_into_a_field(mask_input: bool, input: &str) -> fairing::Result<Typed> {
+/// every chance to save an undo point. Masking and sensitivity are independent options.
+fn type_into_a_field(
+    mask_input: bool,
+    sensitive: bool,
+    input: &str,
+) -> fairing::Result<Typed> {
     let text = Rc::new(RefCell::new(String::new()));
     let place = Rc::new(Cell::new(None::<(egui::Id, egui::Rect)>));
     let (buffer, sink) = (Rc::clone(&text), Rc::clone(&place));
@@ -42,6 +46,7 @@ fn type_into_a_field(mask_input: bool, input: &str) -> fairing::Result<Typed> {
                 let mut held = buffer.borrow_mut();
                 let response = TextField::new(&mut held)
                     .password(mask_input)
+                    .sensitive(sensitive)
                     .show(ui, &mut cx.widgets());
                 sink.set(Some((response.id, response.rect)));
             },
@@ -78,15 +83,16 @@ fn type_into_a_field(mask_input: bool, input: &str) -> fairing::Result<Typed> {
     Ok(Typed { undo_history, text })
 }
 
-/// **A password field leaves no undo history.**
+/// **Sensitive and password fields leave no undo history.**
 ///
-/// The plain field is the control: without it, a version of this test where the typing never
-/// arrived — no focus, no events, the wrong id — would pass while proving nothing.
+/// The plain field is the control: without it, a version where the typing never arrived — no
+/// focus, no events, the wrong id — would pass while proving nothing. The visible-sensitive case
+/// keeps masking independent from undo cleanup, as required for authentication identity fields.
 #[test]
-fn a_password_field_keeps_no_plaintext_in_egui_memory() -> fairing::Result<()> {
-    // Share one generated UI probe between the control and password cases.
+fn sensitive_fields_keep_no_plaintext_in_egui_undo_history() -> fairing::Result<()> {
+    // Share one generated UI probe between the control and protected cases.
     let input = format!("undo-probe-{}", std::process::id());
-    let plain = type_into_a_field(false, &input)?;
+    let plain = type_into_a_field(false, false, &input)?;
     assert_eq!(
         plain.text, input,
         "the typing never reached the field, so this test proves nothing"
@@ -94,10 +100,20 @@ fn a_password_field_keeps_no_plaintext_in_egui_memory() -> fairing::Result<()> {
     assert!(
         plain.undo_history,
         "the control field saved no undo point either - the wait did not reach `stable_time`, \
-         so the password case below would pass for the wrong reason"
+         so the protected cases below would pass for the wrong reason"
     );
 
-    let secret = type_into_a_field(true, &input)?;
+    let identity = type_into_a_field(false, true, &input)?;
+    assert_eq!(
+        identity.text, input,
+        "the visible sensitive field did not take input"
+    );
+    assert!(
+        !identity.undo_history,
+        "the visible sensitive text is still in egui's undo history under the widget's id"
+    );
+
+    let secret = type_into_a_field(true, false, &input)?;
     assert_eq!(secret.text, input, "the password field did not take input");
     assert!(
         !secret.undo_history,
