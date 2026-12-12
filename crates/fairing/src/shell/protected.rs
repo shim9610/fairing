@@ -200,4 +200,26 @@ impl ProtectedShell {
     pub fn set_policy(&mut self, policy: Box<dyn crate::access::AccessPolicy>) {
         self.inner.set_policy(policy);
     }
+
+    /// Register a vector icon and return the id an [`IconRef::Custom`](crate::icons::IconRef)
+    /// names. An [`IconDef`](crate::icons::IconDef) is data — strokes and fills the shell draws
+    /// with its own painter — so it installs no callback. Painter icons
+    /// (`register_icon_painter`) stay on the ordinary shell.
+    pub fn register_icon(&mut self, def: crate::icons::IconDef) -> crate::icons::CustomIconId {
+        self.inner.register_icon(def)
+    }
+
+    /// Change the keyboard layout while preserving its composition-reset rules. A layout is a
+    /// key table; [`OskLayout::Custom`](crate::osk::OskLayout::Custom) carries keys, not a
+    /// painter.
+    #[cfg(feature = "osk")]
+    pub fn set_osk_layout(&mut self, layout: crate::osk::OskLayout) {
+        self.inner.set_osk_layout(layout);
+    }
+
+    /// Switch the keyboard's language pair (the `한/영` key's effect).
+    #[cfg(feature = "osk")]
+    pub fn toggle_osk_language(&mut self) {
+        self.inner.toggle_osk_language();
+    }
 }

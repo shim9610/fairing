@@ -30,7 +30,7 @@ see the [migration guide](guide/10-migration.md) for their API and host boundari
 
 ## 2. 0.1.0
 
-The development workspace is `0.2.0-beta.1`. APIs may change between beta revisions.
+The development workspace is `0.2.0-beta.2`. APIs may change between beta revisions.
 Publish `fairing-widgets` before `fairing` when distributing a beta on crates.io.
 The stable 0.1.0 release follows beta integration checks. From 0.1.0 on, changes
 follow semantic versioning: before 1.0, a release that breaks the API raises the minor version

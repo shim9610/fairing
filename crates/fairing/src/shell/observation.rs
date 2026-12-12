@@ -53,6 +53,12 @@ impl<'a> ShellView<'a> {
     pub fn layout(&self) -> &super::Layout {
         self.shell.layout()
     }
+    /// The keyboard layout now shown.
+    #[cfg(feature = "osk")]
+    #[must_use]
+    pub fn osk_layout(&self) -> &'a crate::osk::OskLayout {
+        self.shell.osk().layout()
+    }
     /// Current monotonic observation time.
     #[must_use]
     pub fn now(&self) -> std::time::Instant {

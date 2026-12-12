@@ -4,7 +4,25 @@ Notable changes to the fairing crates are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). From 0.1.0 the crates follow
 [Semantic Versioning](https://semver.org/). APIs may change between beta releases.
 
-## 0.2.0-beta.1 — unreleased
+## 0.2.0-beta.2 — 2026-12-12
+
+### Added
+
+- `Authenticator::session_ended_because` and `SessionEnd`: the end-of-session
+  hook says why the shell detached the session (logout, lock, timeout, expiry,
+  replacement, authenticator change, integrator subject, fault). The default
+  forwards to `session_ended`, so existing authenticators are unchanged.
+- `ProtectedShell::register_icon`, `set_osk_layout` and `toggle_osk_language`, and
+  `ShellView::osk_layout`. A protected host can register its own vector icons and
+  pick the keyboard per field. None installs a callback; painter icons and
+  `request_service` stay ordinary-only.
+
+### Security
+
+- Clear retained Undo and Redo state in the visible login username field.
+  `TextField::sensitive` lets other visible fields opt into the same behavior.
+
+## 0.2.0-beta.1 — 2026-12-12
 
 ### Added
 

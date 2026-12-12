@@ -9,11 +9,11 @@ access gates run in the host process. Your application owns business state,
 credential verification and device backends. Register screens as egui closures or custom `Screen` implementations;
 Fairing coordinates their layout, lifecycle and dispatch in its runner or your host.
 
-Add `0.1.0-beta.2` from crates.io. APIs may change between beta releases.
+Add `0.2.0-beta.2` from crates.io. APIs may change between beta releases.
 
 ```toml
 [dependencies]
-fairing = { version = "=0.1.0-beta.2", features = ["runner-x11"] }
+fairing = { version = "=0.2.0-beta.2", features = ["runner-x11"] }
 ```
 
 The following app uses the ordinary `Shell` API with no login required by its
@@ -197,7 +197,7 @@ the complete Windows runner and macOS are not validated by those checks.
   getting started, screens, chrome, customisation, access control, services, the
   config reference and troubleshooting.
 - Build the API reference with `cargo doc -p fairing --all-features --no-deps --open`.
-  The published reference is on [docs.rs](https://docs.rs/fairing/0.1.0-beta.2/fairing/).
+  The published reference is on [docs.rs](https://docs.rs/fairing/0.2.0-beta.2/fairing/).
 - Screenshots and runnable examples are in the
   [repository README](https://github.com/shim9610/fairing).
 

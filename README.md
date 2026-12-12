@@ -25,7 +25,7 @@ and shared theme and motion tokens. egui supplies the underlying
 runner uses [eframe](https://docs.rs/eframe/0.37.0/eframe/). See the
 [responsibility map](docs/architecture.md#egui-and-eframe-responsibilities) for the boundary.
 
-**0.1.0-beta.2** is available on [crates.io](https://crates.io/crates/fairing/0.1.0-beta.2).
+**0.2.0-beta.2** is available on [crates.io](https://crates.io/crates/fairing/0.2.0-beta.2).
 APIs may change between beta releases.
 See the [integrator guide](docs/guide/README.md) to get started and the
 [migration guide](docs/guide/10-migration.md) when updating an existing app.
@@ -80,7 +80,7 @@ For a Linux desktop, enable `runner-x11`. A Wayland device can use `runner`.
 
 ```toml
 [dependencies]
-fairing = { version = "=0.1.0-beta.2", features = ["runner-x11"] }
+fairing = { version = "=0.2.0-beta.2", features = ["runner-x11"] }
 ```
 
 This minimal app uses the ordinary `Shell` API. Its default configuration does
@@ -384,7 +384,7 @@ screen-reader integration or right-to-left layout support. See the [roadmap](doc
 | [Application metadata checker](docs/permission-metadata-check.md) | Check your workspace's permission declarations |
 
 Build the local API reference with `cargo doc -p fairing --all-features --no-deps --open`.
-The published reference is on [docs.rs](https://docs.rs/fairing/0.1.0-beta.2/fairing/).
+The published reference is on [docs.rs](https://docs.rs/fairing/0.2.0-beta.2/fairing/).
 The [changelog](CHANGELOG.md) records changes.
 
 `fairing` and `fairing-widgets` are the product crates. `xtask` owns repository
