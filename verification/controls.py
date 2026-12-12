@@ -194,7 +194,7 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
          False, "expired elevation restored old rights"),
         ("session-detach", "product/session_tokens/issuer_revocation_preempts_a_full_command_queue_and_closes_protected_content",
          "crates/fairing/src/access/mod.rs",
-         [("                | SessionReadError::ClockMismatch,\n            ) => {\n                let from = self.reset(now);",
+         [("                | SessionReadError::ClockMismatch,\n            ) => {\n                let from = self.reset(now, SessionEnd::Expired);",
            "                | SessionReadError::ClockMismatch,\n            ) => {\n                let from = self.session.subject.level;")],
          False, "revoked session token was retained"),
         ("configuration-validation", "properties::parsed_configuration_satisfies_public_validation",

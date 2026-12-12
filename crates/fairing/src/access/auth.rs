@@ -355,10 +355,48 @@ pub trait Authenticator {
     /// must invalidate other readers of the detached session.
     fn session_ended(&mut self, _session: super::SessionId, _now: Instant) {}
 
+    /// [`Authenticator::session_ended`] with the reason the shell detached the session. The shell
+    /// calls this one; the default forwards to `session_ended`, so an authenticator that does not
+    /// care why keeps working unchanged. Implement it when the issuer treats the causes
+    /// differently — an issuer that keeps a lock apart from a logout, for example, keeps its own
+    /// session after [`SessionEnd::Lock`] and asks only for the password again.
+    fn session_ended_because(
+        &mut self,
+        session: super::SessionId,
+        reason: SessionEnd,
+        now: Instant,
+    ) {
+        let _ = reason;
+        self.session_ended(session, now);
+    }
+
     /// Optional credential management, exposed behind the settings.credentials gate.
     fn admin(&mut self) -> Option<&mut dyn CredentialAdmin> {
         None
     }
+}
+
+/// Why the shell detached a device session — given to
+/// [`Authenticator::session_ended_because`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SessionEnd {
+    /// A logout (`LaunchAction::Logout`, the handle's `logout`).
+    Logout,
+    /// A lock — explicit (`LaunchAction::Lock`) or the idle lock.
+    Lock,
+    /// `[access] session_timeout_secs` passed with no input.
+    Timeout,
+    /// The issuer revoked the session, or its deadline passed.
+    Expired,
+    /// A new session token was installed over it.
+    Replaced,
+    /// The host installed another authenticator.
+    AuthenticatorChanged,
+    /// The host set the subject directly.
+    Integrator,
+    /// The shell quarantined itself after a fault.
+    Fault,
 }
 
 /// What a management call answers: `Err` carries the line the screen shows.

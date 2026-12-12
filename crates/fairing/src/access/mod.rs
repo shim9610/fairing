@@ -33,7 +33,7 @@ pub(crate) mod rules;
 
 pub use auth::{
     AdminResult, AuthMethod, AuthOutcome, AuthRequestId, AuthResponse, Authenticator, Credential,
-    CredentialAdmin, CredentialEntry, PinTable, MAX_PIN_LEN,
+    CredentialAdmin, CredentialEntry, PinTable, SessionEnd, MAX_PIN_LEN,
 };
 pub use knock::{
     Corner, HiddenEntry, KnockInput, KnockStep, KnockTrigger, Tap, TapKnock, Zone, ZoneKnock,
@@ -808,7 +808,9 @@ impl Access {
         }
         if let Some(token) = self.token.take() {
             if let Some(auth) = self.authenticator.as_deref_mut() {
-                let _ = crate::runtime::contain(|| auth.session_ended(token.id(), self.token_now));
+                let _ = crate::runtime::contain(|| {
+                    auth.session_ended_because(token.id(), SessionEnd::Fault, self.token_now);
+                });
             }
         }
     }
@@ -1051,7 +1053,7 @@ impl Access {
         }
         let subject = snapshot.subject().clone();
         let revision = snapshot.revision();
-        self.reset(now);
+        self.reset(now, SessionEnd::Replaced);
         self.session.subject = subject;
         self.session.elevation = None;
         self.session.since = now;
@@ -1074,7 +1076,7 @@ impl Access {
                 | SessionReadError::Expired
                 | SessionReadError::ClockMismatch,
             ) => {
-                let from = self.reset(now);
+                let from = self.reset(now, SessionEnd::Expired);
                 return Some(SessionChange {
                     from,
                     to: self.initial.level,
@@ -1427,7 +1429,7 @@ impl Access {
         if self.token_sessions {
             let from = self.session.subject.level;
             self.subject_change.get_or_insert(from);
-            self.reset(now);
+            self.reset(now, SessionEnd::Integrator);
             return from;
         }
         let from = self.session.subject.level;
@@ -1478,7 +1480,7 @@ impl Access {
     }
 
     /// Back to the starting subject (a logout, a lock). Returns the previous level.
-    pub(crate) fn reset(&mut self, now: Instant) -> Level {
+    pub(crate) fn reset(&mut self, now: Instant, reason: SessionEnd) -> Level {
         let from = self.session.subject.level;
         self.session.elevation = None;
         self.session.subject = self.initial.clone();
@@ -1492,7 +1494,7 @@ impl Access {
         }
         if let Some(token) = self.token.take() {
             if let Some(auth) = self.authenticator.as_deref_mut() {
-                auth.session_ended(token.id(), now);
+                auth.session_ended_because(token.id(), reason, now);
             }
         }
         from
@@ -1528,7 +1530,7 @@ impl Access {
         // The timeout revokes the whole session, including any temporary elevation.
         let idle = now.saturating_duration_since(self.session.last_activity);
         if self.session_timeout.is_some_and(|t| idle >= t) && self.away_from_start() {
-            let from = self.reset(now);
+            let from = self.reset(now, SessionEnd::Timeout);
             return Some(SessionChange {
                 from,
                 to: self.initial.level,

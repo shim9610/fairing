@@ -147,7 +147,12 @@ are host/platform responsibilities.
 invalidates pending authentication and denies further protected work. Fairing's
 logout, lock, timeout, subject replacement, authenticator replacement and fault
 quarantine detach local authority before notifying an attached authenticator via
-`Authenticator::session_ended(session_id, now)`. The default hook does nothing.
+`Authenticator::session_ended_because(session_id, reason, now)`. The reason is a
+`SessionEnd` (logout, lock, timeout, expiry, replacement, authenticator change,
+integrator subject or fault); its default forwards to
+`Authenticator::session_ended(session_id, now)`, whose default does nothing. An
+issuer that keeps a lock apart from a logout — keeping its own session after a
+lock and asking only for the password again — implements the reason-bearing hook.
 Without an attached authenticator, the host-owned issuer coordinates controller
 revocation itself. Implement that callback to revoke
 only the matching controller; an old session's notification must not revoke a newer
