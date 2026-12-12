@@ -366,6 +366,172 @@ fn osk_key_tap_injects_text_into_the_focused_edit() -> fairing::Result<()> {
     Ok(())
 }
 
+fn numpad_form() -> fairing::Result<(Harness, Rc<RefCell<Form>>)> {
+    let (mut h, form) = form_harness(true, ChromePolicy::default())?;
+    h.shell.set_osk_layout(OskLayout::NumPad {
+        decimal: true,
+        sign: false,
+    });
+    let field = form.borrow().rect_a.center();
+    tap(&mut h, field);
+    assert!(h.shell.osk().is_visible());
+    Ok((h, form))
+}
+
+fn touch(h: &mut Harness, phase: egui::TouchPhase, pos: egui::Pos2) {
+    h.push_event(egui::Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(0),
+        phase,
+        pos,
+        force: None,
+    });
+    match phase {
+        egui::TouchPhase::Start => h.press(pos),
+        egui::TouchPhase::Move => h.move_to(pos),
+        egui::TouchPhase::End => h.release(pos),
+        egui::TouchPhase::Cancel => h.push_event(egui::Event::PointerGone),
+    }
+    h.frame();
+}
+
+#[test]
+fn drifting_touches_still_type_on_the_numpad_left_column() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    let edge = h.shell.layout().edge_zones[2];
+    for label in ["1", "4", "7"] {
+        let rect = need(h.shell.osk().key_rect(label), "numpad digit")?;
+        let start = egui::pos2(edge.right() - 1.0, rect.center().y);
+        let moved = start + egui::vec2(9.0, 0.0);
+        assert!(
+            rect.contains(start) && rect.contains(moved),
+            "{label}: {rect:?}, edge {edge:?}"
+        );
+        let layer = need(h.ctx.layer_id_at(start), "keyboard layer")?;
+        assert_eq!(layer.id, egui::Id::unique("fairing.osk"));
+        touch(&mut h, egui::TouchPhase::Start, start);
+        touch(&mut h, egui::TouchPhase::Move, moved);
+        touch(&mut h, egui::TouchPhase::End, moved);
+        h.frame();
+    }
+    assert_eq!(form.borrow().a, "147");
+    Ok(())
+}
+
+#[test]
+fn numpad_backspace_repeats_at_deadlines_and_stops_when_the_touch_ends() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    h.type_text("1234567890");
+    h.frame();
+    let back = need(h.shell.osk().key_rect("⌫"), "numpad Backspace")?;
+    touch(&mut h, egui::TouchPhase::Start, back.center());
+    h.frame();
+    assert_eq!(form.borrow().a, "123456789");
+    h.sleep(0.58);
+    h.frames(2);
+    assert_eq!(form.borrow().a, "123456");
+    touch(&mut h, egui::TouchPhase::End, back.center());
+    h.run_for(0.6);
+    assert_eq!(form.borrow().a, "123456", "release adds no deletion");
+    tap(&mut h, back.center());
+    assert_eq!(form.borrow().a, "12345", "a short tap deletes once");
+    Ok(())
+}
+
+#[test]
+fn numpad_press_buttons_own_their_edge_touches_until_release() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    let key = need(h.shell.osk().key_rect("1"), "key 1")?;
+    let edge = h.shell.layout().edge_zones[2];
+    let start = egui::pos2(edge.right() - 1.0, key.center().y);
+    let moved = start + egui::vec2(30.0, 0.0);
+    assert!(key.contains(start) && key.contains(moved));
+    touch(&mut h, egui::TouchPhase::Start, start);
+    touch(&mut h, egui::TouchPhase::Move, moved);
+    assert!(
+        !matches!(
+            h.shell.gestures().recognizer(),
+            fairing::gesture::Recognizer::EdgeSwipe { .. }
+        ),
+        "an OSK press must not become an edge swipe"
+    );
+    h.run_for(0.9);
+    assert_eq!(form.borrow().a, "", "character keys never repeat");
+    touch(&mut h, egui::TouchPhase::End, moved);
+    h.frame();
+    assert_eq!(form.borrow().a, "1");
+    Ok(())
+}
+
+#[test]
+fn numpad_touch_releases_on_its_original_key_only() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    let one = need(h.shell.osk().key_rect("1"), "key 1")?.center();
+    let two = need(h.shell.osk().key_rect("2"), "key 2")?.center();
+    touch(&mut h, egui::TouchPhase::Start, one);
+    touch(&mut h, egui::TouchPhase::Move, two);
+    touch(&mut h, egui::TouchPhase::End, two);
+    h.frame();
+    assert_eq!(form.borrow().a, "");
+
+    // A complete tap may also arrive in one slow frame.
+    h.press(one);
+    h.move_to(one + egui::vec2(9.0, 0.0));
+    h.release(one + egui::vec2(9.0, 0.0));
+    h.frames(2);
+    assert_eq!(form.borrow().a, "1");
+    Ok(())
+}
+
+#[test]
+fn numpad_backspace_stops_on_exit_close_and_focus_change() -> fairing::Result<()> {
+    for stop in ["exit", "close", "focus"] {
+        let (mut h, form) = numpad_form()?;
+        h.type_text("1234567890");
+        h.frame();
+        let back = need(h.shell.osk().key_rect("⌫"), "numpad Backspace")?;
+        touch(&mut h, egui::TouchPhase::Start, back.center());
+        h.run_for(0.43);
+        assert_eq!(form.borrow().a, "12345678", "{stop}: repetition started");
+
+        match stop {
+            "exit" => {
+                let other = need(h.shell.osk().key_rect("7"), "key 7")?;
+                touch(&mut h, egui::TouchPhase::Move, other.center());
+                touch(&mut h, egui::TouchPhase::Move, back.center());
+            }
+            "close" => {
+                // Make a repeat due, then hide before egui can deliver it.
+                h.sleep(0.08);
+                h.frame();
+                h.shell.hide_osk();
+            }
+            "focus" => {
+                h.sleep(0.08);
+                h.frame();
+                h.key(egui::Key::Tab);
+                h.frames(2);
+                h.type_text("keep");
+                h.frame();
+                assert_eq!(form.borrow().b, "keep", "focus moved to the second field");
+            }
+            _ => unreachable!(),
+        }
+        h.run_for(0.6);
+        touch(&mut h, egui::TouchPhase::End, back.center());
+        h.frame();
+        assert_eq!(form.borrow().a, "12345678", "{stop}: deletion stopped");
+        if stop == "focus" {
+            assert_eq!(
+                form.borrow().b,
+                "keep",
+                "repeat never transfers to another field"
+            );
+        }
+    }
+    Ok(())
+}
+
 // ------------------------------------------------------------------ Hangul
 
 /// It taps the jamo labels in turn.

@@ -56,6 +56,7 @@ mod hangul;
 mod hooks;
 mod inject;
 mod layouts;
+mod press;
 
 pub use compose::{Compose, Composer};
 pub use hangul::HangulComposer;
@@ -70,6 +71,7 @@ use crate::screen::OskMode;
 use crate::theme::{ColorRole, MotionTokens, Theme};
 use crate::widgets::Keys;
 use egui::Rect;
+use press::{DrawOut, KeyPress};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -81,15 +83,6 @@ const SHIFT_LABEL: &str = "⇧";
 
 /// One key's position, `(row, column)`.
 type KeyIndex = (usize, usize);
-
-/// One frame's key-panel result.
-#[derive(Debug, Default, Clone, Copy)]
-struct DrawOut {
-    /// The key tapped on this frame.
-    hit: Option<KeyIndex>,
-    /// The key currently held down.
-    down: Option<KeyIndex>,
-}
 
 /// The colours and scale one key is drawn with.
 struct KeyLook<'a> {
@@ -156,6 +149,7 @@ pub struct Osk {
     labels_key: (usize, u32),
     /// The pressed key (A7 tint · scale).
     pressed_key: Option<KeyIndex>,
+    key_press: Option<KeyPress>,
     /// The press scale's progress `0 → 1` (advanced in `update`).
     press: Animated<f32>,
     /// Caps lock (⇧ double tap).
@@ -267,6 +261,7 @@ impl Osk {
             labels: Vec::new(),
             labels_key: (usize::MAX, 0),
             pressed_key: None,
+            key_press: None,
             press: Animated::new(0.0),
             shift_lock: false,
             last_shift_at: None,
@@ -332,6 +327,7 @@ impl Osk {
     }
 
     fn apply_layout(&mut self, layout: OskLayout) {
+        self.release_press();
         self.flush_composer();
         // **The pair is not lost.** On dubeolsik a pair goes with it (a German kiosk has no reason for a
         // `한/영` key, so starting on qwerty does not get one), and where it was **already running as a
@@ -370,6 +366,7 @@ impl Osk {
             return;
         };
         self.flush_composer();
+        self.release_press();
         self.lang_alt = Some(std::mem::replace(&mut self.layout, next));
         self.composer = self.layout.composer();
         self.keys = self.layout.build_with(true);
@@ -413,11 +410,16 @@ impl Osk {
 
     /// Move the composition result into the buffer: erase the composing characters put in last time and type the new ones.
     fn put_compose(&mut self, ctx: &egui::Context, out: &crate::osk::compose::Compose) {
+        let (erase, text) = self.compose_edit(ctx, out);
+        let _ = inject_compose(ctx, erase, &text);
+    }
+
+    fn compose_edit(&mut self, ctx: &egui::Context, out: &Compose) -> (usize, String) {
         let mut text = out.commit.clone();
         text.push_str(&out.preedit);
         let field = self.last_focus;
         let before = field.and_then(|id| caret(ctx, id));
-        let _ = inject_compose(ctx, self.provisional, &text);
+        let erase = self.provisional;
         self.expect_caret = field.zip(before).map(|(id, at)| {
             (
                 id,
@@ -425,6 +427,7 @@ impl Osk {
             )
         });
         self.provisional = out.preedit.chars().count();
+        (erase, text)
     }
 
     /// **The composition only goes on over a buffer it left as it was.** The erase-and-retype
@@ -457,18 +460,23 @@ impl Osk {
         out.consumed
     }
 
-    /// Feed a delete to the composer. `true` if a composition was in progress (one jamo was taken back).
-    fn backspace_composer(&mut self, ctx: &egui::Context) -> bool {
+    /// A batch unwinds the composition as one edit, followed by any plain deletes.
+    fn backspace(&mut self, ctx: &egui::Context, target: egui::Id, panel: Rect, mut count: usize) {
         self.check_buffer(ctx);
-        let Some(composer) = self.composer.as_mut() else {
-            return false;
-        };
-        let out = composer.backspace();
-        if !out.consumed {
-            return false;
+        let mut result = None;
+        if let Some(composer) = self.composer.as_mut() {
+            while count > 0 {
+                let out = composer.backspace();
+                if !out.consumed {
+                    break;
+                }
+                result = Some(out);
+                count -= 1;
+            }
         }
-        self.put_compose(ctx, &out);
-        true
+        let (erase, text) =
+            result.map_or_else(|| (0, String::new()), |out| self.compose_edit(ctx, &out));
+        inject::delete(ctx, target, panel, erase, text, count);
     }
 
     /// The current layout.
@@ -571,6 +579,7 @@ impl Osk {
             if want_shown {
                 self.y.to(self.height, tokens.osk_show);
             } else {
+                self.release_press();
                 self.y.to(0.0, tokens.osk_hide);
                 self.lost_focus_at = None;
                 // The composition ends with the panel going down — leaving the composing marking behind
@@ -616,6 +625,7 @@ impl Osk {
     /// with the focus unchanged. A rising edge of `wants`, or a completed tap while closed
     /// followed by keyboard focus, releases the suppression.
     pub fn hide(&mut self) {
+        self.release_press();
         self.flush_composer();
         self.manual = false;
         self.lost_focus_at = None;
@@ -680,6 +690,7 @@ impl Osk {
 
     /// Place the keys with `layout` (rung 4).
     pub(crate) fn set_key_layout(&mut self, layout: OskKeyLayout) {
+        self.release_press();
         self.key_layout = Some(layout);
     }
 
@@ -738,7 +749,10 @@ impl Osk {
         }
         let out = self.draw(ctx, osk_rect, theme, icons);
         self.set_pressed(out.down, theme);
-        let (row, col) = out.hit?;
+        if out.restore_focus {
+            self.restore_focus(ctx);
+        }
+        let ((row, col), count) = out.hit?;
         let action = self
             .keys
             .faces
@@ -770,16 +784,20 @@ impl Osk {
                 self.flush_composer();
                 Some(OskAction::HideRequested)
             }
+            KeyAction::Backspace => {
+                let target = self.last_focus?;
+                self.backspace(ctx, target, osk_rect, count);
+                self.restore_focus(ctx);
+                Some(OskAction::Injected(action))
+            }
             other => {
                 // Where there is a composer, characters and deletes go through it first. Only what it did
                 // not consume is injected as it would have been ([`compose`]).
-                let handled = match other {
-                    KeyAction::Text(text) => self.feed_composer(ctx, text),
-                    KeyAction::Backspace => self.backspace_composer(ctx),
-                    _ => {
-                        self.flush_composer();
-                        false
-                    }
+                let handled = if let KeyAction::Text(text) = other {
+                    self.feed_composer(ctx, text)
+                } else {
+                    self.flush_composer();
+                    false
                 };
                 if !handled {
                     let _ = inject(ctx, other);
@@ -815,39 +833,26 @@ impl Osk {
         } else {
             egui::Order::Middle
         };
+        // Claim the visible layer above the pane, including the gaps between keys.
+        let panel_id = egui::Id::unique("fairing.osk");
+        let layer = egui::LayerId::new(order, panel_id);
+        let interactive = self.shown && self.dismissed.is_none();
+        let mut out = self.prepare_panel(ctx, panel, osk_rect, layer, theme);
         let Self {
             keys,
             face: face_index,
-            key_rects,
             labels,
             labels_key,
             icons,
-            key_layout,
             key_painter,
             places,
             ..
         } = self;
         let Some(face) = keys.faces.get(*face_index) else {
-            key_rects.clear();
-            return DrawOut::default();
+            return out;
         };
-        place_keys(face, *face_index, panel, theme, key_layout.as_mut(), places);
-        key_rects.clear();
-        let mut out = DrawOut::default();
-        // **The keyboard is the top of `Order::Middle` while it shows, and it is solid.** The keys
-        // are read off the raw pointer, not through egui widgets, so egui saw the keyboard's
-        // area as empty and handed a press on a key to whatever lay under it — a widget's own
-        // layer opened in `Middle` after the keyboard's first appearance (a `Dropdown` search's
-        // shield, drawn there so that the shade stays over it) took the second letter typed as
-        // the tap that closes the search. So the panel is claimed as one hover-sensing widget
-        // (a click-sensing one would take the focus from the field being typed in), which is
-        // what egui's hit test needs to stop at this layer, and the layer asks to be on top of
-        // its order every frame — egui keeps every area ever created in its order and puts a
-        // new one above the old, so once is not enough. Raised, the same holds one order up,
-        // over the unlock prompt.
-        let layer = egui::LayerId::new(order, egui::Id::unique("fairing.osk"));
         ctx.move_to_top(layer);
-        egui::Area::new(egui::Id::unique("fairing.osk"))
+        egui::Area::new(panel_id)
             .order(order)
             .fixed_pos(panel.min)
             .default_size(panel.size())
@@ -872,7 +877,6 @@ impl Osk {
                         let Some(rect) = place else {
                             continue;
                         };
-                        key_rects.push((r, k, rect));
                         let look = KeyLook {
                             theme,
                             press_scale,
@@ -880,8 +884,20 @@ impl Osk {
                             locked_shift: shift_lock && def.label == SHIFT_LABEL,
                         };
                         // The hit area runs to half the gap — there is no dead band between keys.
-                        let hot = rect.expand(gap / 2.0).intersect(panel);
-                        let (clicked, is_down) = key_response(ui, hot, (r, k));
+                        let hot = press::hit_rect(rect, gap, osk_rect);
+                        let response = ui.interact(
+                            hot,
+                            egui::Id::unique(("fairing.osk.key", r, k)),
+                            egui::Sense::click(),
+                        );
+                        let is_down = out.down == Some((r, k));
+                        if out.hit.is_none()
+                            && interactive
+                            && response.clicked()
+                            && response.interact_pointer_pos().is_none()
+                        {
+                            out.hit = Some(((r, k), 1));
+                        }
                         let draw_rect = look.drawn(rect);
                         if let Some(paint) = key_painter.as_mut() {
                             let mut cx = OskKeyCx {
@@ -901,16 +917,54 @@ impl Osk {
                             };
                             paint_key(ui, draw_rect, is_down, glyph, &look, icons);
                         }
-                        if is_down {
-                            out.down = Some((r, k));
-                        }
-                        if clicked {
-                            out.hit = Some((r, k));
-                        }
                     }
                 }
             });
         out
+    }
+
+    fn prepare_panel(
+        &mut self,
+        ctx: &egui::Context,
+        panel: Rect,
+        visible: Rect,
+        layer: egui::LayerId,
+        theme: &Theme,
+    ) -> DrawOut {
+        self.key_rects.clear();
+        let Some(face) = self.keys.faces.get(self.face) else {
+            self.key_press = None;
+            return DrawOut::default();
+        };
+        place_keys(
+            face,
+            self.face,
+            panel,
+            theme,
+            self.key_layout.as_mut(),
+            &mut self.places,
+        );
+        self.key_rects.extend(
+            face.rows
+                .iter()
+                .enumerate()
+                .flat_map(|(r, row)| (0..row.keys.len()).map(move |k| (r, k)))
+                .zip(self.places.iter().copied())
+                .filter(|(_, rect)| rect.is_positive())
+                .map(|((r, k), rect)| (r, k, rect)),
+        );
+        if !self.shown || self.dismissed.is_some() {
+            self.key_press = None;
+            return DrawOut::default();
+        }
+        press::KeyPanel {
+            rects: &self.key_rects,
+            face,
+            visible,
+            gap: theme.metrics.osk_key_gap,
+            layer,
+        }
+        .read(ctx, &mut self.key_press, self.last_focus)
     }
 
     /// When the pressed key changes, swap the A7 scale target.
@@ -928,6 +982,10 @@ impl Osk {
 
     /// While out of sight, the press counts as released.
     fn release_press(&mut self) {
+        if let Some(ctx) = &self.ctx {
+            inject::cancel_delete(ctx);
+        }
+        self.key_press = None;
         self.pressed_key = None;
         self.press.snap(0.0);
     }
@@ -987,6 +1045,7 @@ impl Osk {
     /// Swap the face and invalidate the galley cache.
     fn set_face(&mut self, target: usize) {
         if target != self.face {
+            self.release_press();
             self.face = target;
             self.invalidate_labels();
         }
@@ -998,8 +1057,7 @@ impl Osk {
     fn after_text_key(&mut self) {
         self.last_shift_at = None;
         if self.layout.has_shift() && self.face == layouts::UPPER_FACE && !self.shift_lock {
-            self.face = layouts::LOWER_FACE;
-            self.invalidate_labels();
+            self.set_face(layouts::LOWER_FACE);
         }
     }
 
@@ -1104,17 +1162,6 @@ fn place_keys(
     if let Some(layout) = layout {
         layout(&OskKeyLayoutCx::new(panel, face_index, face, theme), places);
     }
-}
-
-/// One key's hit area: `(was it tapped, is it held)`.
-fn key_response(ui: &egui::Ui, hot: Rect, index: KeyIndex) -> (bool, bool) {
-    let (r, k) = index;
-    let resp = ui.interact(
-        hot,
-        egui::Id::unique(("fairing.osk.key", r, k)),
-        egui::Sense::click(),
-    );
-    (resp.clicked(), resp.is_pointer_button_down_on())
 }
 
 /// One key, the built-in way: its face, tinted while it is held, and its label or icon.

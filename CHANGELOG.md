@@ -4,6 +4,17 @@ Notable changes to the fairing crates are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). From 0.1.0 the crates follow
 [Semantic Versioning](https://semver.org/). APIs may change between beta releases.
 
+## Unreleased
+
+### Fixed
+
+- On-screen keyboard taps register when the press starts and ends on the same key,
+  including small touch movement near the screen edge.
+
+### Added
+
+- Holding the on-screen Backspace key repeats deletion while it stays pressed.
+
 ## 0.2.0-beta.2 — 2026-12-12
 
 ### Added

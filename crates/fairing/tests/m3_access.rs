@@ -2122,6 +2122,55 @@ fn the_shell_rejects_a_superseded_poll_response() -> fairing::Result<()> {
 
 // ── A refused password, and the keys it is typed on ──────────────────────────────────
 
+#[cfg(feature = "osk")]
+#[test]
+fn the_password_prompt_accepts_a_drifting_numpad_touch_after_backspace_repeat(
+) -> fairing::Result<()> {
+    let (mut h, asked) = scripted(
+        vec![AuthMethod::Password {
+            needs_user: false,
+            keys: fairing::widgets::Keys::Any,
+        }],
+        &[],
+    )?;
+    h.shell.set_osk_layout(fairing::osk::OskLayout::NumPad {
+        decimal: true,
+        sign: false,
+    });
+    h.frames(3);
+    assert!(h.shell.unlock_prompt_visible());
+    h.type_text("23");
+    h.frame();
+    let backspace = h
+        .shell
+        .osk()
+        .key_rect("⌫")
+        .ok_or_else(|| fail("no Backspace key"))?;
+    h.press(backspace.center());
+    h.run_for(0.44);
+    h.release(backspace.center());
+    h.frames(2);
+
+    let one = h
+        .shell
+        .osk()
+        .key_rect("1")
+        .ok_or_else(|| fail("no 1 key"))?;
+    let start = one.center();
+    let end = start + egui::vec2(9.0, 0.0);
+    assert!(one.contains(end));
+    h.press(start);
+    h.frame();
+    h.move_to(end);
+    h.frame();
+    h.release(end);
+    h.frames(2);
+    h.key(egui::Key::Enter);
+    h.frames(3);
+    assert_eq!(asked.borrow().submitted, ["1"]);
+    Ok(())
+}
+
 /// A refused password does not leave the prompt mute: the field has the focus back and the
 /// keyboard is up, so the next try is typed straight in — after Enter and after the Unlock
 /// button alike, with no tap on the field first.
