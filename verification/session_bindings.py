@@ -104,7 +104,7 @@ def audit():
         'local-policy-intersection': access.count('session_rules::authorize(') == 3,
         'no-one-level-bypass': '!self.token_sessions && (self.table.len() <= 1 || self.mode == AccessMode::Off)' in access,
         'token-terminal-detach': (
-            re.search(r'SessionReadError::Revoked\s*\| SessionReadError::Expired\s*\| SessionReadError::ClockMismatch,\s*\) => \{\s*let from = self.reset\(now\);', token_sync) is not None
+            re.search(r'SessionReadError::Revoked\s*\| SessionReadError::Expired\s*\| SessionReadError::ClockMismatch,\s*\) => \{\s*let from = self.reset\(now, SessionEnd::Expired\);', token_sync) is not None
             and 'self.token.take()' in access
         ),
         'request-target-binding': (
