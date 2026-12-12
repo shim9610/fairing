@@ -4,6 +4,15 @@ Notable changes to the fairing crates are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). From 0.1.0 the crates follow
 [Semantic Versioning](https://semver.org/). APIs may change between beta releases.
 
+## Unreleased
+
+### Added
+
+- `ProtectedShell::register_icon`, `set_osk_layout` and `toggle_osk_language`, and
+  `ShellView::osk_layout`. A protected host can register its own vector icons and
+  pick the keyboard per field. None installs a callback; painter icons and
+  `request_service` stay ordinary-only.
+
 ## 0.2.0-beta.1 — unreleased
 
 ### Added

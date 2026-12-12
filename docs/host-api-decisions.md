@@ -3,7 +3,12 @@
 The ordinary `Shell` is trusted application host code. Its operations configure
 the host, while user-driven setting writes still use `set_setting` and protected
 payloads still enter the common mediation kernel. `ProtectedShell` has no
-conversion to `Shell`, mutable component loan or `request_service` method.
+conversion to `Shell`, mutable component loan or `request_service` method. It
+does carry three presentation operations that install no callback:
+`register_icon` (a vector `IconDef` is data drawn by the shell's own painter;
+`register_icon_painter` stays ordinary-only), `set_osk_layout` and
+`toggle_osk_language` (feature `osk`; a layout is a key table). `ShellView::osk_layout`
+observes the result.
 
 The compiler-indexed [decision ledger](api-decisions.json) records the exported
 contracts in the minimal/all-feature inventories. The seven component-mutation
