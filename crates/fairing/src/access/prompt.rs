@@ -1448,6 +1448,7 @@ fn password_body(
             rejected: &mut rejected,
         };
         let user = TextField::from_buffer(&mut field)
+            .sensitive(true)
             .hint(strings.get(labels::USER))
             .show(ui, &mut cx.widgets);
         first = Some(user);

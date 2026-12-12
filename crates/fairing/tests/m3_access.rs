@@ -784,6 +784,46 @@ fn a_password_authenticator_gets_both_fields_and_the_keyboard() -> fairing::Resu
     Ok(())
 }
 
+#[test]
+fn the_login_username_field_keeps_no_undo_history() -> fairing::Result<()> {
+    let seen = Rc::new(RefCell::new(Seen::default()));
+    let mut h = custom(Accounts(Rc::clone(&seen)))?;
+    assert!(h.shell.unlock_prompt_visible());
+    h.frames(2);
+    let username = h
+        .ctx
+        .memory(egui::Memory::focused)
+        .ok_or_else(|| fail("the login username field did not take focus"))?;
+
+    h.type_text("ada");
+    h.frames(2);
+    // Let egui reach its automatic undo checkpoint before reading the retained field state.
+    h.run_for(1.5);
+    let state = egui::text_edit::TextEditState::load(&h.ctx, username)
+        .ok_or_else(|| fail("the username field has no retained edit state"))?;
+    let undoer = state.undoer();
+    // An impossible value makes has_undo report even a single saved snapshot.
+    let sentinel = (egui::text::CCursorRange::default(), "\0".to_owned());
+    assert!(
+        !undoer.has_undo(&sentinel),
+        "the login username field retained an undo snapshot"
+    );
+    assert!(
+        !undoer.is_in_flux(),
+        "the login username field retained pending undo state"
+    );
+    drop(undoer);
+
+    tap_text(&mut h, "Password")?;
+    h.type_text("hunter2");
+    h.frames(1);
+    h.key(egui::Key::Enter);
+    h.frames(2);
+    assert_eq!(seen.borrow().user.as_deref(), Some("ada"));
+    assert!(!h.shell.unlock_prompt_visible());
+    Ok(())
+}
+
 /// A badge reader on its own thread: the prompt waits, and the answer arrives through `poll`.
 struct Reader {
     request: Option<fairing::access::AuthRequestId>,
