@@ -7,7 +7,8 @@
 
 use fairing::access::{
     AccessPolicy, AuthMethod, AuthOutcome, AuthRequestId, AuthResponse, Authenticator, Credential,
-    Gate, SessionController, SessionError, SessionGrant, SessionReadError, SessionToken, Subject,
+    Gate, SessionController, SessionEnd, SessionError, SessionGrant, SessionReadError,
+    SessionToken, Subject,
 };
 use fairing::services::Waker;
 use fairing::shell::Command;
@@ -24,6 +25,7 @@ struct Authority {
     request: Option<AuthRequestId>,
     response: Option<AuthResponse>,
     ended: Vec<fairing::access::SessionId>,
+    reasons: Vec<SessionEnd>,
     methods: bool,
     panic_on_end: bool,
 }
@@ -51,6 +53,15 @@ impl Authenticator for Auth {
     fn session_ended(&mut self, session: fairing::access::SessionId, _: Instant) {
         self.0.borrow_mut().ended.push(session);
         assert!(!self.0.borrow().panic_on_end, "end-session callback fault");
+    }
+    fn session_ended_because(
+        &mut self,
+        session: fairing::access::SessionId,
+        reason: SessionEnd,
+        now: Instant,
+    ) {
+        self.0.borrow_mut().reasons.push(reason);
+        self.session_ended(session, now);
     }
 }
 fn subject(id: &str) -> Subject {
@@ -790,5 +801,39 @@ fn policy_callback_revocation_is_rechecked_before_a_protected_effect() -> fairin
         1,
         "policy callback revocation admitted a stale protected effect"
     );
+    Ok(())
+}
+
+type End = fn(&mut Harness, &mut SessionController);
+
+#[test]
+fn the_end_hook_names_why_the_session_was_detached() -> fairing::Result<()> {
+    let grants = || vec![SessionGrant::base("measurement.run")];
+    let cases: [(&str, End, SessionEnd); 3] = [
+        (
+            "lock",
+            |h, _| h.shell.launch(LaunchAction::Lock),
+            SessionEnd::Lock,
+        ),
+        (
+            "logout",
+            |h, _| h.shell.launch(LaunchAction::Logout),
+            SessionEnd::Logout,
+        ),
+        ("revoke", |_, c| c.revoke(), SessionEnd::Expired),
+    ];
+    for (name, end, want) in cases {
+        let (mut h, state, _) = harness()?;
+        let (mut controller, token) = issue(&h, "operator", grants(), None);
+        login(&mut h, &state, token);
+        end(&mut h, &mut controller);
+        h.frame();
+        assert_eq!(state.borrow().reasons.as_slice(), &[want], "{name}");
+        assert_eq!(
+            state.borrow().ended.as_slice(),
+            &[controller.id()],
+            "{name}: the old hook still runs"
+        );
+    }
     Ok(())
 }

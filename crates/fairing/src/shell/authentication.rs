@@ -5,7 +5,7 @@ use super::{
     Instant, LaunchAction, Lifecycle, Purpose, SessionChange, Shell, ShellEvent, OVERLAY_OPEN_GATE,
     RECENTS_GATE, SPLIT_GATE,
 };
-use crate::access::AuthResponse;
+use crate::access::{AuthResponse, SessionEnd};
 
 mod authorization {
     use super::{
@@ -180,7 +180,9 @@ impl Shell {
     fn set_authenticator_in(&mut self, authenticator: impl Authenticator + 'static) {
         self.pending_auth = None;
         if self.access.uses_session_tokens() {
-            let from = self.access.reset(self.mono);
+            let from = self
+                .access
+                .reset(self.mono, SessionEnd::AuthenticatorChanged);
             self.session_changed(SessionChange {
                 from,
                 to: self.access.initial_subject().level,
@@ -533,7 +535,7 @@ impl Shell {
         }
         let now = self.mono;
         if self.access.away_from_start() {
-            let from = self.access.reset(now);
+            let from = self.access.reset(now, SessionEnd::Lock);
             let to = self.access.initial_subject().level;
             self.session_changed(SessionChange {
                 from,
@@ -589,7 +591,7 @@ impl Shell {
         if self.access.uses_session_tokens() {
             self.pending_auth = None;
             self.after_lock = None;
-            let from = self.access.reset(self.mono);
+            let from = self.access.reset(self.mono, SessionEnd::Logout);
             self.cancel_prompt();
             self.session_changed(SessionChange {
                 from,
@@ -611,7 +613,7 @@ impl Shell {
         if !self.access.away_from_start() {
             return;
         }
-        let from = self.access.reset(self.mono);
+        let from = self.access.reset(self.mono, SessionEnd::Logout);
         let to = self.access.initial_subject().level;
         self.session_changed(SessionChange {
             from,
