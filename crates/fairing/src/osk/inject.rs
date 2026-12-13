@@ -23,15 +23,11 @@ struct DeleteQueue {
     events: Vec<Event>,
 }
 
-/// Whether the plugin has been registered (`ctx.data`).
-fn installed_id() -> Id {
-    Id::unique("fairing.osk.inject.installed")
+/// Divert OSK button edges before egui constructs its pointer state.
+#[derive(Debug, Default)]
+pub(super) struct InjectPlugin {
+    pub(super) route: super::route::Route,
 }
-
-/// The egui plugin that appends the queue to the next pass's `RawInput`. All the state is in
-/// `ctx.data`, so the plugin itself is an empty type (no lock types).
-#[derive(Debug, Default, Clone, Copy)]
-struct InjectPlugin;
 
 impl egui::Plugin for InjectPlugin {
     fn debug_name(&self) -> &'static str {
@@ -39,9 +35,11 @@ impl egui::Plugin for InjectPlugin {
     }
 
     fn input_hook(&mut self, ctx: &egui::Context, input: &mut RawInput) {
+        let viewport = input.viewport_id;
         let focus = ctx.memory(egui::Memory::focused);
         ctx.data_mut(|data| {
-            let deletes: &mut DeleteQueue = data.get_temp_mut_or_default(delete_queue_id());
+            let deletes: &mut DeleteQueue =
+                data.get_temp_mut_or_default(delete_queue_id().with(viewport));
             if let Some((target, panel)) = deletes.target.filter(|_| !deletes.events.is_empty()) {
                 let changes_focus = input.events.iter().any(|event| match event {
                     Event::PointerButton {
@@ -64,20 +62,18 @@ impl egui::Plugin for InjectPlugin {
                     input.events.append(&mut deletes.events);
                 }
             }
-            let queue: &mut Vec<Event> = data.get_temp_mut_or_default(queue_id());
+            let queue: &mut Vec<Event> = data.get_temp_mut_or_default(queue_id().with(viewport));
             input.events.append(queue);
         });
+        // Deferred deletes must see the original release and focus-transfer
+        // events before the keyboard takes its pointer edges.
+        self.route.filter(ctx, input);
     }
 }
 
-/// Register the plugin exactly once. `Context::add_plugin` does not take the same type twice,
-/// but it makes an `Arc` on every call, so a flag in `ctx.data` is checked first.
+/// The panel can already have installed the plugin before the first key.
 fn install(ctx: &egui::Context) {
-    if ctx.data(|data| data.get_temp::<bool>(installed_id())) == Some(true) {
-        return;
-    }
-    ctx.add_plugin(InjectPlugin);
-    ctx.data_mut(|data| data.insert_temp(installed_id(), true));
+    let _ = ctx.plugin_or_default::<InjectPlugin>();
 }
 
 /// Forward queued input events and request an egui repaint.
@@ -96,8 +92,9 @@ pub fn inject(ctx: &egui::Context, action: &KeyAction) -> bool {
         KeyAction::Face(_) | KeyAction::Lang | KeyAction::Hide => return false,
     };
     install(ctx);
+    let viewport = ctx.viewport_id();
     ctx.data_mut(|data| {
-        let queue: &mut Vec<Event> = data.get_temp_mut_or_default(queue_id());
+        let queue: &mut Vec<Event> = data.get_temp_mut_or_default(queue_id().with(viewport));
         for event in events.into_iter().flatten() {
             queue.push(event);
         }
@@ -118,8 +115,9 @@ pub fn inject_compose(ctx: &egui::Context, erase: usize, text: &str) -> bool {
         return false;
     }
     install(ctx);
+    let viewport = ctx.viewport_id();
     ctx.data_mut(|data| {
-        let queue: &mut Vec<Event> = data.get_temp_mut_or_default(queue_id());
+        let queue: &mut Vec<Event> = data.get_temp_mut_or_default(queue_id().with(viewport));
         for _ in 0..erase {
             for event in key_pair(Key::Backspace, Modifiers::NONE)
                 .into_iter()
@@ -147,8 +145,10 @@ pub(super) fn delete(
     tail: usize,
 ) {
     install(ctx);
+    let viewport = ctx.viewport_id();
     ctx.data_mut(|data| {
-        let queue: &mut DeleteQueue = data.get_temp_mut_or_default(delete_queue_id());
+        let queue: &mut DeleteQueue =
+            data.get_temp_mut_or_default(delete_queue_id().with(viewport));
         if queue.target.is_some_and(|(id, _)| id != target) {
             queue.events.clear();
         }
@@ -172,8 +172,9 @@ pub(super) fn delete(
 }
 
 pub(super) fn cancel_delete(ctx: &egui::Context) {
+    let viewport = ctx.viewport_id();
     ctx.data_mut(|data| {
-        data.get_temp_mut_or_default::<DeleteQueue>(delete_queue_id())
+        data.get_temp_mut_or_default::<DeleteQueue>(delete_queue_id().with(viewport))
             .events
             .clear();
     });
@@ -196,6 +197,23 @@ mod tests {
     use super::{inject, inject_compose, KeyAction};
     use egui::{Event, RawInput};
     use std::borrow::Cow;
+
+    #[test]
+    fn a_foreign_viewport_cannot_drain_the_queue() {
+        use egui::Plugin as _;
+        let ctx = egui::Context::default();
+        assert!(inject(&ctx, &KeyAction::Text(Cow::Borrowed("q"))));
+        let mut other = RawInput {
+            viewport_id: egui::ViewportId::from_hash_of("other"),
+            ..Default::default()
+        };
+        let handle = ctx.plugin::<super::InjectPlugin>();
+        handle.lock().input_hook(&ctx, &mut other);
+        assert_eq!(other.events, Vec::<Event>::new());
+        let mut own = RawInput::default();
+        handle.lock().input_hook(&ctx, &mut own);
+        assert_eq!(own.events, vec![Event::Text("q".to_owned())]);
+    }
 
     /// An event pushed mid-pass rides the **next pass's** `RawInput` to the widget. The text
     /// goes in even in the frame order where the screen draws before the OSK (9 → 10).

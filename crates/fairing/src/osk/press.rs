@@ -49,32 +49,27 @@ impl KeyPanel<'_> {
         held: &mut Option<KeyPress>,
         last_focus: Option<Id>,
     ) -> DrawOut {
+        let plugin = ctx.plugin_or_default::<super::inject::InjectPlugin>();
+        let mut plugin = plugin.lock();
+        let route = &mut plugin.route;
+        route.arm(ctx, self.layer, self.visible);
+        if !route.matches(ctx, self.layer) {
+            *held = None;
+            return DrawOut::default();
+        }
         let focus = ctx.memory(egui::Memory::focused);
-        let press = ctx.input(|input| {
-            input.events.iter().rev().find_map(|event| match event {
-                Event::PointerButton {
-                    pos,
-                    button: PointerButton::Primary,
-                    pressed: true,
-                    ..
-                } => Some(*pos),
-                _ => None,
-            })
-        });
-        let press = press
+        let press = route
+            .press()
             .filter(|&pos| self.visible.contains(pos) && ctx.layer_id_at(pos) == Some(self.layer));
         let (out, wake) = ctx.input(|input| {
             let mut out = DrawOut::default();
-            // A normal egui click outside the edit may surrender its focus on the release pass.
-            // The OSK restores that focus. A transfer to any other widget cancels the old press.
-            if held.as_ref().is_some_and(|press| {
-                press.layer != self.layer
-                    || press.focus != focus
-                        && !(focus.is_none() && input.pointer.primary_released())
-            }) {
+            if held
+                .as_ref()
+                .is_some_and(|press| press.layer != self.layer || press.focus != focus)
+            {
                 *held = None;
             }
-            for event in &input.events {
+            for event in &route.events {
                 match *event {
                     Event::PointerButton {
                         pos,
@@ -142,7 +137,9 @@ impl KeyPanel<'_> {
                     _ => {}
                 }
             }
-            let wake = finish_pass(held, &mut out, input, |pos| self.key_at(pos));
+            let wake = finish_pass(held, &mut out, input.time, route.down, |pos| {
+                self.key_at(pos)
+            });
             (out, wake)
         });
         if let Some(delay) =
@@ -157,21 +154,22 @@ impl KeyPanel<'_> {
 fn finish_pass(
     held: &mut Option<KeyPress>,
     out: &mut DrawOut,
-    input: &egui::InputState,
+    time: f64,
+    down: Option<Pos2>,
     key_at: impl Fn(Pos2) -> Option<KeyIndex>,
 ) -> Option<f64> {
-    if !input.pointer.primary_down() {
+    if down.is_none() {
         *held = None;
     }
     let press = held.as_mut()?;
-    let on_key = input.pointer.interact_pos().and_then(key_at) == Some(press.key);
+    let on_key = down.and_then(key_at) == Some(press.key);
     out.down = on_key.then_some(press.key);
     let next = press.repeat_at.as_mut()?;
     if !on_key {
         *held = None;
         return None;
     }
-    let late = input.time - *next;
+    let late = time - *next;
     if late >= 0.0 {
         let elapsed_ticks = (late / REPEAT_INTERVAL).floor() + 1.0;
         *next += elapsed_ticks * REPEAT_INTERVAL;
@@ -180,5 +178,5 @@ fn finish_pass(
         let count = (elapsed_ticks as usize).min(MAX_REPEATS_PER_PASS);
         out.hit = Some((press.key, count));
     }
-    Some((*next - input.time).max(0.0))
+    Some((*next - time).max(0.0))
 }

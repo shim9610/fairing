@@ -1381,6 +1381,19 @@ deletes once on press, then repeats after 400 ms at 80 ms intervals. These
 timings are fixed. Repeats stop on release, on leaving the key, on keyboard
 close, or on a focus change. Character keys activate once on release.
 
+The keyboard works with native single-line and multiline `egui::TextEdit` fields.
+Its input plugin uses the previous visible panel and egui's top layer to capture
+primary button presses on the keyboard before widgets handle outside clicks.
+A drag that starts outside stays with its original owner. Keyboard taps keep the
+editor focused without changing `SurrenderFocusOn`. Text and key events are
+queued for the next pass of the same viewport.
+
+Host widgets still receive pointer motion and raw touch metadata. They do not
+receive the keyboard's primary button edges. A key interrupts the editor's
+double-click sequence. Since egui 0.37 has no separate click-history reset,
+a key press after a recent click resets the viewport's idle pointer state,
+including velocity history. An active pointer drag is never reset this way.
+
 ### 6.4 How content gets out of the OSK's way
 
 The OSK does not push the content. `Layout.content` is unchanged; instead the covered height is

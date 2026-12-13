@@ -31,13 +31,9 @@
 //!   between keys. A pressed key is tinted immediately (A7) and shrinks by `press_scale`. Label
 //!   galleys are requested from egui each draw; its galley cache can reuse matching layouts.
 //!   The label vector reuses its capacity when sufficient.
-//! - **Focus**: egui takes the focus off a widget **when a click completes outside it** —
-//!   `InputOptions::surrender_focus_on` defaults to [`egui::SurrenderFocusOn::Clicks`] (`Presses`
-//!   is the non-default alternative and the shell does not touch the value), and the decision is
-//!   `pointer_clicked_elsewhere` at `egui-0.36.1/src/context.rs:1550-1558`. So the `TextEdit`
-//!   loses focus on the frame the key is **released**. The previous pass's `memory.focused()` is
-//!   remembered and restored with `request_focus` after the injection. The injection itself is
-//!   deferred to the next pass by [`inject()`].
+//! - **Focus**: the input plugin diverts primary key presses and releases before
+//!   egui processes outside clicks. The focused editor receives text on the next pass.
+//!   The host's focus policy is unchanged.
 //! - **⇧**: the built-in qwerty types one character in uppercase and returns to lowercase. Two
 //!   presses within 400 ms lock it (a locked ⇧ takes the accent colour). An integrator `Custom`
 //!   layout keeps its face as it is.
@@ -57,6 +53,8 @@ mod hooks;
 mod inject;
 mod layouts;
 mod press;
+mod route;
+pub(crate) use route::captured;
 
 pub use compose::{Compose, Composer};
 pub use hangul::HangulComposer;
@@ -606,6 +604,33 @@ impl Osk {
             .and_then(|since| since.checked_add(tokens.osk_hide_debounce))
     }
 
+    fn panel_layer(raised: bool) -> egui::LayerId {
+        let order = if raised {
+            egui::Order::Foreground
+        } else {
+            egui::Order::Middle
+        };
+        egui::LayerId::new(order, egui::Id::unique("fairing.osk"))
+    }
+
+    fn raise_panel(ctx: &egui::Context, layer: egui::LayerId) {
+        ctx.move_to_top(layer);
+        if layer.order == egui::Order::Foreground {
+            // Both layers request the top every pass. egui's stable sort preserves
+            // their relative order, including an inversion after a hidden pass.
+            // Only repair that inversion. Building a sublayer every pass allocates.
+            let card = egui::LayerId::new(
+                layer.order,
+                egui::Id::unique(crate::access::prompt::CARD_ID),
+            );
+            let below_card =
+                ctx.memory(|m| m.layer_ids().find(|id| *id == layer || *id == card) == Some(layer));
+            if below_card {
+                ctx.set_sublayer(card, layer);
+            }
+        }
+    }
+
     /// Draw above the unlock prompt (`true`) or in the keyboard's own place under the shade
     /// (`false`). The shell raises it for the one draw that happens while the prompt is up.
     pub(crate) fn raise(&mut self, above: bool) {
@@ -828,14 +853,7 @@ impl Osk {
         let press_scale = 1.0 - (1.0 - theme.motion.press_scale) * self.press.value();
         let shift_lock = self.shift_lock;
         let held = self.pressed_key;
-        let order = if self.raised {
-            egui::Order::Foreground
-        } else {
-            egui::Order::Middle
-        };
-        // Claim the visible layer above the pane, including the gaps between keys.
-        let panel_id = egui::Id::unique("fairing.osk");
-        let layer = egui::LayerId::new(order, panel_id);
+        let layer = Self::panel_layer(self.raised);
         let interactive = self.shown && self.dismissed.is_none();
         let mut out = self.prepare_panel(ctx, panel, osk_rect, layer, theme);
         let Self {
@@ -851,9 +869,9 @@ impl Osk {
         let Some(face) = keys.faces.get(*face_index) else {
             return out;
         };
-        ctx.move_to_top(layer);
-        egui::Area::new(panel_id)
-            .order(order)
+        Self::raise_panel(ctx, layer);
+        egui::Area::new(layer.id)
+            .order(layer.order)
             .fixed_pos(panel.min)
             .default_size(panel.size())
             .constrain(false)
@@ -984,6 +1002,9 @@ impl Osk {
     fn release_press(&mut self) {
         if let Some(ctx) = &self.ctx {
             inject::cancel_delete(ctx);
+            if let Some(plugin) = ctx.plugin_opt::<inject::InjectPlugin>() {
+                plugin.lock().route.disarm(ctx.viewport_id());
+            }
         }
         self.key_press = None;
         self.pressed_key = None;

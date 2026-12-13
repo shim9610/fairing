@@ -12,6 +12,7 @@ import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 CONTROL_NAMES = [
+    "osk-button", "osk-layer", "osk-region",
     "back-default", "component-shade", "component-lock", "pane-slot", "component-switch", "component-slider", "component-row",
     "permission-value", "element-measure", "element-layout", "element-revision", "element-identity", "screen-requirement", "screen-metadata-recheck", "nav-permission-layout",
     "protected-builder", "protected-resources", "protected-wallpaper", "protected-dispatch", "protected-erasure", "protected-factory",
@@ -248,6 +249,18 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
           ("draft.seed_bits == self.value.to_bits() && draft.seed == shown", "true"),
           ("d.seed_bits == self.value.to_bits() && d.seed == shown", "true")],
          False, "a stale numeric draft overwrote the authoritative value"),
+        ("osk-button", "product/m2_osk/native_text_edits_keep_focus_through_keyboard_touches",
+         "crates/fairing/src/osk/route.rs",
+         [("hit.is_none()", "true")],
+         False, "OSK press leaked to the host"),
+        ("osk-layer", "product/m3_access/repeated_password_prompts_keep_keys_above_the_card",
+         "crates/fairing/src/osk/mod.rs",
+         [("if below_card {", "if false {")],
+         False, "attempt 1:"),
+        ("osk-region", "product/m6_gesture_regions/a_new_region_defers_even_a_keyboard_owned_press",
+         "crates/fairing/src/shell/render.rs",
+         [("let primary = diverted.or(primary);", "let _ = diverted;")],
+         False, "a key bypassed the current region guard"),
         ("back-handler", "product/m7_osk_fixes/a_tap_on_empty_space_after_back_does_not_reopen",
          "crates/fairing/src/shell/navigation.rs",
          [("back_route::BackTarget::HideKeyboard => {\n                self.osk.hide();",
