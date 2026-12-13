@@ -10,7 +10,7 @@ const MAX_REPEATS_PER_PASS: usize = 32;
 
 pub(super) struct KeyPress {
     key: KeyIndex,
-    layer: LayerId,
+    pub(super) layer: LayerId,
     focus: Option<Id>,
     repeat_at: Option<f64>,
 }
@@ -34,6 +34,18 @@ pub(super) struct KeyPanel<'a> {
     pub(super) layer: LayerId,
 }
 
+pub(super) fn primary_press(input: &egui::InputState) -> Option<Pos2> {
+    input.events.iter().rev().find_map(|event| match event {
+        Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed: true,
+            ..
+        } => Some(*pos),
+        _ => None,
+    })
+}
+
 impl KeyPanel<'_> {
     fn key_at(&self, pos: Pos2) -> Option<KeyIndex> {
         self.rects.iter().find_map(|&(r, k, rect)| {
@@ -50,17 +62,7 @@ impl KeyPanel<'_> {
         last_focus: Option<Id>,
     ) -> DrawOut {
         let focus = ctx.memory(egui::Memory::focused);
-        let press = ctx.input(|input| {
-            input.events.iter().rev().find_map(|event| match event {
-                Event::PointerButton {
-                    pos,
-                    button: PointerButton::Primary,
-                    pressed: true,
-                    ..
-                } => Some(*pos),
-                _ => None,
-            })
-        });
+        let press = ctx.input(primary_press);
         let press = press
             .filter(|&pos| self.visible.contains(pos) && ctx.layer_id_at(pos) == Some(self.layer));
         let (out, wake) = ctx.input(|input| {

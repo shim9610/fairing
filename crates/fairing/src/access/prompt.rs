@@ -84,7 +84,7 @@ use std::time::{Duration, Instant};
 /// layer transform without laying anything out again.
 const BACKDROP_ID: &str = "fairing.prompt";
 /// The card `Area` (the unlock prompt only — the lock screen is one layer).
-const CARD_ID: &str = "fairing.prompt.card";
+pub(crate) const CARD_ID: &str = "fairing.prompt.card";
 
 /// The gate an unlock from the lock screen reports.
 pub(crate) const LOCK_GATE: Gate = Gate::borrowed("session.lock");
