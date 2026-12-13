@@ -1293,7 +1293,13 @@ it. A `Latin` field on a Hangul device opens on the English side and keeps the `
 | `Number { decimal, sign }` | `NumPad { decimal, sign }` — what a `NumberField` asks for, from its decimals and range |
 | `Latin` | `Qwerty` |
 
-A raw `egui::TextEdit` asks with `Keys::Digits.ask(ui.ctx(), response.id)` each frame it is drawn.
+In a shell screen, single-line and multiline `egui::TextEdit` widgets work with the
+automatic keyboard. Touching a key keeps the editor focused, so a handler that commits
+on `lost_focus()` can still distinguish a tap on another field. The shell temporarily
+suppresses egui's outside-click focus loss during keyboard input and restores the host
+policy after drawing the UI.
+
+A raw `egui::TextEdit` can request digits with `Keys::Digits.ask(ui.ctx(), response.id)` each frame it is drawn.
 
 ```rust
 use fairing::osk::{KeyAction, KeyDef, KeyFace, KeyLayout, KeyRow, OskLayout};

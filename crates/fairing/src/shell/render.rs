@@ -103,8 +103,44 @@ impl Shell {
             ctx.request_repaint();
             return;
         }
+        let (actions, late) = self.draw_interactive_frame(ui, screen, now, app);
+        self.finish_region_guards(&ctx);
+        self.paint_regions(&ctx, now);
+        self.finish_frame(&ctx, actions, late, wake, app);
+        self.paint_display_notice(&ctx);
+        // 16. The events go out through poll_events.
+        self.trim_events();
+        let elapsed = started.elapsed();
+        if elapsed > SLOW_FRAME {
+            log::warn!(
+                "slow frame #{}: {:.1} ms (the budget is 33 ms)",
+                self.frame_no,
+                elapsed.as_secs_f64() * 1000.0
+            );
+        }
+    }
+
+    fn draw_interactive_frame(
+        &mut self,
+        ui: &mut egui::Ui,
+        screen: egui::Rect,
+        now: Instant,
+        app: &mut AppRef<'_>,
+    ) -> (FrameActions, LateOutput) {
+        let ctx = ui.ctx().clone();
         let layout = self.layout;
         let was_home = self.workspace.is_home();
+        // egui evaluates outside clicks while creating the edit's Response. By the
+        // time the keyboard restores focus, a lost_focus() handler may have closed it.
+        #[cfg(feature = "osk")]
+        let _focus_guard = layout
+            .osk
+            .filter(|panel| {
+                self.osk
+                    .0
+                    .owns_focus_edge(&ctx, *panel, self.prompt.is_open())
+            })
+            .map(|_| KeyboardFocusGuard::new(&ctx));
         // 7–9.
         let (out, nav_action, status_action) = self.draw_chrome(ui, &layout, now, app);
         // The screens the overview closed (a card thrown away, "Close all"), and home where that
@@ -120,31 +156,17 @@ impl Shell {
         }
         // 10–13.
         let late = self.draw_late(&ctx, &layout, screen, now, app);
-        self.finish_region_guards(&ctx);
-        self.paint_regions(&ctx, now);
-        self.finish_frame(
-            &ctx,
+
+        (
             FrameActions {
                 desktop: out.desktop_action,
                 nav: nav_action,
                 status: status_action,
             },
             late,
-            wake,
-            app,
-        );
-        self.paint_display_notice(&ctx);
-        // 16. The events go out through poll_events.
-        self.trim_events();
-        let elapsed = started.elapsed();
-        if elapsed > SLOW_FRAME {
-            log::warn!(
-                "slow frame #{}: {:.1} ms (the budget is 33 ms)",
-                self.frame_no,
-                elapsed.as_secs_f64() * 1000.0
-            );
-        }
+        )
     }
+
     // The ordinary egui adapter uses the compiled bitmap, not text layout/font loading.
     // egui shape submission/tessellation may still allocate; the raw CPU raster path is separate.
     pub(super) fn paint_display_notice(&self, ctx: &egui::Context) {
@@ -1322,5 +1344,30 @@ impl Shell {
                 "backend `{name}` has had next_wake in the past for {frames} frames - the shell cannot go idle (guide 06 §1)"
             );
         });
+    }
+}
+
+/// Restore the host's input policy even if a screen callback unwinds.
+#[cfg(feature = "osk")]
+struct KeyboardFocusGuard<'a>(&'a egui::Context, egui::SurrenderFocusOn);
+
+#[cfg(feature = "osk")]
+impl<'a> KeyboardFocusGuard<'a> {
+    fn new(ctx: &'a egui::Context) -> Self {
+        let previous = ctx.options_mut(|o| {
+            std::mem::replace(
+                &mut o.input_options.surrender_focus_on,
+                egui::SurrenderFocusOn::Never,
+            )
+        });
+        Self(ctx, previous)
+    }
+}
+
+#[cfg(feature = "osk")]
+impl Drop for KeyboardFocusGuard<'_> {
+    fn drop(&mut self) {
+        self.0
+            .options_mut(|o| o.input_options.surrender_focus_on = self.1);
     }
 }

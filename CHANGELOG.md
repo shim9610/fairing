@@ -4,6 +4,13 @@ Notable changes to the fairing crates are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). From 0.1.0 the crates follow
 [Semantic Versioning](https://semver.org/). APIs may change between beta releases.
 
+## Unreleased
+
+### Fixed
+
+- The on-screen keyboard stays above the login card on repeated unlock prompts and the lock screen.
+- Keyboard touches no longer signal a false focus loss to native egui text editors in shell screens.
+
 ## 0.2.0-beta.3 — 2026-12-13
 
 ### Fixed
