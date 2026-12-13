@@ -1376,6 +1376,11 @@ items = ["back", "home", "osk"]
 The id `osk` is special-cased by the shell: tapping that slot calls `Osk::toggle()`. To change
 the policy at runtime, use `cx.set_chrome(policy)`.
 
+A touch that starts and ends on the same key activates it. Holding Backspace
+deletes once on press, then repeats after 400 ms at 80 ms intervals. These
+timings are fixed. Repeats stop on release, on leaving the key, on keyboard
+close, or on a focus change. Character keys activate once on release.
+
 ### 6.4 How content gets out of the OSK's way
 
 The OSK does not push the content. `Layout.content` is unchanged; instead the covered height is

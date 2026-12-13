@@ -6,11 +6,21 @@
 //! The queue retains capacity; growth and event payload construction can allocate.
 
 use super::layouts::KeyAction;
-use egui::{Event, Id, Key, Modifiers, RawInput};
+use egui::{Event, Id, Key, Modifiers, RawInput, Rect};
 
 /// Where the injection queue lives (`ctx.data`).
 fn queue_id() -> Id {
     Id::unique("fairing.osk.inject.queue")
+}
+
+fn delete_queue_id() -> Id {
+    Id::unique("fairing.osk.delete.queue")
+}
+
+#[derive(Clone, Default)]
+struct DeleteQueue {
+    target: Option<(Id, Rect)>,
+    events: Vec<Event>,
 }
 
 /// Whether the plugin has been registered (`ctx.data`).
@@ -29,12 +39,33 @@ impl egui::Plugin for InjectPlugin {
     }
 
     fn input_hook(&mut self, ctx: &egui::Context, input: &mut RawInput) {
+        let focus = ctx.memory(egui::Memory::focused);
         ctx.data_mut(|data| {
-            let queue: &mut Vec<Event> = data.get_temp_mut_or_default(queue_id());
-            if !queue.is_empty() {
-                // `append` moves only the elements and leaves the capacity in the queue.
-                input.events.append(queue);
+            let deletes: &mut DeleteQueue = data.get_temp_mut_or_default(delete_queue_id());
+            if let Some((target, panel)) = deletes.target.filter(|_| !deletes.events.is_empty()) {
+                let changes_focus = input.events.iter().any(|event| match event {
+                    Event::PointerButton {
+                        pressed: true, pos, ..
+                    } => !panel.contains(*pos),
+                    Event::Key {
+                        key: Key::Tab,
+                        pressed: true,
+                        ..
+                    } => true,
+                    _ => false,
+                });
+                let pointer_release = input
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, Event::PointerButton { pressed: false, .. }));
+                if focus != Some(target) || changes_focus {
+                    deletes.events.clear();
+                } else if !pointer_release {
+                    input.events.append(&mut deletes.events);
+                }
             }
+            let queue: &mut Vec<Event> = data.get_temp_mut_or_default(queue_id());
+            input.events.append(queue);
         });
     }
 }
@@ -103,6 +134,49 @@ pub fn inject_compose(ctx: &egui::Context, erase: usize, text: &str) -> bool {
     });
     ctx.request_repaint();
     true
+}
+
+/// Backspace belongs to the edit focused at the start of the hold. A release pass can
+/// temporarily surrender that focus, so deliver on the following pass after OSK restores it.
+pub(super) fn delete(
+    ctx: &egui::Context,
+    target: Id,
+    panel: Rect,
+    erase: usize,
+    text: String,
+    tail: usize,
+) {
+    install(ctx);
+    ctx.data_mut(|data| {
+        let queue: &mut DeleteQueue = data.get_temp_mut_or_default(delete_queue_id());
+        if queue.target.is_some_and(|(id, _)| id != target) {
+            queue.events.clear();
+        }
+        queue.target = Some((target, panel));
+        let backspace = || {
+            key_pair(Key::Backspace, Modifiers::NONE)
+                .into_iter()
+                .flatten()
+        };
+        for _ in 0..erase {
+            queue.events.extend(backspace());
+        }
+        if !text.is_empty() {
+            queue.events.push(Event::Text(text));
+        }
+        for _ in 0..tail {
+            queue.events.extend(backspace());
+        }
+    });
+    ctx.request_repaint();
+}
+
+pub(super) fn cancel_delete(ctx: &egui::Context) {
+    ctx.data_mut(|data| {
+        data.get_temp_mut_or_default::<DeleteQueue>(delete_queue_id())
+            .events
+            .clear();
+    });
 }
 
 /// A press and release pair (widgets respond to `pressed: true`).

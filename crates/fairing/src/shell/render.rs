@@ -360,6 +360,14 @@ impl Shell {
     ) -> Option<Gesture> {
         let layout = self.current_layout(screen);
         let zones = layout.edge_zones;
+        let keyboard = layout.osk.filter(|panel| {
+            ctx.input(crate::drag::press_point).is_some_and(|pos| {
+                panel.contains(pos)
+                    && ctx
+                        .layer_id_at(pos)
+                        .is_some_and(|layer| layer.id == egui::Id::unique("fairing.osk"))
+            })
+        });
         let blocked = PolicyDriver::blocked_edges(policy);
         let previous = self.region_zones;
         self.region_zones = self.place_regions(screen, &layout, zones, blocked);
@@ -385,6 +393,7 @@ impl Shell {
             &GestureFrame {
                 screen,
                 edge_zones: zones,
+                keyboard,
                 blocked,
                 slide_edges: self.slide_edges(),
                 regions: self.region_zones,

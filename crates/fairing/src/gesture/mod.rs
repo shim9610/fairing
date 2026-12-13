@@ -102,6 +102,8 @@ pub(crate) struct GestureFrame {
     pub(crate) screen: Rect,
     /// The edge zones (`Layout::edge_zones`).
     pub(crate) edge_zones: [Rect; 4],
+    /// A visible keyboard above the pressed point owns ordinary pointer gestures.
+    pub(crate) keyboard: Option<Rect>,
     /// The edges no swipe may start on this frame (policy).
     pub(crate) blocked: EdgeMask,
     /// The edges a slide along them is recognised on ([`Gesture::EdgeSlide`]).
@@ -131,6 +133,7 @@ pub struct GestureEngine {
     /// Where a press went down in the frame that also released the press before it, for the
     /// next frame to take up.
     repress: Option<Pos2>,
+    keyboard_press: bool,
 }
 
 impl GestureEngine {
@@ -147,6 +150,7 @@ impl GestureEngine {
             hold_reported: false,
             held_over: None,
             repress: None,
+            keyboard_press: false,
         }
     }
 
@@ -248,6 +252,15 @@ impl GestureEngine {
         };
         let pos = input.pos.unwrap_or(origin);
         self.sample = Some(sample(origin, pos, input.velocity, Duration::ZERO));
+        self.keyboard_press = frame.keyboard.is_some_and(|rect| rect.contains(origin));
+        if self.keyboard_press {
+            return Recognizer::Pressed {
+                origin,
+                at: frame.now,
+                edge: None,
+                long_reported: false,
+            };
+        }
         // A region's zone first: the press is the region's, whatever edge it is on.
         if let Some(region) = frame.regions.at(origin) {
             return self.region_pressed(input, frame, region, origin, pos);
@@ -311,11 +324,24 @@ impl GestureEngine {
     ) -> Recognizer {
         let pos = input.pos.unwrap_or(origin);
         let elapsed = frame.now.saturating_duration_since(at);
+        let was_still = self.sample.is_some();
         self.sample = Some(sample(origin, pos, input.velocity, elapsed));
         let delta = pos - origin;
         if input.released || !input.down {
             // A release within the slop = a tap. The engine raises nothing and the widget below takes it.
             return Recognizer::Idle;
+        }
+        if self.keyboard_press {
+            // Stationary top-corner holds still reach the emergency guard.
+            if !was_still || delta.length() > self.tuning.slop_px {
+                self.sample = None;
+            }
+            return Recognizer::Pressed {
+                origin,
+                at,
+                edge,
+                long_reported,
+            };
         }
         if delta.length() > self.tuning.slop_px {
             return match edge {
@@ -740,6 +766,7 @@ mod tests {
             let frame = GestureFrame {
                 screen: Self::screen(),
                 edge_zones: crate::shell::edge_zones(Self::screen(), 24.0, 32.0, 56.0),
+                keyboard: None,
                 blocked: self.blocked,
                 slide_edges: self.slide_edges,
                 regions: self.regions,
