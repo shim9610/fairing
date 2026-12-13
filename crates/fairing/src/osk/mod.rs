@@ -612,6 +612,24 @@ impl Osk {
         egui::LayerId::new(order, egui::Id::unique("fairing.osk"))
     }
 
+    fn raise_panel(ctx: &egui::Context, layer: egui::LayerId) {
+        ctx.move_to_top(layer);
+        if layer.order == egui::Order::Foreground {
+            // Both layers request the top every pass. egui's stable sort preserves
+            // their relative order, including an inversion after a hidden pass.
+            // Only repair that inversion. Building a sublayer every pass allocates.
+            let card = egui::LayerId::new(
+                layer.order,
+                egui::Id::unique(crate::access::prompt::CARD_ID),
+            );
+            let below_card =
+                ctx.memory(|m| m.layer_ids().find(|id| *id == layer || *id == card) == Some(layer));
+            if below_card {
+                ctx.set_sublayer(card, layer);
+            }
+        }
+    }
+
     /// Suppress outside-click surrender only for the keyboard's own pointer edges.
     /// A release from elsewhere over the panel must not claim a field's focus.
     pub(crate) fn owns_focus_edge(&self, ctx: &egui::Context, panel: Rect, modal: bool) -> bool {
@@ -624,6 +642,9 @@ impl Osk {
                 input.pointer.primary_released(),
             )
         });
+        if press.is_none() && !release {
+            return false;
+        }
         let layer = Self::panel_layer(modal);
         if let Some(pos) = press {
             return panel.contains(pos) && ctx.layer_id_at(pos) == Some(layer);
@@ -873,13 +894,7 @@ impl Osk {
         let Some(face) = keys.faces.get(*face_index) else {
             return out;
         };
-        ctx.move_to_top(layer);
-        if self.raised {
-            // On reopening, the card can spend a pass above a hidden keyboard. Moving
-            // both to the top preserves that stale order in egui's stable sort.
-            let card = egui::Id::unique(crate::access::prompt::CARD_ID);
-            ctx.set_sublayer(egui::LayerId::new(layer.order, card), layer);
-        }
+        Self::raise_panel(ctx, layer);
         egui::Area::new(layer.id)
             .order(layer.order)
             .fixed_pos(panel.min)
