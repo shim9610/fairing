@@ -1247,3 +1247,58 @@ fn keyboard_capture_does_not_replay_after_resize_or_a_lost_window() -> fairing::
     }
     Ok(())
 }
+
+/// Losing a key's geometry must never turn its tap into an outside click.
+#[test]
+fn resizing_during_a_key_keeps_the_editor_and_consumes_the_release() -> fairing::Result<()> {
+    for edge in ["press", "held", "release", "tap"] {
+        let (mut h, form) = numpad_form()?;
+        h.frames(4);
+        let focus = need(h.ctx.memory(egui::Memory::focused), "field focus")?;
+        let key = need(h.shell.osk().key_rect("1"), "1")?.center();
+        let size = h.screen_rect().size();
+        if matches!(edge, "held" | "release") {
+            h.press(key);
+            h.frame();
+        }
+        h.set_size(size.x + 20.0, size.y);
+        if matches!(edge, "press" | "tap") {
+            h.press(key);
+        }
+        if matches!(edge, "press" | "held") {
+            h.frames(3);
+        }
+        h.release(key);
+        h.frame();
+        let leaked = h.ctx.input(|i| i.pointer.primary_released());
+        h.run_for(0.4);
+        assert!(h.shell.osk().is_shown(), "{edge}: keyboard closed");
+        assert!(!leaked, "{edge}: key release leaked");
+        assert_eq!(h.ctx.memory(egui::Memory::focused), Some(focus));
+        assert_eq!(form.borrow().a, "", "{edge}: stale key activated");
+        let next = need(h.shell.osk().key_rect("1"), "resized 1")?.center();
+        h.tap(next);
+        assert_eq!(form.borrow().a, "1", "{edge}: next key failed");
+    }
+    Ok(())
+}
+
+#[test]
+fn resize_stops_held_backspace_without_dismissing_the_keyboard() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    h.type_text("12345");
+    h.frame();
+    let back = need(h.shell.osk().key_rect("⌫"), "Backspace")?.center();
+    touch(&mut h, egui::TouchPhase::Start, back);
+    h.frame();
+    assert_eq!(form.borrow().a, "1234");
+    let size = h.screen_rect().size();
+    h.set_size(size.x, size.y + 1.0);
+    h.run_for(0.7);
+    assert!(h.shell.gestures().hold().is_none());
+    touch(&mut h, egui::TouchPhase::End, back);
+    h.run_for(0.4);
+    assert_eq!(form.borrow().a, "1234");
+    assert!(h.shell.osk().is_shown());
+    Ok(())
+}

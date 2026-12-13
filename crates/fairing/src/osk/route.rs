@@ -16,6 +16,9 @@ struct Panel {
 pub(super) struct Route {
     next: Option<Panel>,
     owner: Option<Panel>,
+    // Cancellation ends key and gesture recognition, never ownership of the
+    // button edges. Otherwise egui treats the tap as a click outside the edit.
+    cancelled: bool,
     pub(super) events: Vec<Event>,
     pub(super) down: Option<Pos2>,
 }
@@ -32,12 +35,13 @@ impl Route {
         let next = self.next.take();
         self.events.clear();
         self.owner = self.owner.filter(|_| self.down.is_some());
-        let valid = input.focused && input.screen_rect.is_none_or(|r| r == panel.screen);
-        if !valid || next.is_none() {
-            self.down = None;
-            self.owner = None;
-            return;
-        }
+        let valid =
+            next.is_some_and(|p| input.focused && input.screen_rect.is_none_or(|r| r == p.screen));
+        self.cancelled |= !valid
+            || self
+                .owner
+                .zip(next)
+                .is_some_and(|(old, new)| old.layer != new.layer);
         let viewport = input.viewport_id;
         input.events.retain(|event| match *event {
             Event::PointerButton {
@@ -50,6 +54,10 @@ impl Route {
                     next.filter(|p| p.rect.contains(pos) && ctx.layer_id_at(pos) == Some(p.layer));
                 self.down = hit.map(|_| pos);
                 self.owner = hit;
+                if self.cancelled {
+                    self.events.clear();
+                }
+                self.cancelled = !valid;
                 if hit.is_some() {
                     // A key interrupts a click sequence. Otherwise tapping a field,
                     // typing and returning to the same caret selects the whole word.
@@ -122,9 +130,20 @@ impl Route {
     }
 
     pub(super) fn matches(&self, ctx: &Context, layer: LayerId) -> bool {
-        self.owner
-            .is_some_and(|p| p.viewport == ctx.viewport_id() && p.layer == layer)
+        !self.cancelled
+            && self
+                .owner
+                .is_some_and(|p| p.viewport == ctx.viewport_id() && p.layer == layer)
     }
+}
+
+// Geometry admission and idle tracking observe even a cancelled physical press.
+pub(crate) fn owned_events<R>(ctx: &Context, read: impl FnOnce(&[Event]) -> R) -> Option<R> {
+    let plugin = ctx.plugin_opt::<InjectPlugin>()?;
+    let plugin = plugin.lock();
+    let route = &plugin.route;
+    route.owner.filter(|p| p.viewport == ctx.viewport_id())?;
+    Some(read(&route.events))
 }
 
 pub(crate) fn captured<R>(
@@ -134,6 +153,9 @@ pub(crate) fn captured<R>(
     let plugin = ctx.plugin_opt::<InjectPlugin>()?;
     let plugin = plugin.lock();
     let route = &plugin.route;
+    if route.cancelled {
+        return None;
+    }
     let owner = route.owner.filter(|p| p.viewport == ctx.viewport_id())?;
     Some(read(&route.events, route.down, owner.rect))
 }

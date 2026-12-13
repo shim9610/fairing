@@ -56,7 +56,7 @@ impl Shell {
         let input_activity =
             ui.input(|i| i.pointer.any_down() || i.events.iter().any(is_user_input));
         #[cfg(feature = "osk")]
-        let input_activity = input_activity || crate::osk::captured(&ctx, |_, _, _| ()).is_some();
+        let input_activity = input_activity || crate::osk::owned_events(&ctx, |_| ()).is_some();
         self.update_cursor(&ctx, now);
         // State processing may already have run in eframe::App::logic for this pass.
         let wake = self.frame_state(&ctx, input_activity, app);
@@ -386,7 +386,7 @@ impl Shell {
             });
             let claimed = |at| self.region_zones.at(at).is_some();
             #[cfg(feature = "osk")]
-            let diverted = crate::osk::captured(ctx, |events, _, _| {
+            let diverted = crate::osk::owned_events(ctx, |events| {
                 events.iter().find_map(|event| match event {
                     egui::Event::PointerButton {
                         pos, pressed: true, ..

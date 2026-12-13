@@ -54,7 +54,7 @@ mod inject;
 mod layouts;
 mod press;
 mod route;
-pub(crate) use route::captured;
+pub(crate) use route::{captured, owned_events};
 
 pub use compose::{Compose, Composer};
 pub use hangul::HangulComposer;
