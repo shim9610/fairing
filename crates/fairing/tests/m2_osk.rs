@@ -1126,7 +1126,7 @@ fn pressing_outside_the_keyboard_ends_the_composition() -> fairing::Result<()> {
 #[test]
 fn native_text_edits_keep_focus_through_keyboard_touches() -> fairing::Result<()> {
     use egui::SurrenderFocusOn::{Clicks, Presses};
-    for policy in [Clicks, Presses] {
+    for (policy, scale) in [(Clicks, 1.0), (Presses, 1.0), (Clicks, 1.3), (Presses, 1.3)] {
         let mut config = single_level_access();
         config.motion.reduce = true;
         let mut h = Harness::new(config, Services::null())?;
@@ -1156,6 +1156,7 @@ fn native_text_edits_keep_focus_through_keyboard_touches() -> fairing::Result<()
                 }
             },
         ));
+        h.set_size(1280.0 / scale, 800.0 / scale);
         h.shell.launch(LaunchAction::open("native"));
         h.frames(5);
         for index in 0..2 {
@@ -1227,14 +1228,15 @@ fn keyboard_capture_cancels_without_stealing_an_incoming_drag() -> fairing::Resu
 
 #[test]
 fn keyboard_capture_does_not_replay_after_resize_or_a_lost_window() -> fairing::Result<()> {
-    for resize in [true, false] {
+    // Also exercise a real resize smaller than half an egui rounding step.
+    for resize in [Some(1.0), Some(1.0 / 128.0), None] {
         let (mut h, form) = numpad_form()?;
         let key = need(h.shell.osk().key_rect("1"), "1")?.center();
         h.press(key);
         h.frame();
-        if resize {
+        if let Some(delta) = resize {
             let size = h.screen_rect().size();
-            h.set_size(size.x + 1.0, size.y);
+            h.set_size(size.x + delta, size.y);
         } else {
             h.push_event(egui::Event::WindowFocused(false));
         }

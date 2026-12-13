@@ -2358,3 +2358,59 @@ fn repeated_password_prompts_keep_keys_above_the_card() -> fairing::Result<()> {
     }
     Ok(())
 }
+
+/// A scaled framebuffer produces fractional logical extents. Feed one event
+/// per pass as a capture runner can, then wait beyond the OSK hide debounce.
+#[cfg(feature = "osk")]
+#[test]
+fn first_prompt_accepts_keys_on_a_fractional_viewport() -> fairing::Result<()> {
+    let seen = Rc::new(RefCell::new(Seen::default()));
+    let mut h = custom(Accounts(Rc::clone(&seen)))?;
+    let ppp = 1.3;
+    h.set_size(1280.0 / ppp, 800.0 / ppp);
+    h.run_for(0.4);
+    let raw = h.ctx.input(egui::InputState::viewport_rect);
+    assert_eq!(raw, h.screen_rect());
+    assert_ne!(raw, h.ctx.viewport_rect(), "exercise UI rounding");
+    let user = h
+        .ctx
+        .memory(egui::Memory::focused)
+        .ok_or_else(|| fail("username focus"))?;
+    for label in ["a", "d", "a"] {
+        let pos = h
+            .shell
+            .osk()
+            .key_rect(label)
+            .ok_or_else(|| fail("missing letter"))?
+            .center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for event in [
+            egui::Event::PointerMoved(pos),
+            button(true),
+            button(false),
+            egui::Event::PointerGone,
+        ] {
+            h.push_event(event);
+            h.frame();
+        }
+        h.run_for(0.3);
+        assert!(
+            h.shell.osk().is_shown(),
+            "fractional viewport lost the keyboard after {label}"
+        );
+        assert_eq!(h.ctx.memory(egui::Memory::focused), Some(user));
+    }
+    tap_text(&mut h, "Password")?;
+    h.type_text("hunter2");
+    h.frames(2);
+    h.key(egui::Key::Enter);
+    h.frames(3);
+    assert_eq!(seen.borrow().user.as_deref(), Some("ada"));
+    assert!(!h.shell.unlock_prompt_visible());
+    Ok(())
+}

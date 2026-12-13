@@ -104,7 +104,9 @@ impl Route {
     pub(super) fn arm(&mut self, ctx: &Context, layer: LayerId, rect: Rect) {
         self.next = Some(Panel {
             viewport: ctx.viewport_id(),
-            screen: ctx.viewport_rect(),
+            // Compare like with like in filter(). Context::viewport_rect rounds
+            // for painting, while RawInput::screen_rect retains the host's scale.
+            screen: ctx.input(egui::InputState::viewport_rect),
             layer,
             rect,
         });
