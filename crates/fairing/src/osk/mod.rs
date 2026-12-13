@@ -148,6 +148,7 @@ pub struct Osk {
     /// The pressed key (A7 tint · scale).
     pressed_key: Option<KeyIndex>,
     key_press: Option<KeyPress>,
+    pending: press::Pending,
     /// The press scale's progress `0 → 1` (advanced in `update`).
     press: Animated<f32>,
     /// Caps lock (⇧ double tap).
@@ -260,6 +261,7 @@ impl Osk {
             labels_key: (usize::MAX, 0),
             pressed_key: None,
             key_press: None,
+            pending: press::Pending::default(),
             press: Animated::new(0.0),
             shift_lock: false,
             last_shift_at: None,
@@ -728,6 +730,10 @@ impl Osk {
     /// screen when the nav bar is off (so that the back button, which closes the OSK, is not
     /// covered). A key tap is injected here and the result handed back. `icons` is the shell's icon
     /// set, for a key painter.
+    ///
+    /// Simultaneous input batches yield one action per pass. Up to 64 further
+    /// taps wait in order for the same focused edit. Focus traversal, submission,
+    /// hiding, incompatible layout changes and viewport changes cancel the tail.
     pub fn ui(
         &mut self,
         ctx: &egui::Context,
@@ -743,8 +749,7 @@ impl Osk {
             self.release_press();
             return None;
         }
-        // The previous pass's focus is remembered. On the frame the tap completes, the screen
-        // (stage 9) is drawn first and has already lost the focus, so this is the value caught the frame before.
+        // Keep the last editor for focus restoration and composition tracking.
         if let Some(id) = ctx.memory(egui::Memory::focused) {
             // The focus has moved to another widget — only the composition state is dropped. The syllable
             // that was composing is already **in the previous widget's buffer as real characters**, so
@@ -788,15 +793,16 @@ impl Osk {
             .get(col)?
             .action
             .clone();
+        if matches!(
+            action,
+            KeyAction::NextFocus | KeyAction::PrevFocus | KeyAction::Enter | KeyAction::Hide
+        ) {
+            self.pending.clear();
+        }
         match &action {
             KeyAction::Face(target) => {
                 // The composition is left alone — a tense consonant may be being typed with ⇧ (`ㄱ` → ⇧ → `ㄲ`).
                 self.switch_face(*target, ctx.input(|input| input.time));
-                // A face switch restores the focus too. Pressing ⇧ or `123` completes a click
-                // outside the `TextEdit`, so egui takes its focus away (the focus item in the module docs).
-                // Without restoring it here, `wants` stays false and the panel goes down after
-                // `osk_hide_debounce` — the bug where switching to the number face and pausing to look at
-                // it made the keyboard disappear.
                 self.restore_focus(ctx);
                 None
             }
@@ -982,7 +988,7 @@ impl Osk {
             gap: theme.metrics.osk_key_gap,
             layer,
         }
-        .read(ctx, &mut self.key_press, self.last_focus)
+        .read(ctx, &mut self.key_press, self.last_focus, &mut self.pending)
     }
 
     /// When the pressed key changes, swap the A7 scale target.
@@ -1000,6 +1006,7 @@ impl Osk {
 
     /// While out of sight, the press counts as released.
     fn release_press(&mut self) {
+        self.pending.clear();
         if let Some(ctx) = &self.ctx {
             inject::cancel_delete(ctx);
             if let Some(plugin) = ctx.plugin_opt::<inject::InjectPlugin>() {
@@ -1066,7 +1073,13 @@ impl Osk {
     /// Swap the face and invalidate the galley cache.
     fn set_face(&mut self, target: usize) {
         if target != self.face {
-            self.release_press();
+            // Only the built-in shift pair shares key positions across faces.
+            if !self.layout.has_shift()
+                || self.face > layouts::UPPER_FACE
+                || target > layouts::UPPER_FACE
+            {
+                self.release_press();
+            }
             self.face = target;
             self.invalidate_labels();
         }

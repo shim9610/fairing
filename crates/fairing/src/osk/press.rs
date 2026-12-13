@@ -22,6 +22,74 @@ pub(super) struct DrawOut {
     pub(super) restore_focus: bool,
 }
 
+// Keep the first hit inline. Only a burst needs storage. Deliver one action
+// per pass so TextEdit can accept/reject the last edit before composition
+// checks the caret, and a delete cannot overtake earlier text.
+#[derive(Default)]
+pub(super) struct Pending {
+    hits: std::collections::VecDeque<(KeyIndex, usize)>,
+    target: Option<(Id, LayerId, egui::ViewportId, Rect, u64)>,
+}
+
+impl Pending {
+    pub(super) fn clear(&mut self) {
+        self.hits.clear();
+        self.target = None;
+    }
+
+    fn record(&mut self, out: &mut DrawOut, key: KeyIndex, count: usize) {
+        if out.hit.is_none() {
+            out.hit = Some((key, count));
+        } else if self.hits.len() < 64 {
+            // Bound delayed input even if the host continuously outpaces repaint.
+            self.hits.push_back((key, count));
+        }
+    }
+
+    fn resume(&mut self, ctx: &Context, layer: LayerId, focus: Option<Id>) -> DrawOut {
+        let mut out = DrawOut::default();
+        if let Some((id, old_layer, viewport, screen, pass)) = self.target.take() {
+            if focus == Some(id)
+                && layer == old_layer
+                && viewport == ctx.viewport_id()
+                && pass == ctx.cumulative_pass_nr()
+                && ctx.input(|i| {
+                    i.focused
+                        && !i.pointer.primary_pressed()
+                        && i.viewport_rect() == screen
+                        && !i
+                            .events
+                            .iter()
+                            .any(|e| matches!(e, Event::WindowFocused(false)))
+                })
+            {
+                out.hit = self.hits.pop_front();
+            } else {
+                self.clear();
+            }
+        }
+        out
+    }
+
+    fn schedule(&mut self, ctx: &Context, layer: LayerId, focus: Option<Id>) {
+        if self.hits.is_empty() {
+            return;
+        }
+        let Some(id) = focus else {
+            self.clear();
+            return;
+        };
+        self.target = Some((
+            id,
+            layer,
+            ctx.viewport_id(),
+            ctx.input(egui::InputState::viewport_rect),
+            ctx.cumulative_pass_nr().saturating_add(1),
+        ));
+        ctx.request_repaint();
+    }
+}
+
 pub(super) fn hit_rect(rect: Rect, gap: f32, visible: Rect) -> Rect {
     rect.expand(gap / 2.0).intersect(visible)
 }
@@ -48,100 +116,98 @@ impl KeyPanel<'_> {
         ctx: &Context,
         held: &mut Option<KeyPress>,
         last_focus: Option<Id>,
+        pending: &mut Pending,
     ) -> DrawOut {
         let plugin = ctx.plugin_or_default::<super::inject::InjectPlugin>();
         let mut plugin = plugin.lock();
         let route = &mut plugin.route;
         route.arm(ctx, self.layer, self.visible);
+        let focus = ctx.memory(egui::Memory::focused);
+        let mut out = pending.resume(ctx, self.layer, focus);
         if !route.matches(ctx, self.layer) {
             *held = None;
-            return DrawOut::default();
+            pending.schedule(ctx, self.layer, focus);
+            return out;
         }
-        let focus = ctx.memory(egui::Memory::focused);
-        let press = route
-            .press()
-            .filter(|&pos| self.visible.contains(pos) && ctx.layer_id_at(pos) == Some(self.layer));
-        let (out, wake) = ctx.input(|input| {
-            let mut out = DrawOut::default();
-            if held
-                .as_ref()
-                .is_some_and(|press| press.layer != self.layer || press.focus != focus)
-            {
-                *held = None;
-            }
-            for event in &route.events {
-                match *event {
-                    Event::PointerButton {
-                        pos,
-                        button: PointerButton::Primary,
-                        pressed: true,
-                        ..
-                    } => {
-                        *held = None;
-                        let Some(key) = press
-                            .filter(|&at| at == pos)
-                            .and_then(|point| self.key_at(point))
-                        else {
-                            continue;
-                        };
-                        let backspace = self
-                            .face
-                            .rows
-                            .get(key.0)
-                            .and_then(|row| row.keys.get(key.1))
-                            .is_some_and(|def| matches!(def.action, KeyAction::Backspace));
-                        let target = focus.or(last_focus);
-                        if backspace && target.is_none() {
-                            continue;
-                        }
-                        *held = Some(KeyPress {
-                            key,
-                            layer: self.layer,
-                            focus: target,
-                            repeat_at: backspace.then_some(input.time + REPEAT_DELAY),
-                        });
-                        if backspace {
-                            out.hit = Some((key, 1));
-                        }
+        let time = ctx.input(|i| i.time);
+        if held
+            .as_ref()
+            .is_some_and(|press| press.layer != self.layer || press.focus != focus)
+        {
+            *held = None;
+        }
+        for event in &route.events {
+            match *event {
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    ..
+                } => {
+                    *held = None;
+                    if !self.visible.contains(pos) || ctx.layer_id_at(pos) != Some(self.layer) {
+                        continue;
                     }
-                    Event::PointerButton {
-                        pos,
-                        button: PointerButton::Primary,
-                        pressed: false,
-                        ..
-                    } => {
-                        if let Some(press) = held
-                            .take()
-                            .filter(|press| self.key_at(pos) == Some(press.key))
-                        {
-                            out.restore_focus = true;
-                            if press.repeat_at.is_none() {
-                                out.hit = Some((press.key, 1));
-                            }
-                        }
+                    let Some(key) = self.key_at(pos) else {
+                        continue;
+                    };
+                    let backspace = self
+                        .face
+                        .rows
+                        .get(key.0)
+                        .and_then(|row| row.keys.get(key.1))
+                        .is_some_and(|def| matches!(def.action, KeyAction::Backspace));
+                    let target = focus.or(last_focus);
+                    if backspace && target.is_none() {
+                        continue;
                     }
-                    Event::PointerMoved(pos) => {
-                        if held.as_ref().is_some_and(|press| {
-                            press.repeat_at.is_some() && self.key_at(pos) != Some(press.key)
-                        }) {
-                            *held = None;
-                        }
+                    *held = Some(KeyPress {
+                        key,
+                        layer: self.layer,
+                        focus: target,
+                        repeat_at: backspace.then_some(time + REPEAT_DELAY),
+                    });
+                    if backspace {
+                        pending.record(&mut out, key, 1);
                     }
-                    Event::PointerGone
-                    | Event::Touch {
-                        phase: egui::TouchPhase::Cancel,
-                        ..
-                    } => {
-                        *held = None;
-                    }
-                    _ => {}
                 }
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    ..
+                } => {
+                    if let Some(press) = held
+                        .take()
+                        .filter(|press| self.key_at(pos) == Some(press.key))
+                    {
+                        out.restore_focus = true;
+                        if press.repeat_at.is_none() {
+                            pending.record(&mut out, press.key, 1);
+                        }
+                    }
+                }
+                Event::PointerMoved(pos) => {
+                    if held.as_ref().is_some_and(|press| {
+                        press.repeat_at.is_some() && self.key_at(pos) != Some(press.key)
+                    }) {
+                        *held = None;
+                    }
+                }
+                Event::PointerGone
+                | Event::Touch {
+                    phase: egui::TouchPhase::Cancel,
+                    ..
+                } => {
+                    *held = None;
+                }
+                _ => {}
             }
-            let wake = finish_pass(held, &mut out, input.time, route.down, |pos| {
-                self.key_at(pos)
-            });
-            (out, wake)
+        }
+        let wake = finish_pass(held, &mut out, pending, time, route.down, |pos| {
+            self.key_at(pos)
         });
+        pending.schedule(ctx, self.layer, focus);
         if let Some(delay) =
             wake.and_then(|seconds| std::time::Duration::try_from_secs_f64(seconds).ok())
         {
@@ -154,6 +220,7 @@ impl KeyPanel<'_> {
 fn finish_pass(
     held: &mut Option<KeyPress>,
     out: &mut DrawOut,
+    pending: &mut Pending,
     time: f64,
     down: Option<Pos2>,
     key_at: impl Fn(Pos2) -> Option<KeyIndex>,
@@ -176,7 +243,7 @@ fn finish_pass(
         // The batch is nonnegative and bounded after a host stall.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let count = (elapsed_ticks as usize).min(MAX_REPEATS_PER_PASS);
-        out.hit = Some((press.key, count));
+        pending.record(out, press.key, count);
     }
     Some((*next - time).max(0.0))
 }

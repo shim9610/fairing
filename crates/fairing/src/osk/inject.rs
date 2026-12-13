@@ -37,26 +37,34 @@ impl egui::Plugin for InjectPlugin {
     fn input_hook(&mut self, ctx: &egui::Context, input: &mut RawInput) {
         let viewport = input.viewport_id;
         let focus = ctx.memory(egui::Memory::focused);
+        // Only releases reaching egui can surrender focus. Waiting on an OSK
+        // release would move an earlier delete behind the next text batch.
+        self.route.filter(ctx, input);
         ctx.data_mut(|data| {
             let deletes: &mut DeleteQueue =
                 data.get_temp_mut_or_default(delete_queue_id().with(viewport));
             if let Some((target, panel)) = deletes.target.filter(|_| !deletes.events.is_empty()) {
-                let changes_focus = input.events.iter().any(|event| match event {
-                    Event::PointerButton {
-                        pressed: true, pos, ..
-                    } => !panel.contains(*pos),
-                    Event::Key {
-                        key: Key::Tab,
-                        pressed: true,
-                        ..
-                    } => true,
-                    _ => false,
-                });
+                let changes_focus = input
+                    .events
+                    .iter()
+                    .chain(self.route.events_for(viewport))
+                    .any(|event| match event {
+                        Event::PointerButton {
+                            pressed: true, pos, ..
+                        } => !panel.contains(*pos),
+                        Event::WindowFocused(false)
+                        | Event::Key {
+                            key: Key::Tab,
+                            pressed: true,
+                            ..
+                        } => true,
+                        _ => false,
+                    });
                 let pointer_release = input
                     .events
                     .iter()
                     .any(|event| matches!(event, Event::PointerButton { pressed: false, .. }));
-                if focus != Some(target) || changes_focus {
+                if !input.focused || focus != Some(target) || changes_focus {
                     deletes.events.clear();
                 } else if !pointer_release {
                     input.events.append(&mut deletes.events);
@@ -65,9 +73,6 @@ impl egui::Plugin for InjectPlugin {
             let queue: &mut Vec<Event> = data.get_temp_mut_or_default(queue_id().with(viewport));
             input.events.append(queue);
         });
-        // Deferred deletes must see the original release and focus-transfer
-        // events before the keyboard takes its pointer edges.
-        self.route.filter(ctx, input);
     }
 }
 

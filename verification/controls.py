@@ -12,7 +12,7 @@ import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 CONTROL_NAMES = [
-    "osk-button", "osk-layer", "osk-region",
+    "osk-button", "osk-layer", "osk-region", "osk-batch",
     "back-default", "component-shade", "component-lock", "pane-slot", "component-switch", "component-slider", "component-row",
     "permission-value", "element-measure", "element-layout", "element-revision", "element-identity", "screen-requirement", "screen-metadata-recheck", "nav-permission-layout",
     "protected-builder", "protected-resources", "protected-wallpaper", "protected-dispatch", "protected-erasure", "protected-factory",
@@ -249,6 +249,10 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
           ("draft.seed_bits == self.value.to_bits() && draft.seed == shown", "true"),
           ("d.seed_bits == self.value.to_bits() && d.seed == shown", "true")],
          False, "a stale numeric draft overwrote the authoritative value"),
+        ("osk-batch", "product/m2_osk/batched_taps_keep_order_and_backspace_position",
+         "crates/fairing/src/osk/press.rs",
+         [("self.hits.push_back((key, count));", "out.hit = Some((key, count));")],
+         False, "lost a batched key"),
         ("osk-button", "product/m2_osk/native_text_edits_keep_focus_through_keyboard_touches",
          "crates/fairing/src/osk/route.rs",
          [("hit.is_none()", "true")],

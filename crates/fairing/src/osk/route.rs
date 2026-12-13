@@ -35,8 +35,14 @@ impl Route {
         let next = self.next.take();
         self.events.clear();
         self.owner = self.owner.filter(|_| self.down.is_some());
-        let valid =
-            next.is_some_and(|p| input.focused && input.screen_rect.is_none_or(|r| r == p.screen));
+        let valid = next.is_some_and(|p| {
+            input.focused
+                && input.screen_rect.is_none_or(|r| r == p.screen)
+                && !input
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, Event::WindowFocused(false)))
+        });
         self.cancelled |= !valid
             || self
                 .owner
@@ -120,13 +126,12 @@ impl Route {
         });
     }
 
-    pub(super) fn press(&self) -> Option<Pos2> {
-        self.events.iter().rev().find_map(|event| match event {
-            Event::PointerButton {
-                pos, pressed: true, ..
-            } => Some(*pos),
-            _ => None,
-        })
+    pub(super) fn events_for(&self, viewport: ViewportId) -> &[Event] {
+        if self.owner.is_some_and(|p| p.viewport == viewport) {
+            &self.events
+        } else {
+            &[]
+        }
     }
 
     pub(super) fn matches(&self, ctx: &Context, layer: LayerId) -> bool {

@@ -1302,3 +1302,92 @@ fn resize_stops_held_backspace_without_dismissing_the_keyboard() -> fairing::Res
     assert!(h.shell.osk().is_shown());
     Ok(())
 }
+
+fn batch(h: &mut Harness, labels: &[&str]) -> fairing::Result<()> {
+    for label in labels {
+        let pos = need(h.shell.osk().key_rect(label), label)?.center();
+        h.press(pos);
+        h.release(pos);
+    }
+    h.frame();
+    Ok(())
+}
+
+#[test]
+fn batched_taps_keep_order_and_backspace_position() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    batch(&mut h, &["1", "2"])?;
+    h.frames(2);
+    assert_eq!(form.borrow().a, "12", "lost a batched key");
+    batch(&mut h, &["3", "3", "⌫", "4"])?;
+    h.frames(6);
+    assert_eq!(form.borrow().a, "1234");
+    Ok(())
+}
+
+#[test]
+fn batched_jamo_wait_for_each_edit() -> fairing::Result<()> {
+    let (mut h, form) = form_harness(true, ChromePolicy::default())?;
+    h.shell.set_osk_layout(OskLayout::Hangul);
+    let field = form.borrow().rect_a.center();
+    tap(&mut h, field);
+    batch(&mut h, &["ㅎ", "ㅏ", "ㄴ", "ㄱ", "ㅡ", "ㄹ"])?;
+    h.frames(8);
+    assert_eq!(form.borrow().a, "한글");
+    Ok(())
+}
+
+#[test]
+fn batched_shift_and_focus_boundary() -> fairing::Result<()> {
+    let (mut h, form) = form_harness(true, ChromePolicy::default())?;
+    let field = form.borrow().rect_a.center();
+    tap(&mut h, field);
+    batch(&mut h, &["⇧", "q", "w"])?;
+    h.frames(5);
+    assert_eq!(form.borrow().a, "Qw");
+    batch(&mut h, &["e", "⏭", "r"])?;
+    h.frames(6);
+    assert_eq!(form.borrow().a, "Qwe");
+    assert_eq!(form.borrow().b, "");
+    h.type_text("x");
+    h.frames(2);
+    assert_eq!(form.borrow().b, "x");
+    Ok(())
+}
+
+#[test]
+fn consecutive_batches_do_not_move_deletes_past_text() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    h.type_text("9");
+    h.frame();
+    batch(&mut h, &["⌫", "1"])?;
+    batch(&mut h, &["2", "3"])?;
+    batch(&mut h, &["4"])?;
+    h.frames(6);
+    assert_eq!(form.borrow().a, "1234");
+    Ok(())
+}
+
+#[test]
+fn pending_taps_cannot_follow_a_focus_or_screen_change() -> fairing::Result<()> {
+    for change in ["field", "resize", "blur", "layout"] {
+        let (mut h, form) = numpad_form()?;
+        batch(&mut h, &["1", "2", "3"])?;
+        match change {
+            "field" => {
+                let b = form.borrow().rect_b.center();
+                h.tap(b);
+            }
+            "resize" => {
+                let size = h.screen_rect().size();
+                h.set_size(size.x + 5.0, size.y);
+            }
+            "blur" => h.push_event(egui::Event::WindowFocused(false)),
+            _ => h.shell.set_osk_layout(OskLayout::Qwerty),
+        }
+        h.frames(6);
+        assert_eq!(form.borrow().b, "", "{change}");
+        assert!(!form.borrow().a.contains(['2', '3']), "{change}");
+    }
+    Ok(())
+}
