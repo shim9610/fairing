@@ -1120,3 +1120,274 @@ fn pressing_outside_the_keyboard_ends_the_composition() -> fairing::Result<()> {
     assert_eq!(form.borrow().a, "하가", "the previous syllable was erased");
     Ok(())
 }
+
+/// An inline editor may commit and disappear as soon as its Response loses focus.
+/// Restoring the focus after the screen callback is too late in that case.
+#[test]
+fn native_text_edits_keep_focus_through_keyboard_touches() -> fairing::Result<()> {
+    use egui::SurrenderFocusOn::{Clicks, Presses};
+    for (policy, scale) in [(Clicks, 1.0), (Presses, 1.0), (Clicks, 1.3), (Presses, 1.3)] {
+        let mut config = single_level_access();
+        config.motion.reduce = true;
+        let mut h = Harness::new(config, Services::null())?;
+        h.ctx
+            .options_mut(|o| o.input_options.surrender_focus_on = policy);
+        let fields = Rc::new(RefCell::new([
+            (String::new(), egui::Rect::NOTHING, false),
+            (String::new(), egui::Rect::NOTHING, false),
+        ]));
+        let edits = Rc::clone(&fields);
+        h.shell.add(screen(
+            "native",
+            move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                assert_eq!(
+                    ui.ctx().options(|o| o.input_options.surrender_focus_on),
+                    policy,
+                    "the edit must see the host's policy even on the key edge"
+                );
+                for (index, (text, rect, committed)) in edits.borrow_mut().iter_mut().enumerate() {
+                    let response = if index == 0 {
+                        ui.text_edit_singleline(text)
+                    } else {
+                        ui.add(egui::TextEdit::multiline(text).desired_rows(2))
+                    };
+                    *rect = response.rect;
+                    *committed |= response.lost_focus();
+                }
+            },
+        ));
+        h.set_size(1280.0 / scale, 800.0 / scale);
+        h.shell.launch(LaunchAction::open("native"));
+        h.frames(5);
+        for index in 0..2 {
+            let field = need(fields.borrow().get(index), "edit")?.1.center();
+            h.tap(field);
+            h.frames(3);
+            let q = need(h.shell.osk().key_rect("q"), "q")?.center();
+            touch(&mut h, egui::TouchPhase::Start, q);
+            assert!(
+                !h.ctx
+                    .input(|i| i.pointer.primary_pressed() || i.pointer.primary_down()),
+                "OSK press leaked to the host"
+            );
+            h.frames(6);
+            assert!(
+                h.shell.gestures().hold().is_some(),
+                "keep the emergency hold sample"
+            );
+            touch(&mut h, egui::TouchPhase::End, q);
+            assert!(!h
+                .ctx
+                .input(|i| i.pointer.primary_released() || i.pointer.any_click()));
+            h.frames(3);
+            assert!(
+                !need(fields.borrow().get(index), "edit")?.2,
+                "{policy:?} field {index} committed on a key"
+            );
+            assert_eq!(need(fields.borrow().get(index), "edit")?.0, "q");
+            assert_eq!(
+                h.ctx.options(|o| o.input_options.surrender_focus_on),
+                policy
+            );
+        }
+        assert!(
+            need(fields.borrow().first(), "first edit")?.2,
+            "a real focus transfer should commit"
+        );
+        assert_eq!(need(fields.borrow().first(), "first edit")?.0, "q");
+    }
+    Ok(())
+}
+
+#[test]
+fn keyboard_capture_cancels_without_stealing_an_incoming_drag() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    let key = need(h.shell.osk().key_rect("1"), "1")?.center();
+    touch(&mut h, egui::TouchPhase::Start, key);
+    touch(&mut h, egui::TouchPhase::Cancel, key);
+    h.frames(3);
+    assert_eq!(form.borrow().a, "");
+    assert!(h.shell.gestures().hold().is_none());
+
+    let field = form.borrow().rect_a.center();
+    h.press(field);
+    h.frame();
+    assert!(h.ctx.input(|i| i.pointer.primary_pressed()));
+    h.move_to(key);
+    h.frame();
+    assert!(h.ctx.input(|i| i.pointer.primary_down()));
+    h.release(key);
+    h.frame();
+    assert!(h.ctx.input(|i| i.pointer.primary_released()));
+    h.frames(2);
+    assert_eq!(form.borrow().a, "");
+    h.tap(key);
+    assert_eq!(form.borrow().a, "1");
+    Ok(())
+}
+
+#[test]
+fn keyboard_capture_does_not_replay_after_resize_or_a_lost_window() -> fairing::Result<()> {
+    // Also exercise a real resize smaller than half an egui rounding step.
+    for resize in [Some(1.0), Some(1.0 / 128.0), None] {
+        let (mut h, form) = numpad_form()?;
+        let key = need(h.shell.osk().key_rect("1"), "1")?.center();
+        h.press(key);
+        h.frame();
+        if let Some(delta) = resize {
+            let size = h.screen_rect().size();
+            h.set_size(size.x + delta, size.y);
+        } else {
+            h.push_event(egui::Event::WindowFocused(false));
+        }
+        h.release(key);
+        h.frames(3);
+        assert_eq!(form.borrow().a, "");
+        assert!(h.shell.gestures().hold().is_none());
+    }
+    Ok(())
+}
+
+/// Losing a key's geometry must never turn its tap into an outside click.
+#[test]
+fn resizing_during_a_key_keeps_the_editor_and_consumes_the_release() -> fairing::Result<()> {
+    for edge in ["press", "held", "release", "tap"] {
+        let (mut h, form) = numpad_form()?;
+        h.frames(4);
+        let focus = need(h.ctx.memory(egui::Memory::focused), "field focus")?;
+        let key = need(h.shell.osk().key_rect("1"), "1")?.center();
+        let size = h.screen_rect().size();
+        if matches!(edge, "held" | "release") {
+            h.press(key);
+            h.frame();
+        }
+        h.set_size(size.x + 20.0, size.y);
+        if matches!(edge, "press" | "tap") {
+            h.press(key);
+        }
+        if matches!(edge, "press" | "held") {
+            h.frames(3);
+        }
+        h.release(key);
+        h.frame();
+        let leaked = h.ctx.input(|i| i.pointer.primary_released());
+        h.run_for(0.4);
+        assert!(h.shell.osk().is_shown(), "{edge}: keyboard closed");
+        assert!(!leaked, "{edge}: key release leaked");
+        assert_eq!(h.ctx.memory(egui::Memory::focused), Some(focus));
+        assert_eq!(form.borrow().a, "", "{edge}: stale key activated");
+        let next = need(h.shell.osk().key_rect("1"), "resized 1")?.center();
+        h.tap(next);
+        assert_eq!(form.borrow().a, "1", "{edge}: next key failed");
+    }
+    Ok(())
+}
+
+#[test]
+fn resize_stops_held_backspace_without_dismissing_the_keyboard() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    h.type_text("12345");
+    h.frame();
+    let back = need(h.shell.osk().key_rect("⌫"), "Backspace")?.center();
+    touch(&mut h, egui::TouchPhase::Start, back);
+    h.frame();
+    assert_eq!(form.borrow().a, "1234");
+    let size = h.screen_rect().size();
+    h.set_size(size.x, size.y + 1.0);
+    h.run_for(0.7);
+    assert!(h.shell.gestures().hold().is_none());
+    touch(&mut h, egui::TouchPhase::End, back);
+    h.run_for(0.4);
+    assert_eq!(form.borrow().a, "1234");
+    assert!(h.shell.osk().is_shown());
+    Ok(())
+}
+
+fn batch(h: &mut Harness, labels: &[&str]) -> fairing::Result<()> {
+    for label in labels {
+        let pos = need(h.shell.osk().key_rect(label), label)?.center();
+        h.press(pos);
+        h.release(pos);
+    }
+    h.frame();
+    Ok(())
+}
+
+#[test]
+fn batched_taps_keep_order_and_backspace_position() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    batch(&mut h, &["1", "2"])?;
+    h.frames(2);
+    assert_eq!(form.borrow().a, "12", "lost a batched key");
+    batch(&mut h, &["3", "3", "⌫", "4"])?;
+    h.frames(6);
+    assert_eq!(form.borrow().a, "1234");
+    Ok(())
+}
+
+#[test]
+fn batched_jamo_wait_for_each_edit() -> fairing::Result<()> {
+    let (mut h, form) = form_harness(true, ChromePolicy::default())?;
+    h.shell.set_osk_layout(OskLayout::Hangul);
+    let field = form.borrow().rect_a.center();
+    tap(&mut h, field);
+    batch(&mut h, &["ㅎ", "ㅏ", "ㄴ", "ㄱ", "ㅡ", "ㄹ"])?;
+    h.frames(8);
+    assert_eq!(form.borrow().a, "한글");
+    Ok(())
+}
+
+#[test]
+fn batched_shift_and_focus_boundary() -> fairing::Result<()> {
+    let (mut h, form) = form_harness(true, ChromePolicy::default())?;
+    let field = form.borrow().rect_a.center();
+    tap(&mut h, field);
+    batch(&mut h, &["⇧", "q", "w"])?;
+    h.frames(5);
+    assert_eq!(form.borrow().a, "Qw");
+    batch(&mut h, &["e", "⏭", "r"])?;
+    h.frames(6);
+    assert_eq!(form.borrow().a, "Qwe");
+    assert_eq!(form.borrow().b, "");
+    h.type_text("x");
+    h.frames(2);
+    assert_eq!(form.borrow().b, "x");
+    Ok(())
+}
+
+#[test]
+fn consecutive_batches_do_not_move_deletes_past_text() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    h.type_text("9");
+    h.frame();
+    batch(&mut h, &["⌫", "1"])?;
+    batch(&mut h, &["2", "3"])?;
+    batch(&mut h, &["4"])?;
+    h.frames(6);
+    assert_eq!(form.borrow().a, "1234");
+    Ok(())
+}
+
+#[test]
+fn pending_taps_cannot_follow_a_focus_or_screen_change() -> fairing::Result<()> {
+    for change in ["field", "resize", "blur", "layout"] {
+        let (mut h, form) = numpad_form()?;
+        batch(&mut h, &["1", "2", "3"])?;
+        match change {
+            "field" => {
+                let b = form.borrow().rect_b.center();
+                h.tap(b);
+            }
+            "resize" => {
+                let size = h.screen_rect().size();
+                h.set_size(size.x + 5.0, size.y);
+            }
+            "blur" => h.push_event(egui::Event::WindowFocused(false)),
+            _ => h.shell.set_osk_layout(OskLayout::Qwerty),
+        }
+        h.frames(6);
+        assert_eq!(form.borrow().b, "", "{change}");
+        assert!(!form.borrow().a.contains(['2', '3']), "{change}");
+    }
+    Ok(())
+}

@@ -31,13 +31,9 @@
 //!   between keys. A pressed key is tinted immediately (A7) and shrinks by `press_scale`. Label
 //!   galleys are requested from egui each draw; its galley cache can reuse matching layouts.
 //!   The label vector reuses its capacity when sufficient.
-//! - **Focus**: egui takes the focus off a widget **when a click completes outside it** —
-//!   `InputOptions::surrender_focus_on` defaults to [`egui::SurrenderFocusOn::Clicks`] (`Presses`
-//!   is the non-default alternative and the shell does not touch the value), and the decision is
-//!   `pointer_clicked_elsewhere` at `egui-0.36.1/src/context.rs:1550-1558`. So the `TextEdit`
-//!   loses focus on the frame the key is **released**. The previous pass's `memory.focused()` is
-//!   remembered and restored with `request_focus` after the injection. The injection itself is
-//!   deferred to the next pass by [`inject()`].
+//! - **Focus**: the input plugin diverts primary key presses and releases before
+//!   egui processes outside clicks. The focused editor receives text on the next pass.
+//!   The host's focus policy is unchanged.
 //! - **⇧**: the built-in qwerty types one character in uppercase and returns to lowercase. Two
 //!   presses within 400 ms lock it (a locked ⇧ takes the accent colour). An integrator `Custom`
 //!   layout keeps its face as it is.
@@ -57,6 +53,8 @@ mod hooks;
 mod inject;
 mod layouts;
 mod press;
+mod route;
+pub(crate) use route::{captured, owned_events};
 
 pub use compose::{Compose, Composer};
 pub use hangul::HangulComposer;
@@ -150,6 +148,7 @@ pub struct Osk {
     /// The pressed key (A7 tint · scale).
     pressed_key: Option<KeyIndex>,
     key_press: Option<KeyPress>,
+    pending: press::Pending,
     /// The press scale's progress `0 → 1` (advanced in `update`).
     press: Animated<f32>,
     /// Caps lock (⇧ double tap).
@@ -262,6 +261,7 @@ impl Osk {
             labels_key: (usize::MAX, 0),
             pressed_key: None,
             key_press: None,
+            pending: press::Pending::default(),
             press: Animated::new(0.0),
             shift_lock: false,
             last_shift_at: None,
@@ -606,6 +606,33 @@ impl Osk {
             .and_then(|since| since.checked_add(tokens.osk_hide_debounce))
     }
 
+    fn panel_layer(raised: bool) -> egui::LayerId {
+        let order = if raised {
+            egui::Order::Foreground
+        } else {
+            egui::Order::Middle
+        };
+        egui::LayerId::new(order, egui::Id::unique("fairing.osk"))
+    }
+
+    fn raise_panel(ctx: &egui::Context, layer: egui::LayerId) {
+        ctx.move_to_top(layer);
+        if layer.order == egui::Order::Foreground {
+            // Both layers request the top every pass. egui's stable sort preserves
+            // their relative order, including an inversion after a hidden pass.
+            // Only repair that inversion. Building a sublayer every pass allocates.
+            let card = egui::LayerId::new(
+                layer.order,
+                egui::Id::unique(crate::access::prompt::CARD_ID),
+            );
+            let below_card =
+                ctx.memory(|m| m.layer_ids().find(|id| *id == layer || *id == card) == Some(layer));
+            if below_card {
+                ctx.set_sublayer(card, layer);
+            }
+        }
+    }
+
     /// Draw above the unlock prompt (`true`) or in the keyboard's own place under the shade
     /// (`false`). The shell raises it for the one draw that happens while the prompt is up.
     pub(crate) fn raise(&mut self, above: bool) {
@@ -703,6 +730,10 @@ impl Osk {
     /// screen when the nav bar is off (so that the back button, which closes the OSK, is not
     /// covered). A key tap is injected here and the result handed back. `icons` is the shell's icon
     /// set, for a key painter.
+    ///
+    /// Simultaneous input batches yield one action per pass. Up to 64 further
+    /// taps wait in order for the same focused edit. Focus traversal, submission,
+    /// hiding, incompatible layout changes and viewport changes cancel the tail.
     pub fn ui(
         &mut self,
         ctx: &egui::Context,
@@ -718,8 +749,7 @@ impl Osk {
             self.release_press();
             return None;
         }
-        // The previous pass's focus is remembered. On the frame the tap completes, the screen
-        // (stage 9) is drawn first and has already lost the focus, so this is the value caught the frame before.
+        // Keep the last editor for focus restoration and composition tracking.
         if let Some(id) = ctx.memory(egui::Memory::focused) {
             // The focus has moved to another widget — only the composition state is dropped. The syllable
             // that was composing is already **in the previous widget's buffer as real characters**, so
@@ -763,15 +793,16 @@ impl Osk {
             .get(col)?
             .action
             .clone();
+        if matches!(
+            action,
+            KeyAction::NextFocus | KeyAction::PrevFocus | KeyAction::Enter | KeyAction::Hide
+        ) {
+            self.pending.clear();
+        }
         match &action {
             KeyAction::Face(target) => {
                 // The composition is left alone — a tense consonant may be being typed with ⇧ (`ㄱ` → ⇧ → `ㄲ`).
                 self.switch_face(*target, ctx.input(|input| input.time));
-                // A face switch restores the focus too. Pressing ⇧ or `123` completes a click
-                // outside the `TextEdit`, so egui takes its focus away (the focus item in the module docs).
-                // Without restoring it here, `wants` stays false and the panel goes down after
-                // `osk_hide_debounce` — the bug where switching to the number face and pausing to look at
-                // it made the keyboard disappear.
                 self.restore_focus(ctx);
                 None
             }
@@ -828,14 +859,7 @@ impl Osk {
         let press_scale = 1.0 - (1.0 - theme.motion.press_scale) * self.press.value();
         let shift_lock = self.shift_lock;
         let held = self.pressed_key;
-        let order = if self.raised {
-            egui::Order::Foreground
-        } else {
-            egui::Order::Middle
-        };
-        // Claim the visible layer above the pane, including the gaps between keys.
-        let panel_id = egui::Id::unique("fairing.osk");
-        let layer = egui::LayerId::new(order, panel_id);
+        let layer = Self::panel_layer(self.raised);
         let interactive = self.shown && self.dismissed.is_none();
         let mut out = self.prepare_panel(ctx, panel, osk_rect, layer, theme);
         let Self {
@@ -851,9 +875,9 @@ impl Osk {
         let Some(face) = keys.faces.get(*face_index) else {
             return out;
         };
-        ctx.move_to_top(layer);
-        egui::Area::new(panel_id)
-            .order(order)
+        Self::raise_panel(ctx, layer);
+        egui::Area::new(layer.id)
+            .order(layer.order)
             .fixed_pos(panel.min)
             .default_size(panel.size())
             .constrain(false)
@@ -964,7 +988,7 @@ impl Osk {
             gap: theme.metrics.osk_key_gap,
             layer,
         }
-        .read(ctx, &mut self.key_press, self.last_focus)
+        .read(ctx, &mut self.key_press, self.last_focus, &mut self.pending)
     }
 
     /// When the pressed key changes, swap the A7 scale target.
@@ -982,8 +1006,12 @@ impl Osk {
 
     /// While out of sight, the press counts as released.
     fn release_press(&mut self) {
+        self.pending.clear();
         if let Some(ctx) = &self.ctx {
             inject::cancel_delete(ctx);
+            if let Some(plugin) = ctx.plugin_opt::<inject::InjectPlugin>() {
+                plugin.lock().route.disarm(ctx.viewport_id());
+            }
         }
         self.key_press = None;
         self.pressed_key = None;
@@ -1045,7 +1073,13 @@ impl Osk {
     /// Swap the face and invalidate the galley cache.
     fn set_face(&mut self, target: usize) {
         if target != self.face {
-            self.release_press();
+            // Only the built-in shift pair shares key positions across faces.
+            if !self.layout.has_shift()
+                || self.face > layouts::UPPER_FACE
+                || target > layouts::UPPER_FACE
+            {
+                self.release_press();
+            }
             self.face = target;
             self.invalidate_labels();
         }

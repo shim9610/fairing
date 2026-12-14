@@ -2278,3 +2278,139 @@ fn a_password_is_typed_on_its_own_keys_whatever_the_device_layout() -> fairing::
     assert_eq!(asked.borrow().submitted, vec!["hunter2".to_owned()]);
     Ok(())
 }
+
+#[cfg(feature = "osk")]
+#[test]
+fn repeated_password_prompts_keep_keys_above_the_card() -> fairing::Result<()> {
+    let seen = Rc::new(RefCell::new(Seen::default()));
+    let mut h = custom_with(Accounts(Rc::clone(&seen)), |config| {
+        config.access.unlock_mode = "switch".to_owned();
+    })?;
+    let field = Rc::new(Cell::new(egui::Rect::NOTHING));
+    let rect = Rc::clone(&field);
+    let mut text = String::new();
+    h.shell
+        .add(screen("form", move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+            rect.set(ui.text_edit_singleline(&mut text).rect);
+        }));
+    let key = |h: &mut Harness, label: &str| -> fairing::Result<()> {
+        let pos = h
+            .shell
+            .osk()
+            .key_rect(label)
+            .ok_or_else(|| fail(format!("missing {label}")))?
+            .center();
+        h.tap(pos);
+        Ok(())
+    };
+    for attempt in 0..3 {
+        for _ in 0..6 {
+            h.frame();
+            if let Some(q) = h
+                .shell
+                .osk()
+                .key_rect("q")
+                .filter(|_| h.shell.osk().is_visible())
+            {
+                let layer =
+                    |name| egui::LayerId::new(egui::Order::Foreground, egui::Id::unique(name));
+                let osk = layer("fairing.osk");
+                let layers = h.ctx.memory(|m| m.layer_ids().collect::<Vec<_>>());
+                let index = |id| {
+                    layers
+                        .iter()
+                        .position(|l| *l == id)
+                        .ok_or_else(|| fail("missing prompt layer"))
+                };
+                assert!(index(layer("fairing.prompt"))? < index(layer("fairing.prompt.card"))?);
+                assert!(
+                    index(layer("fairing.prompt.card"))? < index(osk)?,
+                    "attempt {attempt}: {layers:?}"
+                );
+                assert_eq!(h.ctx.layer_id_at(q.center()), Some(osk));
+            }
+        }
+        for label in ["a", "d", "a"] {
+            key(&mut h, label)?;
+        }
+        tap_text(&mut h, "Password")?;
+        h.type_text("hunter2");
+        h.frames(2);
+        h.key(egui::Key::Enter);
+        h.frames(3);
+        assert_eq!(seen.borrow_mut().user.take().as_deref(), Some("ada"));
+        assert!(!h.shell.unlock_prompt_visible());
+        if attempt == 0 {
+            h.shell.launch(LaunchAction::open("form"));
+            h.frames(5);
+            h.tap(field.get().center());
+            h.frames(3);
+            key(&mut h, "q")?;
+            key(&mut h, "▾")?;
+            h.run_for(0.3);
+            h.shell.launch(LaunchAction::Logout);
+            h.run_for(0.3);
+            h.shell.launch(LaunchAction::open("admin"));
+        } else if attempt == 1 {
+            h.run_for(0.3);
+            h.shell.launch(LaunchAction::Lock);
+        }
+    }
+    Ok(())
+}
+
+/// A scaled framebuffer produces fractional logical extents. Feed one event
+/// per pass as a capture runner can, then wait beyond the OSK hide debounce.
+#[cfg(feature = "osk")]
+#[test]
+fn first_prompt_accepts_keys_on_a_fractional_viewport() -> fairing::Result<()> {
+    let seen = Rc::new(RefCell::new(Seen::default()));
+    let mut h = custom(Accounts(Rc::clone(&seen)))?;
+    let ppp = 1.3;
+    h.set_size(1280.0 / ppp, 800.0 / ppp);
+    h.run_for(0.4);
+    let raw = h.ctx.input(egui::InputState::viewport_rect);
+    assert_eq!(raw, h.screen_rect());
+    assert_ne!(raw, h.ctx.viewport_rect(), "exercise UI rounding");
+    let user = h
+        .ctx
+        .memory(egui::Memory::focused)
+        .ok_or_else(|| fail("username focus"))?;
+    for label in ["a", "d", "a"] {
+        let pos = h
+            .shell
+            .osk()
+            .key_rect(label)
+            .ok_or_else(|| fail("missing letter"))?
+            .center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for event in [
+            egui::Event::PointerMoved(pos),
+            button(true),
+            button(false),
+            egui::Event::PointerGone,
+        ] {
+            h.push_event(event);
+            h.frame();
+        }
+        h.run_for(0.3);
+        assert!(
+            h.shell.osk().is_shown(),
+            "fractional viewport lost the keyboard after {label}"
+        );
+        assert_eq!(h.ctx.memory(egui::Memory::focused), Some(user));
+    }
+    tap_text(&mut h, "Password")?;
+    h.type_text("hunter2");
+    h.frames(2);
+    h.key(egui::Key::Enter);
+    h.frames(3);
+    assert_eq!(seen.borrow().user.as_deref(), Some("ada"));
+    assert!(!h.shell.unlock_prompt_visible());
+    Ok(())
+}

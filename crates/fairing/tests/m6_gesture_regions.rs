@@ -1002,3 +1002,44 @@ fn removing_a_region_does_not_transfer_its_held_press_to_a_knock() -> fairing::R
     assert_eq!(focused(&h), Some("service_menu"));
     Ok(())
 }
+
+/// The input plugin sees the previous panel first. A conflicting region
+/// introduced this pass must still reach the ordinary UI deferral decision.
+#[cfg(feature = "osk")]
+#[test]
+fn a_new_region_defers_even_a_keyboard_owned_press() -> fairing::Result<()> {
+    let mut h = shell(single_level_access())?;
+    let draws = Rc::new(Cell::new(0u32));
+    let seen = Rc::clone(&draws);
+    h.shell.add(
+        screen("keyboard", move |_: &mut egui::Ui, _: &mut Cx| {
+            seen.set(seen.get() + 1);
+        })
+        .chrome(fairing::screen::ChromePolicy {
+            osk: fairing::screen::OskMode::Manual,
+            ..fairing::screen::ChromePolicy::default()
+        }),
+    );
+    h.shell.launch(LaunchAction::open("keyboard"));
+    h.shell.toggle_osk();
+    h.frames(6);
+    let key = h
+        .shell
+        .osk()
+        .key_rect("q")
+        .ok_or_else(|| fail("missing q"))?;
+    let log = Log::default();
+    h.shell.add_gesture_region("new", Probe::new(key, &log))?;
+    let before = draws.get();
+    h.press(key.center());
+    h.frame();
+    assert_eq!(
+        draws.get(),
+        before,
+        "a key bypassed the current region guard"
+    );
+    h.release(key.center());
+    h.frames(2);
+    assert!(draws.get() > before, "quiet passes must resume ordinary UI");
+    Ok(())
+}

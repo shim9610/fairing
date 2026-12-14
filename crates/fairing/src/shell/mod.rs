@@ -1309,44 +1309,44 @@ impl Shell {
         }
         let mut taps: Vec<crate::access::Tap> = Vec::new();
         let mut keys: Vec<egui::Key> = Vec::new();
-        ctx.input(|i| {
-            for event in &i.events {
-                match event {
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        ..
-                    } => {
-                        if *pressed {
-                            self.tap_press =
-                                self.region_zones.at(*pos).is_none().then_some((*pos, 0.0));
-                        } else if let Some((press, travel)) = self.tap_press.take() {
-                            taps.push(crate::access::Tap {
-                                press,
-                                release: *pos,
-                                travel: travel.max((*pos - press).length()),
-                            });
-                        }
-                    }
-                    egui::Event::PointerMoved(pos) => {
-                        if let Some((origin, travel)) = self.tap_press.as_mut() {
-                            *travel = travel.max((*pos - *origin).length());
-                        }
-                    }
-                    egui::Event::PointerGone | egui::Event::WindowFocused(false) => {
-                        self.tap_press = None;
-                    }
-                    egui::Event::Key {
-                        key,
-                        pressed: true,
-                        repeat: false,
-                        ..
-                    } => keys.push(*key),
-                    _ => {}
+        let mut observe = |event: &egui::Event| match event {
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                ..
+            } => {
+                if *pressed {
+                    self.tap_press = self.region_zones.at(*pos).is_none().then_some((*pos, 0.0));
+                } else if let Some((press, travel)) = self.tap_press.take() {
+                    taps.push(crate::access::Tap {
+                        press,
+                        release: *pos,
+                        travel: travel.max((*pos - press).length()),
+                    });
                 }
             }
-        });
+            egui::Event::PointerMoved(pos) => {
+                if let Some((origin, travel)) = self.tap_press.as_mut() {
+                    *travel = travel.max((*pos - *origin).length());
+                }
+            }
+            egui::Event::PointerGone | egui::Event::WindowFocused(false) => {
+                self.tap_press = None;
+            }
+            egui::Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                ..
+            } => keys.push(*key),
+            _ => {}
+        };
+        // A touch backend emits PointerGone immediately after the release.
+        // Consume the diverted button edges before that terminal event.
+        #[cfg(feature = "osk")]
+        crate::osk::captured(ctx, |events, _, _| events.iter().for_each(&mut observe));
+        ctx.input(|i| i.events.iter().for_each(&mut observe));
         let input = crate::access::KnockInput {
             now,
             screen,

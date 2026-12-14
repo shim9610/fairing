@@ -192,6 +192,33 @@ impl GestureEngine {
             velocity: i.pointer.velocity(),
             dt: Duration::from_secs_f32(i.stable_dt.clamp(0.0, crate::motion::MAX_DT)),
         });
+        // Keep the shell's emergency hold path alive without feeding a key
+        // to egui's click detector or starting a navigation gesture.
+        #[cfg(feature = "osk")]
+        let routed = crate::osk::captured(ctx, |events, down, panel| {
+            let press = events.iter().find_map(|event| match event {
+                egui::Event::PointerButton {
+                    pos, pressed: true, ..
+                } => Some(*pos),
+                _ => None,
+            });
+            (
+                PointerFrame {
+                    down: down.is_some(),
+                    pressed: press.is_some(),
+                    released: down.is_none(),
+                    press,
+                    pos: down.or(press),
+                    ..input
+                },
+                GestureFrame {
+                    keyboard: Some(panel),
+                    ..*frame
+                },
+            )
+        });
+        #[cfg(feature = "osk")]
+        let (input, frame) = routed.as_ref().map_or((input, frame), |(i, f)| (*i, f));
         let was_idle = matches!(self.rec, Recognizer::Idle);
         self.rec = match self.rec {
             Recognizer::Idle => self.on_idle(&input, frame),
