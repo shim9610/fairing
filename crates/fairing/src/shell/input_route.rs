@@ -19,7 +19,10 @@ pub(crate) fn regions_can_capture(
 
 /// Zero denotes no focused widget (egui IDs are nonzero). A new input
 /// scope revokes even a delivery addressed to a reused widget ID.
-#[cfg_attr(not(feature = "osk"), allow(dead_code))]
+#[allow(
+    dead_code,
+    reason = "Shared with builds that omit the keyboard adapter"
+)]
 pub(crate) fn admits_edit(
     target: u64,
     focus: u64,
