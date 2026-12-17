@@ -341,10 +341,8 @@ jobs:
       - name: Execute the exact fixed-display source on this OS
         run: |
           mkdir -p target/assurance/fixed-display
-          rustc --edition=2021 --test verification/display.rs --out-dir target/assurance/fixed-display
-          suffix=""
-          if [ "$RUNNER_OS" = "Windows" ]; then suffix=".exe"; fi
-          target/assurance/fixed-display/display$suffix --nocapture 2>&1 | tee target/assurance/fixed-display/native.log
+          cargo test --locked -p fairing-widgets --lib memory:: -- --nocapture 2>&1 | tee target/assurance/fixed-display/native.log
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed' target/assurance/fixed-display/native.log
       - name: Contain UI and backend unwinds without replay or output leakage
         run: |
           cargo test --locked -p fairing --test runtime_faults --no-default-features 2>&1 | tee target/assurance/fixed-display/runtime-faults.log
