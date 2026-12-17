@@ -375,6 +375,21 @@ mod schedules {
 #[cfg(all(test, not(fairing_loom)))]
 mod input_progress {
     #[test]
+    fn queued_edit_requires_same_target_and_scope_without_redirection() {
+        for mask in 0u8..16 {
+            let focus = if mask & 1 == 0 { 17 } else { 18 };
+            let current = if mask & 2 == 0 { u64::MAX } else { 0 };
+            let active = mask & 4 != 0;
+            let redirect = mask & 8 != 0;
+            assert_eq!(
+                super::input_route::admits_edit(17, focus, u64::MAX, current, active, redirect),
+                mask == 4,
+                "mask {mask}"
+            );
+        }
+    }
+
+    #[test]
     fn modal_input_ownership_preempts_regions() {
         for mask in 0u8..8 {
             let overlay_closed = mask & 1 != 0;
