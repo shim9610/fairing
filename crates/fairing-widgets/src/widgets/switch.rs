@@ -56,56 +56,59 @@ impl<'a> Switch<'a> {
     }
 
     /// Draw it standing on its own. On the frame the value changed, `response.changed()`.
-    pub fn show(mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        // `cx.theme` is a shared reference field, so copying it out leaves `cx` free for `animate`.
-        let theme = cx.theme;
-        let drawn = Self::drawn_size(theme);
-        // Rule 1.1: a full target on **both** axes, `max` so a device whose mark is larger than its
-        // target still gets a slot that holds the drawing.
-        let slot = Vec2::new(
-            drawn
-                .x
-                .max(crate::theme::control_height(&theme.metrics, &theme.control)),
-            drawn
-                .y
-                .max(crate::theme::control_height(&theme.metrics, &theme.control)),
-        );
-        let sense = if self.enabled {
-            Sense::click_and_drag()
-        } else {
-            Sense::hover()
-        };
-        let (slot_rect, mut response) = ui.allocate_exact_size(slot, sense);
-        // The knob follows the finger, and says so: the rail's page swipe leaves this drag alone.
-        crate::drag::claim_if_held(&response);
-        // The track is centred in the slot on both axes: the silhouette is derived from the slot,
-        // never the other way round.
-        let track = Rect::from_center_size(slot_rect.center(), drawn);
-        let dragged_to = if self.enabled {
-            self.settle(ui, &mut response, track, theme.motion.fling_px_s)
-        } else {
-            None
-        };
-        // The press runs on its own clock — 80 ms out, 120 ms back — so a tap part-way through the
-        // travel does not restart it, and the tint fades out with the shape instead of popping.
-        let held = self.enabled && response.is_pointer_button_down_on();
-        let press = cx.animate(
-            response.id.with(PRESS_KEY),
-            if held { 1.0 } else { 0.0 },
-            if held {
-                theme.motion.press
+    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
+        crate::kernel::dispatch(self, |mut widget| {
+            // `cx.theme` is a shared reference field, so copying it out leaves `cx` free for `animate`.
+            let theme = cx.theme;
+            let drawn = Self::drawn_size(theme);
+            // Rule 1.1: a full target on **both** axes, `max` so a device whose mark is larger than its
+            // target still gets a slot that holds the drawing.
+            let slot = Vec2::new(
+                drawn
+                    .x
+                    .max(crate::theme::control_height(&theme.metrics, &theme.control)),
+                drawn
+                    .y
+                    .max(crate::theme::control_height(&theme.metrics, &theme.control)),
+            );
+            let sense = if widget.enabled {
+                Sense::click_and_drag()
             } else {
-                theme.motion.press_release
-            },
-        );
-        let drive = Drive {
-            press,
-            held,
-            dragged_to,
-            focused: response.has_focus(),
-        };
-        self.paint(ui.painter(), cx, response.id, (slot_rect, track), drive);
-        response
+                Sense::hover()
+            };
+            let (slot_rect, mut response) = ui.allocate_exact_size(slot, sense);
+            // The knob follows the finger, and says so: the rail's page swipe leaves this drag alone.
+            crate::drag::claim_if_held(&response);
+            // The track is centred in the slot on both axes: the silhouette is derived from the slot,
+            // never the other way round.
+            let track = Rect::from_center_size(slot_rect.center(), drawn);
+            let dragged_to = if widget.enabled {
+                widget.settle(ui, &mut response, track, theme.motion.fling_px_s)
+            } else {
+                None
+            };
+            // The press runs on its own clock — 80 ms out, 120 ms back — so a tap part-way through the
+            // travel does not restart it, and the tint fades out with the shape instead of popping.
+            let held = widget.enabled && response.is_pointer_button_down_on();
+            let press = cx.animate(
+                response.id.with(PRESS_KEY),
+                if held { 1.0 } else { 0.0 },
+                if held {
+                    theme.motion.press
+                } else {
+                    theme.motion.press_release
+                },
+            );
+            let drive = Drive {
+                press,
+                held,
+                dragged_to,
+                focused: response.has_focus(),
+            };
+            widget.paint(ui.painter(), cx, response.id, (slot_rect, track), drive);
+            response
+        })
+        .unwrap_or_else(|| crate::kernel::denied(ui))
     }
 
     /// Draw a switch into a caller-owned rectangle without allocating a separate UI
@@ -113,8 +116,11 @@ impl<'a> Switch<'a> {
     /// Boolean value. No independent focus ring or press growth is added.
     /// The row ID keys retained travel animation.
     pub fn draw(self, painter: &egui::Painter, cx: &mut Cx<'_>, id: Id, rect: Rect) {
-        let track = Rect::from_center_size(rect.center(), Self::drawn_size(cx.theme));
-        self.paint(painter, cx, id, (rect, track), Drive::default());
+        crate::kernel::dispatch(self, |widget| {
+            let track = Rect::from_center_size(rect.center(), Self::drawn_size(cx.theme));
+            widget.paint(painter, cx, id, (rect, track), Drive::default());
+        })
+        .unwrap_or_default();
     }
 
     /// The pointer half: a tap flips it, a drag carries the knob, and the release decides. Returns
@@ -187,7 +193,7 @@ impl<'a> Switch<'a> {
             ),
         };
         if let Some(paint) = cx.painters.as_deref_mut().and_then(|p| p.switch.as_mut()) {
-            paint(
+            paint.invoke(
                 painter,
                 &mut SwitchLook {
                     rect,

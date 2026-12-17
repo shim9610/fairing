@@ -76,6 +76,43 @@ External callable consumers require an explicit at-most-once contract:
 `for_each` and lazy `map` cannot reuse one admission for repeated payload calls.
 Compiled controls cover these cases and accept a valid single forward.
 
+## Per-call control admission
+
+The shell invokes protected callbacks with an immutable path of gate names and
+session revisions. Both the callback and each synchronous built-in widget call
+use `AuthorityPath::allows_access`. The walk checks token mode, the current
+session and revision, every ancestor gate and the final session observation.
+A caller that revokes the session between two controls loses access to the
+second control, even with a fresh `WidgetCx`. A denial returns an inert
+response or the operation's empty result. It cannot erase pixels already
+painted or undo work that was admitted before revocation.
+
+The widget crate seals `FairingElement`. Only `kernel::dispatch` constructs
+`Approved<T, F>`. The approval owns the receiver and the exact closure, and
+`execute` consumes both. Controls retain their normal method signatures.
+Custom painters are held in a private slot and rechecked on each invocation.
+The two drawing callbacks of a crossfade receive separate checks.
+
+The shell lends the policy through a synchronous thread-local scope. A nested
+restriction checks its own predicate first and then the enclosing policy.
+Reentry while deciding is denied. Unwinding restores the old scope. The scope
+has no effect on another thread, another instance of the crate, or work
+scheduled after return. Standalone widgets outside this scope use public
+access. Do not export protected work to such contexts. Native egui code
+called by the application and application-owned state remain host responsibilities.
+Official controls using egui internally are included in the widget check.
+
+The MIR check in `verification/widget_gate.py` discovers direct GUI arguments,
+paint operations and painter slots. It checks the first dispatch, receiver,
+result forwarding and denial path. A signature hiding a GUI resource behind
+another type requires additional discovery. The wider effect gate remains
+mandatory. Kani checks successive decisions and receiver binding using a
+Boolean policy observer. Verus checks the production path walk under the
+documented access-observer contract. Neither verifies the TLS implementation.
+The protected rendering regression exercises the actual shell, observer,
+scope and widget together. These checks do not establish complete mediation
+for all host traits or every library effect.
+
 ## Execution and layout types
 
 The private dispatcher creates an `ExecutionToken<F>` only after admission and

@@ -184,93 +184,96 @@ impl<'a> ProgressBar<'a> {
 
     /// Draw it.
     pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        let thickness = self
-            .thickness
-            .unwrap_or_else(|| cx.theme.control.progress_track());
-        let gap = cx.theme.control.gap;
-        let mut ink = Ink::of(cx, self.tone, self.enabled);
+        crate::kernel::dispatch(self, |widget| {
+            let thickness = widget
+                .thickness
+                .unwrap_or_else(|| cx.theme.control.progress_track());
+            let gap = cx.theme.control.gap;
+            let mut ink = Ink::of(cx, widget.tone, widget.enabled);
 
-        // The row is as tall as the read-out's line where there is one. The read-out itself is
-        // laid out after the stall is known, because its colour depends on it.
-        let font = egui::TextStyle::Body.resolve(ui.style());
-        let line = self
-            .trailing
-            .map_or(0.0, |_| ui.text_style_height(&egui::TextStyle::Body));
-        let height = thickness.max(line);
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+            // The row is as tall as the read-out's line where there is one. The read-out itself is
+            // laid out after the stall is known, because its colour depends on it.
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let line = widget
+                .trailing
+                .map_or(0.0, |_| ui.text_style_height(&egui::TextStyle::Body));
+            let height = thickness.max(line);
+            let (rect, response) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
 
-        let id = response.id.with(self.salt);
-        let fill = if let Some(t) = self.value {
-            Fill::To(eased_value(ui, cx, id, t, self.allow_rewind))
-        } else {
-            sweep(ui, cx)
-        };
-        let stale = self.stale_after.and_then(|after| {
-            let beat = beat_of(self.value, self.heartbeat);
-            stalled(ui, id.with("beat"), beat, after).map(|since| stall_alpha(ui, cx, since))
-        });
-        if let Some(alpha) = stale {
-            ink.fill = ink.fill.gamma_multiply(alpha);
-            ink.label = ink.label.gamma_multiply(cx.theme.control.disabled_alpha);
-        }
+            let id = response.id.with(widget.salt);
+            let fill = if let Some(t) = widget.value {
+                Fill::To(eased_value(ui, cx, id, t, widget.allow_rewind))
+            } else {
+                sweep(ui, cx)
+            };
+            let stale = widget.stale_after.and_then(|after| {
+                let beat = beat_of(widget.value, widget.heartbeat);
+                stalled(ui, id.with("beat"), beat, after).map(|since| stall_alpha(ui, cx, since))
+            });
+            if let Some(alpha) = stale {
+                ink.fill = ink.fill.gamma_multiply(alpha);
+                ink.label = ink.label.gamma_multiply(cx.theme.control.disabled_alpha);
+            }
 
-        let label = self.trailing.map(|text| {
-            ui.painter()
-                .layout_no_wrap(text.to_owned(), font, ink.label)
-        });
-        // The read-out takes what it needs and no more than its share, so a long string cannot
-        // squeeze the track it belongs to out of existence.
-        let cap = rect.width() * cx.theme.control.trailing_text_max;
-        let label_w = label.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
-        let track = Rect::from_min_size(
-            egui::pos2(rect.min.x, rect.center().y - thickness * 0.5),
-            Vec2::new(
-                (rect.width() - label_w - if label_w > 0.0 { gap } else { 0.0 }).max(0.0),
-                thickness,
-            ),
-        );
-        let readout_at = label.as_ref().map(|galley| {
-            Rect::from_min_size(
-                egui::pos2(
-                    rect.max.x - galley.rect.width(),
-                    rect.center().y - galley.rect.height() * 0.5,
+            let label = widget.trailing.map(|text| {
+                ui.painter()
+                    .layout_no_wrap(text.to_owned(), font, ink.label)
+            });
+            // The read-out takes what it needs and no more than its share, so a long string cannot
+            // squeeze the track it belongs to out of existence.
+            let cap = rect.width() * cx.theme.control.trailing_text_max;
+            let label_w = label.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
+            let track = Rect::from_min_size(
+                egui::pos2(rect.min.x, rect.center().y - thickness * 0.5),
+                Vec2::new(
+                    (rect.width() - label_w - if label_w > 0.0 { gap } else { 0.0 }).max(0.0),
+                    thickness,
                 ),
-                galley.rect.size(),
-            )
-        });
-        if let Some(custom) = cx
-            .painters
-            .as_deref_mut()
-            .and_then(|p| p.progress_bar.as_mut())
-        {
-            custom(
-                ui.painter(),
-                &mut ProgressBarLook {
-                    rect,
-                    track,
-                    fill,
-                    readout: self.trailing.zip(readout_at),
-                    tone: self.tone,
-                    stop_indicator: self.stop_indicator,
-                    steps: self.steps,
-                    stale,
-                    enabled: self.enabled,
-                    theme: cx.theme,
-                    icons: &mut *cx.icons,
-                },
             );
-            return response;
-        }
-        let look = Look {
-            stop: self.stop_indicator,
-            steps: self.steps,
-        };
-        paint_track(ui.painter(), cx.theme, track, ink, fill, look);
-        if let (Some(galley), Some(at)) = (label, readout_at) {
-            ui.painter().galley(at.min, galley, ink.label);
-        }
-        response
+            let readout_at = label.as_ref().map(|galley| {
+                Rect::from_min_size(
+                    egui::pos2(
+                        rect.max.x - galley.rect.width(),
+                        rect.center().y - galley.rect.height() * 0.5,
+                    ),
+                    galley.rect.size(),
+                )
+            });
+            if let Some(custom) = cx
+                .painters
+                .as_deref_mut()
+                .and_then(|p| p.progress_bar.as_mut())
+            {
+                custom.invoke(
+                    ui.painter(),
+                    &mut ProgressBarLook {
+                        rect,
+                        track,
+                        fill,
+                        readout: widget.trailing.zip(readout_at),
+                        tone: widget.tone,
+                        stop_indicator: widget.stop_indicator,
+                        steps: widget.steps,
+                        stale,
+                        enabled: widget.enabled,
+                        theme: cx.theme,
+                        icons: &mut *cx.icons,
+                    },
+                );
+                return response;
+            }
+            let look = Look {
+                stop: widget.stop_indicator,
+                steps: widget.steps,
+            };
+            paint_track(ui.painter(), cx.theme, track, ink, fill, look);
+            if let (Some(galley), Some(at)) = (label, readout_at) {
+                ui.painter().galley(at.min, galley, ink.label);
+            }
+            response
+        })
+        .unwrap_or_else(|| crate::kernel::denied(ui))
     }
 }
 
@@ -534,14 +537,17 @@ fn stop_dot(last: Rect, head_x: f32) -> Option<egui::Pos2> {
 /// Determinate only: an indeterminate bar needs a clock and a repaint request, and both come from
 /// a `Ui`.
 pub fn paint_bar(painter: &egui::Painter, theme: &Theme, rect: Rect, value: f32, tone: ColorRole) {
-    let ink = Ink {
-        track: theme.color(ColorRole::SurfaceVariant),
-        edge: theme.color(ColorRole::ControlEdge),
-        fill: theme.color(tone),
-        label: theme.color(ColorRole::Muted),
-    };
-    let t = if value.is_finite() { value } else { 0.0 };
-    paint_track(painter, theme, rect, ink, Fill::To(t), Look::default());
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let ink = Ink {
+            track: theme.color(ColorRole::SurfaceVariant),
+            edge: theme.color(ColorRole::ControlEdge),
+            fill: theme.color(tone),
+            label: theme.color(ColorRole::Muted),
+        };
+        let t = if value.is_finite() { value } else { 0.0 };
+        paint_track(painter, theme, rect, ink, Fill::To(t), Look::default());
+    })
+    .unwrap_or_default();
 }
 
 #[cfg(test)]

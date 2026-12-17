@@ -112,12 +112,17 @@ use crate::cx::WidgetCx as Cx;
 /// The A7 press scale: `press_scale` while held, 1 on release. Stored per `id` in the shell's
 /// store. The return value is the scale to draw at right now.
 pub fn press_scale(cx: &mut Cx<'_>, id: egui::Id, pressed: bool) -> f32 {
-    let tokens = cx.theme.motion;
-    let target = if pressed { tokens.press_scale } else { 1.0 };
-    let tween = if pressed {
-        tokens.press
-    } else {
-        tokens.press_release
-    };
-    cx.animate(id.with("press"), target, tween)
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let tokens = cx.theme.motion;
+        let target = if pressed { tokens.press_scale } else { 1.0 };
+        let tween = if pressed {
+            tokens.press
+        } else {
+            tokens.press_release
+        };
+        cx.animate(id.with("press"), target, tween)
+    })
+    .unwrap_or(1.0)
 }
+
+pub(crate) use painters::PainterSlot;

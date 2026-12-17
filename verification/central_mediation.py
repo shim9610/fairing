@@ -148,9 +148,16 @@ def context_contracts(bodies):
             expected = ('aggregate', 'core::option::Option', 'Some', (('parameter', '_2'),))
             if actual != expected:
                 errors.append({'kind': 'scope-context-contract', 'body': name, 'actual': actual})
-            calls = [block for block in body['blocks'] if block.get('callable_trait')]
-            forwarded = ('aggregate', None, None, (('borrow', ('scoped-context',)),))
-            if len(calls) != 1 or value(calls[0]['arguments'][0]['value']) != ('parameter', '_3') or value(calls[0]['arguments'][1]['value']) != forwarded:
+            calls = [block for block in body['blocks'] if block.get('callable_trait')
+                     or block.get('canonical_callee') == 'fairing_widgets::kernel::restrict']
+            policy = bodies.get(name + '::{closure#0}', {})
+            checks = [q for q in policy.get('blocks', []) if q['kind'] == 'call']
+            if (len(calls) != 1 or calls[0].get('canonical_callee') != 'fairing_widgets::kernel::restrict'
+                    or value(calls[0]['arguments'][2]['value']) != ('parameter', '_3')
+                    or value(calls[0]['arguments'][1]['value']) != ('borrow', ('scoped-context',))
+                    or len(checks) != 1 or checks[0].get('canonical_callee') != KERNEL + 'Impl::allows_access'
+                    or checks[0]['destination_value']['local'] != 0
+                    or not any(' { path: copy _2, access: copy ' in s for s in calls[0]['statements'])):
                 errors.append({'kind': 'scope-callback-forwarding', 'body': name})
             scopes.append({'body': name, 'path_source': 'second argument', 'callback_context': 'borrow of constructed scoped Cx'})
         else:
@@ -481,6 +488,8 @@ def check(profile):
     data[0]['_profile']=profile
     import effect_gate
     check_keys([b for crate in data for b in crate["bodies"]])
+    import widget_gate
+    widget_entries = widget_gate.check(data[1])
     reviewed = effect_gate.check(profile, data)
     result = analyze(data)
     gaps = effect_gate.obligations(graph, result['legacy_callable_fields_requiring_construction_proof'])
@@ -501,7 +510,7 @@ def check(profile):
     if result['status'] == 'registered-payload-confinement-checked':
         gaps, evidence = effect_gate.partition(gaps, set(result['guarded_sites']), commands, types, carriers, hooks)
         result['discharged_effects'] = evidence
-    result.update(reviewed_effect_sites=reviewed, unresolved_effects=gaps)
+    result.update(widget_entries=widget_entries, reviewed_effect_sites=reviewed, unresolved_effects=gaps)
     if gaps:
         result['status'] = 'rejected'
     return result

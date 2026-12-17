@@ -255,19 +255,22 @@ pub fn paint_display_warning(
     size: [usize; 2],
     max_pixels: usize,
 ) -> Result<(), WarningSurfaceError> {
-    let [w, h] = size;
-    let pixels = w
-        .checked_mul(h)
-        .filter(|&p| p != 0 && p <= max_pixels)
-        .ok_or(WarningSurfaceError)?;
-    if pixels.checked_mul(4) != Some(rgba.len()) {
-        return Err(WarningSurfaceError);
-    }
-    for pixel in rgba.as_chunks_mut::<4>().0.iter_mut() {
-        pixel.copy_from_slice(&[24, 24, 24, 255]);
-    }
-    draw_notice(rgba, size);
-    Ok(())
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let [w, h] = size;
+        let pixels = w
+            .checked_mul(h)
+            .filter(|&p| p != 0 && p <= max_pixels)
+            .ok_or(WarningSurfaceError)?;
+        if pixels.checked_mul(4) != Some(rgba.len()) {
+            return Err(WarningSurfaceError);
+        }
+        for pixel in rgba.as_chunks_mut::<4>().0.iter_mut() {
+            pixel.copy_from_slice(&[24, 24, 24, 255]);
+        }
+        draw_notice(rgba, size);
+        Ok(())
+    })
+    .unwrap_or(Err(WarningSurfaceError))
 }
 
 // Caller validated the surface once. On tiny targets, use one warning-colour pixel.
@@ -314,42 +317,45 @@ pub fn paint_image_preview(
     target_size: [usize; 2],
     max_pixels: usize,
 ) -> Result<DisplayStatus, WarningSurfaceError> {
-    let [sw, sh] = source_size;
-    let [tw, th] = target_size;
-    let source_pixels = sw
-        .checked_mul(sh)
-        .filter(|&n| n != 0)
-        .ok_or(WarningSurfaceError)?;
-    let target_pixels = tw
-        .checked_mul(th)
-        .filter(|&n| n != 0 && n <= max_pixels)
-        .ok_or(WarningSurfaceError)?;
-    if source_pixels.checked_mul(4) != Some(source.len())
-        || target_pixels.checked_mul(4) != Some(target.len())
-        || sw.checked_mul(tw).is_none()
-        || sh.checked_mul(th).is_none()
-    {
-        return Err(WarningSurfaceError);
-    }
-    for (y, row) in target.chunks_exact_mut(tw * 4).enumerate() {
-        let sy = y * sh / th;
-        for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let sx = x * sw / tw;
-            let at = (sy * sw + sx) * 4;
-            let color = source.get(at..at + 4).ok_or(WarningSurfaceError)?;
-            pixel.copy_from_slice(color);
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let [sw, sh] = source_size;
+        let [tw, th] = target_size;
+        let source_pixels = sw
+            .checked_mul(sh)
+            .filter(|&n| n != 0)
+            .ok_or(WarningSurfaceError)?;
+        let target_pixels = tw
+            .checked_mul(th)
+            .filter(|&n| n != 0 && n <= max_pixels)
+            .ok_or(WarningSurfaceError)?;
+        if source_pixels.checked_mul(4) != Some(source.len())
+            || target_pixels.checked_mul(4) != Some(target.len())
+            || sw.checked_mul(tw).is_none()
+            || sh.checked_mul(th).is_none()
+        {
+            return Err(WarningSurfaceError);
         }
-    }
-    // Resampling can discard information on one axis while enlarging the other.
-    let sampled = sw.min(tw) * sh.min(th);
-    let status = DisplayStatus {
-        discarded: source_pixels.saturating_sub(sampled),
-        allocation_failed: false,
-    };
-    if status.is_reduced() {
-        draw_notice(target, target_size);
-    }
-    Ok(status)
+        for (y, row) in target.chunks_exact_mut(tw * 4).enumerate() {
+            let sy = y * sh / th;
+            for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let sx = x * sw / tw;
+                let at = (sy * sw + sx) * 4;
+                let color = source.get(at..at + 4).ok_or(WarningSurfaceError)?;
+                pixel.copy_from_slice(color);
+            }
+        }
+        // Resampling can discard information on one axis while enlarging the other.
+        let sampled = sw.min(tw) * sh.min(th);
+        let status = DisplayStatus {
+            discarded: source_pixels.saturating_sub(sampled),
+            allocation_failed: false,
+        };
+        if status.is_reduced() {
+            draw_notice(target, target_size);
+        }
+        Ok(status)
+    })
+    .unwrap_or(Err(WarningSurfaceError))
 }
 
 #[cfg(test)]

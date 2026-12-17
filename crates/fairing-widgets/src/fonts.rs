@@ -80,10 +80,13 @@ pub const STRONG_FAMILY: &str = "fairing-strong";
 /// yourself if you drive the widgets without one.
 #[must_use]
 pub fn families_are_live(ctx: &egui::Context) -> bool {
-    ctx.fonts(|f| {
-        let bound = &f.definitions().families;
-        bound.contains_key(&strong_family()) && bound.contains_key(&display_family())
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        ctx.fonts(|f| {
+            let bound = &f.definitions().families;
+            bound.contains_key(&strong_family()) && bound.contains_key(&display_family())
+        })
     })
+    .unwrap_or(false)
 }
 
 /// The [`egui::FontFamily`] for bold text.
@@ -304,7 +307,10 @@ impl FontSet {
     /// and otherwise defers them to the next pass. Ask [`families_are_live`] before drawing;
     /// installation inside a pass does not always require a wait.
     pub fn install(&self, ctx: &egui::Context) {
-        ctx.set_fonts(self.definitions());
+        crate::kernel::dispatch(self, |widget| {
+            ctx.set_fonts(widget.definitions());
+        })
+        .unwrap_or_default();
     }
 
     /// What [`Self::install`] hands egui.

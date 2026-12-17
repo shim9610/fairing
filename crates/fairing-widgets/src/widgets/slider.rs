@@ -210,112 +210,115 @@ impl<'a> TouchSlider<'a> {
 
     /// Draw it. When the value changes, `response.changed()`.
     pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        // `cx.theme` is a shared reference field, so copying it out leaves `cx` free for `animate`.
-        let theme = cx.theme;
-        let base_track = self.thickness.map_or_else(
-            || base_thickness(theme),
-            |du| du.max(theme.control.stroke_edge * MIN_TRACK_EDGES),
-        );
-        // Rule 1.1: the slot is a full touch target on both axes whatever the track is drawn at.
-        let (rect, mut response) = ui.allocate_exact_size(
-            Vec2::new(
-                ui.available_width(),
-                crate::theme::control_height(&theme.metrics, &theme.control),
-            ),
-            if self.enabled {
-                Sense::click_and_drag()
-            } else {
-                Sense::hover()
-            },
-        );
-        let (lo, hi) = (*self.range.start(), *self.range.end());
-        let span = (hi - lo).max(f32::EPSILON);
-        if self.enabled {
-            follow_finger(
-                &mut response,
-                value_axis(rect, base_track),
-                self.value,
-                lo,
-                span,
+        crate::kernel::dispatch(self, |widget| {
+            // `cx.theme` is a shared reference field, so copying it out leaves `cx` free for `animate`.
+            let theme = cx.theme;
+            let base_track = widget.thickness.map_or_else(
+                || base_thickness(theme),
+                |du| du.max(theme.control.stroke_edge * MIN_TRACK_EDGES),
             );
-        }
-        // It follows the finger, and says so: a gesture read off the raw pointer — the rail's
-        // fold on a swipe across the page — leaves this drag alone.
-        crate::drag::claim_if_held(&response);
-        let t = ((*self.value - lo) / span).clamp(0.0, 1.0);
-
-        let pressed = self.enabled && response.is_pointer_button_down_on();
-        // 80 ms out, 120 ms back — the shared press tokens. The slider's private `PRESS_MS`
-        // is retired: one press timing for every control is the point of the token.
-        let grow = cx.animate(
-            response.id.with("press"),
-            if pressed { 1.0 } else { 0.0 },
-            if pressed {
-                theme.motion.press
-            } else {
-                theme.motion.press_release
-            },
-        );
-        let track_h = swollen(theme, base_track, grow);
-        let focused = response.has_focus();
-        if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.slider.as_mut()) {
-            let axis = value_axis(rect, base_track);
-            let y = rect.center().y;
-            let text = format_value(*self.value, span);
-            custom(
-                ui.painter(),
-                &mut SliderLook {
-                    rect,
-                    track: Rect::from_min_max(
-                        egui::pos2(rect.min.x, y - track_h / 2.0),
-                        egui::pos2(rect.max.x, y + track_h / 2.0),
-                    ),
-                    axis,
-                    value: *self.value,
-                    range: self.range.clone(),
-                    fraction: t,
-                    handle: egui::pos2(axis.min.x + axis.width() * t, y),
-                    value_text: &text,
-                    style: self.style,
-                    colors: (
-                        self.colors.fill.resolve(theme),
-                        self.colors.track.resolve(theme),
-                        self.colors.handle.resolve(theme),
-                    ),
-                    pressed,
-                    press: grow,
-                    enabled: self.enabled,
-                    focused,
-                    theme,
-                    icons: &mut *cx.icons,
+            // Rule 1.1: the slot is a full touch target on both axes whatever the track is drawn at.
+            let (rect, mut response) = ui.allocate_exact_size(
+                Vec2::new(
+                    ui.available_width(),
+                    crate::theme::control_height(&theme.metrics, &theme.control),
+                ),
+                if widget.enabled {
+                    Sense::click_and_drag()
+                } else {
+                    Sense::hover()
                 },
             );
-            return response;
-        }
+            let (lo, hi) = (*widget.range.start(), *widget.range.end());
+            let span = (hi - lo).max(f32::EPSILON);
+            if widget.enabled {
+                follow_finger(
+                    &mut response,
+                    value_axis(rect, base_track),
+                    widget.value,
+                    lo,
+                    span,
+                );
+            }
+            // It follows the finger, and says so: a gesture read off the raw pointer — the rail's
+            // fold on a swipe across the page — leaves this drag alone.
+            crate::drag::claim_if_held(&response);
+            let t = ((*widget.value - lo) / span).clamp(0.0, 1.0);
 
-        let (paint, label) = self.track_paint(theme, (base_track, track_h), grow);
-
-        // The mover is the tallest part, so both the ring and the label measure off the silhouette
-        // rather than off the track — off the track alone the ring is pierced and the label lands
-        // on the mover's top edge.
-        let silhouette = paint.mover.silhouette(track_h);
-        if focused {
-            paint_focus_ring(ui.painter(), rect, silhouette, theme);
-        }
-        let x = paint_track(ui.painter(), rect, t, paint);
-        // The value label: only while held, disappearing on release by the same tween. At alpha 0
-        // it is not built.
-        if grow > 0.01 {
-            let top = rect.center().y - silhouette / 2.0 - theme.components.slider.label_gap;
-            ui.painter().text(
-                egui::pos2(x, top),
-                egui::Align2::CENTER_BOTTOM,
-                format_value(*self.value, span),
-                egui::TextStyle::Small.resolve(ui.style()),
-                label.gamma_multiply(grow),
+            let pressed = widget.enabled && response.is_pointer_button_down_on();
+            // 80 ms out, 120 ms back — the shared press tokens. The slider's private `PRESS_MS`
+            // is retired: one press timing for every control is the point of the token.
+            let grow = cx.animate(
+                response.id.with("press"),
+                if pressed { 1.0 } else { 0.0 },
+                if pressed {
+                    theme.motion.press
+                } else {
+                    theme.motion.press_release
+                },
             );
-        }
-        response
+            let track_h = swollen(theme, base_track, grow);
+            let focused = response.has_focus();
+            if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.slider.as_mut()) {
+                let axis = value_axis(rect, base_track);
+                let y = rect.center().y;
+                let text = format_value(*widget.value, span);
+                custom.invoke(
+                    ui.painter(),
+                    &mut SliderLook {
+                        rect,
+                        track: Rect::from_min_max(
+                            egui::pos2(rect.min.x, y - track_h / 2.0),
+                            egui::pos2(rect.max.x, y + track_h / 2.0),
+                        ),
+                        axis,
+                        value: *widget.value,
+                        range: widget.range.clone(),
+                        fraction: t,
+                        handle: egui::pos2(axis.min.x + axis.width() * t, y),
+                        value_text: &text,
+                        style: widget.style,
+                        colors: (
+                            widget.colors.fill.resolve(theme),
+                            widget.colors.track.resolve(theme),
+                            widget.colors.handle.resolve(theme),
+                        ),
+                        pressed,
+                        press: grow,
+                        enabled: widget.enabled,
+                        focused,
+                        theme,
+                        icons: &mut *cx.icons,
+                    },
+                );
+                return response;
+            }
+
+            let (paint, label) = widget.track_paint(theme, (base_track, track_h), grow);
+
+            // The mover is the tallest part, so both the ring and the label measure off the silhouette
+            // rather than off the track — off the track alone the ring is pierced and the label lands
+            // on the mover's top edge.
+            let silhouette = paint.mover.silhouette(track_h);
+            if focused {
+                paint_focus_ring(ui.painter(), rect, silhouette, theme);
+            }
+            let x = paint_track(ui.painter(), rect, t, paint);
+            // The value label: only while held, disappearing on release by the same tween. At alpha 0
+            // it is not built.
+            if grow > 0.01 {
+                let top = rect.center().y - silhouette / 2.0 - theme.components.slider.label_gap;
+                ui.painter().text(
+                    egui::pos2(x, top),
+                    egui::Align2::CENTER_BOTTOM,
+                    format_value(*widget.value, span),
+                    egui::TextStyle::Small.resolve(ui.style()),
+                    label.gamma_multiply(grow),
+                );
+            }
+            response
+        })
+        .unwrap_or_else(|| crate::kernel::denied(ui))
     }
 
     /// The built-in track's paint at thickness `(base, drawn)` and press `grow`, and the value
@@ -463,37 +466,40 @@ impl TrackPaint {
     reason = "it is a draw call first; the returned x is a convenience for a caller hanging a label off the mover"
 )]
 pub fn paint_track(painter: &egui::Painter, rect: Rect, t: f32, p: TrackPaint) -> f32 {
-    let axis = value_axis(rect, p.base_track);
-    let y = rect.center().y;
-    let x = axis.min.x + axis.width() * t.clamp(0.0, 1.0);
-    let full = Rect::from_min_max(
-        egui::pos2(rect.min.x, y - p.track_h / 2.0),
-        egui::pos2(rect.max.x, y + p.track_h / 2.0),
-    );
-    let radius = CornerRadius::same(round_u8(p.track_h / 2.0));
-    // The empty track is laid down whole and the filled part drawn over it — cutting the two separately
-    // leaves a half-pixel gap at the seam.
-    painter.rect_filled(full, radius, p.todo);
-    // The filled side is a pill from the track's end to `x`, **squeezed into the track's own cap**
-    // ([`fill_polygon`]). It was a rounded rect, and a rounded rect narrower than the track cannot
-    // carry the track's radius: epaint clamps the corner to half the width, the corners go nearly
-    // square, and at a few per cent the fill stood out of the capsule's curved end top and bottom
-    // (user report). The polygon has the same outline wherever the fill is wider than the track,
-    // so nothing above a few per cent changes. At 0 % the value axis starts half a track in, so
-    // what remains is the cap's own half-disc — the visible accent cap the old two-edge-width
-    // floor was there to keep, no longer under the edge stroke.
-    painter.add(egui::Shape::convex_polygon(
-        fill_polygon(full, x),
-        p.done,
-        Stroke::NONE,
-    ));
-    if p.edge.width > 0.0 {
-        // Use ControlEdge for the empty-track boundary rather than the decorative
-        // Outline or text-oriented Muted role.
-        painter.rect_stroke(full, radius, p.edge, StrokeKind::Inside);
-    }
-    paint_mover(painter, egui::pos2(x, y), &p, rect);
-    x
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let axis = value_axis(rect, p.base_track);
+        let y = rect.center().y;
+        let x = axis.min.x + axis.width() * t.clamp(0.0, 1.0);
+        let full = Rect::from_min_max(
+            egui::pos2(rect.min.x, y - p.track_h / 2.0),
+            egui::pos2(rect.max.x, y + p.track_h / 2.0),
+        );
+        let radius = CornerRadius::same(round_u8(p.track_h / 2.0));
+        // The empty track is laid down whole and the filled part drawn over it — cutting the two separately
+        // leaves a half-pixel gap at the seam.
+        painter.rect_filled(full, radius, p.todo);
+        // The filled side is a pill from the track's end to `x`, **squeezed into the track's own cap**
+        // ([`fill_polygon`]). It was a rounded rect, and a rounded rect narrower than the track cannot
+        // carry the track's radius: epaint clamps the corner to half the width, the corners go nearly
+        // square, and at a few per cent the fill stood out of the capsule's curved end top and bottom
+        // (user report). The polygon has the same outline wherever the fill is wider than the track,
+        // so nothing above a few per cent changes. At 0 % the value axis starts half a track in, so
+        // what remains is the cap's own half-disc — the visible accent cap the old two-edge-width
+        // floor was there to keep, no longer under the edge stroke.
+        painter.add(egui::Shape::convex_polygon(
+            fill_polygon(full, x),
+            p.done,
+            Stroke::NONE,
+        ));
+        if p.edge.width > 0.0 {
+            // Use ControlEdge for the empty-track boundary rather than the decorative
+            // Outline or text-oriented Muted role.
+            painter.rect_stroke(full, radius, p.edge, StrokeKind::Inside);
+        }
+        paint_mover(painter, egui::pos2(x, y), &p, rect);
+        x
+    })
+    .unwrap_or(0.)
 }
 
 /// Segments per quarter arc of the filled side's outline.

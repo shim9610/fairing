@@ -36,8 +36,12 @@ impl WidgetCx<'_> {
     ///
     /// The same call the shell's `Cx::animate` makes, scoped the same way.
     pub fn animate(&mut self, id: egui::Id, target: f32, tween: Tween) -> f32 {
-        self.anims
-            .animate(id.with(self.anim_scope), target, tween, self.frame)
+        crate::kernel::dispatch(self, |widget| {
+            widget
+                .anims
+                .animate(id.with(widget.anim_scope), target, tween, widget.frame)
+        })
+        .unwrap_or_default()
     }
 
     /// Borrow it again for a nested call, without giving up this one.

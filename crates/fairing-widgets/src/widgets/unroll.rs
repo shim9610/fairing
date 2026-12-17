@@ -48,28 +48,31 @@ pub fn unroll(
     open: bool,
     indent: f32,
 ) -> Option<Unroll> {
-    let anim = id.with("unroll");
-    let was = ui.data(|d| d.get_temp::<bool>(id.with("was_open")).unwrap_or(false));
-    if open && !was {
-        // Seeded closed on the frame it opens, so the body unrolls rather than appears.
-        let _ = cx.animate(anim, 0.0, cx.theme.motion.switch);
-    }
-    ui.data_mut(|d| d.insert_temp(id.with("was_open"), open));
-    let k = cx
-        .animate(anim, if open { 1.0 } else { 0.0 }, cx.theme.motion.switch)
-        .clamp(0.0, 1.0);
-    if !open && k <= 0.001 {
-        return None;
-    }
-    let natural = ui
-        .data(|d| d.get_temp::<f32>(id.with("natural")))
-        .unwrap_or(0.0);
-    Some(Unroll {
-        id,
-        k,
-        natural,
-        indent,
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let anim = id.with("unroll");
+        let was = ui.data(|d| d.get_temp::<bool>(id.with("was_open")).unwrap_or(false));
+        if open && !was {
+            // Seeded closed on the frame it opens, so the body unrolls rather than appears.
+            let _ = cx.animate(anim, 0.0, cx.theme.motion.switch);
+        }
+        ui.data_mut(|d| d.insert_temp(id.with("was_open"), open));
+        let k = cx
+            .animate(anim, if open { 1.0 } else { 0.0 }, cx.theme.motion.switch)
+            .clamp(0.0, 1.0);
+        if !open && k <= 0.001 {
+            return None;
+        }
+        let natural = ui
+            .data(|d| d.get_temp::<f32>(id.with("natural")))
+            .unwrap_or(0.0);
+        Some(Unroll {
+            id,
+            k,
+            natural,
+            indent,
+        })
     })
+    .flatten()
 }
 
 impl Unroll {
@@ -77,35 +80,44 @@ impl Unroll {
     /// caller's cursor by the band. The body `Ui` runs top-down from the indent and is as tall as
     /// it needs; a scroll area does not belong inside it.
     pub fn show(self, ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) -> Unrolled {
-        let top_left = ui.cursor().min;
-        let width = ui.available_width();
-        let shown = (self.natural * self.k).max(0.0);
-        let band = Rect::from_min_size(top_left, Vec2::new(width, shown));
-        let clip = ui.clip_rect().intersect(band);
-        let body_rect = Rect::from_min_max(
-            Pos2::new(top_left.x + self.indent, top_left.y),
-            Pos2::new(top_left.x + width, f32::INFINITY),
-        );
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(body_rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        child.set_clip_rect(clip);
-        add(&mut child);
-        let used = (child.min_rect().max.y - top_left.y).max(0.0);
-        ui.data_mut(|d| d.insert_temp(self.id.with("natural"), used));
-        let moved = (used - self.natural).abs() > 0.5;
-        if moved {
-            ui.ctx().request_repaint();
-        }
-        // The band is what the caller's layout sees; the body beyond it is under the clip.
-        let _ = ui.allocate_rect(band, Sense::hover());
-        Unrolled {
-            rect: band,
-            natural: used,
-            k: self.k,
-            settled: self.k >= 0.999 && !moved,
-        }
+        crate::kernel::dispatch(self, |widget| {
+            let top_left = ui.cursor().min;
+            let width = ui.available_width();
+            let shown = (widget.natural * widget.k).max(0.0);
+            let band = Rect::from_min_size(top_left, Vec2::new(width, shown));
+            let clip = ui.clip_rect().intersect(band);
+            let body_rect = Rect::from_min_max(
+                Pos2::new(top_left.x + widget.indent, top_left.y),
+                Pos2::new(top_left.x + width, f32::INFINITY),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(body_rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            child.set_clip_rect(clip);
+            crate::kernel::dispatch(crate::kernel::Primitive, |_| add(&mut child))
+                .unwrap_or_default();
+            let used = (child.min_rect().max.y - top_left.y).max(0.0);
+            ui.data_mut(|d| d.insert_temp(widget.id.with("natural"), used));
+            let moved = (used - widget.natural).abs() > 0.5;
+            if moved {
+                ui.ctx().request_repaint();
+            }
+            // The band is what the caller's layout sees; the body beyond it is under the clip.
+            let _ = ui.allocate_rect(band, Sense::hover());
+            Unrolled {
+                rect: band,
+                natural: used,
+                k: widget.k,
+                settled: widget.k >= 0.999 && !moved,
+            }
+        })
+        .unwrap_or(Unrolled {
+            rect: egui::Rect::NOTHING,
+            natural: 0.,
+            k: 0.,
+            settled: true,
+        })
     }
 }

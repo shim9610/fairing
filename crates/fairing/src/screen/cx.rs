@@ -317,7 +317,7 @@ impl<'a> Cx<'a> {
             hidden,
             frame: *frame,
         };
-        callback(&mut scoped)
+        fairing_widgets::kernel::restrict(&|| path.allows_access(access), &mut scoped, callback)
     }
 
     /// **The app's own state** — whatever it handed to
@@ -841,6 +841,10 @@ impl<'a> Cx<'a> {
     #[must_use]
     pub fn allows(&self, gate: impl Into<Gate>) -> bool {
         self.access.allows(&gate.into())
+    }
+
+    pub(crate) fn access_ref(&self) -> &Access {
+        self.access
     }
 
     pub(crate) fn allows_gate(&self, gate: &Gate) -> bool {

@@ -41,7 +41,7 @@ impl Dropdown<'_> {
             theme: cx.theme,
             icons: &mut *cx.icons,
         };
-        custom(painter, &mut look);
+        custom.invoke(painter, &mut look);
         *ground = look.ground;
         true
     }

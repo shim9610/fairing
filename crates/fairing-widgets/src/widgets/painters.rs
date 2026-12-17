@@ -943,29 +943,29 @@ pub type FeatureCardPainter = Box<dyn FnMut(&egui::Painter, &mut FeatureCardLook
 /// painter is told.
 #[derive(Default)]
 pub struct WidgetPainters {
-    pub(crate) button: Option<ButtonPainter>,
-    pub(crate) icon_button: Option<IconButtonPainter>,
-    pub(crate) switch: Option<SwitchPainter>,
-    pub(crate) checkbox: Option<CheckboxPainter>,
-    pub(crate) radio: Option<RadioPainter>,
-    pub(crate) segmented: Option<SegmentedPainter>,
-    pub(crate) chip: Option<ChipPainter>,
-    pub(crate) slider: Option<SliderPainter>,
-    pub(crate) stepper: Option<StepperPainter>,
-    pub(crate) number_field: Option<NumberFieldPainter>,
-    pub(crate) text_field: Option<TextFieldPainter>,
-    pub(crate) wheel: Option<WheelPainter>,
-    pub(crate) pin_pad: Option<PinPadPainter>,
-    pub(crate) pattern_pad: Option<PatternPadPainter>,
-    pub(crate) dropdown: Option<DropdownPainter>,
-    pub(crate) row: Option<RowPainter>,
-    pub(crate) progress_bar: Option<ProgressBarPainter>,
-    pub(crate) progress_ring: Option<ProgressRingPainter>,
-    pub(crate) meter: Option<MeterPainter>,
-    pub(crate) lamp: Option<LampPainter>,
-    pub(crate) badge: Option<BadgePainter>,
-    pub(crate) media_card: Option<MediaCardPainter>,
-    pub(crate) feature_card: Option<FeatureCardPainter>,
+    pub(crate) button: Option<PainterSlot<ButtonPainter>>,
+    pub(crate) icon_button: Option<PainterSlot<IconButtonPainter>>,
+    pub(crate) switch: Option<PainterSlot<SwitchPainter>>,
+    pub(crate) checkbox: Option<PainterSlot<CheckboxPainter>>,
+    pub(crate) radio: Option<PainterSlot<RadioPainter>>,
+    pub(crate) segmented: Option<PainterSlot<SegmentedPainter>>,
+    pub(crate) chip: Option<PainterSlot<ChipPainter>>,
+    pub(crate) slider: Option<PainterSlot<SliderPainter>>,
+    pub(crate) stepper: Option<PainterSlot<StepperPainter>>,
+    pub(crate) number_field: Option<PainterSlot<NumberFieldPainter>>,
+    pub(crate) text_field: Option<PainterSlot<TextFieldPainter>>,
+    pub(crate) wheel: Option<PainterSlot<WheelPainter>>,
+    pub(crate) pin_pad: Option<PainterSlot<PinPadPainter>>,
+    pub(crate) pattern_pad: Option<PainterSlot<PatternPadPainter>>,
+    pub(crate) dropdown: Option<PainterSlot<DropdownPainter>>,
+    pub(crate) row: Option<PainterSlot<RowPainter>>,
+    pub(crate) progress_bar: Option<PainterSlot<ProgressBarPainter>>,
+    pub(crate) progress_ring: Option<PainterSlot<ProgressRingPainter>>,
+    pub(crate) meter: Option<PainterSlot<MeterPainter>>,
+    pub(crate) lamp: Option<PainterSlot<LampPainter>>,
+    pub(crate) badge: Option<PainterSlot<BadgePainter>>,
+    pub(crate) media_card: Option<PainterSlot<MediaCardPainter>>,
+    pub(crate) feature_card: Option<PainterSlot<FeatureCardPainter>>,
 }
 
 impl WidgetPainters {
@@ -981,7 +981,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut ButtonLook<'_>) + 'static,
     ) -> Self {
-        self.button = Some(Box::new(painter));
+        self.button = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -991,7 +991,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut IconButtonLook<'_>) + 'static,
     ) -> Self {
-        self.icon_button = Some(Box::new(painter));
+        self.icon_button = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1001,7 +1001,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut SwitchLook<'_>) + 'static,
     ) -> Self {
-        self.switch = Some(Box::new(painter));
+        self.switch = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1011,7 +1011,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut CheckboxLook<'_>) + 'static,
     ) -> Self {
-        self.checkbox = Some(Box::new(painter));
+        self.checkbox = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1022,7 +1022,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut RadioLook<'_>) + 'static,
     ) -> Self {
-        self.radio = Some(Box::new(painter));
+        self.radio = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1033,7 +1033,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut SegmentedLook<'_>) + 'static,
     ) -> Self {
-        self.segmented = Some(Box::new(painter));
+        self.segmented = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1044,7 +1044,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut ChipLook<'_>) + 'static,
     ) -> Self {
-        self.chip = Some(Box::new(painter));
+        self.chip = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1054,7 +1054,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut SliderLook<'_>) + 'static,
     ) -> Self {
-        self.slider = Some(Box::new(painter));
+        self.slider = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1064,7 +1064,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut StepperLook<'_>) + 'static,
     ) -> Self {
-        self.stepper = Some(Box::new(painter));
+        self.stepper = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1075,7 +1075,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut NumberFieldLook<'_>) + 'static,
     ) -> Self {
-        self.number_field = Some(Box::new(painter));
+        self.number_field = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1086,7 +1086,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut TextFieldLook<'_>) + 'static,
     ) -> Self {
-        self.text_field = Some(Box::new(painter));
+        self.text_field = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1096,7 +1096,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut WheelLook<'_>) + 'static,
     ) -> Self {
-        self.wheel = Some(Box::new(painter));
+        self.wheel = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1107,7 +1107,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut PinPadLook<'_>) + 'static,
     ) -> Self {
-        self.pin_pad = Some(Box::new(painter));
+        self.pin_pad = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1118,7 +1118,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut PatternPadLook<'_>) + 'static,
     ) -> Self {
-        self.pattern_pad = Some(Box::new(painter));
+        self.pattern_pad = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1129,7 +1129,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut DropdownLook<'_>) + 'static,
     ) -> Self {
-        self.dropdown = Some(Box::new(painter));
+        self.dropdown = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1137,7 +1137,7 @@ impl WidgetPainters {
     /// included. A row's switch or radio is still drawn as its own kind. See [`RowLook`].
     #[must_use]
     pub fn row(mut self, painter: impl FnMut(&egui::Painter, &mut RowLook<'_>) + 'static) -> Self {
-        self.row = Some(Box::new(painter));
+        self.row = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1147,7 +1147,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut ProgressBarLook<'_>) + 'static,
     ) -> Self {
-        self.progress_bar = Some(Box::new(painter));
+        self.progress_bar = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1157,7 +1157,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut ProgressRingLook<'_>) + 'static,
     ) -> Self {
-        self.progress_ring = Some(Box::new(painter));
+        self.progress_ring = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1167,7 +1167,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut MeterLook<'_>) + 'static,
     ) -> Self {
-        self.meter = Some(Box::new(painter));
+        self.meter = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1177,7 +1177,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut LampLook<'_>) + 'static,
     ) -> Self {
-        self.lamp = Some(Box::new(painter));
+        self.lamp = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1188,7 +1188,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut BadgeLook<'_>) + 'static,
     ) -> Self {
-        self.badge = Some(Box::new(painter));
+        self.badge = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1198,7 +1198,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut MediaCardLook<'_>) + 'static,
     ) -> Self {
-        self.media_card = Some(Box::new(painter));
+        self.media_card = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1208,7 +1208,7 @@ impl WidgetPainters {
         mut self,
         painter: impl FnMut(&egui::Painter, &mut FeatureCardLook<'_>) + 'static,
     ) -> Self {
-        self.feature_card = Some(Box::new(painter));
+        self.feature_card = Some(PainterSlot(Box::new(painter)));
         self
     }
 
@@ -1250,5 +1250,16 @@ impl std::fmt::Debug for WidgetPainters {
         f.debug_struct("WidgetPainters")
             .field("painted", &self.kinds())
             .finish()
+    }
+}
+
+// Raw painters stay private to this module. No Deref or extraction.
+pub(crate) struct PainterSlot<F>(F);
+impl<F> PainterSlot<F> {
+    pub(crate) fn invoke<L>(&mut self, painter: &egui::Painter, look: &mut L)
+    where
+        F: FnMut(&egui::Painter, &mut L),
+    {
+        crate::kernel::dispatch(self, |slot| (slot.0)(painter, look)).unwrap_or_default();
     }
 }

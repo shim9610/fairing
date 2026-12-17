@@ -109,12 +109,15 @@ impl<'a> StatusLamp<'a> {
     /// The size this lamp will take, without drawing it — what a strip needs to lay equal cells out.
     #[must_use]
     pub fn measure(&self, ui: &egui::Ui, cx: &Cx<'_>) -> Vec2 {
-        let d = lamp_size(&cx.theme.metrics, &cx.theme.control);
-        let galley = self.galley(ui, cx, Color32::PLACEHOLDER);
-        Vec2::new(
-            d + cx.theme.control.gap + galley.rect.width(),
-            d.max(galley.rect.height()),
-        )
+        crate::kernel::dispatch(self, |widget| {
+            let d = lamp_size(&cx.theme.metrics, &cx.theme.control);
+            let galley = widget.galley(ui, cx, Color32::PLACEHOLDER);
+            Vec2::new(
+                d + cx.theme.control.gap + galley.rect.width(),
+                d.max(galley.rect.height()),
+            )
+        })
+        .unwrap_or(Vec2::ZERO)
     }
 
     /// The label, laid out.
@@ -126,37 +129,40 @@ impl<'a> StatusLamp<'a> {
 
     /// Draw it.
     pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        let ink = Ink::of(cx, self.state, self.enabled);
-        let d = lamp_size(&cx.theme.metrics, &cx.theme.control);
-        let gap = cx.theme.control.gap;
-        let galley = self.galley(ui, cx, ink.label);
-        let size = Vec2::new(d + gap + galley.rect.width(), d.max(galley.rect.height()));
-        let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+        crate::kernel::dispatch(self, |widget| {
+            let ink = Ink::of(cx, widget.state, widget.enabled);
+            let d = lamp_size(&cx.theme.metrics, &cx.theme.control);
+            let gap = cx.theme.control.gap;
+            let galley = widget.galley(ui, cx, ink.label);
+            let size = Vec2::new(d + gap + galley.rect.width(), d.max(galley.rect.height()));
+            let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
 
-        let centre = Pos2::new(rect.min.x + d * 0.5, rect.center().y);
-        let at = egui::pos2(
-            rect.min.x + d + gap,
-            rect.center().y - galley.rect.height() * 0.5,
-        );
-        if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.lamp.as_mut()) {
-            custom(
-                ui.painter(),
-                &mut LampLook {
-                    rect,
-                    lens: Rect::from_center_size(centre, Vec2::splat(d)),
-                    word: Rect::from_min_size(at, galley.rect.size()),
-                    label: self.label,
-                    state: self.state,
-                    enabled: self.enabled,
-                    theme: cx.theme,
-                    icons: &mut *cx.icons,
-                },
+            let centre = Pos2::new(rect.min.x + d * 0.5, rect.center().y);
+            let at = egui::pos2(
+                rect.min.x + d + gap,
+                rect.center().y - galley.rect.height() * 0.5,
             );
-            return response;
-        }
-        paint_lens(ui.painter(), cx, centre, d, ink, self.state);
-        ui.painter().galley(at, galley, ink.label);
-        response
+            if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.lamp.as_mut()) {
+                custom.invoke(
+                    ui.painter(),
+                    &mut LampLook {
+                        rect,
+                        lens: Rect::from_center_size(centre, Vec2::splat(d)),
+                        word: Rect::from_min_size(at, galley.rect.size()),
+                        label: widget.label,
+                        state: widget.state,
+                        enabled: widget.enabled,
+                        theme: cx.theme,
+                        icons: &mut *cx.icons,
+                    },
+                );
+                return response;
+            }
+            paint_lens(ui.painter(), cx, centre, d, ink, widget.state);
+            ui.painter().galley(at, galley, ink.label);
+            response
+        })
+        .unwrap_or_else(|| crate::kernel::denied(ui))
     }
 }
 

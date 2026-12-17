@@ -30,25 +30,34 @@ const KEY: &str = "fairing.drag.claim";
 
 /// **This drag is mine** — said every frame the finger is down on a control that follows it.
 pub fn claim(ctx: &egui::Context) {
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(KEY), pass));
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(KEY), pass));
+    })
+    .unwrap_or_default();
 }
 
 /// [`claim`], where `response` has the finger on it: pressed on it and still down, or dragging
 /// from it. The usual call — one line, once the response is known.
 pub fn claim_if_held(response: &egui::Response) {
-    if response.is_pointer_button_down_on() || response.dragged() {
-        claim(&response.ctx);
-    }
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        if response.is_pointer_button_down_on() || response.dragged() {
+            claim(&response.ctx);
+        }
+    })
+    .unwrap_or_default();
 }
 
 /// Whether a control claimed the drag this pass or the last.
 #[must_use]
 pub fn claimed(ctx: &egui::Context) -> bool {
-    let pass = ctx.cumulative_pass_nr();
-    let fresh_press = ctx.input(|input| input.pointer.primary_pressed());
-    ctx.data(|d| d.get_temp::<u64>(egui::Id::unique(KEY)))
-        .is_some_and(|at| crate::interaction::rules::live(at, pass, true, fresh_press))
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let pass = ctx.cumulative_pass_nr();
+        let fresh_press = ctx.input(|input| input.pointer.primary_pressed());
+        ctx.data(|d| d.get_temp::<u64>(egui::Id::unique(KEY)))
+            .is_some_and(|at| crate::interaction::rules::live(at, pass, true, fresh_press))
+    })
+    .unwrap_or(false)
 }
 
 /// Where the kept regions are: the pass each was said in, and its rect.
@@ -58,24 +67,32 @@ const KEPT: &str = "fairing.drag.kept";
 /// cooperating gestures use [`kept`] to leave drags originating there to the region.
 /// The helper records geometry and does not consume input events.
 pub fn keep(ctx: &egui::Context, rect: egui::Rect) {
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data_mut(|d| {
-        let kept: &mut Vec<(u64, egui::Rect)> = d.get_temp_mut_or_default(egui::Id::unique(KEPT));
-        kept.retain(|(at, _)| crate::interaction::rules::live(*at, pass, false, false));
-        kept.push((pass, rect));
-    });
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| {
+            let kept: &mut Vec<(u64, egui::Rect)> =
+                d.get_temp_mut_or_default(egui::Id::unique(KEPT));
+            kept.retain(|(at, _)| crate::interaction::rules::live(*at, pass, false, false));
+            kept.push((pass, rect));
+        });
+    })
+    .unwrap_or_default();
 }
 
 /// Whether a press at `origin` began in a region kept this pass or the last.
 #[must_use]
 pub fn kept(ctx: &egui::Context, origin: egui::Pos2) -> bool {
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data(|d| d.get_temp::<Vec<(u64, egui::Rect)>>(egui::Id::unique(KEPT)))
-        .is_some_and(|kept| {
-            kept.iter().any(|(at, rect)| {
-                crate::interaction::rules::live(*at, pass, false, false) && rect.contains(origin)
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data(|d| d.get_temp::<Vec<(u64, egui::Rect)>>(egui::Id::unique(KEPT)))
+            .is_some_and(|kept| {
+                kept.iter().any(|(at, rect)| {
+                    crate::interaction::rules::live(*at, pass, false, false)
+                        && rect.contains(origin)
+                })
             })
-        })
+    })
+    .unwrap_or(false)
 }
 
 /// Return the last primary press position in this pass, or egui's held press origin.
@@ -84,17 +101,20 @@ pub fn kept(ctx: &egui::Context, origin: egui::Pos2) -> bool {
 /// a same-pass release can clear egui's held press origin.
 #[must_use]
 pub fn press_point(input: &egui::InputState) -> Option<egui::Pos2> {
-    input
-        .events
-        .iter()
-        .rev()
-        .find_map(|e| match e {
-            egui::Event::PointerButton {
-                pos, pressed: true, ..
-            } => Some(*pos),
-            _ => None,
-        })
-        .or(input.pointer.press_origin())
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        input
+            .events
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                egui::Event::PointerButton {
+                    pos, pressed: true, ..
+                } => Some(*pos),
+                _ => None,
+            })
+            .or(input.pointer.press_origin())
+    })
+    .flatten()
 }
 
 #[cfg(test)]

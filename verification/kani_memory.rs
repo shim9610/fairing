@@ -72,3 +72,13 @@ fn fixed_display_retains_latest_data_without_overflow_storage() {
     assert_eq!(zero.extend(&samples).discarded, 4);
     assert_eq!(zero.recent(usize::MAX).next(), None);
 }
+
+// Storage-only harnesses must never execute a UI operation. Reject a new
+// dependency on painting instead of silently returning a fabricated grant.
+mod kernel {
+    pub struct Primitive;
+
+    pub fn dispatch<R>(_: Primitive, _: impl FnOnce(Primitive) -> R) -> Option<R> {
+        panic!("storage proof reached the UI dispatch boundary")
+    }
+}

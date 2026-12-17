@@ -96,6 +96,7 @@ pub mod fit;
 pub mod fonts;
 pub mod icons;
 mod interaction;
+pub mod kernel;
 pub mod memory;
 pub mod motion;
 pub mod theme;

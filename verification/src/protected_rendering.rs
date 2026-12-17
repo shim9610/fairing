@@ -370,3 +370,57 @@ fn tracked_leaf_changes_key_without_reusing_the_last_frame_admission() {
     assert!(has_text(&mut h, "TRACKED_MARKER"));
     assert!(entries.get() > before);
 }
+
+#[test]
+fn protected_widget_rechecks_after_revocation_even_with_independent_resources() {
+    use fairing::fairing_widgets::{
+        icons::IconSet, motion::AnimationStore, theme::Theme, WidgetCx,
+    };
+    use fairing::widgets::{BigButton, IconButton, Switch};
+    let mut h = host();
+    let owner = Rc::new(RefCell::new(None::<SessionController>));
+    let issuer = owner.clone();
+    let observed = Rc::new(Cell::new(false));
+    let seen = observed.clone();
+    h.shell.add(fairing::access::Protected::new(
+        READ,
+        fairing::screen("widgets", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+            let mut guard = issuer.borrow_mut();
+            let Some(controller) = guard.as_mut() else {
+                return;
+            };
+            let mut widgets = cx.widgets();
+            assert!(IconButton::measure(&widgets) > 0.);
+            assert!(BigButton::new("ALLOWED")
+                .show(ui, &mut widgets)
+                .response
+                .rect
+                .is_positive());
+            controller.revoke();
+            let cursor = ui.cursor();
+            assert_eq!(IconButton::measure(&widgets), 0.);
+            let response = BigButton::new("FORBIDDEN").show(ui, &mut widgets).response;
+            assert_eq!(response.rect, egui::Rect::NOTHING);
+            assert!(!response.clicked() && !response.enabled());
+            let mut local = WidgetCx {
+                theme: &Theme::light(),
+                icons: &mut IconSet::new(),
+                anims: &mut AnimationStore::new(),
+                anim_scope: egui::Id::unique("local"),
+                frame: 0,
+                inset_bottom: 0.,
+                painters: None,
+            };
+            let mut value = false;
+            let denied = Switch::new(&mut value).show(ui, &mut local);
+            assert!(!value && !denied.changed());
+            assert_eq!(denied.rect, egui::Rect::NOTHING);
+            assert_eq!(cursor, ui.cursor());
+            seen.set(true);
+        }),
+    ));
+    h.frame();
+    *owner.borrow_mut() = Some(login(&mut h, "widgets", false));
+    assert!(!has_text(&mut h, "FORBIDDEN"));
+    assert!(observed.get());
+}

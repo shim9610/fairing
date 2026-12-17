@@ -145,6 +145,9 @@ def replacement(key):
 
 def change_details(key, decision):
     """Concrete decisions for every intentional removal/signature change."""
+    if decision == "add" and key.startswith("fairing_widgets::kernel"):
+        return {"reason": "Bind a built-in widget operation to a single live admission for its exact receiver.",
+                "current_usage": "Use the existing widget methods. Fairing owns the sealed implementation and approval constructor. Nested restrictions cannot replace an enclosing policy."}
     path, kind = key.rsplit('#', 1)
     if decision == 'change' and key == 'fairing::shell::Shell::accept_auth_response_with#function':
         return {
@@ -351,7 +354,7 @@ def compact(ledger):
     result['decisions'] = {}
     for key, record in ledger['decisions'].items():
         stored = dict(record)
-        specific = record['decision'] in {'change', 'remove'}
+        specific = record['decision'] in {'change', 'remove'} or key.startswith('fairing_widgets::kernel')
         for field, reference in [('reason', key if specific else record['category']),
                                  ('current_usage', key if specific else key.rsplit('#', 1)[1]),
                                  ('compatibility', key if specific else record['decision'])]:

@@ -56,8 +56,11 @@ impl<'a> SegmentedControl<'a> {
     /// use this result to choose an alternative control.
     #[must_use]
     pub fn fits(&self, ui: &egui::Ui, cx: &Cx<'_>) -> bool {
-        let font = egui::TextStyle::Button.resolve(ui.style());
-        self.cell_width(ui, cx, &font).is_some()
+        crate::kernel::dispatch(self, |widget| {
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            widget.cell_width(ui, cx, &font).is_some()
+        })
+        .unwrap_or(false)
     }
 
     /// Draw it.
@@ -66,22 +69,28 @@ impl<'a> SegmentedControl<'a> {
     /// decision is made per frame from the width actually available (see the module docs).
     /// [`Self::fits`] answers the same question before anything is drawn.
     pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> SegmentedPick {
-        if self.labels.is_empty() {
-            // Nothing to choose between. Allocating a full-height empty strip would leave a
-            // mystery gap in the screen, so it takes no space at all.
-            let (_, response) = ui.allocate_exact_size(Vec2::ZERO, Sense::hover());
-            return SegmentedPick {
-                response,
-                picked: None,
-            };
-        }
-        let font = egui::TextStyle::Button.resolve(ui.style());
-        let cell = self.cell_width(ui, cx, &font);
-        if let Some(cell) = cell {
-            self.strip(ui, cx, &font, cell)
-        } else {
-            self.stacked(ui, cx)
-        }
+        crate::kernel::dispatch(self, |widget| {
+            if widget.labels.is_empty() {
+                // Nothing to choose between. Allocating a full-height empty strip would leave a
+                // mystery gap in the screen, so it takes no space at all.
+                let (_, response) = ui.allocate_exact_size(Vec2::ZERO, Sense::hover());
+                return SegmentedPick {
+                    response,
+                    picked: None,
+                };
+            }
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let cell = widget.cell_width(ui, cx, &font);
+            if let Some(cell) = cell {
+                widget.strip(ui, cx, &font, cell)
+            } else {
+                widget.stacked(ui, cx)
+            }
+        })
+        .unwrap_or_else(|| SegmentedPick {
+            response: crate::kernel::denied(ui),
+            picked: None,
+        })
     }
 
     /// The width one segment would get, or `None` when the strip form is not legal here.
@@ -187,7 +196,7 @@ impl<'a> SegmentedControl<'a> {
             .as_deref_mut()
             .and_then(|p| p.segmented.as_mut())
         {
-            paint(
+            paint.invoke(
                 ui.painter(),
                 &mut SegmentedLook {
                     rect: slot,

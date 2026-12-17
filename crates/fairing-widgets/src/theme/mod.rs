@@ -1193,13 +1193,16 @@ impl Theme {
 
     /// Apply it to an egui `Context`. `Shell::new` calls it once, and a theme switch calls it again.
     pub fn apply(&self, ctx: &egui::Context) {
-        let theme = if self.dark {
-            egui::Theme::Dark
-        } else {
-            egui::Theme::Light
-        };
-        ctx.set_theme(theme);
-        ctx.set_style_of(theme, self.egui_style());
+        crate::kernel::dispatch(self, |widget| {
+            let theme = if widget.dark {
+                egui::Theme::Dark
+            } else {
+                egui::Theme::Light
+            };
+            ctx.set_theme(theme);
+            ctx.set_style_of(theme, widget.egui_style());
+        })
+        .unwrap_or_default();
     }
 }
 

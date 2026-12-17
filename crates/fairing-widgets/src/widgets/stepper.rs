@@ -65,112 +65,110 @@ impl<'a> Stepper<'a> {
 
     /// Draw it. On the frame the value changed, `response.changed()`.
     pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        let target = crate::theme::control_height(&cx.theme.metrics, &cx.theme.control);
-        let digits = digit_cells(*self.range.start(), *self.range.end());
-        let value_w = value_width(ui, cx, digits, target);
-        let size = Vec2::new(2.0f32.mul_add(target, value_w), target);
+        crate::kernel::dispatch(self, |widget| {
+            let target = crate::theme::control_height(&cx.theme.metrics, &cx.theme.control);
+            let digits = digit_cells(*widget.range.start(), *widget.range.end());
+            let value_w = value_width(ui, cx, digits, target);
+            let size = Vec2::new(2.0f32.mul_add(target, value_w), target);
 
-        // The track itself never senses a click: the two ends do, inside it. A track that also
-        // sensed would swallow a tap that missed an end and report nothing, which reads as a
-        // broken control rather than as a miss.
-        let (rect, mut response) = ui.allocate_exact_size(size, Sense::hover());
-        *self.value = (*self.value).clamp(*self.range.start(), *self.range.end());
+            // The track itself never senses a click: the two ends do, inside it. A track that also
+            // sensed would swallow a tap that missed an end and report nothing, which reads as a
+            // broken control rather than as a miss.
+            let (rect, mut response) = ui.allocate_exact_size(size, Sense::hover());
+            *widget.value = (*widget.value).clamp(*widget.range.start(), *widget.range.end());
 
-        // The two ends are their own targets inside the track; the figure between is not tappable,
-        // so a fat finger landing on the number does nothing rather than guessing a direction.
-        let mut moved = 0;
-        let mut ends = [StepEnd {
-            rect: Rect::NOTHING,
-            live: false,
-            pressed: false,
-            press: 0.0,
-        }; 2];
-        for (slot, (delta, at_end)) in [
-            (-self.step, *self.value <= *self.range.start()),
-            (self.step, *self.value >= *self.range.end()),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let cell = if slot == 0 {
-                Rect::from_min_size(rect.min, Vec2::new(target, target))
-            } else {
-                Rect::from_min_size(
-                    egui::pos2(rect.max.x - target, rect.min.y),
-                    Vec2::new(target, target),
-                )
-            };
-            let live = self.enabled && !at_end;
-            let end = ui.interact(
-                cell,
-                response.id.with(slot),
-                if live { Sense::click() } else { Sense::hover() },
-            );
-            if end.clicked() {
-                moved = delta;
-            }
-            let pressed = live && end.is_pointer_button_down_on();
-            let press = cx.animate(
-                end.id.with("press"),
-                if pressed { 1.0 } else { 0.0 },
-                if pressed {
-                    cx.theme.motion.press
+            // The two ends are their own targets inside the track; the figure between is not tappable,
+            // so a fat finger landing on the number does nothing rather than guessing a direction.
+            let mut moved = 0;
+            let mut ends = [Self::IDLE; 2];
+            for (slot, (delta, at_end)) in [
+                (-widget.step, *widget.value <= *widget.range.start()),
+                (widget.step, *widget.value >= *widget.range.end()),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let cell = if slot == 0 {
+                    Rect::from_min_size(rect.min, Vec2::new(target, target))
                 } else {
-                    cx.theme.motion.press_release
-                },
-            );
-            if let Some(slot) = ends.get_mut(slot) {
-                *slot = StepEnd {
-                    rect: cell,
-                    live,
-                    pressed,
-                    press,
+                    Rect::from_min_size(
+                        egui::pos2(rect.max.x - target, rect.min.y),
+                        Vec2::new(target, target),
+                    )
                 };
+                let live = widget.enabled && !at_end;
+                let end = ui.interact(
+                    cell,
+                    response.id.with(slot),
+                    if live { Sense::click() } else { Sense::hover() },
+                );
+                if end.clicked() {
+                    moved = delta;
+                }
+                let pressed = live && end.is_pointer_button_down_on();
+                let press = cx.animate(
+                    end.id.with("press"),
+                    if pressed { 1.0 } else { 0.0 },
+                    if pressed {
+                        cx.theme.motion.press
+                    } else {
+                        cx.theme.motion.press_release
+                    },
+                );
+                if let Some(slot) = ends.get_mut(slot) {
+                    *slot = StepEnd {
+                        rect: cell,
+                        live,
+                        pressed,
+                        press,
+                    };
+                }
             }
-        }
-        if moved != 0 {
-            *self.value = self
-                .value
-                .saturating_add(moved)
-                .clamp(*self.range.start(), *self.range.end());
-            response.mark_changed();
-        }
-        let [minus, plus] = ends;
-        if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.stepper.as_mut()) {
-            custom(
-                ui.painter(),
-                &mut StepperLook {
-                    rect,
-                    minus,
-                    plus,
-                    value: *self.value,
-                    range: self.range.clone(),
-                    enabled: self.enabled,
-                    theme: cx.theme,
-                    icons: &mut *cx.icons,
-                },
-            );
-            return response;
-        }
-        let ink = Ink::of(cx, self.enabled);
-        paint_track(ui.painter(), cx, rect, ink);
-        for (end, icon) in [(minus, builtin::MINUS), (plus, builtin::PLUS)] {
-            let style = End {
-                live: end.live,
-                t_press: end.press,
-            };
-            paint_end(ui, cx, end.rect, &icon, style, ink);
-        }
+            if moved != 0 {
+                *widget.value = widget
+                    .value
+                    .saturating_add(moved)
+                    .clamp(*widget.range.start(), *widget.range.end());
+                response.mark_changed();
+            }
+            let [minus, plus] = ends;
+            if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.stepper.as_mut()) {
+                custom.invoke(
+                    ui.painter(),
+                    &mut StepperLook {
+                        rect,
+                        minus,
+                        plus,
+                        value: *widget.value,
+                        range: widget.range.clone(),
+                        enabled: widget.enabled,
+                        theme: cx.theme,
+                        icons: &mut *cx.icons,
+                    },
+                );
+                return response;
+            }
+            let ink = Ink::of(cx, widget.enabled);
+            paint_track(ui.painter(), cx, rect, ink);
+            for (end, icon) in [(minus, builtin::MINUS), (plus, builtin::PLUS)] {
+                let style = End {
+                    live: end.live,
+                    t_press: end.press,
+                };
+                paint_end(ui, cx, end.rect, &icon, style, ink);
+            }
 
-        let font = egui::FontId::proportional(cx.theme.metrics.type_scale.body);
-        ui.painter().text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            self.value.to_string(),
-            font,
-            ink.figure,
-        );
-        response
+            let font = egui::FontId::proportional(cx.theme.metrics.type_scale.body);
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                widget.value.to_string(),
+                font,
+                ink.figure,
+            );
+            response
+        })
+        .unwrap_or_else(|| crate::kernel::denied(ui))
     }
 }
 
@@ -282,6 +280,15 @@ fn paint_end(ui: &egui::Ui, cx: &mut Cx<'_>, cell: Rect, icon: &IconRef, end: En
         ..IconStyle::default()
     };
     cx.icons.paint(ui.painter(), at, icon, &style, cx.theme);
+}
+
+impl Stepper<'_> {
+    const IDLE: StepEnd = StepEnd {
+        rect: Rect::NOTHING,
+        live: false,
+        pressed: false,
+        press: 0.0,
+    };
 }
 
 #[cfg(test)]

@@ -128,11 +128,11 @@ mod changing_authority {
         observed: Cell<bool>,
     }
     impl Cx<'_> {
-        fn token_mode(&self) -> bool { self.token }
+        fn uses_session_tokens(&self) -> bool { self.token }
         fn authority_stamp(&self) -> Option<Stamp> {
             if self.observed.replace(true) { self.last } else { self.first }
         }
-        fn allows_gate(&self, gate: &Gate) -> bool { self.grants[gate.0] }
+        fn allows(&self, gate: &Gate) -> bool { self.grants[gate.0] }
     }
     struct AuthorityPath<'a> {
         gate: &'a Gate, stamp: Stamp, parent: Option<&'a AuthorityPath<'a>>,
@@ -157,7 +157,7 @@ mod changing_authority {
         let path = AuthorityPath::new(&Gate(1), stamp, has_parent.then_some(&parent));
         let expected = token && first == Some(stamp) && grants[1]
             && (!has_parent || parent_stamp == stamp && grants[0]) && last == Some(stamp);
-        assert_eq!(path.allows(&cx), expected, "path accepted a stale final authority observation");
+        assert_eq!(path.allows_access(&cx), expected, "path accepted a stale final authority observation");
     }
 }
 '''
@@ -174,7 +174,7 @@ def generate(text, path):
     source += text[enum_start:enum_end] + "\nimpl Admission<'_> {\n" + admission + '\n}\n' + invoke + '\n'
     source += function(text, 'fn invoke_bound<R>(') + '\n' + function(text, 'pub(crate) fn invoke_requirement<R>(') + '\n' + CLIENT + CARRIER_CLIENT.replace('@REQUIREMENT@', 'impl Requirement { '+function(text[text.index('impl Requirement {'):], 'fn admission(')+' }').replace('@SELECTOR@',function((ROOT/'crates/fairing/src/access/mediation/execution.rs').read_text().split('impl<T: ?Sized> Callback<T>')[1], 'fn invoke<R>(')).replace('@BINDING@',function((ROOT/'crates/fairing/src/access/mediation/contract.rs').read_text(),'pub(crate) fn required<P:'))
     source += PATH_CLIENT.replace('@CONSTRUCTOR@', constructor).replace(
-        '@WALK@', function(text, 'pub(crate) fn allows(&self, cx: &Cx'))
+        '@WALK@', function(text, 'pub(crate) fn allows_access(&self, cx: &super::Access').replace('&super::Access', "&Cx<'_>"))
     path.write_text(source)
     return path
 
@@ -203,6 +203,9 @@ def main():
     if result.returncode or '3 successfully verified harnesses, 0 failures, 3 total' not in result.stdout + result.stderr:
         raise SystemExit((result.stdout + result.stderr)[-12000:])
     controls = []
+    import widget_proof
+    widget_proof.check(OUT, lambda path: execute(path, env, kani))
+    controls.append({'case': 'widget-bypass', 'status': 'security-assertion-rejected'})
     for label, old, new, assertion in [
         ('bypass-admission', 'let allowed = admission.allows(cx);', 'let allowed = true;', 'common admission was bypassed or duplicated'),
         ('legacy-in-protected-mode', 'Self::Legacy => !cx.requires_mediation(),', 'Self::Legacy => true,', 'common admission was bypassed or duplicated'),
@@ -220,7 +223,7 @@ def main():
         controls.append({'case': label, 'status': 'security-assertion-rejected'})
     require(before == hashes(), 'Proof inputs changed during checking')
     receipt.write_text(json.dumps({'status': 'shared-production-admission-kernel-verified', 'inputs': before, 'controls': controls,
-        'assumptions': 'Cx methods satisfy their observation and invocation-resource contracts. The ancestor walk uses separate Verus depth and Kani changing-observation contracts, the latter with up to two gates. Kernel source bodies and branch predicates are unchanged. Concrete Cx resource storage, full atomic trace refinement and whole-library routing are separate obligations.',
+        'assumptions': 'Cx methods satisfy their observation and invocation-resource contracts. The ancestor walk uses separate Verus depth and Kani changing-observation contracts, the latter with up to two gates. Kernel source bodies and branch predicates are unchanged. Widget dispatch assumes a live Boolean policy observer. Concrete Cx resource storage, full atomic trace refinement and whole-library routing are separate obligations.',
         'role': 'kernel-contract'}, indent=2) + '\n')
     print('shared-production-admission-kernel-verified (semantic mutation controls rejected)')
 

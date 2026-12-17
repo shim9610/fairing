@@ -84,97 +84,100 @@ impl<'a> NumberField<'a> {
     }
 
     /// Draw it. On the frame the value changed, `response.changed()`.
-    pub fn show(mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        let target = crate::theme::control_height(&cx.theme.metrics, &cx.theme.control);
-        let gap = cx.theme.control.gap;
-        let cells = figure_cells(&self.range, self.decimals);
-        let middle = middle_width(ui, cx, cells, target);
-        let track_w = 2.0f32.mul_add(target, middle);
+    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
+        crate::kernel::dispatch(self, |mut widget| {
+            let target = crate::theme::control_height(&cx.theme.metrics, &cx.theme.control);
+            let gap = cx.theme.control.gap;
+            let cells = figure_cells(&widget.range, widget.decimals);
+            let middle = middle_width(ui, cx, cells, target);
+            let track_w = 2.0f32.mul_add(target, middle);
 
-        let unit_galley = self.unit.map(|unit| {
-            let font = egui::FontId::proportional(cx.theme.metrics.type_scale.body);
-            ui.painter()
-                .layout_no_wrap(unit.to_owned(), font, cx.theme.color(ColorRole::Muted))
-        });
-        let unit_w = unit_galley.as_ref().map_or(0.0, |g| gap + g.rect.width());
-        let (rect, mut response) =
-            ui.allocate_exact_size(Vec2::new(track_w + unit_w, target), Sense::hover());
-        let track = Rect::from_min_size(rect.min, Vec2::new(track_w, target));
+            let unit_galley = widget.unit.map(|unit| {
+                let font = egui::FontId::proportional(cx.theme.metrics.type_scale.body);
+                ui.painter()
+                    .layout_no_wrap(unit.to_owned(), font, cx.theme.color(ColorRole::Muted))
+            });
+            let unit_w = unit_galley.as_ref().map_or(0.0, |g| gap + g.rect.width());
+            let (rect, mut response) =
+                ui.allocate_exact_size(Vec2::new(track_w + unit_w, target), Sense::hover());
+            let track = Rect::from_min_size(rect.min, Vec2::new(track_w, target));
 
-        *self.value = clamp(*self.value, &self.range);
-        let ink = Ink::of(cx, self.enabled);
+            *widget.value = clamp(*widget.value, &widget.range);
+            let ink = Ink::of(cx, widget.enabled);
 
-        let (ends, moved) = self.ends(ui, cx, track, response.id);
-        if moved != 0.0 {
-            // A figure typed when an end was pressed is taken first and the press steps from it.
-            // Left in the store, it would be committed over the stepped value when the edit lets go.
-            let typed = crate::interaction::load::<Draft>(
-                ui.ctx(),
-                response.id.with("buf"),
-                self.enabled && ui.is_enabled(),
-                crate::interaction::Lifetime::Mounted,
-            );
-            let _ = crate::interaction::take::<Draft>(ui.ctx(), response.id.with("buf"));
-            if let Some(typed) = typed
-                .filter(|d| {
-                    d.seed_bits == self.value.to_bits()
-                        && d.seed == figure(*self.value, self.decimals)
-                })
-                .and_then(|d| d.typed())
-            {
-                *self.value = clamp(typed, &self.range);
+            let (ends, moved) = widget.ends(ui, cx, track, response.id);
+            if moved != 0.0 {
+                // A figure typed when an end was pressed is taken first and the press steps from it.
+                // Left in the store, it would be committed over the stepped value when the edit lets go.
+                let typed = crate::interaction::load::<Draft>(
+                    ui.ctx(),
+                    response.id.with("buf"),
+                    widget.enabled && ui.is_enabled(),
+                    crate::interaction::Lifetime::Mounted,
+                );
+                let _ = crate::interaction::take::<Draft>(ui.ctx(), response.id.with("buf"));
+                if let Some(typed) = typed
+                    .filter(|d| {
+                        d.seed_bits == widget.value.to_bits()
+                            && d.seed == figure(*widget.value, widget.decimals)
+                    })
+                    .and_then(|d| d.typed())
+                {
+                    *widget.value = clamp(typed, &widget.range);
+                }
+                *widget.value = clamp(widget.stepped(moved > 0.0), &widget.range);
+                response.mark_changed();
             }
-            *self.value = clamp(self.stepped(moved > 0.0), &self.range);
-            response.mark_changed();
-        }
-        let [minus, plus] = ends;
-        let cell = Rect::from_min_size(
-            egui::pos2(track.min.x + target, track.min.y),
-            Vec2::new(middle, target),
-        );
-        let unit_at = unit_galley.as_ref().map(|galley| {
-            let at = egui::pos2(
-                track.max.x + gap,
-                rect.center().y - galley.rect.height() * 0.5,
+            let [minus, plus] = ends;
+            let cell = Rect::from_min_size(
+                egui::pos2(track.min.x + target, track.min.y),
+                Vec2::new(middle, target),
             );
-            Rect::from_min_size(at, galley.rect.size())
-        });
-        let custom = cx
-            .painters
-            .as_deref_mut()
-            .and_then(|p| p.number_field.as_mut());
-        let painted = custom.is_some();
-        if let Some(custom) = custom {
-            let figure = figure(*self.value, self.decimals);
-            custom(
-                ui.painter(),
-                &mut NumberFieldLook {
-                    rect,
-                    track,
-                    minus,
-                    plus,
-                    figure: cell,
-                    figure_text: &figure,
-                    value: *self.value,
-                    unit: self.unit.zip(unit_at),
-                    enabled: self.enabled,
-                    theme: cx.theme,
-                    icons: &mut *cx.icons,
-                },
-            );
-        } else {
-            paint_track(ui.painter(), cx, track, ink);
-            for (end, icon) in [(minus, builtin::MINUS), (plus, builtin::PLUS)] {
-                paint_end(ui, cx, end.rect, &icon, end.live, end.press, ink);
+            let unit_at = unit_galley.as_ref().map(|galley| {
+                let at = egui::pos2(
+                    track.max.x + gap,
+                    rect.center().y - galley.rect.height() * 0.5,
+                );
+                Rect::from_min_size(at, galley.rect.size())
+            });
+            let custom = cx
+                .painters
+                .as_deref_mut()
+                .and_then(|p| p.number_field.as_mut());
+            let painted = custom.is_some();
+            if let Some(custom) = custom {
+                let figure = figure(*widget.value, widget.decimals);
+                custom.invoke(
+                    ui.painter(),
+                    &mut NumberFieldLook {
+                        rect,
+                        track,
+                        minus,
+                        plus,
+                        figure: cell,
+                        figure_text: &figure,
+                        value: *widget.value,
+                        unit: widget.unit.zip(unit_at),
+                        enabled: widget.enabled,
+                        theme: cx.theme,
+                        icons: &mut *cx.icons,
+                    },
+                );
+            } else {
+                paint_track(ui.painter(), cx, track, ink);
+                for (end, icon) in [(minus, builtin::MINUS), (plus, builtin::PLUS)] {
+                    paint_end(ui, cx, end.rect, &icon, end.live, end.press, ink);
+                }
             }
-        }
-        if self.edit(ui, cx, (cell, painted), response.id, ink) {
-            response.mark_changed();
-        }
-        if let (Some(galley), Some(at), false) = (unit_galley, unit_at, painted) {
-            ui.painter().galley(at.min, galley, ink.unit);
-        }
-        response
+            if widget.edit(ui, cx, (cell, painted), response.id, ink) {
+                response.mark_changed();
+            }
+            if let (Some(galley), Some(at), false) = (unit_galley, unit_at, painted) {
+                ui.painter().galley(at.min, galley, ink.unit);
+            }
+            response
+        })
+        .unwrap_or_else(|| crate::kernel::denied(ui))
     }
 
     /// The two ends of `track` this frame — each one's state, and how far a tap on one moved the

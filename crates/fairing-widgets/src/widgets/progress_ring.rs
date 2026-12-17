@@ -227,97 +227,100 @@ impl<'a> ProgressRing<'a> {
 
     /// Draw it.
     pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        let m = &cx.theme.metrics;
-        let diameter = self.diameter.unwrap_or(m.tile_size).max(1.0);
-        let max_thickness = diameter * 0.5;
-        let thickness = self
-            .thickness
-            .unwrap_or_else(|| cx.theme.control.ring_stroke(diameter))
-            .clamp(1.0_f32.min(max_thickness), max_thickness);
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::hover());
-        // The auto id, so two rings in one `Ui` keep separate memories.
-        let id = response.id.with(self.salt);
-        let geom = Geometry {
-            center: rect.center(),
-            radius: (diameter - thickness) * 0.5,
-            width: thickness,
-            start: start_angle(self.gap_degrees),
-            sweep: TAU - self.gap_degrees.to_radians(),
-            feather: 1.0 / ui.ctx().pixels_per_point().max(0.5),
-        };
-        let mut ink = Ink::of(cx, self.tone, self.enabled);
+        crate::kernel::dispatch(self, |widget| {
+            let m = &cx.theme.metrics;
+            let diameter = widget.diameter.unwrap_or(m.tile_size).max(1.0);
+            let max_thickness = diameter * 0.5;
+            let thickness = widget
+                .thickness
+                .unwrap_or_else(|| cx.theme.control.ring_stroke(diameter))
+                .clamp(1.0_f32.min(max_thickness), max_thickness);
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::hover());
+            // The auto id, so two rings in one `Ui` keep separate memories.
+            let id = response.id.with(widget.salt);
+            let geom = Geometry {
+                center: rect.center(),
+                radius: (diameter - thickness) * 0.5,
+                width: thickness,
+                start: start_angle(widget.gap_degrees),
+                sweep: TAU - widget.gap_degrees.to_radians(),
+                feather: 1.0 / ui.ctx().pixels_per_point().max(0.5),
+            };
+            let mut ink = Ink::of(cx, widget.tone, widget.enabled);
 
-        let fill = match self.value {
-            Some(target) => Fill::To(eased_value(ui, cx, id, target, self.allow_rewind)),
-            None => indeterminate(ui, cx, self.repaint_every),
-        };
-        let stale = self.stale_after.and_then(|after| {
-            let beat = beat_of(self.value, self.heartbeat);
-            // Quantised, so the breathing band rebuilds its mesh a few times a second and not
-            // once a frame (the cache is keyed on the fill colour).
-            stalled(ui, id.with("beat"), beat, after)
-                .map(|since| (stall_alpha(ui, cx, since) * STALL_STEPS).round() / STALL_STEPS)
-        });
-        if let Some(alpha) = stale {
-            ink.fill = ink.fill.gamma_multiply(alpha);
-            ink.value = ink.value.gamma_multiply(cx.theme.control.disabled_alpha);
-            ink.label = ink.label.gamma_multiply(cx.theme.control.disabled_alpha);
-        }
-        if let Some(custom) = cx
-            .painters
-            .as_deref_mut()
-            .and_then(|p| p.progress_ring.as_mut())
-        {
-            custom(
-                ui.painter(),
-                &mut ProgressRingLook {
-                    rect,
-                    center: geom.center,
-                    radius: geom.radius,
-                    thickness: geom.width,
-                    start: geom.start,
-                    sweep: geom.sweep,
-                    fill,
-                    value_text: self.value_text,
-                    label: self.label,
-                    style: self.style,
-                    tone: self.tone,
-                    stale,
-                    enabled: self.enabled,
-                    theme: cx.theme,
-                    icons: &mut *cx.icons,
-                },
-            );
-            return response;
-        }
-
-        // The track first, always the whole arc: an empty ring is still a ring. A gauge's track
-        // has round ends like the fill's, so the two line up.
-        let ends = if geom.closes() {
-            Ends::Flat
-        } else {
-            Ends::Round
-        };
-        let track = band(&geom, 0.0, 1.0, |_| ink.track, HaloNone, ends);
-        ui.painter().add(egui::Shape::mesh(track));
-        match fill {
-            Fill::To(t) | Fill::Segment(0.0, t) if t <= 0.0 => {}
-            Fill::To(t) => self.paint_fill(ui, id, &geom, ink, 0.0, t),
-            Fill::Segment(a, b) => self.paint_fill(ui, id, &geom, ink, a, b),
-            Fill::Pulse(alpha) => {
-                let mesh = band(
-                    &geom,
-                    0.0,
-                    1.0,
-                    |_| ink.fill.gamma_multiply(alpha),
-                    HaloNone,
-                    ends,
-                );
-                ui.painter().add(egui::Shape::mesh(mesh));
+            let fill = match widget.value {
+                Some(target) => Fill::To(eased_value(ui, cx, id, target, widget.allow_rewind)),
+                None => indeterminate(ui, cx, widget.repaint_every),
+            };
+            let stale = widget.stale_after.and_then(|after| {
+                let beat = beat_of(widget.value, widget.heartbeat);
+                // Quantised, so the breathing band rebuilds its mesh a few times a second and not
+                // once a frame (the cache is keyed on the fill colour).
+                stalled(ui, id.with("beat"), beat, after)
+                    .map(|since| (stall_alpha(ui, cx, since) * STALL_STEPS).round() / STALL_STEPS)
+            });
+            if let Some(alpha) = stale {
+                ink.fill = ink.fill.gamma_multiply(alpha);
+                ink.value = ink.value.gamma_multiply(cx.theme.control.disabled_alpha);
+                ink.label = ink.label.gamma_multiply(cx.theme.control.disabled_alpha);
             }
-        }
-        self.paint_centre(ui, cx, rect, geom.radius - geom.width * 0.5, ink);
-        response
+            if let Some(custom) = cx
+                .painters
+                .as_deref_mut()
+                .and_then(|p| p.progress_ring.as_mut())
+            {
+                custom.invoke(
+                    ui.painter(),
+                    &mut ProgressRingLook {
+                        rect,
+                        center: geom.center,
+                        radius: geom.radius,
+                        thickness: geom.width,
+                        start: geom.start,
+                        sweep: geom.sweep,
+                        fill,
+                        value_text: widget.value_text,
+                        label: widget.label,
+                        style: widget.style,
+                        tone: widget.tone,
+                        stale,
+                        enabled: widget.enabled,
+                        theme: cx.theme,
+                        icons: &mut *cx.icons,
+                    },
+                );
+                return response;
+            }
+
+            // The track first, always the whole arc: an empty ring is still a ring. A gauge's track
+            // has round ends like the fill's, so the two line up.
+            let ends = if geom.closes() {
+                Ends::Flat
+            } else {
+                Ends::Round
+            };
+            let track = band(&geom, 0.0, 1.0, |_| ink.track, HaloNone, ends);
+            ui.painter().add(egui::Shape::mesh(track));
+            match fill {
+                Fill::To(t) | Fill::Segment(0.0, t) if t <= 0.0 => {}
+                Fill::To(t) => widget.paint_fill(ui, id, &geom, ink, 0.0, t),
+                Fill::Segment(a, b) => widget.paint_fill(ui, id, &geom, ink, a, b),
+                Fill::Pulse(alpha) => {
+                    let mesh = band(
+                        &geom,
+                        0.0,
+                        1.0,
+                        |_| ink.fill.gamma_multiply(alpha),
+                        HaloNone,
+                        ends,
+                    );
+                    ui.painter().add(egui::Shape::mesh(mesh));
+                }
+            }
+            widget.paint_centre(ui, cx, rect, geom.radius - geom.width * 0.5, ink);
+            response
+        })
+        .unwrap_or_else(|| crate::kernel::denied(ui))
     }
 
     /// The filled part: the halo under it where the style has one, then the band with its caps.

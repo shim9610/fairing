@@ -149,31 +149,34 @@ fn arc(painter: &Painter, center: Pos2, radius: f32, start: f32, sweep: f32, str
 /// Four concentric arcs spread 45° each about (12, 19). Only the
 /// arcs with `i < level` take the main colour; the rest are [`ParamStyle::muted`].
 pub fn wifi(painter: &Painter, rect: Rect, level: u8, off: bool, style: &ParamStyle) {
-    let grid = Grid::new(rect);
-    if grid.is_empty() {
-        return;
-    }
-    let level = level.min(4);
-    let center = grid.at(12.0, 19.0);
-    for index in 0..4u8 {
-        let radius = grid.len(3.5 + 3.5 * f32::from(index));
-        let color = if !off && index < level {
-            style.color
-        } else {
-            style.muted
-        };
-        arc(
-            painter,
-            center,
-            radius,
-            -FRAC_PI_2 - FRAC_PI_4,
-            FRAC_PI_2,
-            Stroke::new(style.stroke_px, color),
-        );
-    }
-    if off {
-        slash(painter, grid, style.color, style.stroke_px);
-    }
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let grid = Grid::new(rect);
+        if grid.is_empty() {
+            return;
+        }
+        let level = level.min(4);
+        let center = grid.at(12.0, 19.0);
+        for index in 0..4u8 {
+            let radius = grid.len(3.5 + 3.5 * f32::from(index));
+            let color = if !off && index < level {
+                style.color
+            } else {
+                style.muted
+            };
+            arc(
+                painter,
+                center,
+                radius,
+                -FRAC_PI_2 - FRAC_PI_4,
+                FRAC_PI_2,
+                Stroke::new(style.stroke_px, color),
+            );
+        }
+        if off {
+            slash(painter, grid, style.color, style.stroke_px);
+        }
+    })
+    .unwrap_or_default();
 }
 
 /// The top-left to bottom-right slash (the "off" mark).
@@ -192,46 +195,50 @@ fn slash(painter: &Painter, grid: Grid, color: Color32, stroke_px: f32) {
 /// it that much room. The outline is an inside stroke so it does not exceed the
 /// body rectangle, and the terminal attaches on the right.
 pub fn battery(painter: &Painter, rect: Rect, percent: u8, charging: bool, style: &ParamStyle) {
-    let unit_x = rect.width() / 24.0;
-    let unit_y = rect.height() / 24.0;
-    if unit_x <= 0.0 || unit_y <= 0.0 {
-        return;
-    }
-    let at =
-        |x: f32, y: f32| Pos2::new(x.mul_add(unit_x, rect.min.x), y.mul_add(unit_y, rect.min.y));
-    let percent = percent.min(100);
-    let body = Rect::from_min_max(at(2.0, 7.0), at(18.0, 17.0));
-    painter.rect_stroke(
-        body,
-        unit_y * 2.0,
-        Stroke::new(style.stroke_px, style.color),
-        StrokeKind::Inside,
-    );
-    painter.rect_filled(
-        Rect::from_min_max(at(18.8, 9.8), at(21.4, 14.2)),
-        unit_y,
-        style.color,
-    );
-
-    let inner = body.shrink(style.stroke_px + unit_y * 0.6);
-    if inner.width() > 0.0 && inner.height() > 0.0 && percent > 0 {
-        let fill = if percent <= 20 && !charging {
-            style.danger
-        } else {
-            style.color
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let unit_x = rect.width() / 24.0;
+        let unit_y = rect.height() / 24.0;
+        if unit_x <= 0.0 || unit_y <= 0.0 {
+            return;
+        }
+        let at = |x: f32, y: f32| {
+            Pos2::new(x.mul_add(unit_x, rect.min.x), y.mul_add(unit_y, rect.min.y))
         };
-        painter.rect_filled(
-            Rect::from_min_size(
-                inner.min,
-                Vec2::new(inner.width() * f32::from(percent) / 100.0, inner.height()),
-            ),
-            unit_y * 0.75,
-            fill,
+        let percent = percent.min(100);
+        let body = Rect::from_min_max(at(2.0, 7.0), at(18.0, 17.0));
+        painter.rect_stroke(
+            body,
+            unit_y * 2.0,
+            Stroke::new(style.stroke_px, style.color),
+            StrokeKind::Inside,
         );
-    }
-    if charging {
-        bolt(painter, body, style.muted);
-    }
+        painter.rect_filled(
+            Rect::from_min_max(at(18.8, 9.8), at(21.4, 14.2)),
+            unit_y,
+            style.color,
+        );
+
+        let inner = body.shrink(style.stroke_px + unit_y * 0.6);
+        if inner.width() > 0.0 && inner.height() > 0.0 && percent > 0 {
+            let fill = if percent <= 20 && !charging {
+                style.danger
+            } else {
+                style.color
+            };
+            painter.rect_filled(
+                Rect::from_min_size(
+                    inner.min,
+                    Vec2::new(inner.width() * f32::from(percent) / 100.0, inner.height()),
+                ),
+                unit_y * 0.75,
+                fill,
+            );
+        }
+        if charging {
+            bolt(painter, body, style.muted);
+        }
+    })
+    .unwrap_or_default();
 }
 
 /// The charging bolt. Placed in the centre, scaled uniformly to the body's height, and drawn as
@@ -257,45 +264,48 @@ fn bolt(painter: &Painter, body: Rect, color: Color32) {
 
 /// Volume level `level: 0..=3`, with an X on the right when `muted`.
 pub fn volume(painter: &Painter, rect: Rect, level: u8, muted: bool, style: &ParamStyle) {
-    let grid = Grid::new(rect);
-    if grid.is_empty() {
-        return;
-    }
-    let level = level.min(3);
-    // The speaker: a box (a rectangle) plus a cone (a convex quadrilateral). They overlap by 0.6 of a grid unit to hide the seam.
-    painter.rect_filled(grid.rect(4.0, 9.5, 8.6, 14.5), grid.len(0.5), style.color);
-    painter.add(Shape::Path(PathShape::convex_polygon(
-        vec![
-            grid.at(8.0, 9.5),
-            grid.at(12.5, 5.0),
-            grid.at(12.5, 19.0),
-            grid.at(8.0, 14.5),
-        ],
-        style.color,
-        Stroke::NONE,
-    )));
-    if muted {
-        let stroke = Stroke::new(style.stroke_px, style.color);
-        cross(painter, grid.at(16.0, 9.0), grid.at(21.0, 14.0), stroke);
-        cross(painter, grid.at(21.0, 9.0), grid.at(16.0, 14.0), stroke);
-        return;
-    }
-    let center = grid.at(12.5, 12.0);
-    // Arcs spread 52° each way. A radius of 9.5 grid units is the right-hand end (22 plus half the stroke).
-    let half = 0.907_571_2_f32;
-    for index in 0..3u8 {
-        if index >= level {
-            break;
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let grid = Grid::new(rect);
+        if grid.is_empty() {
+            return;
         }
-        arc(
-            painter,
-            center,
-            grid.len(3.5 + 3.0 * f32::from(index)),
-            -half,
-            half * 2.0,
-            Stroke::new(style.stroke_px, style.color),
-        );
-    }
+        let level = level.min(3);
+        // The speaker: a box (a rectangle) plus a cone (a convex quadrilateral). They overlap by 0.6 of a grid unit to hide the seam.
+        painter.rect_filled(grid.rect(4.0, 9.5, 8.6, 14.5), grid.len(0.5), style.color);
+        painter.add(Shape::Path(PathShape::convex_polygon(
+            vec![
+                grid.at(8.0, 9.5),
+                grid.at(12.5, 5.0),
+                grid.at(12.5, 19.0),
+                grid.at(8.0, 14.5),
+            ],
+            style.color,
+            Stroke::NONE,
+        )));
+        if muted {
+            let stroke = Stroke::new(style.stroke_px, style.color);
+            cross(painter, grid.at(16.0, 9.0), grid.at(21.0, 14.0), stroke);
+            cross(painter, grid.at(21.0, 9.0), grid.at(16.0, 14.0), stroke);
+            return;
+        }
+        let center = grid.at(12.5, 12.0);
+        // Arcs spread 52° each way. A radius of 9.5 grid units is the right-hand end (22 plus half the stroke).
+        let half = 0.907_571_2_f32;
+        for index in 0..3u8 {
+            if index >= level {
+                break;
+            }
+            arc(
+                painter,
+                center,
+                grid.len(3.5 + 3.0 * f32::from(index)),
+                -half,
+                half * 2.0,
+                Stroke::new(style.stroke_px, style.color),
+            );
+        }
+    })
+    .unwrap_or_default();
 }
 
 /// One line segment with round caps.
@@ -307,80 +317,89 @@ fn cross(painter: &Painter, from: Pos2, to: Pos2, stroke: Stroke) {
 
 /// The Bluetooth state. `Connected` puts two dots either side of the rune.
 pub fn bluetooth(painter: &Painter, rect: Rect, state: BtIconState, style: &ParamStyle) {
-    let grid = Grid::new(rect);
-    if grid.is_empty() {
-        return;
-    }
-    let color = match state {
-        BtIconState::Off => style.muted,
-        BtIconState::On | BtIconState::Connected => style.color,
-    };
-    // The rune's bends are sharp and need round joins — one `PathShape` (6 points).
-    let points = vec![
-        grid.at(7.0, 7.0),
-        grid.at(17.0, 17.0),
-        grid.at(12.0, 22.0),
-        grid.at(12.0, 2.0),
-        grid.at(17.0, 7.0),
-        grid.at(7.0, 17.0),
-    ];
-    if let (Some(first), Some(last)) = (points.first().copied(), points.last().copied()) {
-        painter.circle_filled(first, style.stroke_px / 2.0, color);
-        painter.circle_filled(last, style.stroke_px / 2.0, color);
-    }
-    painter.add(Shape::Path(PathShape::line(
-        points,
-        PathStroke::new(style.stroke_px, color),
-    )));
-    if state == BtIconState::Connected {
-        let radius = grid.len(1.4);
-        painter.circle_filled(grid.at(3.6, 12.0), radius, color);
-        painter.circle_filled(grid.at(20.4, 12.0), radius, color);
-    }
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let grid = Grid::new(rect);
+        if grid.is_empty() {
+            return;
+        }
+        let color = match state {
+            BtIconState::Off => style.muted,
+            BtIconState::On | BtIconState::Connected => style.color,
+        };
+        // The rune's bends are sharp and need round joins — one `PathShape` (6 points).
+        let points = vec![
+            grid.at(7.0, 7.0),
+            grid.at(17.0, 17.0),
+            grid.at(12.0, 22.0),
+            grid.at(12.0, 2.0),
+            grid.at(17.0, 7.0),
+            grid.at(7.0, 17.0),
+        ];
+        if let (Some(first), Some(last)) = (points.first().copied(), points.last().copied()) {
+            painter.circle_filled(first, style.stroke_px / 2.0, color);
+            painter.circle_filled(last, style.stroke_px / 2.0, color);
+        }
+        painter.add(Shape::Path(PathShape::line(
+            points,
+            PathStroke::new(style.stroke_px, color),
+        )));
+        if state == BtIconState::Connected {
+            let radius = grid.len(1.4);
+            painter.circle_filled(grid.at(3.6, 12.0), radius, color);
+            painter.circle_filled(grid.at(20.4, 12.0), radius, color);
+        }
+    })
+    .unwrap_or_default();
 }
 
 /// Signal bars `bars: 0..=4`. Filled bars take the main colour and the rest [`ParamStyle::muted`].
 pub fn signal(painter: &Painter, rect: Rect, bars: u8, style: &ParamStyle) {
-    let grid = Grid::new(rect);
-    if grid.is_empty() {
-        return;
-    }
-    let bars = bars.min(4);
-    for index in 0..4u8 {
-        let left = 2.5 + 5.0 * f32::from(index);
-        let top = 15.5 - 4.0 * f32::from(index);
-        let color = if index < bars {
-            style.color
-        } else {
-            style.muted
-        };
-        painter.rect_filled(grid.rect(left, top, left + 4.0, 20.0), grid.len(1.0), color);
-    }
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let grid = Grid::new(rect);
+        if grid.is_empty() {
+            return;
+        }
+        let bars = bars.min(4);
+        for index in 0..4u8 {
+            let left = 2.5 + 5.0 * f32::from(index);
+            let top = 15.5 - 4.0 * f32::from(index);
+            let color = if index < bars {
+                style.color
+            } else {
+                style.muted
+            };
+            painter.rect_filled(grid.rect(left, top, left + 4.0, 20.0), grid.len(1.0), color);
+        }
+    })
+    .unwrap_or_default();
 }
 
 /// A progress ring, `t ∈ [0, 1]`. Clockwise from 12 o'clock.
 pub fn progress_ring(painter: &Painter, rect: Rect, t: f32, style: &ParamStyle) {
-    let side = rect.width().min(rect.height());
-    if side <= 0.0 || style.stroke_px <= 0.0 {
-        return;
-    }
-    let t = t.clamp(0.0, 1.0);
-    let radius = (side - style.stroke_px) / 2.0;
-    if radius <= 0.0 {
-        return;
-    }
-    let center = rect.center();
-    painter.circle_stroke(center, radius, Stroke::new(style.stroke_px, style.muted));
-    if t > 0.0 {
-        arc(
-            painter,
-            center,
-            radius,
-            -FRAC_PI_2,
-            TAU * t,
-            Stroke::new(style.stroke_px, style.color),
-        );
-    }
+    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        let side = rect.width().min(rect.height());
+        if side <= 0.0 || style.stroke_px <= 0.0 {
+            return;
+        }
+        let t = t.clamp(0.0, 1.0);
+        let radius = (side - style.stroke_px) / 2.0;
+        if radius <= 0.0 {
+            return;
+        }
+        let center = rect.center();
+        painter.circle_stroke(center, radius, Stroke::new(style.stroke_px, style.muted));
+        if t > 0.0 {
+            arc(
+                painter,
+                center,
+                radius,
+                -FRAC_PI_2,
+                TAU * t,
+                Stroke::new(style.stroke_px, style.color),
+            );
+        }
+    })
+    .unwrap_or_default();
 }
 
 #[cfg(test)]

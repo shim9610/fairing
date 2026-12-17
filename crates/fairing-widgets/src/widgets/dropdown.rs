@@ -204,112 +204,126 @@ impl<'a> Dropdown<'a> {
         self
     }
 
-    /// Draw it. On the frame a new option was picked, `response.changed()`.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        let t = Tokens::read(ui, cx);
-        let id = ui.scope_id().with(self.id_salt);
-        let mut open = crate::interaction::load::<bool>(
+    fn is_open(&self, ui: &egui::Ui, id: egui::Id) -> bool {
+        crate::interaction::load::<bool>(
             ui.ctx(),
             id,
             self.enabled && ui.is_enabled(),
             crate::interaction::Lifetime::Mounted,
         )
-        .unwrap_or(false);
-        let was_open = open;
-        // The bound the list is placed inside and clipped to: where this was called, not the
-        // window. Inside a screen that is the screen's own pane — less whatever lies over the
-        // bottom of it, which while a search is typed is the keyboard.
-        let mut bounds = ui.clip_rect();
-        bounds.max.y = (bounds.max.y - cx.inset_bottom).max(bounds.min.y);
+        .unwrap_or(false)
+    }
 
-        let (rect, mut response) = ui.allocate_exact_size(
-            self.trigger_size(ui, &t),
-            if self.enabled {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
-        );
-        if response.clicked() {
-            let operation = if open {
-                crate::interaction::rules::Operation::Cancel
-            } else {
-                crate::interaction::rules::Operation::Start
-            };
-            open = crate::interaction::rules::step(crate::interaction::snapshot(open), operation)
-                .active;
-        }
-        let ink = Ink::of(cx, self.enabled);
-        let face = Face {
-            rect,
-            open,
-            pressed: response.is_pointer_button_down_on(),
-            container: true,
-            corners: None,
-        };
-        let closed = DropdownPart::Trigger {
-            open,
-            pressed: face.pressed,
-            head: false,
-        };
-        if !self.painted(ui.painter(), cx, closed, rect, &mut ink.list.clone()) {
-            self.paint_trigger(ui, cx, &t, face, ink);
-        }
+    /// Draw it. On the frame a new option was picked, `response.changed()`.
+    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
+        crate::kernel::dispatch(self, |widget| {
+            let t = Tokens::read(ui, cx);
+            let id = ui.scope_id().with(widget.id_salt);
+            let mut open = widget.is_open(ui, id);
+            let was_open = open;
+            // The bound the list is placed inside and clipped to: where this was called, not the
+            // window. Inside a screen that is the screen's own pane — less whatever lies over the
+            // bottom of it, which while a search is typed is the keyboard.
+            let mut bounds = ui.clip_rect();
+            bounds.max.y = (bounds.max.y - cx.inset_bottom).max(bounds.min.y);
 
-        if open && self.enabled {
-            // A trigger the keyboard has come up over is scrolled clear of it by its own page,
-            // to the top of the view so the rows have the most room under it.
-            if cx.inset_bottom > 0.0 && rect.max.y > bounds.max.y {
-                ui.scroll_to_rect(rect, Some(egui::Align::Min));
+            let (rect, mut response) = ui.allocate_exact_size(
+                widget.trigger_size(ui, &t),
+                if widget.enabled {
+                    Sense::click()
+                } else {
+                    Sense::hover()
+                },
+            );
+            if response.clicked() {
+                let operation = if open {
+                    crate::interaction::rules::Operation::Cancel
+                } else {
+                    crate::interaction::rules::Operation::Start
+                };
+                open =
+                    crate::interaction::rules::step(crate::interaction::snapshot(open), operation)
+                        .active;
             }
-            // Seeded at 0 on the frame it opens, so the list unrolls rather than appears.
-            if !was_open {
-                let _ = cx.animate(id.with("unroll"), 0.0, cx.theme.motion.switch);
+            let ink = Ink::of(cx, widget.enabled);
+            let face = Face {
+                rect,
+                open,
+                pressed: response.is_pointer_button_down_on(),
+                container: true,
+                corners: None,
+            };
+            let closed = DropdownPart::Trigger {
+                open,
+                pressed: face.pressed,
+                head: false,
+            };
+            if !widget.painted(ui.painter(), cx, closed, rect, &mut ink.list.clone()) {
+                widget.paint_trigger(ui, cx, &t, face, ink);
             }
-            let unroll = cx.animate(id.with("unroll"), 1.0, cx.theme.motion.switch);
-            let place = Placement {
-                trigger: rect,
-                bounds,
-                unroll,
-            };
-            let picked = match self.opener {
-                Opener::Anchored => self.list(ui, cx, &t, id, place, ink),
-                Opener::Grid => self.grid(ui, cx, &t, id, place, ink),
-                Opener::Sheet => self.sheet(ui, cx, &t, id, place, ink),
-                Opener::Search => self.search(ui, cx, &t, id, place, ink),
-            };
-            match picked {
-                Pick::None => {}
-                Pick::Dismissed => {
-                    open = crate::interaction::rules::step(
-                        crate::interaction::snapshot(open),
-                        crate::interaction::rules::Operation::Cancel,
-                    )
-                    .active;
+
+            if open && widget.enabled {
+                // A trigger the keyboard has come up over is scrolled clear of it by its own page,
+                // to the top of the view so the rows have the most room under it.
+                if cx.inset_bottom > 0.0 && rect.max.y > bounds.max.y {
+                    ui.scroll_to_rect(rect, Some(egui::Align::Min));
                 }
-                Pick::At(index) => {
-                    open = crate::interaction::rules::step(
-                        crate::interaction::snapshot(open),
-                        crate::interaction::rules::Operation::Finish,
-                    )
-                    .active;
-                    if index != *self.selected {
-                        *self.selected = index;
-                        response.mark_changed();
+                // Seeded at 0 on the frame it opens, so the list unrolls rather than appears.
+                if !was_open {
+                    let _ = cx.animate(id.with("unroll"), 0.0, cx.theme.motion.switch);
+                }
+                let unroll = cx.animate(id.with("unroll"), 1.0, cx.theme.motion.switch);
+                let place = Placement {
+                    trigger: rect,
+                    bounds,
+                    unroll,
+                };
+                let picked = match widget.opener {
+                    Opener::Anchored => widget.list(ui, cx, &t, id, place, ink),
+                    Opener::Grid => widget.grid(ui, cx, &t, id, place, ink),
+                    Opener::Sheet => widget.sheet(ui, cx, &t, id, place, ink),
+                    Opener::Search => widget.search(ui, cx, &t, id, place, ink),
+                };
+                match picked {
+                    Pick::None => {}
+                    Pick::Dismissed => {
+                        open = crate::interaction::rules::step(
+                            crate::interaction::snapshot(open),
+                            crate::interaction::rules::Operation::Cancel,
+                        )
+                        .active;
+                    }
+                    Pick::At(index) => {
+                        open = crate::interaction::rules::step(
+                            crate::interaction::snapshot(open),
+                            crate::interaction::rules::Operation::Finish,
+                        )
+                        .active;
+                        if index != *widget.selected {
+                            *widget.selected = index;
+                            response.mark_changed();
+                        }
                     }
                 }
             }
-        }
-        let open = open && self.enabled;
-        if !open {
-            // A closed search forgets what was typed: reopening it shows the whole list again.
-            let _ = crate::interaction::take::<String>(ui.ctx(), id.with("query"));
-            crate::interaction::forget_focus(ui.ctx(), id.with("field"));
-            crate::interaction::retire_area(ui.ctx(), egui::LayerId::new(LAYER, id.with("shield")));
-            crate::interaction::retire_area(ui.ctx(), egui::LayerId::new(LAYER, id.with("list")));
-        }
-        crate::interaction::store(ui.ctx(), id, open);
-        response
+            let open = open && widget.enabled;
+            if !open {
+                // A closed search forgets what was typed: reopening it shows the whole list again.
+                let _ = crate::interaction::take::<String>(ui.ctx(), id.with("query"));
+                crate::interaction::forget_focus(ui.ctx(), id.with("field"));
+                crate::interaction::retire_area(
+                    ui.ctx(),
+                    egui::LayerId::new(LAYER, id.with("shield")),
+                );
+                crate::interaction::retire_area(
+                    ui.ctx(),
+                    egui::LayerId::new(LAYER, id.with("list")),
+                );
+            }
+            crate::interaction::store(ui.ctx(), id, open);
+            response
+        })
+        .unwrap_or_else(|| crate::kernel::denied(ui))
     }
 }
 

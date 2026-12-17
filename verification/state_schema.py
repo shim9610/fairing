@@ -104,6 +104,10 @@ def extract(path):
                 'fairing::elements::'+part for part in ('ChildPlan','ElementTree','Node','PainterElement',
                                                        'Plan','PlanNode','layout_token::LayoutToken')}:
             value['proof_input'] = 'protected-key-and-layout'
+        elif name in ('fairing_widgets::kernel::Approved', 'fairing_widgets::kernel::Primitive',
+                      'fairing_widgets::kernel::Reset', 'fairing_widgets::kernel::POLICY', 'fairing_widgets::widgets::painters::WidgetPainters',
+                      'fairing_widgets::widgets::painters::PainterSlot'):
+            value['proof_input'] = 'widget-dispatch'
         elif name.startswith('fairing_widgets::interaction::concrete::'):
             value['proof_input'] = 'concrete-carriers'
         elif name.startswith('fairing_widgets::interaction::rules::'):

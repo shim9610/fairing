@@ -103,18 +103,28 @@ impl<T: Copy + PartialEq> ParamFade<T> {
         style: &ParamStyle,
         mut draw: impl FnMut(T, &ParamStyle),
     ) {
-        let t = self.progress(now);
-        if let Some(prev) = self.prev {
-            if t < 1.0 {
-                let alpha = Easing::CubicOut.apply(t);
-                draw(prev, &style.with_alpha(1.0 - alpha));
-                draw(self.cur, &style.with_alpha(alpha));
-                return;
+        crate::kernel::dispatch(self, move |widget| {
+            let t = widget.progress(now);
+            if let Some(prev) = widget.prev {
+                if t < 1.0 {
+                    let alpha = Easing::CubicOut.apply(t);
+                    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+                        draw(prev, &style.with_alpha(1.0 - alpha));
+                    })
+                    .unwrap_or_default();
+                    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+                        draw(widget.cur, &style.with_alpha(alpha));
+                    })
+                    .unwrap_or_default();
+                    return;
+                }
+                widget.prev = None;
+                widget.since = None;
             }
-            self.prev = None;
-            self.since = None;
-        }
-        draw(self.cur, style);
+            crate::kernel::dispatch(crate::kernel::Primitive, |_| draw(widget.cur, style))
+                .unwrap_or_default();
+        })
+        .unwrap_or_default();
     }
 }
 

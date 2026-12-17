@@ -37,13 +37,16 @@ impl<'a> AuthorityPath<'a> {
         }
     }
     pub(crate) fn allows(&self, cx: &Cx<'_>) -> bool {
-        if !cx.token_mode() || cx.authority_stamp() != Some(self.stamp) {
+        self.allows_access(cx.access_ref())
+    }
+    pub(crate) fn allows_access(&self, cx: &super::Access) -> bool {
+        if !cx.uses_session_tokens() || cx.authority_stamp() != Some(self.stamp) {
             return false;
         }
         let mut next = Some(self);
         while next.is_some() {
             let Some(path) = next else { return false };
-            if path.stamp != self.stamp || !cx.allows_gate(path.gate) {
+            if path.stamp != self.stamp || !cx.allows(path.gate) {
                 return false;
             }
             next = path.parent;

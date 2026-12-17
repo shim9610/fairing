@@ -46,6 +46,34 @@ class ClosureControls(unittest.TestCase):
         self.assertEqual(unbound_capabilities({"Point": {"fields": [{"primitive": "f32"}]}}), [])
 
 
+class WidgetControls(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import widget_gate
+        cls.gate = widget_gate
+        cls.inventory = json.loads((mediation.OUT / 'all/fairing_widgets.json').read_text())
+        cls.entries = widget_gate.check(cls.inventory)
+
+    def test_new_unmediated_public_method_is_rejected(self):
+        entry = next(b for b in self.inventory['bodies'] if b['id'].endswith('BigButton::show'))
+        raw = deepcopy(entry)
+        raw['id'] += '_unchecked'
+        raw['blocks'][0]['canonical_callee'] = 'fairing_widgets::raw'
+        with self.assertRaisesRegex(AssertionError, 'non-exclusive'):
+            self.gate.check({'bodies': self.inventory['bodies'] + [raw]})
+
+    def test_receiver_substitution_and_post_dispatch_write_are_rejected(self):
+        entry = next(b for b in self.inventory['bodies'] if b['id'].endswith('BigButton::show'))
+        for mutate in ('substitute', 'write'):
+            raw = deepcopy(entry)
+            if mutate == 'substitute':
+                raw['blocks'][0]['arguments'][0]['value'] = 'move _2'
+            else:
+                raw['blocks'][1]['statements'].append('(*_3) = copy _4')
+            with self.assertRaises(AssertionError):
+                self.gate.wrapper(raw, {})
+
+
 class EffectControls(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

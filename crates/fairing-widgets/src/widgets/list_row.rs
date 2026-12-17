@@ -258,7 +258,8 @@ impl ListRow {
 
     /// Draw it. A tap is `response.clicked()`. Disabled, no tap arrives.
     pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        self.show_with_long_press(ui, cx).response
+        crate::kernel::dispatch(self, |widget| widget.show_with_long_press(ui, cx).response)
+            .unwrap_or_else(|| crate::kernel::denied(ui))
     }
 
     /// The right-hand furniture — chevron, trailing icon, trailing text — taken from the right edge
@@ -355,7 +356,7 @@ impl ListRow {
             return false;
         };
         let (switch, radio) = self.control_slots(cx.theme, rect);
-        custom(
+        custom.invoke(
             ui.painter(),
             &mut RowLook {
                 rect,
@@ -522,36 +523,44 @@ impl ListRow {
     /// its own press, off the same `[gesture] long_press` token the engine uses, and it works the
     /// same way the tiles do: it fires **once** at the threshold, and the release that ends it is
     /// not also a tap.
-    pub fn show_with_long_press(mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> RowPress {
-        let m = &cx.theme.metrics;
-        // Floor row height against the configured row/widget heights, touch target
-        // and the measured title/subtitle height.
-        let height = self
-            .height
-            .unwrap_or_else(|| m.row_height.max(m.widget_height))
-            .max(m.touch_target)
-            .max(text_floor(ui, cx, self.subtitle.is_some()));
-        let sense = if self.enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), height), sense);
-        if !self.paint_custom(ui, cx, rect, &response) {
-            self.paint_built_in(ui, cx, rect, &response);
-        }
-        // Read before timing: on the releasing frame the pointer is already up, so `long_press`
-        // clears the state — the answer to "did this press become a long one" has to be taken first.
-        let already_fired = fired_this_press(ui, &response);
-        let long_pressed = self.enabled && long_press(ui, cx, &response);
-        RowPress {
-            // A press that became a long press is not also a tap — the same rule the tiles keep.
-            tapped: response.clicked() && !already_fired,
-            long_pressed,
-            switch: self.switch_slot,
-            response,
-        }
+    pub fn show_with_long_press(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> RowPress {
+        crate::kernel::dispatch(self, |mut widget| {
+            let m = &cx.theme.metrics;
+            // Floor row height against the configured row/widget heights, touch target
+            // and the measured title/subtitle height.
+            let height = widget
+                .height
+                .unwrap_or_else(|| m.row_height.max(m.widget_height))
+                .max(m.touch_target)
+                .max(text_floor(ui, cx, widget.subtitle.is_some()));
+            let sense = if widget.enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            };
+            let (rect, response) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), height), sense);
+            if !widget.paint_custom(ui, cx, rect, &response) {
+                widget.paint_built_in(ui, cx, rect, &response);
+            }
+            // Read before timing: on the releasing frame the pointer is already up, so `long_press`
+            // clears the state — the answer to "did this press become a long one" has to be taken first.
+            let already_fired = fired_this_press(ui, &response);
+            let long_pressed = widget.enabled && long_press(ui, cx, &response);
+            RowPress {
+                // A press that became a long press is not also a tap — the same rule the tiles keep.
+                tapped: response.clicked() && !already_fired,
+                long_pressed,
+                switch: widget.switch_slot,
+                response,
+            }
+        })
+        .unwrap_or_else(|| RowPress {
+            response: crate::kernel::denied(ui),
+            tapped: false,
+            long_pressed: false,
+            switch: None,
+        })
     }
 }
 
