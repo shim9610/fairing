@@ -336,3 +336,37 @@ fn public_factory_is_lazy_and_rechecks_authority_before_screen_hooks() {
         );
     }
 }
+
+#[test]
+fn tracked_leaf_changes_key_without_reusing_the_last_frame_admission() {
+    let mut h = host();
+    let key = Rc::new(Cell::new(READ));
+    let entries = Rc::new(Cell::new(0));
+    h.shell.add_elements(
+        "changing",
+        ElementTree::tracked_leaf(
+            Rc::clone(&key),
+            Leaf {
+                right: READ,
+                marker: "TRACKED_MARKER",
+                entries: Rc::clone(&entries),
+                revoke_on_measure: None,
+            },
+        ),
+    );
+    let _owner = login(&mut h, "changing", false);
+    h.frames(3);
+    assert!(has_text(&mut h, "TRACKED_MARKER"));
+    let before = entries.get();
+    assert!(before > 0);
+    key.set(WRITE);
+    assert!(!has_text(&mut h, "TRACKED_MARKER"));
+    assert_eq!(
+        entries.get(),
+        before,
+        "changed key retained measure or paint authority"
+    );
+    key.set(READ);
+    assert!(has_text(&mut h, "TRACKED_MARKER"));
+    assert!(entries.get() > before);
+}

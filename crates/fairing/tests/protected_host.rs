@@ -3,13 +3,13 @@
     clippy::unwrap_used,
     reason = "public integration regression assertions"
 )]
+#[cfg(feature = "settings")]
+use fairing::{access::Permission, Gate};
 use fairing::{
-    access::{
-        AccessEvent, AuthOutcome, Permission, Protected, SessionController, SessionGrant, Subject,
-    },
+    access::{AccessEvent, AuthOutcome, Protected, SessionController, SessionGrant, Subject},
     egui,
     testing::Harness,
-    Gate, LaunchAction, ProtectedShell, Shell, ShellConfig, ShellEvent,
+    LaunchAction, ProtectedShell, Shell, ShellConfig, ShellEvent,
 };
 use std::time::Duration;
 
