@@ -138,9 +138,12 @@ the two verifier regressions, type controls and baseline comparison.
 
 ## Contract boundaries
 
-Authoritative gate/stamp observations and pure permission metadata obey their
-interfaces. The checker binds concrete context forwarding to the original owner;
-the existing session and metadata checks cover their respective contracts.
+The issuer and policy provide authoritative gate and revision observations.
+The checker binds concrete context forwarding to the original owner and checks
+the sealed grant-name reader. The broader effect inventory still flags the
+function type in the domain marker `PhantomData<fn() -> D>`. This marker holds
+no callable value. The gate retains the finding until a structural check can
+discharge it without exempting an actual stored function pointer.
 Ordinary Rust privacy/borrowing, standard containers, compiler extraction and
 solver correctness are trusted. The certificate proves monitor use and the
 monitor's stated contract. The application authenticator verifies credentials.

@@ -231,8 +231,8 @@ Enable `config.access.session_tokens` and call `build_protected`. Declare static
 callback dispatch; permission metadata does not grant authority.
 
 ```rust
-use fairing::{action, Gate, LaunchAction, ProtectedShell, Shell, ShellConfig};
-use fairing::access::{Permission, Protected, SessionGrant};
+use fairing::{action, LaunchAction, ProtectedShell, Shell, ShellConfig};
+use fairing::access::{Protected, SessionGrant};
 use fairing::elements::{element, ElementTree};
 
 struct App;
@@ -293,15 +293,13 @@ Measurement and paint remain executable operations, each with a fresh admission
 and a consumed execution token. A custom access policy is rechecked because its
 state has no revision contract. See the [execution and layout type boundary](protected-contracts.md#execution-and-layout-types).
 
-A registered root screen keeps its original requirement until replacement; a
-screen that reports a different identifier is not executed through that binding.
-Child requirements are read per plan and checked again before paint. Declaration
-and value-mapping methods are side-effect-free metadata contracts. Rust compilation
-enforces their presence and type compatibility, not purity of arbitrary user code.
-The [extension checker](permission-metadata-check.md) checks a conservative,
-terminating subset of compiled workspace metadata implementations. Run it in the
-application workspace; dependency implementations outside that workspace remain
-outside its certificate.
+The protected APIs accept only a sealed key. Fairing reads the grant name from
+that key and never calls the registered payload's metadata getter. A narrowing
+policy may change a shared key during admission, so the screen and leaf adapters
+compare it again after the policy returns, before entering the application body.
+For application-side conversion code, the optional
+[extension checker](permission-metadata-check.md) covers a restricted subset of
+workspace metadata implementations.
 
 ### Binding and existing declarations
 
@@ -328,8 +326,8 @@ data-only wallpapers remain supported. Use the element tree for typed custom UI.
 
 Kani and Verus check the exact admission decision, and Kani checks the actual
 callback branch over arbitrary effect/payload clients. Public compiler clients
-check missing metadata, missing mappings, incompatible tree permission types and
-private storage. Product and mutation tests cover enum-value separation, external
+check missing keys, forged key implementations, incompatible tree domains and
+private storage. Product and mutation tests cover grant-name separation, external
 registration, pre-layout filtering, authority/metadata invalidation, stable widget
 identity and per-callback rechecks. These establish the implemented component and
 execution-path evidence. The [common mediation gate](protected-contracts.md)
