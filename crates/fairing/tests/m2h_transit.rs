@@ -39,7 +39,8 @@ fn harness<K: Transit + Copy>(first: K, reduce: bool) -> fairing::Result<Harness
                     let ink = if *tab == first { FIRST } else { SECOND };
                     ui.painter().rect_filled(rect, 0.0, ink);
                     if *tab == first {
-                        let shown = BigButton::new("Go").show(ui, &mut cx.widgets());
+                        let shown =
+                            fairing::widgets::show(BigButton::new("Go"), ui, &mut cx.widgets());
                         t.button = shown.response.rect;
                         if shown.response.clicked() {
                             t.presses += 1;

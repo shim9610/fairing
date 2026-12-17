@@ -1411,7 +1411,7 @@ fn add_form(shell: &mut Shell) {
             // `page` shrinks the scroll area by the covered amount — do not subtract it yourself.
             layout::page(ui, cx, "form", |ui, cx| {
                 layout::group(ui, cx, |ui, cx| {
-                    TextField::new(&mut name).hint("Machine name").show(ui, &mut cx.widgets());
+                    fairing::widgets::show(TextField::new(&mut name).hint("Machine name"), ui, &mut cx.widgets());
                 });
             });
         })
@@ -1448,7 +1448,7 @@ is centred vertically. Applications can also configure an egui editor directly.
 # use fairing::widgets::TextField;
 # fn body(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>) {
 # let mut ssid = String::new();
-let r = TextField::new(&mut ssid).hint("SSID").show(ui, &mut cx.widgets());
+let r = fairing::widgets::show(TextField::new(&mut ssid).hint("SSID"), ui, &mut cx.widgets());
 if r.lost_focus() { /* entry finished */ }
 # }
 ```
@@ -1472,7 +1472,7 @@ also offers widgets that can be used directly.
 | `TouchSlider` | `TouchSlider::new(&mut f32, range)` | `egui::Response` | Continuous values like brightness or speed. Tracks the finger 1:1 |
 | `ListRow` | `ListRow::new(title)` | `egui::Response` | One row of a settings screen |
 
-All of them draw with `.show(ui, &mut cx.widgets())`. `cx.widgets()` lends them the part of the
+All of them draw with `fairing::widgets::show(widget, ui, &mut cx.widgets())`. `cx.widgets()` lends them the part of the
 screen's `Cx` a control needs — the theme, and the animation values, which live in the shell's
 store. That is what keeps press feedback alive in a stateless closure screen.
 
@@ -1487,24 +1487,22 @@ fn add_widget_screen(shell: &mut Shell) {
     shell.add(
         screen("panel", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             // A dangerous action: a one-second hold completes it (the ring draws the progress).
-            let purge = BigButton::new("Purge")
+            let purge = fairing::widgets::show(BigButton::new("Purge")
                 .icon(icon::POWER)
                 .kind(ButtonKind::Danger)
-                .long_press(Duration::from_secs(1))
-                .show(ui, &mut cx.widgets());
+                .long_press(Duration::from_secs(1)), ui, &mut cx.widgets());
             if purge.completed {
                 cx.shell.toast("Purge started");
             }
             ui.horizontal(|ui| {
                 ui.label("Heater");
-                let _ = Switch::new(&mut heater).show(ui, &mut cx.widgets());
+                let _ = fairing::widgets::show(Switch::new(&mut heater), ui, &mut cx.widgets());
             });
-            let _ = TouchSlider::new(&mut setpoint, 0.0..=100.0).show(ui, &mut cx.widgets());
-            if ListRow::new("Network")
+            let _ = fairing::widgets::show(TouchSlider::new(&mut setpoint, 0.0..=100.0), ui, &mut cx.widgets());
+            if fairing::widgets::show(ListRow::new("Network")
                 .subtitle("Wi-Fi · Ethernet")
                 .icon(icon::WIFI)
-                .trailing("Connected")
-                .show(ui, &mut cx.widgets())
+                .trailing("Connected"), ui, &mut cx.widgets())
                 .clicked()
             {
                 cx.open("settings.network");

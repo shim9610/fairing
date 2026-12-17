@@ -10,7 +10,6 @@
 //! panel, including the intended gloves or pointing device.
 
 use super::SliderLook;
-use crate::cx::WidgetCx as Cx;
 use crate::theme::{ColorRole, Theme};
 use crate::unit::round_u8;
 use egui::{Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Vec2};
@@ -173,9 +172,8 @@ impl<'a> TouchSlider<'a> {
     /// use fairing_widgets::theme::ColorRole;
     /// use fairing_widgets::widgets::TouchSlider;
     ///
-    /// TouchSlider::new(temp, 0.0..=120.0)
-    ///     .fill(ColorRole::Warning)
-    ///     .show(ui, cx);
+    /// fairing_widgets::widgets::show(TouchSlider::new(temp, 0.0..=120.0)
+    ///     .fill(ColorRole::Warning), ui, cx);
     /// # }
     /// ```
     #[must_use]
@@ -208,119 +206,6 @@ impl<'a> TouchSlider<'a> {
         self
     }
 
-    /// Draw it. When the value changes, `response.changed()`.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        crate::kernel::dispatch(self, |widget| {
-            // `cx.theme` is a shared reference field, so copying it out leaves `cx` free for `animate`.
-            let theme = cx.theme;
-            let base_track = widget.thickness.map_or_else(
-                || base_thickness(theme),
-                |du| du.max(theme.control.stroke_edge * MIN_TRACK_EDGES),
-            );
-            // Rule 1.1: the slot is a full touch target on both axes whatever the track is drawn at.
-            let (rect, mut response) = ui.allocate_exact_size(
-                Vec2::new(
-                    ui.available_width(),
-                    crate::theme::control_height(&theme.metrics, &theme.control),
-                ),
-                if widget.enabled {
-                    Sense::click_and_drag()
-                } else {
-                    Sense::hover()
-                },
-            );
-            let (lo, hi) = (*widget.range.start(), *widget.range.end());
-            let span = (hi - lo).max(f32::EPSILON);
-            if widget.enabled {
-                follow_finger(
-                    &mut response,
-                    value_axis(rect, base_track),
-                    widget.value,
-                    lo,
-                    span,
-                );
-            }
-            // It follows the finger, and says so: a gesture read off the raw pointer — the rail's
-            // fold on a swipe across the page — leaves this drag alone.
-            crate::drag::claim_if_held(&response);
-            let t = ((*widget.value - lo) / span).clamp(0.0, 1.0);
-
-            let pressed = widget.enabled && response.is_pointer_button_down_on();
-            // 80 ms out, 120 ms back — the shared press tokens. The slider's private `PRESS_MS`
-            // is retired: one press timing for every control is the point of the token.
-            let grow = cx.animate(
-                response.id.with("press"),
-                if pressed { 1.0 } else { 0.0 },
-                if pressed {
-                    theme.motion.press
-                } else {
-                    theme.motion.press_release
-                },
-            );
-            let track_h = swollen(theme, base_track, grow);
-            let focused = response.has_focus();
-            if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.slider.as_mut()) {
-                let axis = value_axis(rect, base_track);
-                let y = rect.center().y;
-                let text = format_value(*widget.value, span);
-                custom.invoke(
-                    ui.painter(),
-                    &mut SliderLook {
-                        rect,
-                        track: Rect::from_min_max(
-                            egui::pos2(rect.min.x, y - track_h / 2.0),
-                            egui::pos2(rect.max.x, y + track_h / 2.0),
-                        ),
-                        axis,
-                        value: *widget.value,
-                        range: widget.range.clone(),
-                        fraction: t,
-                        handle: egui::pos2(axis.min.x + axis.width() * t, y),
-                        value_text: &text,
-                        style: widget.style,
-                        colors: (
-                            widget.colors.fill.resolve(theme),
-                            widget.colors.track.resolve(theme),
-                            widget.colors.handle.resolve(theme),
-                        ),
-                        pressed,
-                        press: grow,
-                        enabled: widget.enabled,
-                        focused,
-                        theme,
-                        icons: &mut *cx.icons,
-                    },
-                );
-                return response;
-            }
-
-            let (paint, label) = widget.track_paint(theme, (base_track, track_h), grow);
-
-            // The mover is the tallest part, so both the ring and the label measure off the silhouette
-            // rather than off the track — off the track alone the ring is pierced and the label lands
-            // on the mover's top edge.
-            let silhouette = paint.mover.silhouette(track_h);
-            if focused {
-                paint_focus_ring(ui.painter(), rect, silhouette, theme);
-            }
-            let x = paint_track(ui.painter(), rect, t, paint);
-            // The value label: only while held, disappearing on release by the same tween. At alpha 0
-            // it is not built.
-            if grow > 0.01 {
-                let top = rect.center().y - silhouette / 2.0 - theme.components.slider.label_gap;
-                ui.painter().text(
-                    egui::pos2(x, top),
-                    egui::Align2::CENTER_BOTTOM,
-                    format_value(*widget.value, span),
-                    egui::TextStyle::Small.resolve(ui.style()),
-                    label.gamma_multiply(grow),
-                );
-            }
-            response
-        })
-        .unwrap_or_else(|| crate::kernel::denied(ui))
-    }
-
     /// The built-in track's paint at thickness `(base, drawn)` and press `grow`, and the value
     /// label's colour: the caller's colours, the press tint over both faces, one fade when off.
     fn track_paint(
@@ -347,6 +232,122 @@ impl<'a> TouchSlider<'a> {
             label = label.gamma_multiply(theme.control.disabled_alpha);
         }
         (paint, label)
+    }
+}
+
+impl crate::kernel::Control for TouchSlider<'_> {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        // `cx.theme` is a shared reference field, so copying it out leaves `cx` free for `animate`.
+        let theme = cx.theme;
+        let base_track = widget.thickness.map_or_else(
+            || base_thickness(theme),
+            |du| du.max(theme.control.stroke_edge * MIN_TRACK_EDGES),
+        );
+        // Rule 1.1: the slot is a full touch target on both axes whatever the track is drawn at.
+        let (rect, mut response) = ui.allocate_exact_size(
+            Vec2::new(
+                ui.available_width(),
+                crate::theme::control_height(&theme.metrics, &theme.control),
+            ),
+            if widget.enabled {
+                Sense::click_and_drag()
+            } else {
+                Sense::hover()
+            },
+        );
+        let (lo, hi) = (*widget.range.start(), *widget.range.end());
+        let span = (hi - lo).max(f32::EPSILON);
+        if widget.enabled {
+            follow_finger(
+                &mut response,
+                value_axis(rect, base_track),
+                widget.value,
+                lo,
+                span,
+            );
+        }
+        // It follows the finger, and says so: a gesture read off the raw pointer — the rail's
+        // fold on a swipe across the page — leaves this drag alone.
+        crate::drag::claim_if_held(&response);
+        let t = ((*widget.value - lo) / span).clamp(0.0, 1.0);
+
+        let pressed = widget.enabled && response.is_pointer_button_down_on();
+        // 80 ms out, 120 ms back — the shared press tokens. The slider's private `PRESS_MS`
+        // is retired: one press timing for every control is the point of the token.
+        let grow = cx.animate(
+            response.id.with("press"),
+            if pressed { 1.0 } else { 0.0 },
+            if pressed {
+                theme.motion.press
+            } else {
+                theme.motion.press_release
+            },
+        );
+        let track_h = swollen(theme, base_track, grow);
+        let focused = response.has_focus();
+        if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.slider.as_mut()) {
+            let axis = value_axis(rect, base_track);
+            let y = rect.center().y;
+            let text = format_value(*widget.value, span);
+            custom.invoke(
+                ui.painter(),
+                &mut SliderLook {
+                    rect,
+                    track: Rect::from_min_max(
+                        egui::pos2(rect.min.x, y - track_h / 2.0),
+                        egui::pos2(rect.max.x, y + track_h / 2.0),
+                    ),
+                    axis,
+                    value: *widget.value,
+                    range: widget.range.clone(),
+                    fraction: t,
+                    handle: egui::pos2(axis.min.x + axis.width() * t, y),
+                    value_text: &text,
+                    style: widget.style,
+                    colors: (
+                        widget.colors.fill.resolve(theme),
+                        widget.colors.track.resolve(theme),
+                        widget.colors.handle.resolve(theme),
+                    ),
+                    pressed,
+                    press: grow,
+                    enabled: widget.enabled,
+                    focused,
+                    theme,
+                    icons: &mut *cx.icons,
+                },
+            );
+            return response;
+        }
+
+        let (paint, label) = widget.track_paint(theme, (base_track, track_h), grow);
+
+        // The mover is the tallest part, so both the ring and the label measure off the silhouette
+        // rather than off the track — off the track alone the ring is pierced and the label lands
+        // on the mover's top edge.
+        let silhouette = paint.mover.silhouette(track_h);
+        if focused {
+            paint_focus_ring(ui.painter(), rect, silhouette, theme);
+        }
+        let x = paint_track(ui.painter(), rect, t, paint);
+        // The value label: only while held, disappearing on release by the same tween. At alpha 0
+        // it is not built.
+        if grow > 0.01 {
+            let top = rect.center().y - silhouette / 2.0 - theme.components.slider.label_gap;
+            ui.painter().text(
+                egui::pos2(x, top),
+                egui::Align2::CENTER_BOTTOM,
+                format_value(*widget.value, span),
+                egui::TextStyle::Small.resolve(ui.style()),
+                label.gamma_multiply(grow),
+            );
+        }
+        response
     }
 }
 

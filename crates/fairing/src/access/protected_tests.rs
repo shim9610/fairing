@@ -374,7 +374,11 @@ fn admitted_callbacks_cannot_install_persistent_icon_or_widget_callbacks() -> cr
             ),
             "callback escaped its admission scope"
         );
-        crate::widgets::BigButton::new("probe").show(ui, &mut cx.widgets());
+        crate::widgets::show(
+            crate::widgets::BigButton::new("probe"),
+            ui,
+            &mut cx.widgets(),
+        );
     })
     .drop_without_applying_deltas();
     assert_eq!(calls.get(), 0);

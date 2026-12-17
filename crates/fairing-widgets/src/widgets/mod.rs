@@ -66,6 +66,7 @@ mod text_field;
 mod unroll;
 mod wheel;
 
+pub use crate::kernel::show;
 pub use badge::{badge_text, BadgeAnchor, BadgeTone, BadgeValue, CountBadge};
 pub use button::{BigButton, ButtonKind, LongPressResponse};
 pub use checkbox::Checkbox;

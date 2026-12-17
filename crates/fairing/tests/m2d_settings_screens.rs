@@ -668,7 +668,7 @@ fn a_row_can_grow_but_never_below_the_touch_target() -> fairing::Result<()> {
                 if let Some(du) = request {
                     row = row.height(du);
                 }
-                let rect = row.show(ui, &mut cx.widgets()).rect;
+                let rect = fairing::widgets::show(row, ui, &mut cx.widgets()).rect;
                 sink.set(Some((rect.height(), cx.theme.metrics.touch_target)));
             })
             .title("r"),

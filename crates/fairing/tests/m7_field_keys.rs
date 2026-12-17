@@ -31,24 +31,34 @@ fn harness(layout: &str) -> fairing::Result<Harness> {
         shell.add(screen("p", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             layout::page(ui, cx, "p", |ui, cx| {
                 cx.with_app::<Form, _>(|f, cx| {
-                    TextField::new(&mut f.pin)
-                        .hint("PIN")
-                        .id_salt("pin")
-                        .keys(Keys::Digits)
-                        .show(ui, &mut cx.widgets());
-                    TextField::new(&mut f.name)
-                        .hint("Name")
-                        .id_salt("name")
-                        .show(ui, &mut cx.widgets());
-                    TextField::new(&mut f.host)
-                        .hint("Host")
-                        .id_salt("host")
-                        .keys(Keys::Latin)
-                        .show(ui, &mut cx.widgets());
-                    NumberField::new(&mut f.offset)
-                        .range(-10.0..=10.0)
-                        .decimals(1)
-                        .show(ui, &mut cx.widgets());
+                    fairing::widgets::show(
+                        TextField::new(&mut f.pin)
+                            .hint("PIN")
+                            .id_salt("pin")
+                            .keys(Keys::Digits),
+                        ui,
+                        &mut cx.widgets(),
+                    );
+                    fairing::widgets::show(
+                        TextField::new(&mut f.name).hint("Name").id_salt("name"),
+                        ui,
+                        &mut cx.widgets(),
+                    );
+                    fairing::widgets::show(
+                        TextField::new(&mut f.host)
+                            .hint("Host")
+                            .id_salt("host")
+                            .keys(Keys::Latin),
+                        ui,
+                        &mut cx.widgets(),
+                    );
+                    fairing::widgets::show(
+                        NumberField::new(&mut f.offset)
+                            .range(-10.0..=10.0)
+                            .decimals(1),
+                        ui,
+                        &mut cx.widgets(),
+                    );
                 });
             });
         }));

@@ -276,9 +276,11 @@ fn network_rows(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut Option<NetworkForm>) {
 fn ip_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut NetworkForm, name: &str) -> bool {
     let s = cx.strings;
     ui::title(ui, cx, &format!("{name} · IPv4"));
-    let pick =
-        crate::widgets::SegmentedControl::new(&["DHCP", tr!(s, "Manual")], usize::from(!form.dhcp))
-            .show(ui, &mut cx.widgets());
+    let pick = crate::widgets::show(
+        crate::widgets::SegmentedControl::new(&["DHCP", tr!(s, "Manual")], usize::from(!form.dhcp)),
+        ui,
+        &mut cx.widgets(),
+    );
     if let Some(picked) = pick.picked {
         form.dhcp = picked == 0;
     }

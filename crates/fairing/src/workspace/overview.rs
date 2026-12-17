@@ -614,11 +614,14 @@ impl Overview {
                 if let Some(at) = beside {
                     let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(at));
                     let mut wcx = widget_cx(parts);
-                    let split = crate::widgets::IconButton::new(
-                        crate::icons::builtin::SPLIT,
-                        strings.get(labels::SPLIT),
-                    )
-                    .show(&mut slot, &mut wcx);
+                    let split = crate::widgets::show(
+                        crate::widgets::IconButton::new(
+                            crate::icons::builtin::SPLIT,
+                            strings.get(labels::SPLIT),
+                        ),
+                        &mut slot,
+                        &mut wcx,
+                    );
                     if split.clicked() {
                         picked = Some(Picked::Beside(card.key));
                     }
@@ -659,9 +662,12 @@ impl Overview {
                         .layout(egui::Layout::top_down(egui::Align::Center)),
                 );
                 let mut wcx = widget_cx(parts);
-                let all = crate::widgets::BigButton::new(strings.get(labels::CLOSE_ALL))
-                    .kind(crate::widgets::ButtonKind::Normal)
-                    .show(&mut slot, &mut wcx);
+                let all = crate::widgets::show(
+                    crate::widgets::BigButton::new(strings.get(labels::CLOSE_ALL))
+                        .kind(crate::widgets::ButtonKind::Normal),
+                    &mut slot,
+                    &mut wcx,
+                );
                 self.close_all = Some(all.response.rect);
                 if all.clicked() {
                     picked = Some(Picked::CloseAll);

@@ -256,12 +256,6 @@ impl ListRow {
         self
     }
 
-    /// Draw it. A tap is `response.clicked()`. Disabled, no tap arrives.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        crate::kernel::dispatch(self, |widget| widget.show_with_long_press(ui, cx).response)
-            .unwrap_or_else(|| crate::kernel::denied(ui))
-    }
-
     /// The right-hand furniture — chevron, trailing icon, trailing text — taken from the right edge
     /// inwards. Returns the x the title may run to. Split out of `show_with_long_press` for length.
     fn paint_trailing(&mut self, ui: &egui::Ui, cx: &mut Cx<'_>, t: &Trailing<'_>) -> f32 {
@@ -561,6 +555,17 @@ impl ListRow {
             long_pressed: false,
             switch: None,
         })
+    }
+}
+
+impl crate::kernel::Control for ListRow {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        widget.show_with_long_press(ui, cx).response
     }
 }
 

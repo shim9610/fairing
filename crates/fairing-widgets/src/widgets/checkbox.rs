@@ -43,93 +43,96 @@ impl<'a> Checkbox<'a> {
         self.indeterminate = indeterminate;
         self
     }
+}
 
-    /// Draw it. On the frame the value changed, `response.changed()`.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        crate::kernel::dispatch(self, |widget| {
-            let ms = cx.theme.control.box_size();
-            // Rule 1.1: the slot is a full target on **both** axes; `max` so a device that sets a
-            // mark larger than its target still gets a slot that holds the drawing.
-            let side = crate::theme::control_height(&cx.theme.metrics, &cx.theme.control).max(ms);
-            let sense = if widget.enabled {
-                Sense::click()
+impl crate::kernel::Control for Checkbox<'_> {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let ms = cx.theme.control.box_size();
+        // Rule 1.1: the slot is a full target on **both** axes; `max` so a device that sets a
+        // mark larger than its target still gets a slot that holds the drawing.
+        let side = crate::theme::control_height(&cx.theme.metrics, &cx.theme.control).max(ms);
+        let sense = if widget.enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let (rect, mut response) = ui.allocate_exact_size(Vec2::splat(side), sense);
+        if widget.enabled && response.clicked() {
+            *widget.on = if widget.indeterminate {
+                true
             } else {
-                Sense::hover()
+                !*widget.on
             };
-            let (rect, mut response) = ui.allocate_exact_size(Vec2::splat(side), sense);
-            if widget.enabled && response.clicked() {
-                *widget.on = if widget.indeterminate {
-                    true
-                } else {
-                    !*widget.on
-                };
-                response.mark_changed();
-            }
-            let on = *widget.on || widget.indeterminate;
-            let pressed = widget.enabled && response.is_pointer_button_down_on();
+            response.mark_changed();
+        }
+        let on = *widget.on || widget.indeterminate;
+        let pressed = widget.enabled && response.is_pointer_button_down_on();
 
-            // Two tweens on one control: the face crossfades as the mark appears, and the press growth
-            // runs on its own clock (80 ms out, 120 ms back) so a tap during a crossfade does not
-            // restart it.
-            let t_on = cx.animate(
-                response.id.with("on"),
-                if on { 1.0 } else { 0.0 },
-                cx.theme.motion.crossfade,
-            );
-            let t_press = cx.animate(
-                response.id.with("press"),
-                if pressed { 1.0 } else { 0.0 },
-                if pressed {
-                    cx.theme.motion.press
-                } else {
-                    cx.theme.motion.press_release
+        // Two tweens on one control: the face crossfades as the mark appears, and the press growth
+        // runs on its own clock (80 ms out, 120 ms back) so a tap during a crossfade does not
+        // restart it.
+        let t_on = cx.animate(
+            response.id.with("on"),
+            if on { 1.0 } else { 0.0 },
+            cx.theme.motion.crossfade,
+        );
+        let t_press = cx.animate(
+            response.id.with("press"),
+            if pressed { 1.0 } else { 0.0 },
+            if pressed {
+                cx.theme.motion.press
+            } else {
+                cx.theme.motion.press_release
+            },
+        );
+
+        // Rule 1.5: the growth is on the **painted** rect only. `rect` above is already allocated
+        // and does not move, so a pressed row never reflows.
+        let drawn = Rect::from_center_size(rect.center(), Vec2::splat(ms))
+            .expand(cx.theme.control.press_grow * t_press);
+        let focused = response.has_focus();
+        if let Some(paint) = cx.painters.as_deref_mut().and_then(|p| p.checkbox.as_mut()) {
+            paint.invoke(
+                ui.painter(),
+                &mut CheckboxLook {
+                    rect,
+                    drawn,
+                    on: *widget.on,
+                    indeterminate: widget.indeterminate,
+                    mark: t_on,
+                    pressed,
+                    press: t_press,
+                    enabled: widget.enabled,
+                    focused,
+                    theme: cx.theme,
+                    icons: &mut *cx.icons,
                 },
             );
-
-            // Rule 1.5: the growth is on the **painted** rect only. `rect` above is already allocated
-            // and does not move, so a pressed row never reflows.
-            let drawn = Rect::from_center_size(rect.center(), Vec2::splat(ms))
-                .expand(cx.theme.control.press_grow * t_press);
-            let focused = response.has_focus();
-            if let Some(paint) = cx.painters.as_deref_mut().and_then(|p| p.checkbox.as_mut()) {
-                paint.invoke(
-                    ui.painter(),
-                    &mut CheckboxLook {
-                        rect,
-                        drawn,
-                        on: *widget.on,
-                        indeterminate: widget.indeterminate,
-                        mark: t_on,
-                        pressed,
-                        press: t_press,
-                        enabled: widget.enabled,
-                        focused,
-                        theme: cx.theme,
-                        icons: &mut *cx.icons,
-                    },
-                );
-                return response;
+            return response;
+        }
+        let ink = Ink::of(cx, t_on, pressed, widget.enabled);
+        paint_body(ui.painter(), cx, drawn, t_on, ink);
+        if t_on > 0.0 {
+            let at = Rect::from_center_size(
+                drawn.center(),
+                Vec2::splat(ms * cx.theme.control.tick_ratio),
+            );
+            let width = cx.theme.control.stroke_mark;
+            if widget.indeterminate {
+                paint_mixed(ui.painter(), at, width, ink.mark);
+            } else {
+                paint_tick(ui.painter(), at, width, ink.mark);
             }
-            let ink = Ink::of(cx, t_on, pressed, widget.enabled);
-            paint_body(ui.painter(), cx, drawn, t_on, ink);
-            if t_on > 0.0 {
-                let at = Rect::from_center_size(
-                    drawn.center(),
-                    Vec2::splat(ms * cx.theme.control.tick_ratio),
-                );
-                let width = cx.theme.control.stroke_mark;
-                if widget.indeterminate {
-                    paint_mixed(ui.painter(), at, width, ink.mark);
-                } else {
-                    paint_tick(ui.painter(), at, width, ink.mark);
-                }
-            }
-            if focused {
-                paint_focus_ring(ui.painter(), cx, drawn, ink.ring);
-            }
-            response
-        })
-        .unwrap_or_else(|| crate::kernel::denied(ui))
+        }
+        if focused {
+            paint_focus_ring(ui.painter(), cx, drawn, ink.ring);
+        }
+        response
     }
 }
 

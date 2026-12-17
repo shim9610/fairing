@@ -995,11 +995,14 @@ fn panel(
                 None
             };
             if let Some((label, then)) = exit {
-                let row = BigButton::new(cx.strings.get(label))
-                    .kind(ButtonKind::Normal)
-                    .min_size(Vec2::new(body.x.clamp(target * 3.0, width), target))
-                    .enabled(look.live)
-                    .show(&mut inner, &mut cx.widgets);
+                let row = crate::widgets::show(
+                    BigButton::new(cx.strings.get(label))
+                        .kind(ButtonKind::Normal)
+                        .min_size(Vec2::new(body.x.clamp(target * 3.0, width), target))
+                        .enabled(look.live),
+                    &mut inner,
+                    &mut cx.widgets,
+                );
                 if row.clicked() {
                     action = Some(then);
                 }
@@ -1183,9 +1186,11 @@ fn method_column(
                 ))
                 .layout(Layout::top_down(Align::Center)),
         );
-        let pick = SegmentedControl::new(&refs, open.method)
-            .enabled(live)
-            .show(&mut tabs, &mut cx.widgets);
+        let pick = crate::widgets::show(
+            SegmentedControl::new(&refs, open.method).enabled(live),
+            &mut tabs,
+            &mut cx.widgets,
+        );
         let _ = ui.allocate_exact_size(Vec2::new(across, tabs.min_rect().height()), Sense::hover());
         open.tabs = Some((to_screen(ui) * pick.response.rect, names.len()));
         if let Some(picked) = pick.picked {
@@ -1267,12 +1272,15 @@ fn pin_body(
         // The digits went with the submit; the shake shows as many dots, and the keys are deaf
         // until it stops (A9).
         let mut ghost = "0".repeat(open.shaken_digits);
-        let drawn = PinPad::new(&mut ghost)
-            .len(len)
-            .max_len(max_len)
-            .order(open.order)
-            .keyboard(false)
-            .show(ui, &mut cx.widgets);
+        let drawn = crate::widgets::show(
+            PinPad::new(&mut ghost)
+                .len(len)
+                .max_len(max_len)
+                .order(open.order)
+                .keyboard(false),
+            ui,
+            &mut cx.widgets,
+        );
         // Deaf, and seen to be: a cover over the keys takes the presses, so none of them dips as
         // if it had been heard.
         let _ = ui.interact(
@@ -1284,13 +1292,16 @@ fn pin_body(
     }
     // Live while an answer is awaited: a new PIN calls the old check off (see "Waiting for an
     // answer").
-    let pad = PinPad::new(&mut open.pin)
-        .len(len)
-        .max_len(max_len)
-        .order(open.order)
-        .enabled(live && !locked)
-        .keyboard(live)
-        .show(ui, &mut cx.widgets);
+    let pad = crate::widgets::show(
+        PinPad::new(&mut open.pin)
+            .len(len)
+            .max_len(max_len)
+            .order(open.order)
+            .enabled(live && !locked)
+            .keyboard(live),
+        ui,
+        &mut cx.widgets,
+    );
     let screen = to_screen(ui);
     for (digit, slot) in (0u8..).zip(open.digit_rects.iter_mut()) {
         *slot = pad.digit_rect(digit).map(|rect| screen * rect);
@@ -1323,13 +1334,16 @@ fn pattern_body(
     let (grid, min_points, show_path) = method;
     let locked = open.locked(now);
     let wrong = matches!(open.message, Some((_, Tone::Refused | Tone::Short)));
-    let pad = PatternPad::new(&mut open.pattern)
-        .grid(grid)
-        .min_points(min_points)
-        .show_path(show_path)
-        .enabled(live && !locked)
-        .mark(wrong.then_some(ColorRole::Danger))
-        .show(ui, &mut cx.widgets);
+    let pad = crate::widgets::show(
+        PatternPad::new(&mut open.pattern)
+            .grid(grid)
+            .min_points(min_points)
+            .show_path(show_path)
+            .enabled(live && !locked)
+            .mark(wrong.then_some(ColorRole::Danger)),
+        ui,
+        &mut cx.widgets,
+    );
     let screen = to_screen(ui);
     open.dot_centers = (0..grid.saturating_mul(grid))
         .map_while(|dot| pad.dot_center(dot))
@@ -1447,21 +1461,27 @@ fn password_body(
             text: &mut open.user,
             rejected: &mut rejected,
         };
-        let user = TextField::from_buffer(&mut field)
-            .sensitive(true)
-            .hint(strings.get(labels::USER))
-            .show(ui, &mut cx.widgets);
+        let user = crate::widgets::show(
+            TextField::from_buffer(&mut field)
+                .sensitive(true)
+                .hint(strings.get(labels::USER)),
+            ui,
+            &mut cx.widgets,
+        );
         first = Some(user);
     }
     let mut field = CredentialField {
         text: &mut open.secret,
         rejected: &mut rejected,
     };
-    let secret = TextField::from_buffer(&mut field)
-        .password(true)
-        .keys(keys)
-        .hint(strings.get(labels::PASSWORD))
-        .show(ui, &mut cx.widgets);
+    let secret = crate::widgets::show(
+        TextField::from_buffer(&mut field)
+            .password(true)
+            .keys(keys)
+            .hint(strings.get(labels::PASSWORD)),
+        ui,
+        &mut cx.widgets,
+    );
     if open.fresh && live {
         first.as_ref().unwrap_or(&secret).request_focus();
     }
@@ -1473,10 +1493,13 @@ fn password_body(
     }
     let ready = !rejected && !open.locked(now) && !open.secret.is_empty();
     let entered = secret.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-    let unlock = BigButton::new(strings.get(labels::UNLOCK))
-        .kind(ButtonKind::Primary)
-        .enabled(live && ready)
-        .show(ui, &mut cx.widgets);
+    let unlock = crate::widgets::show(
+        BigButton::new(strings.get(labels::UNLOCK))
+            .kind(ButtonKind::Primary)
+            .enabled(live && ready),
+        ui,
+        &mut cx.widgets,
+    );
     if (unlock.clicked() || entered) && ready {
         open.message = None;
         let user = needs_user.then(|| std::mem::take(&mut open.user));
@@ -1506,10 +1529,13 @@ fn external_body(
         ui.available_width(),
     );
     // A badge wait can last all night on a lock screen: a few steps a second, not sixty.
-    let _ = ProgressRing::indeterminate()
-        .diameter(target)
-        .repaint_every(WAIT_REPAINT)
-        .show(ui, &mut cx.widgets);
+    let _ = crate::widgets::show(
+        ProgressRing::indeterminate()
+            .diameter(target)
+            .repaint_every(WAIT_REPAINT),
+        ui,
+        &mut cx.widgets,
+    );
     if !live {
         return None;
     }

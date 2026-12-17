@@ -15,7 +15,7 @@ pub fn nav_row(ui: &mut Ui, cx: &mut Cx<'_>, title: &str, value: Option<&str>) -
     if let Some(value) = value {
         row = row.trailing(value);
     }
-    row.show(ui, &mut cx.widgets())
+    crate::widgets::show(row, ui, &mut cx.widgets())
 }
 /// Image band with overlaid content and optional page indicators.
 ///
@@ -282,7 +282,7 @@ pub fn advanced_rows(
         if !names.is_empty() {
             row = row.subtitle(&names);
         }
-        if row.show(ui, &mut cx.widgets()).clicked() {
+        if crate::widgets::show(row, ui, &mut cx.widgets()).clicked() {
             *revealed = true;
             tapped = true;
         }
@@ -323,12 +323,15 @@ pub fn accordion(open: &mut Option<usize>, index: usize, row: impl FnOnce(&mut b
 /// A read-only row. Neither a tap nor a chevron.
 pub fn info_row(ui: &mut Ui, cx: &mut Cx<'_>, title: &str, value: &str) -> Response {
     card_divider(ui, cx);
-    ListRow::new(title)
-        .trailing(value)
-        .chevron(false)
-        .separator(false)
-        .enabled(false)
-        .show(ui, &mut cx.widgets())
+    crate::widgets::show(
+        ListRow::new(title)
+            .trailing(value)
+            .chevron(false)
+            .separator(false)
+            .enabled(false),
+        ui,
+        &mut cx.widgets(),
+    )
 }
 /// Toggle row, returning `true` when the value changes.
 /// Pressing the row toggles the value, not just pressing the painted switch.
@@ -359,7 +362,7 @@ pub fn switch_row(
     if let Some(subtitle) = subtitle {
         row = row.subtitle(subtitle);
     }
-    let response = row.show(ui, &mut cx.widgets());
+    let response = crate::widgets::show(row, ui, &mut cx.widgets());
     if response.clicked() {
         *on = !*on;
         return true;
@@ -468,10 +471,12 @@ pub fn slider_row(
             });
             ui.add_space(gap);
             column(ui, track_w, touch, egui::Align::Min, |ui| {
-                changed = TouchSlider::new(value, range)
-                    .enabled(enabled)
-                    .show(ui, &mut cx.widgets())
-                    .changed();
+                changed = crate::widgets::show(
+                    TouchSlider::new(value, range).enabled(enabled),
+                    ui,
+                    &mut cx.widgets(),
+                )
+                .changed();
             });
             ui.add_space(gap);
             column(ui, value_w, touch, egui::Align::Max, |ui| {
@@ -510,10 +515,12 @@ pub fn slider_row(
                 ))
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        changed = TouchSlider::new(value, range)
-            .enabled(enabled)
-            .show(&mut child, &mut cx.widgets())
-            .changed();
+        changed = crate::widgets::show(
+            TouchSlider::new(value, range).enabled(enabled),
+            &mut child,
+            &mut cx.widgets(),
+        )
+        .changed();
         ui.advance_cursor_after_rect(child.min_rect());
     });
     ui.add_space(m * SLIDER_PAD);
@@ -541,7 +548,7 @@ pub fn choice_rows(
         // is what a pick-one list is. The crate ships the control - this is the screen that was
         // still drawing its own mark instead of using it.
         row = row.trailing_radio(index == selected);
-        if row.show(ui, &mut cx.widgets()).clicked() && index != selected {
+        if crate::widgets::show(row, ui, &mut cx.widgets()).clicked() && index != selected {
             picked = Some(index);
         }
     }
@@ -633,7 +640,7 @@ pub fn icon_row(
     if let Some(trailing) = trailing {
         row = row.trailing(trailing);
     }
-    row.show(ui, &mut cx.widgets())
+    crate::widgets::show(row, ui, &mut cx.widgets())
 }
 /// [`icon_row`] that times a long press as well — for a list where holding a row means something
 /// (forgetting a saved network, a context menu). See [`ListRow::show_with_long_press`] for why the
@@ -928,31 +935,34 @@ pub fn list_item_with(
             ui.painter().add(egui::Shape::Noop),
         ]
     });
-    let response = ListRow::new(title)
-        .icon(icon)
-        // **The selected row carries the accent; the rest are quiet.** A rail is a list of places,
-        // and the one you are in is the only thing on it with a state — so it takes the colour and
-        // the others take `Muted`, rather than every glyph being accented and the selection having
-        // to find some other way to stand out.
-        .icon_color(if selected {
-            ColorRole::Primary
-        } else {
-            ColorRole::Muted
-        })
-        .title_role(if selected {
-            ColorRole::Primary
-        } else {
-            ColorRole::OnSurface
-        })
-        // **No badge.** An earlier version put one behind every sidebar glyph, following One UI's
-        // settings sidebar. An instrument rail is not that: its icons are bare line marks, and a
-        // tinted disc behind each one competes with the pill that is already marking the selection.
-        .icon_badge(false)
-        // Nor bold. The accent says which row it is, and weight on top of colour says it twice.
-        .strong(false)
-        .chevron(false)
-        .separator(false)
-        .show(ui, &mut cx.widgets());
+    let response = crate::widgets::show(
+        ListRow::new(title)
+            .icon(icon)
+            // **The selected row carries the accent; the rest are quiet.** A rail is a list of places,
+            // and the one you are in is the only thing on it with a state — so it takes the colour and
+            // the others take `Muted`, rather than every glyph being accented and the selection having
+            // to find some other way to stand out.
+            .icon_color(if selected {
+                ColorRole::Primary
+            } else {
+                ColorRole::Muted
+            })
+            .title_role(if selected {
+                ColorRole::Primary
+            } else {
+                ColorRole::OnSurface
+            })
+            // **No badge.** An earlier version put one behind every sidebar glyph, following One UI's
+            // settings sidebar. An instrument rail is not that: its icons are bare line marks, and a
+            // tinted disc behind each one competes with the pill that is already marking the selection.
+            .icon_badge(false)
+            // Nor bold. The accent says which row it is, and weight on top of colour says it twice.
+            .strong(false)
+            .chevron(false)
+            .separator(false),
+        ui,
+        &mut cx.widgets(),
+    );
     if let Some([pill_slot, bar_slot]) = slots {
         let (pill, bar) = selection_shapes(cx, response.rect, mark);
         if let Some(pill) = pill {

@@ -836,13 +836,16 @@ fn pad(cx: &Cx<'_>) -> f32 {
 /// Back button inside the screen's bottom bar; the example hides the shell nav bar.
 fn back_button(ui: &mut egui::Ui, cx: &mut Cx<'_>) -> bool {
     let ts = bar_text(cx);
-    BigButton::new(t("뒤로", "Back"))
-        .kind(ButtonKind::Normal)
-        .icon(IconRef::Builtin("arrow-left"))
-        .text_size(ts)
-        .min_size(egui::vec2(ts * 5.2, ts * 2.6))
-        .show(ui, &mut cx.widgets())
-        .clicked()
+    fairing::widgets::show(
+        BigButton::new(t("뒤로", "Back"))
+            .kind(ButtonKind::Normal)
+            .icon(IconRef::Builtin("arrow-left"))
+            .text_size(ts)
+            .min_size(egui::vec2(ts * 5.2, ts * 2.6)),
+        ui,
+        &mut cx.widgets(),
+    )
+    .clicked()
 }
 
 /// The attract screen's today's-picks strip. Three real photographs.
@@ -975,9 +978,12 @@ fn attract(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art) {
     );
     let names = LANGUAGES.map(|(_, name)| name);
     let current = usize::from(lang() == Lang::Ko);
-    let picked = SegmentedControl::new(&names, current)
-        .show(&mut corner, &mut cx.widgets())
-        .picked;
+    let picked = fairing::widgets::show(
+        SegmentedControl::new(&names, current),
+        &mut corner,
+        &mut cx.widgets(),
+    )
+    .picked;
     if let Some((tag, _)) = picked.and_then(|index| LANGUAGES.get(index)) {
         cx.set_setting(LOCALE_KEY, SettingValue::Text((*tag).to_owned()));
     }
@@ -998,14 +1004,17 @@ fn attract(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art) {
         ),
     );
     let mut child = band_ui(ui, bar);
-    let started = BigButton::new(t("주문 시작하기", "Start order"))
-        .kind(ButtonKind::Primary)
-        // **Grow the button and the label grows too.** Otherwise 17 du text sits in the middle of a
-        // 200 du button — which is why `BigButton::text_size` came about.
-        .text_size(button_h * 0.34)
-        .min_size(bar.size())
-        .show(&mut child, &mut cx.widgets())
-        .clicked();
+    let started = fairing::widgets::show(
+        BigButton::new(t("주문 시작하기", "Start order"))
+            .kind(ButtonKind::Primary)
+            // **Grow the button and the label grows too.** Otherwise 17 du text sits in the middle of a
+            // 200 du button — which is why `BigButton::text_size` came about.
+            .text_size(button_h * 0.34)
+            .min_size(bar.size()),
+        &mut child,
+        &mut cx.widgets(),
+    )
+    .clicked();
     if started || anywhere.clicked() {
         order.clear();
         cx.open("pay.mode");
@@ -1111,10 +1120,13 @@ fn menu(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art, with_b
             })
             .collect();
         let mut picked = Cat::ALL.iter().position(|c| *c == cat).unwrap_or(0);
-        if ChipRow::new("kiosk.cats", &items, &mut picked)
-            .show(ui, &mut cx.widgets())
-            .picked
-            .is_some()
+        if fairing::widgets::show(
+            ChipRow::new("kiosk.cats", &items, &mut picked),
+            ui,
+            &mut cx.widgets(),
+        )
+        .picked
+        .is_some()
         {
             order.cat = Cat::ALL.get(picked).copied();
         }
@@ -1179,13 +1191,16 @@ fn menu_bar(ui: &mut egui::Ui, cx: &mut Cx<'_>, count: u32, total: u32) -> (bool
     let back = back_button(ui, cx);
     let go = ui
         .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let go = BigButton::new(t("주문 확인", "Review order"))
-                .kind(ButtonKind::Primary)
-                .text_size(ts * 1.25)
-                .min_size(egui::vec2(ts * 11.0, ts * 2.8))
-                .enabled(count > 0)
-                .show(ui, &mut cx.widgets())
-                .clicked();
+            let go = fairing::widgets::show(
+                BigButton::new(t("주문 확인", "Review order"))
+                    .kind(ButtonKind::Primary)
+                    .text_size(ts * 1.25)
+                    .min_size(egui::vec2(ts * 11.0, ts * 2.8))
+                    .enabled(count > 0),
+                ui,
+                &mut cx.widgets(),
+            )
+            .clicked();
             // Fit the hint into the space left beside the CTA; omit it below the minimum size.
             let hint = if count == 0 {
                 t("메뉴를 골라 주세요", "Pick an item").to_owned()
@@ -1260,7 +1275,7 @@ fn menu_tile(
     }
 
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(cell.visual));
-    let pick = card.show(&mut child, &mut cx.widgets());
+    let pick = fairing::widgets::show(card, &mut child, &mut cx.widgets());
     if (pick.action || pick.response.clicked()) && !item.sold_out {
         order.add(item);
     }
@@ -1332,29 +1347,35 @@ fn cart(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art) {
             let back = !narrow && back_button(ui, cx);
             let (pay, wipe) = ui
                 .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let pay = BigButton::new(if narrow {
-                        format!("{} {}", t("", "Pay"), won(total))
-                    } else {
-                        t("결제하기", "Pay now").to_owned()
-                    })
-                    .kind(ButtonKind::Primary)
-                    .text_size(ts * 1.25)
-                    .min_size(egui::vec2(ts * 12.0, ts * 2.8))
-                    .enabled(total > 0)
-                    .show(ui, &mut cx.widgets())
+                    let pay = fairing::widgets::show(
+                        BigButton::new(if narrow {
+                            format!("{} {}", t("", "Pay"), won(total))
+                        } else {
+                            t("결제하기", "Pay now").to_owned()
+                        })
+                        .kind(ButtonKind::Primary)
+                        .text_size(ts * 1.25)
+                        .min_size(egui::vec2(ts * 12.0, ts * 2.8))
+                        .enabled(total > 0),
+                        ui,
+                        &mut cx.widgets(),
+                    )
                     .clicked();
                     // Clear uses a long press; releasing before completion cancels it.
                     // It is drawn smaller than the Pay action in this example.
                     ui.add_space(pad(cx));
                     let wipe = !narrow
-                        && BigButton::new(t("전체 취소", "Clear all"))
-                            .kind(ButtonKind::Danger)
-                            .text_size(ts * 0.92)
-                            .min_size(egui::vec2(ts * 6.4, ts * 2.2))
-                            .enabled(total > 0)
-                            .long_press(Duration::from_millis(1200))
-                            .show(ui, &mut cx.widgets())
-                            .long_pressed();
+                        && fairing::widgets::show(
+                            BigButton::new(t("전체 취소", "Clear all"))
+                                .kind(ButtonKind::Danger)
+                                .text_size(ts * 0.92)
+                                .min_size(egui::vec2(ts * 6.4, ts * 2.2))
+                                .enabled(total > 0)
+                                .long_press(Duration::from_millis(1200)),
+                            ui,
+                            &mut cx.widgets(),
+                        )
+                        .long_pressed();
                     (pay, wipe)
                 })
                 .inner;
@@ -1469,9 +1490,11 @@ fn cart_line(ui: &mut egui::Ui, cx: &mut Cx<'_>, line: Line, order: &mut Order, 
             egui::pos2(rect.right() - inset, pill_cy + side * 0.5),
         );
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at));
-        let response = Stepper::new(&mut qty)
-            .range(0..=99)
-            .show(&mut child, &mut cx.widgets());
+        let response = fairing::widgets::show(
+            Stepper::new(&mut qty).range(0..=99),
+            &mut child,
+            &mut cx.widgets(),
+        );
         if response.changed() {
             let was = i32::try_from(line.qty).unwrap_or(i32::MAX);
             order.bump(line.item.id, qty - was);
@@ -1794,10 +1817,7 @@ fn receipt_options(
 
 /// Receipt view with the issued order number in the display band.
 fn receipt(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art) {
-    let (ticket, total, dine_in) = {
-        let o = &*order;
-        (o.ticket(), o.total(), o.dine_in)
-    };
+    let (ticket, total, dine_in) = (order.ticket(), order.total(), order.dine_in);
     let full = ui.available_rect_before_wrap();
     let (hero, reach) = bands(ui, cx).unwrap_or((full, full));
 
@@ -1859,12 +1879,15 @@ fn receipt(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art) {
         |ui, cx| {
             let ts = bar_text(cx);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                BigButton::new(t("확인", "Done"))
-                    .kind(ButtonKind::Primary)
-                    .text_size(ts * 1.3)
-                    .min_size(egui::vec2(ts * 11.0, ts * 2.8))
-                    .show(ui, &mut cx.widgets())
-                    .clicked()
+                fairing::widgets::show(
+                    BigButton::new(t("확인", "Done"))
+                        .kind(ButtonKind::Primary)
+                        .text_size(ts * 1.3)
+                        .min_size(egui::vec2(ts * 11.0, ts * 2.8)),
+                    ui,
+                    &mut cx.widgets(),
+                )
+                .clicked()
             })
             .inner
         },
@@ -1963,11 +1986,14 @@ fn staff(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order) {
             cx,
             layout::Deco::new().stroke(1.0, ColorRole::Warning),
             |ui, cx| {
-                if BigButton::new(t("대기 화면으로", "Back to idle"))
-                    .kind(ButtonKind::Primary)
-                    .text_size(cx.theme.metrics.row_height * 0.34)
-                    .show(ui, &mut cx.widgets())
-                    .clicked()
+                if fairing::widgets::show(
+                    BigButton::new(t("대기 화면으로", "Back to idle"))
+                        .kind(ButtonKind::Primary)
+                        .text_size(cx.theme.metrics.row_height * 0.34),
+                    ui,
+                    &mut cx.widgets(),
+                )
+                .clicked()
                 {
                     cx.launch(LaunchAction::open("pay.attract"));
                 }

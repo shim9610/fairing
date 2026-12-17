@@ -734,9 +734,8 @@ layout::action_bar(
     2.0, // bar height = row height × 2
     |ui, cx| { /* the body — this is what scrolls */ },
     |ui, cx| {
-        if fairing::widgets::BigButton::new("Confirm")
-            .kind(fairing::widgets::ButtonKind::Primary)
-            .show(ui, &mut cx.widgets())
+        if fairing::widgets::show(fairing::widgets::BigButton::new("Confirm")
+            .kind(fairing::widgets::ButtonKind::Primary), ui, &mut cx.widgets())
             .clicked()
         {
             cx.finish();

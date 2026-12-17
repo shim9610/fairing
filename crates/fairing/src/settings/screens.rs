@@ -519,10 +519,13 @@ fn form_field(
     field_id: &'static str,
 ) {
     ui::section(ui, cx, label);
-    crate::widgets::TextField::new(text)
-        .hint(hint)
-        .id_salt(field_id)
-        .show(ui, &mut cx.widgets());
+    crate::widgets::show(
+        crate::widgets::TextField::new(text)
+            .hint(hint)
+            .id_salt(field_id),
+        ui,
+        &mut cx.widgets(),
+    );
 }
 
 #[cfg(test)]

@@ -55,15 +55,47 @@ class WidgetControls(unittest.TestCase):
         cls.entries = widget_gate.check(cls.inventory)
 
     def test_new_unmediated_public_method_is_rejected(self):
-        entry = next(b for b in self.inventory['bodies'] if b['id'].endswith('BigButton::show'))
+        entry = next(b for b in self.inventory['bodies'] if b['id'].endswith('Radio::draw'))
         raw = deepcopy(entry)
         raw['id'] += '_unchecked'
         raw['blocks'][0]['canonical_callee'] = 'fairing_widgets::raw'
-        with self.assertRaisesRegex(AssertionError, 'non-exclusive'):
-            self.gate.check({'bodies': self.inventory['bodies'] + [raw]})
+        # No direct GUI argument remains to trigger heuristic discovery.
+        raw['argument_count'] = 0
+        with self.assertRaisesRegex(AssertionError, 'Unreviewed compiled signature'):
+            self.gate.check(dict(self.inventory, bodies=self.inventory['bodies'] + [raw]))
+
+    def test_control_cannot_be_removed_retyped_or_retargeted(self):
+        bodies = self.inventory['bodies']
+        entry = next(b for b in bodies if b['id'].endswith('BigButton as kernel::Control>::render'))
+        with self.assertRaisesRegex(AssertionError, 'Unreviewed compiled signature'):
+            self.gate.check(dict(self.inventory, bodies=[b for b in bodies if b is not entry]))
+        for mutation in ('receiver', 'frame', 'raw', 'second_argument'):
+            raw = deepcopy(entry)
+            shape = raw['locals'][1]['shape']
+            if mutation == 'raw':
+                shape['id'] = entry['impl_owner']
+            elif mutation == 'second_argument':
+                raw['argument_count'] += 1
+            else:
+                shape['arguments'][int(mutation == 'frame')]['value']['id'] = 'foreign'
+            with self.assertRaisesRegex(AssertionError, 'Unapproved render signature'):
+                self.gate.render(raw)
+
+    def test_control_dispatch_bound_and_denial_branch_are_mandatory(self):
+        entry = next(b for b in self.inventory['bodies'] if b['id'] == 'kernel::show')
+        for mutation in ('bound', 'branch', 'receiver'):
+            raw = deepcopy(entry)
+            if mutation == 'bound':
+                raw['bounds'] = []
+            elif mutation == 'branch':
+                raw['blocks'][1]['terminator'] = 'goto -> bb4'
+            else:
+                raw['blocks'][0]['arguments'][0]['value'] = 'copy _2'
+            with self.assertRaisesRegex(AssertionError, 'Non-exclusive Control'):
+                self.gate.check_show(raw)
 
     def test_receiver_substitution_and_post_dispatch_write_are_rejected(self):
-        entry = next(b for b in self.inventory['bodies'] if b['id'].endswith('BigButton::show'))
+        entry = next(b for b in self.inventory['bodies'] if b['id'].endswith('Radio::draw'))
         for mutate in ('substitute', 'write'):
             raw = deepcopy(entry)
             if mutate == 'substitute':

@@ -38,10 +38,12 @@ fn harness() -> fairing::Result<Harness> {
             layout::page(ui, cx, "p", |ui, cx| {
                 ui.add_space(260.0);
                 cx.with_app::<Page, _>(|p, cx| {
-                    p.field = TextField::new(&mut p.typed)
-                        .id_salt("typed")
-                        .show(ui, &mut cx.widgets())
-                        .rect;
+                    p.field = fairing::widgets::show(
+                        TextField::new(&mut p.typed).id_salt("typed"),
+                        ui,
+                        &mut cx.widgets(),
+                    )
+                    .rect;
                 });
                 for i in 0..12 {
                     layout::note(ui, cx, &format!("row {i}"));

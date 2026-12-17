@@ -116,12 +116,15 @@ impl Menu {
             |ui| {
                 if self.mounted {
                     ui.add_enabled_ui(self.parent_enabled, |ui| {
-                        self.trigger = Dropdown::new("menu", &OPTIONS, &mut self.selected)
-                            .enabled(self.enabled)
-                            .trigger(self.kind)
-                            .opener(self.opener)
-                            .show(ui, cx)
-                            .rect;
+                        self.trigger = fairing::widgets::show(
+                            Dropdown::new("menu", &OPTIONS, &mut self.selected)
+                                .enabled(self.enabled)
+                                .trigger(self.kind)
+                                .opener(self.opener),
+                            ui,
+                            cx,
+                        )
+                        .rect;
                     });
                 }
             },
@@ -240,10 +243,11 @@ fn an_interrupted_pattern_cannot_submit_on_a_later_release_and_can_restart() {
         let mut b = Pos2::ZERO;
         let mut draw = |ui: &mut egui::Ui, cx: &mut WidgetCx<'_>, mounted: bool, enabled: bool| {
             if mounted {
-                let result = PatternPad::new(&mut path)
-                    .min_points(2)
-                    .enabled(enabled)
-                    .show(ui, cx);
+                let result = fairing::widgets::show(
+                    PatternPad::new(&mut path).min_points(2).enabled(enabled),
+                    ui,
+                    cx,
+                );
                 a = result.dot_center(0).expect("dot 0");
                 b = result.dot_center(1).expect("dot 1");
                 submitted += usize::from(result.submitted);
@@ -257,11 +261,12 @@ fn an_interrupted_pattern_cannot_submit_on_a_later_release_and_can_restart() {
         let mut draw = |ui: &mut egui::Ui, cx: &mut WidgetCx<'_>, mounted: bool, enabled: bool| {
             if mounted {
                 submitted += usize::from(
-                    PatternPad::new(&mut path)
-                        .min_points(2)
-                        .enabled(enabled)
-                        .show(ui, cx)
-                        .submitted,
+                    fairing::widgets::show(
+                        PatternPad::new(&mut path).min_points(2).enabled(enabled),
+                        ui,
+                        cx,
+                    )
+                    .submitted,
                 );
             }
         };
@@ -287,10 +292,7 @@ fn an_interrupted_pattern_cannot_submit_on_a_later_release_and_can_restart() {
         );
         let mut draw = |ui: &mut egui::Ui, cx: &mut WidgetCx<'_>| {
             submitted += usize::from(
-                PatternPad::new(&mut path)
-                    .min_points(2)
-                    .show(ui, cx)
-                    .submitted,
+                fairing::widgets::show(PatternPad::new(&mut path).min_points(2), ui, cx).submitted,
             );
         };
         r.frame(pointer(start, true), &mut draw);
@@ -312,14 +314,15 @@ fn stale_numeric_drafts_cannot_override_authoritative_values() {
         let mut rect = Rect::NOTHING;
         let mut draw =
             |ui: &mut egui::Ui, cx: &mut WidgetCx<'_>, value: &mut f64, enabled: bool| {
-                rect = NumberField::new(value).enabled(enabled).show(ui, cx).rect;
+                rect =
+                    fairing::widgets::show(NumberField::new(value).enabled(enabled), ui, cx).rect;
             };
         r.frame(vec![], |ui, cx| draw(ui, cx, &mut value, true));
         drop(draw);
         let center = rect.center();
         for pressed in [true, false] {
             r.frame(pointer(center, pressed), |ui, cx| {
-                NumberField::new(&mut value).show(ui, cx);
+                fairing::widgets::show(NumberField::new(&mut value), ui, cx);
             });
         }
         let select_all = Event::Key {
@@ -330,7 +333,7 @@ fn stale_numeric_drafts_cannot_override_authoritative_values() {
             modifiers: Modifiers::COMMAND,
         };
         r.frame(vec![select_all, Event::Text("87".into())], |ui, cx| {
-            NumberField::new(&mut value).show(ui, cx);
+            fairing::widgets::show(NumberField::new(&mut value), ui, cx);
         });
         assert!(
             r.text("87", Rect::NOTHING).is_some(),
@@ -340,7 +343,7 @@ fn stale_numeric_drafts_cannot_override_authoritative_values() {
         match interruption {
             0 => r.frame(vec![], |_, _| {}),
             1 => r.frame(vec![], |ui, cx| {
-                NumberField::new(&mut value).enabled(false).show(ui, cx);
+                fairing::widgets::show(NumberField::new(&mut value).enabled(false), ui, cx);
             }),
             _ => {}
         }
@@ -349,13 +352,13 @@ fn stale_numeric_drafts_cannot_override_authoritative_values() {
         }
         if interruption != 4 && interruption != 5 {
             r.frame(vec![], |ui, cx| {
-                NumberField::new(&mut value).show(ui, cx);
+                fairing::widgets::show(NumberField::new(&mut value), ui, cx);
             });
         }
         let outside = egui::pos2(700.0, 700.0);
         for pressed in [true, false] {
             r.frame(pointer(outside, pressed), |ui, cx| {
-                NumberField::new(&mut value).show(ui, cx);
+                fairing::widgets::show(NumberField::new(&mut value), ui, cx);
             });
         }
         assert_eq!(
@@ -379,7 +382,7 @@ fn absent_or_disabled_fields_cannot_keep_a_keyboard_request_alive() {
     let mut text = String::new();
     let mut id = egui::Id::NULL;
     r.frame(vec![], |ui, cx| {
-        id = TextField::new(&mut text).keys(Keys::Digits).show(ui, cx).id;
+        id = fairing::widgets::show(TextField::new(&mut text).keys(Keys::Digits), ui, cx).id;
     });
     assert_eq!(Keys::of(&r.ctx, id), Keys::Digits);
     r.frame(vec![], |_, _| {});
@@ -399,15 +402,16 @@ fn a_disabled_field_releases_only_its_own_keyboard_and_focus() {
     let mut text = String::new();
     let mut id = egui::Id::NULL;
     r.frame(vec![], |ui, cx| {
-        id = TextField::new(&mut text).keys(Keys::Digits).show(ui, cx).id;
+        id = fairing::widgets::show(TextField::new(&mut text).keys(Keys::Digits), ui, cx).id;
     });
     assert_eq!(Keys::of(&r.ctx, id), Keys::Digits);
     r.ctx.memory_mut(|m| m.request_focus(id));
     r.frame(vec![], |ui, cx| {
-        TextField::new(&mut text)
-            .enabled(false)
-            .keys(Keys::Digits)
-            .show(ui, cx);
+        fairing::widgets::show(
+            TextField::new(&mut text).enabled(false).keys(Keys::Digits),
+            ui,
+            cx,
+        );
     });
     assert_eq!(
         Keys::of(&r.ctx, id),
@@ -428,19 +432,23 @@ fn a_new_hold_cannot_inherit_a_completed_or_interrupted_hold() {
     let mut rect = Rect::NOTHING;
     let mut completions = 0;
     r.frame(vec![], |ui, cx| {
-        rect = BigButton::new("hold")
-            .long_press(Duration::from_millis(100))
-            .show(ui, cx)
-            .response
-            .rect;
+        rect = fairing::widgets::show(
+            BigButton::new("hold").long_press(Duration::from_millis(100)),
+            ui,
+            cx,
+        )
+        .response
+        .rect;
     });
     let at = rect.center();
     let mut draw = |ui: &mut egui::Ui, cx: &mut WidgetCx<'_>| {
         completions += usize::from(
-            BigButton::new("hold")
-                .long_press(Duration::from_millis(100))
-                .show(ui, cx)
-                .long_pressed(),
+            fairing::widgets::show(
+                BigButton::new("hold").long_press(Duration::from_millis(100)),
+                ui,
+                cx,
+            )
+            .long_pressed(),
         );
     };
     r.frame(pointer(at, true), &mut draw);
@@ -452,16 +460,20 @@ fn a_new_hold_cannot_inherit_a_completed_or_interrupted_hold() {
     r.frame(pointer(at, false), |_, _| {});
     r.frame(vec![], |_, _| {});
     r.frame(vec![], |ui, cx| {
-        BigButton::new("hold")
-            .long_press(Duration::from_millis(100))
-            .show(ui, cx);
+        fairing::widgets::show(
+            BigButton::new("hold").long_press(Duration::from_millis(100)),
+            ui,
+            cx,
+        );
     });
     let mut draw = |ui: &mut egui::Ui, cx: &mut WidgetCx<'_>| {
         completions += usize::from(
-            BigButton::new("hold")
-                .long_press(Duration::from_millis(100))
-                .show(ui, cx)
-                .long_pressed(),
+            fairing::widgets::show(
+                BigButton::new("hold").long_press(Duration::from_millis(100)),
+                ui,
+                cx,
+            )
+            .long_pressed(),
         );
     };
     r.frame(pointer(at, true), &mut draw);
@@ -473,10 +485,12 @@ fn a_new_hold_cannot_inherit_a_completed_or_interrupted_hold() {
     for _ in 0..16 {
         r.frame(vec![], |ui, cx| {
             completions += usize::from(
-                BigButton::new("hold")
-                    .long_press(Duration::from_millis(100))
-                    .show(ui, cx)
-                    .long_pressed(),
+                fairing::widgets::show(
+                    BigButton::new("hold").long_press(Duration::from_millis(100)),
+                    ui,
+                    cx,
+                )
+                .long_pressed(),
             );
         });
     }
@@ -501,10 +515,13 @@ fn an_old_held_pointer_cannot_arm_a_returned_button() {
                         parent: bool| {
             ui.add_enabled_ui(parent, |ui| {
                 if visible {
-                    let result = BigButton::new("hold")
-                        .enabled(enabled)
-                        .long_press(Duration::from_millis(100))
-                        .show(ui, cx);
+                    let result = fairing::widgets::show(
+                        BigButton::new("hold")
+                            .enabled(enabled)
+                            .long_press(Duration::from_millis(100)),
+                        ui,
+                        cx,
+                    );
                     rect = result.response.rect;
                     completed += usize::from(result.long_pressed());
                 }
@@ -521,11 +538,14 @@ fn an_old_held_pointer_cannot_arm_a_returned_button() {
             ui.add_enabled_ui(parent, |ui| {
                 if visible {
                     completed += usize::from(
-                        BigButton::new("hold")
-                            .enabled(enabled)
-                            .long_press(Duration::from_millis(100))
-                            .show(ui, cx)
-                            .long_pressed(),
+                        fairing::widgets::show(
+                            BigButton::new("hold")
+                                .enabled(enabled)
+                                .long_press(Duration::from_millis(100)),
+                            ui,
+                            cx,
+                        )
+                        .long_pressed(),
                     );
                 }
             });
@@ -550,10 +570,12 @@ fn an_old_held_pointer_cannot_arm_a_returned_button() {
         );
         let mut draw = |ui: &mut egui::Ui, cx: &mut WidgetCx<'_>| {
             completed += usize::from(
-                BigButton::new("hold")
-                    .long_press(Duration::from_millis(100))
-                    .show(ui, cx)
-                    .long_pressed(),
+                fairing::widgets::show(
+                    BigButton::new("hold").long_press(Duration::from_millis(100)),
+                    ui,
+                    cx,
+                )
+                .long_pressed(),
             );
         };
         r.frame(pointer(at, false), &mut draw);
@@ -576,9 +598,7 @@ fn a_zero_duration_hold_completes_once_per_fresh_press() {
     let mut r = Runner::new();
     let mut rect = Rect::NOTHING;
     r.frame(vec![], |ui, cx| {
-        rect = BigButton::new("hold")
-            .long_press(Duration::ZERO)
-            .show(ui, cx)
+        rect = fairing::widgets::show(BigButton::new("hold").long_press(Duration::ZERO), ui, cx)
             .response
             .rect;
     });
@@ -587,9 +607,7 @@ fn a_zero_duration_hold_completes_once_per_fresh_press() {
     for expected in 1..=2 {
         let mut draw = |ui: &mut egui::Ui, cx: &mut WidgetCx<'_>| {
             count += usize::from(
-                BigButton::new("hold")
-                    .long_press(Duration::ZERO)
-                    .show(ui, cx)
+                fairing::widgets::show(BigButton::new("hold").long_press(Duration::ZERO), ui, cx)
                     .long_pressed(),
             );
         };
@@ -615,8 +633,7 @@ fn a_wheel_requires_a_fresh_drag_after_its_owner_is_interrupted() {
         let mut value = 2;
         let mut rect = Rect::NOTHING;
         r.frame(vec![], |ui, cx| {
-            rect = WheelPicker::new("wheel", &options, &mut value)
-                .show(ui, cx)
+            rect = fairing::widgets::show(WheelPicker::new("wheel", &options, &mut value), ui, cx)
                 .rect;
         });
         let start = rect.center();
@@ -629,9 +646,11 @@ fn a_wheel_requires_a_fresh_drag_after_its_owner_is_interrupted() {
                     parent: bool| {
             ui.add_enabled_ui(parent, |ui| {
                 if visible {
-                    WheelPicker::new("wheel", &options, value)
-                        .enabled(enabled)
-                        .show(ui, cx);
+                    fairing::widgets::show(
+                        WheelPicker::new("wheel", &options, value).enabled(enabled),
+                        ui,
+                        cx,
+                    );
                 }
             });
         };
@@ -693,19 +712,23 @@ fn a_completed_hold_cannot_refire_when_its_animation_progress_changes() {
     let mut id = egui::Id::NULL;
     let mut rect = Rect::NOTHING;
     r.frame(vec![], |ui, cx| {
-        let button = BigButton::new("hold")
-            .long_press(Duration::from_millis(100))
-            .show(ui, cx);
+        let button = fairing::widgets::show(
+            BigButton::new("hold").long_press(Duration::from_millis(100)),
+            ui,
+            cx,
+        );
         id = button.response.id;
         rect = button.response.rect;
     });
     let mut completed = 0;
     let mut draw = |ui: &mut egui::Ui, cx: &mut WidgetCx<'_>| {
         completed += usize::from(
-            BigButton::new("hold")
-                .long_press(Duration::from_millis(100))
-                .show(ui, cx)
-                .long_pressed(),
+            fairing::widgets::show(
+                BigButton::new("hold").long_press(Duration::from_millis(100)),
+                ui,
+                cx,
+            )
+            .long_pressed(),
         );
     };
     r.frame(pointer(rect.center(), true), &mut draw);
@@ -724,10 +747,12 @@ fn a_completed_hold_cannot_refire_when_its_animation_progress_changes() {
     for _ in 0..16 {
         r.frame(vec![], |ui, cx| {
             completed += usize::from(
-                BigButton::new("hold")
-                    .long_press(Duration::from_millis(100))
-                    .show(ui, cx)
-                    .long_pressed(),
+                fairing::widgets::show(
+                    BigButton::new("hold").long_press(Duration::from_millis(100)),
+                    ui,
+                    cx,
+                )
+                .long_pressed(),
             );
         });
     }

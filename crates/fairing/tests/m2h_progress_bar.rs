@@ -125,7 +125,7 @@ fn bench(bench: Bench) -> fairing::Result<Harness> {
             if let Some(after) = b.stale_after {
                 bar = bar.stale_after(after).heartbeat(b.beat);
             }
-            let _ = bar.show(ui, &mut cx.widgets());
+            let _ = fairing::widgets::show(bar, ui, &mut cx.widgets());
         }));
         shell.launch(fairing::LaunchAction::open("r"));
         Ok(shell)

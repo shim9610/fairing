@@ -40,10 +40,13 @@ fn type_into_a_field(mask_input: bool, sensitive: bool, input: &str) -> fairing:
             "field",
             move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
                 let mut held = buffer.borrow_mut();
-                let response = TextField::new(&mut held)
-                    .password(mask_input)
-                    .sensitive(sensitive)
-                    .show(ui, &mut cx.widgets());
+                let response = fairing::widgets::show(
+                    TextField::new(&mut held)
+                        .password(mask_input)
+                        .sensitive(sensitive),
+                    ui,
+                    &mut cx.widgets(),
+                );
                 sink.set(Some((response.id, response.rect)));
             },
         ));

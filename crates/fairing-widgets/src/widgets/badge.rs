@@ -6,7 +6,6 @@
 //! rectangle; it does not create a separate interactive target.
 
 use super::BadgeLook;
-use crate::cx::WidgetCx as Cx;
 use crate::theme::{ColorRole, Theme};
 use crate::unit::round_u8;
 use egui::{Color32, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Vec2};
@@ -174,44 +173,6 @@ impl<'a> CountBadge<'a> {
         .unwrap_or(Vec2::ZERO)
     }
 
-    /// Draw it in the layout, as a thing of its own.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        crate::kernel::dispatch(self, |widget| {
-            let size = widget.measure(ui.painter(), cx.theme);
-            let visible = widget.visible();
-            let take = if visible || widget.reserve {
-                size
-            } else {
-                Vec2::ZERO
-            };
-            let (rect, response) = ui.allocate_exact_size(take, Sense::hover());
-            if !visible {
-                return response;
-            }
-            let at = Rect::from_center_size(rect.center(), size);
-            if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.badge.as_mut()) {
-                let text = badge_text(widget.value, cx.theme.control.badge_max);
-                custom.invoke(
-                    ui.painter(),
-                    &mut BadgeLook {
-                        rect: at,
-                        value: widget.value,
-                        text: &text,
-                        tone: widget.tone,
-                        enabled: widget.enabled,
-                        theme: cx.theme,
-                        icons: &mut *cx.icons,
-                    },
-                );
-                return response;
-            }
-            let ink = Ink::of(cx.theme, widget.tone, false, widget.enabled);
-            paint(ui.painter(), cx.theme, at, widget.value, ink);
-            response
-        })
-        .unwrap_or_else(|| crate::kernel::denied(ui))
-    }
-
     /// Draw over a caller-owned rectangle without allocating a separate UI slot.
     /// Return the occupied rectangle including the halo. Text layout and shape
     /// submission may allocate.
@@ -234,6 +195,47 @@ impl<'a> CountBadge<'a> {
             at.expand(theme.control.stroke_mark)
         })
         .unwrap_or(Rect::NOTHING)
+    }
+}
+
+impl crate::kernel::Control for CountBadge<'_> {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let size = widget.measure(ui.painter(), cx.theme);
+        let visible = widget.visible();
+        let take = if visible || widget.reserve {
+            size
+        } else {
+            Vec2::ZERO
+        };
+        let (rect, response) = ui.allocate_exact_size(take, Sense::hover());
+        if !visible {
+            return response;
+        }
+        let at = Rect::from_center_size(rect.center(), size);
+        if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.badge.as_mut()) {
+            let text = badge_text(widget.value, cx.theme.control.badge_max);
+            custom.invoke(
+                ui.painter(),
+                &mut BadgeLook {
+                    rect: at,
+                    value: widget.value,
+                    text: &text,
+                    tone: widget.tone,
+                    enabled: widget.enabled,
+                    theme: cx.theme,
+                    icons: &mut *cx.icons,
+                },
+            );
+            return response;
+        }
+        let ink = Ink::of(cx.theme, widget.tone, false, widget.enabled);
+        paint(ui.painter(), cx.theme, at, widget.value, ink);
+        response
     }
 }
 

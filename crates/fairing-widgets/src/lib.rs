@@ -37,10 +37,10 @@
 //!     inset_bottom: 0.0,
 //!     painters: None,
 //! };
-//! if Switch::new(&mut on).show(ui, &mut cx).changed() {
+//! if fairing_widgets::widgets::show(Switch::new(&mut on), ui, &mut cx).changed() {
 //!     // `on` was flipped.
 //! }
-//! let _ = Stepper::new(&mut count).show(ui, &mut cx);
+//! let _ = fairing_widgets::widgets::show(Stepper::new(&mut count), ui, &mut cx);
 //! # });
 //! # output.drop_without_applying_deltas();
 //! ```

@@ -347,7 +347,7 @@ pub fn section_card_with(
 /// use fairing::widgets::Chip;
 ///
 /// chip_row(ui, cx, "menu.filters", |ui, cx| {
-///     let _ = Chip::new("Hot", &mut hot).show(ui, &mut cx.widgets());
+///     let _ = fairing::widgets::show(Chip::new("Hot", &mut hot), ui, &mut cx.widgets());
 /// });
 /// # }
 /// ```
@@ -405,9 +405,8 @@ pub fn chip_row<R>(
 ///         }
 ///     },
 ///     |ui, cx| {
-///         BigButton::new("Pay")
-///             .kind(ButtonKind::Primary)
-///             .show(ui, &mut cx.widgets())
+///         fairing::widgets::show(BigButton::new("Pay")
+///             .kind(ButtonKind::Primary), ui, &mut cx.widgets())
 ///             .clicked()
 ///     },
 /// );
@@ -567,9 +566,8 @@ pub fn title(ui: &mut Ui, cx: &mut Cx<'_>, text: &str) {
 /// use fairing::widgets::{BigButton, ButtonKind};
 ///
 /// layout::header(ui, cx, "Appearance", Some("Display and interface"), |ui, cx| {
-///     let _ = BigButton::new("Restore defaults")
-///         .kind(ButtonKind::Normal)
-///         .show(ui, &mut cx.widgets());
+///     let _ = fairing::widgets::show(BigButton::new("Restore defaults")
+///         .kind(ButtonKind::Normal), ui, &mut cx.widgets());
 /// });
 /// # }
 /// ```

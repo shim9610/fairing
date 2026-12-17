@@ -107,90 +107,92 @@ impl<'a> Chip<'a> {
             label
         }
     }
+}
 
-    /// Draw it. On the frame the value changed, `response.changed()`.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        crate::kernel::dispatch(self, |widget| {
-            let t = Tokens::read(ui, cx);
-            let has_icon = widget.icon.is_some();
-            let h = widget.height.map_or_else(
-                || stack_height(&t, has_icon),
-                |du| du.max(stack_height(&t, has_icon)),
-            );
-            let content = widget.content_width(ui, cx, &t);
-            // **The lane, not what is left of it.** Inside a horizontally scrolling row
-            // `available_width()` is the distance from the cursor to the lane's right edge, so a chip
-            // straddling that edge was silently narrowed and the one past it collapsed to `target` —
-            // and a scrolling row is exactly where those chips are meant to be reached. The cap's job
-            // is "no wider than the place it can be seen in", and in a lane that place is the lane:
-            // `clip_rect()` is the viewport, the same handle `Dropdown` bounds its list with. It is
-            // also what makes the drawn width agree with [`Chip::measure`], which caps at infinity.
-            let viewport = ui
-                .available_width()
-                .max(ui.clip_rect().width())
-                .max(t.target);
-            let w = chip_width(&t, h, content, viewport);
+impl crate::kernel::Control for Chip<'_> {
+    type Output = Response;
 
-            let sense = if widget.enabled {
-                Sense::click()
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let t = Tokens::read(ui, cx);
+        let has_icon = widget.icon.is_some();
+        let h = widget.height.map_or_else(
+            || stack_height(&t, has_icon),
+            |du| du.max(stack_height(&t, has_icon)),
+        );
+        let content = widget.content_width(ui, cx, &t);
+        // **The lane, not what is left of it.** Inside a horizontally scrolling row
+        // `available_width()` is the distance from the cursor to the lane's right edge, so a chip
+        // straddling that edge was silently narrowed and the one past it collapsed to `target` —
+        // and a scrolling row is exactly where those chips are meant to be reached. The cap's job
+        // is "no wider than the place it can be seen in", and in a lane that place is the lane:
+        // `clip_rect()` is the viewport, the same handle `Dropdown` bounds its list with. It is
+        // also what makes the drawn width agree with [`Chip::measure`], which caps at infinity.
+        let viewport = ui
+            .available_width()
+            .max(ui.clip_rect().width())
+            .max(t.target);
+        let w = chip_width(&t, h, content, viewport);
+
+        let sense = if widget.enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        // The slot carries the ring's lane on both sides, so the sensed rect is larger than the
+        // drawing and a pressed chip still has clearance inside its own row (R5).
+        let (slot, mut response) = ui.allocate_exact_size(Vec2::new(w, h + 2.0 * t.lane), sense);
+        if widget.enabled && response.clicked() {
+            *widget.selected = !*widget.selected;
+            response.mark_changed();
+        }
+        let pressed = widget.enabled && response.is_pointer_button_down_on();
+        let t_sel = cx.animate(
+            response.id.with("sel"),
+            if *widget.selected { 1.0 } else { 0.0 },
+            cx.theme.motion.crossfade,
+        );
+        let t_press = cx.animate(
+            response.id.with("press"),
+            if pressed { 1.0 } else { 0.0 },
+            if pressed {
+                cx.theme.motion.press
             } else {
-                Sense::hover()
-            };
-            // The slot carries the ring's lane on both sides, so the sensed rect is larger than the
-            // drawing and a pressed chip still has clearance inside its own row (R5).
-            let (slot, mut response) =
-                ui.allocate_exact_size(Vec2::new(w, h + 2.0 * t.lane), sense);
-            if widget.enabled && response.clicked() {
-                *widget.selected = !*widget.selected;
-                response.mark_changed();
-            }
-            let pressed = widget.enabled && response.is_pointer_button_down_on();
-            let t_sel = cx.animate(
-                response.id.with("sel"),
-                if *widget.selected { 1.0 } else { 0.0 },
-                cx.theme.motion.crossfade,
-            );
-            let t_press = cx.animate(
-                response.id.with("press"),
-                if pressed { 1.0 } else { 0.0 },
-                if pressed {
-                    cx.theme.motion.press
-                } else {
-                    cx.theme.motion.press_release
+                cx.theme.motion.press_release
+            },
+        );
+        let drawn = Rect::from_center_size(slot.center(), Vec2::new(w, h))
+            .expand(cx.theme.control.press_grow * t_press);
+        let focused = response.has_focus();
+        if let Some(paint) = cx.painters.as_deref_mut().and_then(|p| p.chip.as_mut()) {
+            paint.invoke(
+                ui.painter(),
+                &mut ChipLook {
+                    rect: slot,
+                    drawn,
+                    label: widget.label,
+                    icon: widget.icon.as_ref(),
+                    selected: *widget.selected,
+                    mark: t_sel,
+                    pressed,
+                    press: t_press,
+                    enabled: widget.enabled,
+                    focused,
+                    theme: cx.theme,
+                    icons: &mut *cx.icons,
                 },
             );
-            let drawn = Rect::from_center_size(slot.center(), Vec2::new(w, h))
-                .expand(cx.theme.control.press_grow * t_press);
-            let focused = response.has_focus();
-            if let Some(paint) = cx.painters.as_deref_mut().and_then(|p| p.chip.as_mut()) {
-                paint.invoke(
-                    ui.painter(),
-                    &mut ChipLook {
-                        rect: slot,
-                        drawn,
-                        label: widget.label,
-                        icon: widget.icon.as_ref(),
-                        selected: *widget.selected,
-                        mark: t_sel,
-                        pressed,
-                        press: t_press,
-                        enabled: widget.enabled,
-                        focused,
-                        theme: cx.theme,
-                        icons: &mut *cx.icons,
-                    },
-                );
-                return response;
-            }
-            let ink = Ink::of(cx, t_sel, pressed, widget.enabled);
-            paint_face(ui.painter(), drawn, &t, t_sel, ink);
-            paint_stack(ui, cx, drawn, widget.label, widget.icon.as_ref(), &t, ink);
-            if focused {
-                paint_focus_ring(ui.painter(), drawn, &t, ink.ring);
-            }
-            response
-        })
-        .unwrap_or_else(|| crate::kernel::denied(ui))
+            return response;
+        }
+        let ink = Ink::of(cx, t_sel, pressed, widget.enabled);
+        paint_face(ui.painter(), drawn, &t, t_sel, ink);
+        paint_stack(ui, cx, drawn, widget.label, widget.icon.as_ref(), &t, ink);
+        if focused {
+            paint_focus_ring(ui.painter(), drawn, &t, ink.ring);
+        }
+        response
     }
 }
 
@@ -222,74 +224,82 @@ impl<'a> ChipRow<'a> {
         self.enabled = enabled;
         self
     }
+}
 
-    /// Draw it, and write the pick through.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> ChipPick {
-        crate::kernel::dispatch(self, |widget| {
-            let t = Tokens::read(ui, cx);
-            // **One height for the whole row.** A row holding any icon chip takes the taller stack for
-            // all of them; a row that staggered would read as two rows.
-            let any_icon = widget.items.iter().any(|i| i.icon.is_some());
-            let height = stack_height(&t, any_icon);
-            let inset = cx.theme.metrics.screen_inset;
-            let mut picked = None;
-            let out = egui::ScrollArea::horizontal()
-                // Every source: a pointer drags the lane as a finger does.
-                .scroll_source(egui::containers::scroll_area::ScrollSource::ALL)
-                .id_salt(widget.id_salt)
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = cx.theme.control.gap;
-                        ui.add_space(inset);
-                        let mut union: Option<Response> = None;
-                        for (index, item) in widget.items.iter().enumerate() {
-                            let mut on = index == *widget.selected;
-                            let chip = Chip::new(item.label, &mut on)
-                                .height(height)
-                                .enabled(widget.enabled);
-                            let chip = match item.icon.clone() {
-                                Some(icon) => chip.icon(icon),
-                                None => chip,
-                            };
-                            let response = chip.show(ui, cx);
-                            // A tap on the chip already chosen reports nothing: a single-select row has
-                            // no "off", so the bool the chip flipped is discarded here rather than
-                            // letting it clear the row's own invariant.
-                            if response.changed() && index != *widget.selected {
-                                *widget.selected = index;
-                                picked = Some(index);
-                            }
-                            union = Some(match union {
-                                Some(prev) => prev.union(response),
-                                None => response,
-                            });
+impl crate::kernel::Control for ChipRow<'_> {
+    type Output = ChipPick;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let t = Tokens::read(ui, cx);
+        // **One height for the whole row.** A row holding any icon chip takes the taller stack for
+        // all of them; a row that staggered would read as two rows.
+        let any_icon = widget.items.iter().any(|i| i.icon.is_some());
+        let height = stack_height(&t, any_icon);
+        let inset = cx.theme.metrics.screen_inset;
+        let mut picked = None;
+        let out = egui::ScrollArea::horizontal()
+            // Every source: a pointer drags the lane as a finger does.
+            .scroll_source(egui::containers::scroll_area::ScrollSource::ALL)
+            .id_salt(widget.id_salt)
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = cx.theme.control.gap;
+                    ui.add_space(inset);
+                    let mut union: Option<Response> = None;
+                    for (index, item) in widget.items.iter().enumerate() {
+                        let mut on = index == *widget.selected;
+                        let chip = Chip::new(item.label, &mut on)
+                            .height(height)
+                            .enabled(widget.enabled);
+                        let chip = match item.icon.clone() {
+                            Some(icon) => chip.icon(icon),
+                            None => chip,
+                        };
+                        let response = crate::widgets::show(chip, ui, cx);
+                        // A tap on the chip already chosen reports nothing: a single-select row has
+                        // no "off", so the bool the chip flipped is discarded here rather than
+                        // letting it clear the row's own invariant.
+                        if response.changed() && index != *widget.selected {
+                            *widget.selected = index;
+                            picked = Some(index);
                         }
-                        ui.add_space(inset);
-                        union
-                    })
-                    .inner
-                });
-            paint_lane_fade(
-                ui,
-                cx,
-                out.inner_rect,
-                out.content_size.x,
-                out.state.clamped_offset().x,
-            );
-            let response = out.inner.unwrap_or_else(|| {
-                ui.interact(
-                    out.inner_rect,
-                    ui.scope_id().with(widget.id_salt),
-                    Sense::hover(),
-                )
+                        union = Some(match union {
+                            Some(prev) => prev.union(response),
+                            None => response,
+                        });
+                    }
+                    ui.add_space(inset);
+                    union
+                })
+                .inner
             });
-            ChipPick { response, picked }
-        })
-        .unwrap_or_else(|| ChipPick {
-            response: crate::kernel::denied(ui),
+        paint_lane_fade(
+            ui,
+            cx,
+            out.inner_rect,
+            out.content_size.x,
+            out.state.clamped_offset().x,
+        );
+        let response = out.inner.unwrap_or_else(|| {
+            ui.interact(
+                out.inner_rect,
+                ui.scope_id().with(widget.id_salt),
+                Sense::hover(),
+            )
+        });
+        ChipPick { response, picked }
+    }
+}
+impl crate::kernel::ControlOutput for ChipPick {
+    fn denied(response: egui::Response) -> Self {
+        ChipPick {
+            response,
             picked: None,
-        })
+        }
     }
 }
 

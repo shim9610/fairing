@@ -316,9 +316,12 @@ fn a_drag_a_slider_owns_never_folds_the_rail() -> fairing::Result<()> {
                     },
                     |ui, cx| {
                         cx.with_app::<Page, _>(|p, cx| {
-                            p.slider = TouchSlider::new(&mut p.value, 0.0..=100.0)
-                                .show(ui, &mut cx.widgets())
-                                .rect;
+                            p.slider = fairing::widgets::show(
+                                TouchSlider::new(&mut p.value, 0.0..=100.0),
+                                ui,
+                                &mut cx.widgets(),
+                            )
+                            .rect;
                         });
                     },
                 );
@@ -503,7 +506,11 @@ fn a_swipe_that_begins_on_a_button_folds_the_rail() -> fairing::Result<()> {
                     },
                     |ui, cx| {
                         cx.with_app::<Button, _>(|b, cx| {
-                            let shown = BigButton::new("Start run").show(ui, &mut cx.widgets());
+                            let shown = fairing::widgets::show(
+                                BigButton::new("Start run"),
+                                ui,
+                                &mut cx.widgets(),
+                            );
                             b.rect = shown.response.rect;
                             if shown.response.clicked() {
                                 b.clicks += 1;

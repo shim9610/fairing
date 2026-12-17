@@ -497,7 +497,8 @@ def check(profile):
     import effect_gate
     check_keys([b for crate in data for b in crate["bodies"]])
     import widget_gate
-    widget_entries = widget_gate.check(data[1])
+    widget_gate.check_surface(data[0], profile)
+    widget_entries = widget_gate.check(data[1], profile)
     reviewed = effect_gate.check(profile, data)
     result = analyze(data)
     gaps = effect_gate.obligations(graph, result['legacy_callable_fields_requiring_construction_proof'])

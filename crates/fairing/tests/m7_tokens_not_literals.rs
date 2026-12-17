@@ -125,9 +125,11 @@ fn the_status_card_is_set_in_the_type_scale() -> fairing::Result<()> {
 fn a_cancelled_long_press_is_instant_under_reduce() -> fairing::Result<()> {
     let mut h = test_shell(single_level_access(), |shell| {
         shell.add(screen("probe", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            let _ = BigButton::new("Hold")
-                .long_press(Duration::from_secs(2))
-                .show(ui, &mut cx.widgets());
+            let _ = fairing::widgets::show(
+                BigButton::new("Hold").long_press(Duration::from_secs(2)),
+                ui,
+                &mut cx.widgets(),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("probe"));
     })?;

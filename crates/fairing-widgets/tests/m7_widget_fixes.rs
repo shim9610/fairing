@@ -28,7 +28,7 @@ fn small_progress_rings_render_finite_geometry() -> TestResult {
                 if let Some(thickness) = thickness {
                     widget = widget.thickness(thickness);
                 }
-                widget.show(ui, cx)
+                fairing_widgets::widgets::show(widget, ui, cx)
             })?;
             assert!(response.rect.is_finite());
             let primitives = rig.ctx.tessellate(shapes, rig.ctx.pixels_per_point());
@@ -172,7 +172,11 @@ fn a_wheel_with_a_huge_selected_index_returns_and_pulls_it_onto_the_drum() -> Te
         let options = ["a", "b", "c", "d", "e"];
         let mut selected = 70_000_usize;
         rig.run(|ui, cx| {
-            WheelPicker::new("hang", &options, &mut selected).show(ui, cx);
+            fairing_widgets::widgets::show(
+                WheelPicker::new("hang", &options, &mut selected),
+                ui,
+                cx,
+            );
         })
         .map(|()| selected)
     });
@@ -210,7 +214,11 @@ fn a_wheel_with_selected_past_the_end_shows_its_last_row() -> TestResult {
     let mut selected = 20_usize;
     for _ in 0..60 {
         rig.run(|ui, cx| {
-            WheelPicker::new("past", &options, &mut selected).show(ui, cx);
+            fairing_widgets::widgets::show(
+                WheelPicker::new("past", &options, &mut selected),
+                ui,
+                cx,
+            );
         })?;
     }
     let (shown, rows) = seen.borrow().clone();
@@ -232,7 +240,11 @@ fn a_wheel_keeps_a_value_the_caller_set_and_reports_no_change() -> TestResult {
     let mut selected = 0_usize;
     for _ in 0..30 {
         rig.run(|ui, cx| {
-            WheelPicker::new("prog", &options, &mut selected).show(ui, cx);
+            fairing_widgets::widgets::show(
+                WheelPicker::new("prog", &options, &mut selected),
+                ui,
+                cx,
+            );
         })?;
     }
     selected = 9;
@@ -240,9 +252,12 @@ fn a_wheel_keeps_a_value_the_caller_set_and_reports_no_change() -> TestResult {
     let mut passed = Vec::new();
     for _ in 0..30 {
         let reported = rig.run(|ui, cx| {
-            WheelPicker::new("prog", &options, &mut selected)
-                .show(ui, cx)
-                .changed()
+            fairing_widgets::widgets::show(
+                WheelPicker::new("prog", &options, &mut selected),
+                ui,
+                cx,
+            )
+            .changed()
         })?;
         passed.push(selected);
         if reported {
@@ -271,18 +286,22 @@ fn a_wrapped_wheel_turns_the_short_way_round() -> TestResult {
     let mut selected = 23_usize;
     for _ in 0..30 {
         rig.run(|ui, cx| {
-            WheelPicker::new("hours", &options, &mut selected)
-                .wrap(true)
-                .show(ui, cx);
+            fairing_widgets::widgets::show(
+                WheelPicker::new("hours", &options, &mut selected).wrap(true),
+                ui,
+                cx,
+            );
         })?;
     }
     seen.borrow_mut().clear();
     selected = 0;
     for _ in 0..60 {
         rig.run(|ui, cx| {
-            WheelPicker::new("hours", &options, &mut selected)
-                .wrap(true)
-                .show(ui, cx);
+            fairing_widgets::widgets::show(
+                WheelPicker::new("hours", &options, &mut selected).wrap(true),
+                ui,
+                cx,
+            );
         })?;
     }
     let under_window = seen.borrow().clone();
@@ -302,13 +321,21 @@ fn tap_slider_at(
     range: &std::ops::RangeInclusive<f32>,
     frac: f32,
 ) -> TestResult {
-    let rect = rig.run(|ui, cx| TouchSlider::new(value, range.clone()).show(ui, cx).rect)?;
+    let rect = rig.run(|ui, cx| {
+        fairing_widgets::widgets::show(TouchSlider::new(value, range.clone()), ui, cx).rect
+    })?;
     let at = Pos2::new(rect.min.x + rect.width() * frac, rect.center().y);
     rig.press(at);
-    rig.run(|ui, cx| TouchSlider::new(value, range.clone()).show(ui, cx))?;
+    rig.run(|ui, cx| {
+        fairing_widgets::widgets::show(TouchSlider::new(value, range.clone()), ui, cx)
+    })?;
     rig.release(at);
-    rig.run(|ui, cx| TouchSlider::new(value, range.clone()).show(ui, cx))?;
-    rig.run(|ui, cx| TouchSlider::new(value, range.clone()).show(ui, cx))?;
+    rig.run(|ui, cx| {
+        fairing_widgets::widgets::show(TouchSlider::new(value, range.clone()), ui, cx)
+    })?;
+    rig.run(|ui, cx| {
+        fairing_widgets::widgets::show(TouchSlider::new(value, range.clone()), ui, cx)
+    })?;
     Ok(())
 }
 
@@ -359,11 +386,14 @@ const ONE_DECIMAL: Cfg = Cfg {
 };
 
 fn show_field(ui: &mut egui::Ui, cx: &mut WidgetCx<'_>, value: &mut f64, build: &Cfg) -> Response {
-    NumberField::new(value)
-        .range(build.range.0..=build.range.1)
-        .step(build.step)
-        .decimals(build.decimals)
-        .show(ui, cx)
+    fairing_widgets::widgets::show(
+        NumberField::new(value)
+            .range(build.range.0..=build.range.1)
+            .step(build.step)
+            .decimals(build.decimals),
+        ui,
+        cx,
+    )
 }
 
 /// Tap the figure in the middle of the field, so it takes the focus.
@@ -553,10 +583,13 @@ fn drawn_field(password: bool, multiline: bool) -> TestResult<Vec<String>> {
     let mut rig = Rig::new();
     let mut secret = String::from("hunter2-secret");
     let (_, shapes) = rig.run_full(|ui, cx| {
-        TextField::new(&mut secret)
-            .password(password)
-            .multiline(multiline)
-            .show(ui, cx)
+        fairing_widgets::widgets::show(
+            TextField::new(&mut secret)
+                .password(password)
+                .multiline(multiline),
+            ui,
+            cx,
+        )
     })?;
     Ok(texts(&shapes))
 }
@@ -586,10 +619,7 @@ fn secret_frame(
     reveal: bool,
 ) -> TestResult<(Rect, bool, Vec<String>)> {
     let (response, shapes) = rig.run_full(|ui, cx| {
-        TextField::new(secret)
-            .password(true)
-            .reveal(reveal)
-            .show(ui, cx)
+        fairing_widgets::widgets::show(TextField::new(secret).password(true).reveal(reveal), ui, cx)
     })?;
     Ok((response.rect, response.has_focus(), texts(&shapes)))
 }

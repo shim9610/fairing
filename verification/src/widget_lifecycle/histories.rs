@@ -83,33 +83,43 @@ impl Scene {
                 return;
             }
             pane(ui, "text-owner", egui::pos2(380.0, 20.0), |ui| {
-                let response = TextField::new(&mut self.text)
-                    .id_salt("text")
-                    .enabled(self.enabled)
-                    .keys(Keys::Latin)
-                    .show(ui, cx);
+                let response = fairing::widgets::show(
+                    TextField::new(&mut self.text)
+                        .id_salt("text")
+                        .enabled(self.enabled)
+                        .keys(Keys::Latin),
+                    ui,
+                    cx,
+                );
                 self.text_rect = response.rect;
                 self.text_id = response.id;
             });
             pane(ui, "number-owner", egui::pos2(380.0, 120.0), |ui| {
-                self.number_rect = NumberField::new(&mut self.number)
-                    .enabled(self.enabled)
-                    .show(ui, cx)
-                    .rect;
+                self.number_rect = fairing::widgets::show(
+                    NumberField::new(&mut self.number).enabled(self.enabled),
+                    ui,
+                    cx,
+                )
+                .rect;
             });
             pane(ui, "hold-owner", egui::pos2(380.0, 220.0), |ui| {
-                let response = BigButton::new("hold")
-                    .enabled(self.enabled)
-                    .long_press(Duration::from_millis(100))
-                    .show(ui, cx);
+                let response = fairing::widgets::show(
+                    BigButton::new("hold")
+                        .enabled(self.enabled)
+                        .long_press(Duration::from_millis(100)),
+                    ui,
+                    cx,
+                );
                 self.hold_rect = response.response.rect;
                 self.hold_count += usize::from(response.long_pressed());
             });
             pane(ui, "wheel-owner", egui::pos2(380.0, 360.0), |ui| {
-                self.wheel_rect = WheelPicker::new("wheel", &WHEEL, &mut self.wheel)
-                    .enabled(self.enabled)
-                    .show(ui, cx)
-                    .rect;
+                self.wheel_rect = fairing::widgets::show(
+                    WheelPicker::new("wheel", &WHEEL, &mut self.wheel).enabled(self.enabled),
+                    ui,
+                    cx,
+                )
+                .rect;
             });
         });
     }

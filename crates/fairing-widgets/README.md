@@ -61,10 +61,10 @@ let mut cx = WidgetCx {
     inset_bottom: 0.0,
     painters: None,
 };
-if Switch::new(&mut on).show(ui, &mut cx).changed() {
+if fairing_widgets::widgets::show(Switch::new(&mut on), ui, &mut cx).changed() {
     // `on` was flipped.
 }
-let _ = Stepper::new(&mut count).show(ui, &mut cx);
+let _ = fairing_widgets::widgets::show(Stepper::new(&mut count), ui, &mut cx);
 ```
 
 The same widget calls run as a doctest in `src/lib.rs`. Build the local API reference

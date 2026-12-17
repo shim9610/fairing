@@ -630,9 +630,11 @@ fn add_fillers(shell: &mut Shell) {
             screen(id, move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
                 ui.heading("filler");
                 fairing::layout::page(ui, cx, id, |ui, cx| {
-                    TextField::new(&mut text)
-                        .hint("type here")
-                        .show(ui, &mut cx.widgets());
+                    fairing::widgets::show(
+                        TextField::new(&mut text).hint("type here"),
+                        ui,
+                        &mut cx.widgets(),
+                    );
                 });
             })
             .title(id)
@@ -657,8 +659,7 @@ fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
     shell.add(
         screen("child", |ui: &mut egui::Ui, cx: &mut Cx| {
             ui.heading("child");
-            if BigButton::new("back")
-                .show(ui, &mut cx.widgets())
+            if fairing::widgets::show(BigButton::new("back"), ui, &mut cx.widgets())
                 .response
                 .clicked()
             {
@@ -730,9 +731,12 @@ fn lab_knobs(ui: &mut egui::Ui, cx: &mut Cx<'_>, guard: &mut Shared) {
                         }
                         ui.horizontal(|ui| {
                             ui.label("reduce");
-                            changed_here |= Switch::new(&mut k.reduce)
-                                .show(ui, &mut cx.widgets())
-                                .changed();
+                            changed_here |= fairing::widgets::show(
+                                Switch::new(&mut k.reduce),
+                                ui,
+                                &mut cx.widgets(),
+                            )
+                            .changed();
                         });
                     });
                 ui.collapsing("A2 home · A3 push/pop · clear-top", |ui| {
@@ -809,10 +813,12 @@ fn lab_knobs(ui: &mut egui::Ui, cx: &mut Cx<'_>, guard: &mut Shared) {
                     }
                     // A long press is **a widget behaviour**, so this is its place — on the button row
                     // above it would make eight, which do not fit on one line.
-                    if BigButton::new("hold 2 s")
-                        .long_press(Duration::from_secs(2))
-                        .show(ui, &mut cx.widgets())
-                        .completed
+                    if fairing::widgets::show(
+                        BigButton::new("hold 2 s").long_press(Duration::from_secs(2)),
+                        ui,
+                        &mut cx.widgets(),
+                    )
+                    .completed
                     {
                         cx.shell.toast("long press!");
                     }
@@ -830,43 +836,37 @@ fn lab_buttons(ui: &mut egui::Ui, cx: &mut Cx<'_>, guard: &mut Shared) {
     ui.horizontal_wrapped(|ui| {
         // Keep the labels short — eight have to fit on **one line** for the knob list to have room.
         let label = if shared.playing { "stop" } else { "play" };
-        if BigButton::new(label)
-            .show(ui, &mut cx.widgets())
+        if fairing::widgets::show(BigButton::new(label), ui, &mut cx.widgets())
             .response
             .clicked()
         {
             shared.playing = !shared.playing;
         }
-        if BigButton::new("export")
-            .show(ui, &mut cx.widgets())
+        if fairing::widgets::show(BigButton::new("export"), ui, &mut cx.widgets())
             .response
             .clicked()
         {
             shared.export = true;
         }
-        if BigButton::new("shade")
-            .show(ui, &mut cx.widgets())
+        if fairing::widgets::show(BigButton::new("shade"), ui, &mut cx.widgets())
             .response
             .clicked()
         {
             cx.shell.toggle_overlay();
         }
-        if BigButton::new("child")
-            .show(ui, &mut cx.widgets())
+        if fairing::widgets::show(BigButton::new("child"), ui, &mut cx.widgets())
             .response
             .clicked()
         {
             cx.open("child");
         }
-        if BigButton::new("toast")
-            .show(ui, &mut cx.widgets())
+        if fairing::widgets::show(BigButton::new("toast"), ui, &mut cx.widgets())
             .response
             .clicked()
         {
             cx.shell.toast("hello from motion lab");
         }
-        if BigButton::new("notify")
-            .show(ui, &mut cx.widgets())
+        if fairing::widgets::show(BigButton::new("notify"), ui, &mut cx.widgets())
             .response
             .clicked()
         {
@@ -875,8 +875,7 @@ fn lab_buttons(ui: &mut egui::Ui, cx: &mut Cx<'_>, guard: &mut Shared) {
                     .body("heads-up banner check"),
             );
         }
-        if BigButton::new("home")
-            .show(ui, &mut cx.widgets())
+        if fairing::widgets::show(BigButton::new("home"), ui, &mut cx.widgets())
             .response
             .clicked()
         {

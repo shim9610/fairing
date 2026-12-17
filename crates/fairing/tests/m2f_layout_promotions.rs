@@ -185,9 +185,11 @@ fn a_normal_button_draws_an_outline_but_a_primary_one_does_not() -> fairing::Res
         h.shell.add(
             screen("b", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
                 layout::group(ui, cx, |ui, cx| {
-                    let _ = BigButton::new("Button")
-                        .kind(kind)
-                        .show(ui, &mut cx.widgets());
+                    let _ = fairing::widgets::show(
+                        BigButton::new("Button").kind(kind),
+                        ui,
+                        &mut cx.widgets(),
+                    );
                 });
             })
             .title("b"),

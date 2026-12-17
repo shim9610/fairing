@@ -47,10 +47,13 @@ fn ring(allow_rewind: bool) -> fairing::Result<(Harness, egui::Color32)> {
                 bench.accent = accent;
                 bench.value
             });
-            let _ = ProgressRing::determinate(value)
-                .diameter(160.0)
-                .allow_rewind(allow_rewind)
-                .show(ui, &mut cx.widgets());
+            let _ = fairing::widgets::show(
+                ProgressRing::determinate(value)
+                    .diameter(160.0)
+                    .allow_rewind(allow_rewind),
+                ui,
+                &mut cx.widgets(),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("r"));
         Ok(shell)
@@ -128,12 +131,15 @@ fn the_centre_text_stays_inside_the_hole_of_a_small_ring() -> fairing::Result<()
     let mut h = Harness::from_builder(|ctx| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("r", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            let _ = ProgressRing::determinate(1.0)
-                .diameter(DIAMETER)
-                .style(RingStyle::Flat)
-                .value_text("100%")
-                .label("Working")
-                .show(ui, &mut cx.widgets());
+            let _ = fairing::widgets::show(
+                ProgressRing::determinate(1.0)
+                    .diameter(DIAMETER)
+                    .style(RingStyle::Flat)
+                    .value_text("100%")
+                    .label("Working"),
+                ui,
+                &mut cx.widgets(),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("r"));
         Ok(shell)

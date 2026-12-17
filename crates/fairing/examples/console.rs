@@ -619,11 +619,14 @@ fn run_block(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
     layout::group(ui, cx, |ui, cx| {
         ui.horizontal(|ui| {
             ui.add_space(cx.theme.metrics.content_inset);
-            let _ = ProgressRing::determinate(0.63)
-                .value_text("63%")
-                .label("Running")
-                .diameter(diameter)
-                .show(ui, &mut cx.widgets());
+            let _ = fairing::widgets::show(
+                ProgressRing::determinate(0.63)
+                    .value_text("63%")
+                    .label("Running")
+                    .diameter(diameter),
+                ui,
+                &mut cx.widgets(),
+            );
             ui.add_space(cx.theme.metrics.content_inset);
             ui.vertical(|ui| {
                 let m = &cx.theme.metrics;
@@ -634,22 +637,28 @@ fn run_block(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
                 // glance across the bench and the fourth fills when it is reached.
                 ui.set_max_width(diameter * 1.8);
                 ui.label(egui::RichText::new("Step").size(small).color(muted));
-                let _ = ProgressBar::determinate(3.0 / 4.0)
-                    .steps(4)
-                    .trailing("3 / 4")
-                    .show(ui, &mut cx.widgets());
+                let _ = fairing::widgets::show(
+                    ProgressBar::determinate(3.0 / 4.0)
+                        .steps(4)
+                        .trailing("3 / 4"),
+                    ui,
+                    &mut cx.widgets(),
+                );
                 ui.add_space(line_gap);
                 reading(ui, cx, "Current step", "Annealing");
                 // The block temperature is a measurement, not a count: a meter, with the
                 // band it should sit in and the limit past which it is a fault.
                 ui.label(egui::RichText::new("Block").size(small).color(muted));
                 let limits = [Limit::high(70.0, LampState::Fault).label("70")];
-                let _ = Meter::new(60.0, 20.0..=90.0)
-                    .normal(55.0..=65.0)
-                    .setpoint(60.0)
-                    .limits(&limits)
-                    .readout("60.0 °C")
-                    .show(ui, &mut cx.widgets());
+                let _ = fairing::widgets::show(
+                    Meter::new(60.0, 20.0..=90.0)
+                        .normal(55.0..=65.0)
+                        .setpoint(60.0)
+                        .limits(&limits)
+                        .readout("60.0 °C"),
+                    ui,
+                    &mut cx.widgets(),
+                );
                 ui.add_space(line_gap);
                 reading(ui, cx, "Elapsed", "00:12 / 00:30");
             });

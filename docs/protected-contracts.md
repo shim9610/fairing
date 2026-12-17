@@ -96,9 +96,18 @@ of use. Changing a key and restoring it between checks does not revoke a
 session. Three mutation tests remove the guard independently from screen
 dispatch, measurement and painting.
 
-The widget crate seals `FairingElement`. Only `kernel::dispatch` constructs
-`Approved<T, F>`. The approval owns the receiver and the exact closure, and
-`execute` consumes both. Controls retain their normal method signatures.
+The shared entry point `widgets::show<W: Control>(widget, ui, cx)` accepts
+only built-in controls. Each of the 25 controls implements the sealed
+`Control` trait. Its only render argument is an opaque
+`Approved<Self, Frame<'_, '_, '_>>`. This value owns the widget and borrows the
+exact UI and resources for this call. A caller cannot construct an approval,
+supply a different UI to render, or reuse a consumed approval. A denied call
+returns a disabled response or an empty result without invoking render.
+
+Measurement, painting, layout callbacks and other specialized operations
+use `dispatch<T: FairingElement>`. Its sealed `execute` method takes only
+`Approved<Self, F>`, which binds the operation to its receiver. Both paths
+use the same private constructor `kernel::approve` on every invocation.
 Custom painters are held in a private slot and rechecked on each invocation.
 The two drawing callbacks of a crossfade receive separate checks.
 
@@ -111,12 +120,22 @@ access. Do not export protected work to such contexts. Native egui code
 called by the application and application-owned state remain host responsibilities.
 Official controls using egui internally are included in the widget check.
 
-The MIR check in `verification/widget_gate.py` discovers direct GUI arguments,
-paint operations and painter slots. It checks the first dispatch, receiver,
-result forwarding and denial path. A signature hiding a GUI resource behind
-another type requires additional discovery. The wider effect gate remains
-mandatory. Kani checks successive decisions and receiver binding using a
-Boolean policy observer. Verus checks the production path walk under the
+The MIR check in `verification/widget_gate.py` compares compiled public
+function bodies, trait implementations and widget kernel helper signatures
+in both crates against `verification/widget-signatures.json`. The fingerprints
+include argument and result types, owner, trait, visibility and trait bounds.
+Review a changed group by comparing the two compiler inventories before
+updating it. The API decision ledger covers public declarations. The separate
+entry list must also match the detected control implementations, shared
+entry, GUI operations and painter slots. This catches added public methods
+even if their argument types hide GUI resources. A matching fingerprint
+cannot certify the body of a method or clear an unresolved effect.
+
+For each render implementation the checker requires the matching receiver
+and frame and consumption of the approval at entry. It checks both branches
+of the common entry and the dispatch, forwarding and denial paths of specialized
+operations. Kani checks successive decisions and receiver and frame binding
+using a Boolean policy observer and a test UI. Verus checks the production path walk under the
 documented access-observer contract. Neither verifies the TLS implementation.
 The protected rendering regression exercises the actual shell, observer,
 scope and widget together. These checks do not establish complete mediation

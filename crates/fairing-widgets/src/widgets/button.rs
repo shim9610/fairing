@@ -270,102 +270,6 @@ impl BigButton {
         self
     }
 
-    /// Draw it.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> LongPressResponse {
-        crate::kernel::dispatch(self, |mut widget| {
-            let t = Tokens::read(cx);
-            let lead = widget.lead(t);
-            // The ring reserves its own diameter plus a gap, so the label never runs under it.
-            let ring_w = if widget.long_press.is_some() {
-                t.icon + t.gap
-            } else {
-                0.0
-            };
-            // **A button does not outgrow its room.** A caller's `min_size` is a wish, capped at the
-            // width there is; the token floor (`min_button_w`) still holds under that, so a button in
-            // a room narrower than the floor bleeds where it is obvious rather than squeezing to
-            // nothing. Before the cap, a pay button asked for twelve ems in a column that had ten
-            // and was drawn past the column's clip — its left third cut off.
-            let room = ui.available_width();
-            let asked = widget.min_size.unwrap_or(Vec2::ZERO);
-            let floor = Vec2::new(asked.x.min(room).max(t.min_width), asked.y.max(t.height));
-            let avail = room.max(floor.x);
-            let font = widget.text_size.map_or_else(
-                || egui::TextStyle::Button.resolve(ui.style()),
-                egui::FontId::proportional,
-            );
-            let galley =
-                widget.layout_label(ui, font.clone(), avail - t.inset * 2.0 - lead - ring_w);
-            let width = (galley.size().x + t.inset * 2.0 + lead + ring_w)
-                .max(floor.x)
-                .min(avail);
-
-            let sense = if widget.enabled {
-                Sense::click_and_drag()
-            } else {
-                Sense::hover()
-            };
-            let (rect, response) = ui.allocate_exact_size(Vec2::new(width, floor.y), sense);
-            let id = response.id;
-            let pressed = widget.enabled && response.is_pointer_button_down_on();
-            let press = press_growth(cx, id, pressed);
-            // Rule 1.5: the growth is on the painted rect only — `rect` is allocated and does not move.
-            let drawn = rect.expand(t.press_grow * press);
-            // The hold advances whoever draws it.
-            let hold = match widget.long_press {
-                Some(duration) if widget.enabled => Some(hold(ui, cx, id, &response, duration)),
-                _ => None,
-            };
-            let focused = response.has_focus();
-            if let Some(paint) = cx.painters.as_deref_mut().and_then(|p| p.button.as_mut()) {
-                paint.invoke(
-                    ui.painter(),
-                    &mut ButtonLook {
-                        rect,
-                        drawn,
-                        label: galley.text(),
-                        font,
-                        icon: widget.icon.as_ref(),
-                        kind: widget.kind,
-                        pressed,
-                        press,
-                        enabled: widget.enabled,
-                        focused,
-                        hold: hold.map(|h| HoldLook {
-                            rect: ring_rect(drawn, t, h.scale),
-                            progress: h.progress,
-                            done: h.done,
-                        }),
-                        theme: cx.theme,
-                        icons: &mut *cx.icons,
-                    },
-                );
-            } else {
-                let ink = Ink::of(cx, widget.kind, pressed, widget.enabled);
-                paint_face(ui.painter(), drawn, t, ink);
-                let right = drawn.max.x - ring_w;
-                let inner = Rect::from_min_max(drawn.min, egui::pos2(right, drawn.max.y));
-                widget.paint_content(ui, cx, inner, galley, ink, t);
-                if focused {
-                    paint_focus_ring(ui.painter(), drawn, t, ink.focus);
-                }
-                if let Some(hold) = hold {
-                    paint_ring(ui.painter(), drawn, hold, ink, t);
-                }
-            }
-            LongPressResponse {
-                response,
-                completed: hold.is_some_and(|h| h.completed),
-                progress: hold.map_or(0.0, |h| h.progress),
-            }
-        })
-        .unwrap_or_else(|| LongPressResponse {
-            response: crate::kernel::denied(ui),
-            completed: false,
-            progress: 0.,
-        })
-    }
-
     /// The width the leading icon and the gap after it take, or zero where there is no icon.
     ///
     /// One function, read by both the measuring pass and the painting pass — they have to agree
@@ -426,6 +330,100 @@ impl BigButton {
             galley,
             ink.label,
         );
+    }
+}
+
+impl crate::kernel::Control for BigButton {
+    type Output = LongPressResponse;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (mut widget, ui, cx) = approval.into_frame();
+        let t = Tokens::read(cx);
+        let lead = widget.lead(t);
+        // The ring reserves its own diameter plus a gap, so the label never runs under it.
+        let ring_w = if widget.long_press.is_some() {
+            t.icon + t.gap
+        } else {
+            0.0
+        };
+        // **A button does not outgrow its room.** A caller's `min_size` is a wish, capped at the
+        // width there is; the token floor (`min_button_w`) still holds under that, so a button in
+        // a room narrower than the floor bleeds where it is obvious rather than squeezing to
+        // nothing. Before the cap, a pay button asked for twelve ems in a column that had ten
+        // and was drawn past the column's clip — its left third cut off.
+        let room = ui.available_width();
+        let asked = widget.min_size.unwrap_or(Vec2::ZERO);
+        let floor = Vec2::new(asked.x.min(room).max(t.min_width), asked.y.max(t.height));
+        let avail = room.max(floor.x);
+        let font = widget.text_size.map_or_else(
+            || egui::TextStyle::Button.resolve(ui.style()),
+            egui::FontId::proportional,
+        );
+        let galley = widget.layout_label(ui, font.clone(), avail - t.inset * 2.0 - lead - ring_w);
+        let width = (galley.size().x + t.inset * 2.0 + lead + ring_w)
+            .max(floor.x)
+            .min(avail);
+
+        let sense = if widget.enabled {
+            Sense::click_and_drag()
+        } else {
+            Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, floor.y), sense);
+        let id = response.id;
+        let pressed = widget.enabled && response.is_pointer_button_down_on();
+        let press = press_growth(cx, id, pressed);
+        // Rule 1.5: the growth is on the painted rect only — `rect` is allocated and does not move.
+        let drawn = rect.expand(t.press_grow * press);
+        // The hold advances whoever draws it.
+        let hold = match widget.long_press {
+            Some(duration) if widget.enabled => Some(hold(ui, cx, id, &response, duration)),
+            _ => None,
+        };
+        let focused = response.has_focus();
+        if let Some(paint) = cx.painters.as_deref_mut().and_then(|p| p.button.as_mut()) {
+            paint.invoke(
+                ui.painter(),
+                &mut ButtonLook {
+                    rect,
+                    drawn,
+                    label: galley.text(),
+                    font,
+                    icon: widget.icon.as_ref(),
+                    kind: widget.kind,
+                    pressed,
+                    press,
+                    enabled: widget.enabled,
+                    focused,
+                    hold: hold.map(|h| HoldLook {
+                        rect: ring_rect(drawn, t, h.scale),
+                        progress: h.progress,
+                        done: h.done,
+                    }),
+                    theme: cx.theme,
+                    icons: &mut *cx.icons,
+                },
+            );
+        } else {
+            let ink = Ink::of(cx, widget.kind, pressed, widget.enabled);
+            paint_face(ui.painter(), drawn, t, ink);
+            let right = drawn.max.x - ring_w;
+            let inner = Rect::from_min_max(drawn.min, egui::pos2(right, drawn.max.y));
+            widget.paint_content(ui, cx, inner, galley, ink, t);
+            if focused {
+                paint_focus_ring(ui.painter(), drawn, t, ink.focus);
+            }
+            if let Some(hold) = hold {
+                paint_ring(ui.painter(), drawn, hold, ink, t);
+            }
+        }
+        LongPressResponse {
+            response,
+            completed: hold.is_some_and(|h| h.completed),
+            progress: hold.map_or(0.0, |h| h.progress),
+        }
     }
 }
 

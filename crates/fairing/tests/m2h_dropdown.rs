@@ -79,7 +79,7 @@ fn bench_with(spec: Spec) -> fairing::Result<Harness> {
                         if spec.hints {
                             d = d.hints(&HINTS);
                         }
-                        trigger = d.show(ui, &mut cx.widgets()).rect;
+                        trigger = fairing::widgets::show(d, ui, &mut cx.widgets()).rect;
                     });
                     ui.add_space(40.0);
                     let r = ui.button("beside");
@@ -87,10 +87,12 @@ fn bench_with(spec: Spec) -> fairing::Result<Harness> {
                     button = r.rect;
                 });
                 ui.add_space(40.0);
-                field = TextField::new(&mut typed)
-                    .id_salt("typed")
-                    .show(ui, &mut cx.widgets())
-                    .rect;
+                field = fairing::widgets::show(
+                    TextField::new(&mut typed).id_salt("typed"),
+                    ui,
+                    &mut cx.widgets(),
+                )
+                .rect;
             });
             if let Some(b) = cx.app_mut::<Bench>() {
                 b.selected = selected;

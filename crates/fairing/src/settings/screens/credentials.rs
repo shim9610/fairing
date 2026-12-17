@@ -355,8 +355,11 @@ fn credential_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut CredentialForm) -> b
     if kinds.len() > 1 {
         // The authenticator takes more than one kind: the form sets whichever is picked.
         let labels: Vec<&str> = kinds.iter().map(|k| s.get(k.name())).collect();
-        let pick =
-            crate::widgets::SegmentedControl::new(&labels, form.kind).show(ui, &mut cx.widgets());
+        let pick = crate::widgets::show(
+            crate::widgets::SegmentedControl::new(&labels, form.kind),
+            ui,
+            &mut cx.widgets(),
+        );
         if let Some(picked) = pick.picked {
             form.kind = picked;
             form.clear_secret();
@@ -382,10 +385,13 @@ fn credential_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut CredentialForm) -> b
     if let Some(entry) = form.editing.clone() {
         ui::note(ui, cx, s.get(words.keep));
         // Removing is the one change that cannot be taken back, so it is held, not tapped.
-        let remove = crate::widgets::BigButton::new(tr!(s, "Remove"))
-            .kind(crate::widgets::ButtonKind::Danger)
-            .long_press(cx.theme.motion.long_press)
-            .show(ui, &mut cx.widgets());
+        let remove = crate::widgets::show(
+            crate::widgets::BigButton::new(tr!(s, "Remove"))
+                .kind(crate::widgets::ButtonKind::Danger)
+                .long_press(cx.theme.motion.long_press),
+            ui,
+            &mut cx.widgets(),
+        );
         if remove.completed && form.sent.is_none() {
             form.send(ui, cx, vec![CredentialOp::Remove { id: entry.id }]);
         }
@@ -466,12 +472,15 @@ fn secret_fields(
         (&mut form.secret, hint, "cred.secret"),
         (&mut form.confirm, again, "cred.confirm"),
     ] {
-        crate::widgets::TextField::new(text)
-            .password(true)
-            .keys(keys)
-            .hint(hint)
-            .id_salt(salt)
-            .show(ui, &mut cx.widgets());
+        crate::widgets::show(
+            crate::widgets::TextField::new(text)
+                .password(true)
+                .keys(keys)
+                .hint(hint)
+                .id_salt(salt),
+            ui,
+            &mut cx.widgets(),
+        );
     }
 }
 /// A new pattern, drawn twice: the first drawing waits for the second, the two must match, and a
@@ -500,10 +509,13 @@ fn pattern_entry(
             egui::Vec2::splat(side),
             egui::Layout::top_down(egui::Align::Center),
             |ui| {
-                crate::widgets::PatternPad::new(&mut form.pattern)
-                    .grid(grid)
-                    .min_points(min_points)
-                    .show(ui, &mut cx.widgets())
+                crate::widgets::show(
+                    crate::widgets::PatternPad::new(&mut form.pattern)
+                        .grid(grid)
+                        .min_points(min_points),
+                    ui,
+                    &mut cx.widgets(),
+                )
             },
         )
         .inner;

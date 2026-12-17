@@ -82,112 +82,120 @@ impl IconButton {
         })
         .unwrap_or(0.)
     }
+}
 
-    /// Draw it.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> LongPressResponse {
-        crate::kernel::dispatch(self, |widget| {
-            let c = &cx.theme.control;
-            let (disc, grow, lane) = (c.icon_button, c.press_grow, c.focus_gap + c.stroke_mark);
-            let side = slot_side(
-                crate::theme::control_height(&cx.theme.metrics, &cx.theme.control),
-                disc,
-                grow,
-                lane,
-            );
-            let sense = if widget.enabled {
-                Sense::click()
+impl crate::kernel::Control for IconButton {
+    type Output = LongPressResponse;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let c = &cx.theme.control;
+        let (disc, grow, lane) = (c.icon_button, c.press_grow, c.focus_gap + c.stroke_mark);
+        let side = slot_side(
+            crate::theme::control_height(&cx.theme.metrics, &cx.theme.control),
+            disc,
+            grow,
+            lane,
+        );
+        let sense = if widget.enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), sense);
+        let pressed = widget.enabled && response.is_pointer_button_down_on();
+
+        let t_press = cx.animate(
+            response.id.with("press"),
+            if pressed { 1.0 } else { 0.0 },
+            if pressed {
+                cx.theme.motion.press
             } else {
-                Sense::hover()
-            };
-            let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), sense);
-            let pressed = widget.enabled && response.is_pointer_button_down_on();
-
-            let t_press = cx.animate(
-                response.id.with("press"),
-                if pressed { 1.0 } else { 0.0 },
-                if pressed {
-                    cx.theme.motion.press
-                } else {
-                    cx.theme.motion.press_release
+                cx.theme.motion.press_release
+            },
+        );
+        // Rule 1.5: only the painted disc grows. The slot above is already allocated, so a row of
+        // icon buttons never reflows under a finger.
+        let radius = disc * 0.5 + cx.theme.control.press_grow * t_press;
+        let centre = rect.center();
+        // The hold advances whoever draws it.
+        let (progress, completed) = match widget.long_press {
+            Some(duration) if widget.enabled => hold(cx, response.id, pressed, duration),
+            _ => (0.0, false),
+        };
+        let held = Held {
+            centre,
+            radius,
+            progress,
+        };
+        let focused = response.has_focus();
+        let hold_look = widget
+            .long_press
+            .filter(|_| widget.enabled)
+            .map(|_| HoldLook {
+                rect: arc_rect(cx, held),
+                progress,
+                done: completed,
+            });
+        if let Some(paint) = cx
+            .painters
+            .as_deref_mut()
+            .and_then(|p| p.icon_button.as_mut())
+        {
+            paint.invoke(
+                ui.painter(),
+                &mut IconButtonLook {
+                    rect,
+                    disc: Rect::from_center_size(centre, Vec2::splat(radius * 2.0)),
+                    icon: &widget.icon,
+                    name: &widget.name,
+                    kind: widget.kind,
+                    pressed,
+                    press: t_press,
+                    enabled: widget.enabled,
+                    focused,
+                    hold: hold_look,
+                    theme: cx.theme,
+                    icons: &mut *cx.icons,
                 },
             );
-            // Rule 1.5: only the painted disc grows. The slot above is already allocated, so a row of
-            // icon buttons never reflows under a finger.
-            let radius = disc * 0.5 + cx.theme.control.press_grow * t_press;
-            let centre = rect.center();
-            // The hold advances whoever draws it.
-            let (progress, completed) = match widget.long_press {
-                Some(duration) if widget.enabled => hold(cx, response.id, pressed, duration),
-                _ => (0.0, false),
+        } else {
+            let ink = Ink::of(cx, widget.kind, pressed, widget.enabled);
+            paint_disc(ui.painter(), cx, centre, radius, &ink);
+            let glyph = glyph_box(disc, cx.theme.control.icon);
+            let at = Rect::from_center_size(centre, Vec2::splat(glyph));
+            let style = crate::icons::IconStyle {
+                color: crate::icons::IconColor::Fixed(ink.glyph),
+                ..crate::icons::IconStyle::default()
             };
-            let held = Held {
-                centre,
-                radius,
-                progress,
-            };
-            let focused = response.has_focus();
-            let hold_look = widget
-                .long_press
-                .filter(|_| widget.enabled)
-                .map(|_| HoldLook {
-                    rect: arc_rect(cx, held),
-                    progress,
-                    done: completed,
-                });
-            if let Some(paint) = cx
-                .painters
-                .as_deref_mut()
-                .and_then(|p| p.icon_button.as_mut())
-            {
-                paint.invoke(
-                    ui.painter(),
-                    &mut IconButtonLook {
-                        rect,
-                        disc: Rect::from_center_size(centre, Vec2::splat(radius * 2.0)),
-                        icon: &widget.icon,
-                        name: &widget.name,
-                        kind: widget.kind,
-                        pressed,
-                        press: t_press,
-                        enabled: widget.enabled,
-                        focused,
-                        hold: hold_look,
-                        theme: cx.theme,
-                        icons: &mut *cx.icons,
-                    },
+            cx.icons
+                .paint(ui.painter(), at, &widget.icon, &style, cx.theme);
+            paint_arc(ui.painter(), cx, held, &ink);
+            if focused && progress <= 0.0 {
+                let gap = cx.theme.control.focus_gap;
+                ui.painter().circle_stroke(
+                    centre,
+                    radius + gap,
+                    Stroke::new(cx.theme.control.stroke_mark, ink.focus),
                 );
-            } else {
-                let ink = Ink::of(cx, widget.kind, pressed, widget.enabled);
-                paint_disc(ui.painter(), cx, centre, radius, &ink);
-                let glyph = glyph_box(disc, cx.theme.control.icon);
-                let at = Rect::from_center_size(centre, Vec2::splat(glyph));
-                let style = crate::icons::IconStyle {
-                    color: crate::icons::IconColor::Fixed(ink.glyph),
-                    ..crate::icons::IconStyle::default()
-                };
-                cx.icons
-                    .paint(ui.painter(), at, &widget.icon, &style, cx.theme);
-                paint_arc(ui.painter(), cx, held, &ink);
-                if focused && progress <= 0.0 {
-                    let gap = cx.theme.control.focus_gap;
-                    ui.painter().circle_stroke(
-                        centre,
-                        radius + gap,
-                        Stroke::new(cx.theme.control.stroke_mark, ink.focus),
-                    );
-                }
             }
-            LongPressResponse {
-                response,
-                completed,
-                progress,
-            }
-        })
-        .unwrap_or_else(|| LongPressResponse {
-            response: crate::kernel::denied(ui),
+        }
+        LongPressResponse {
+            response,
+            completed,
+            progress,
+        }
+    }
+}
+impl crate::kernel::ControlOutput for LongPressResponse {
+    fn denied(response: egui::Response) -> Self {
+        LongPressResponse {
+            response,
             completed: false,
             progress: 0.,
-        })
+        }
     }
 }
 

@@ -279,7 +279,7 @@ fn a_press_on_the_page_closes_a_shade_resting_at_the_stop() -> fairing::Result<(
                 // Low on the page: well under where the tiles stop.
                 ui.add_space(cx.pane.rect.height() * 0.6);
                 cx.with_app::<Page, _>(|p, cx| {
-                    let shown = BigButton::new("Go").show(ui, &mut cx.widgets());
+                    let shown = fairing::widgets::show(BigButton::new("Go"), ui, &mut cx.widgets());
                     p.button = shown.response.rect;
                     if shown.response.clicked() {
                         p.presses += 1;

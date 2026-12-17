@@ -136,7 +136,7 @@ limits input length nor prevents copies in egui, the allocator or the backend:
 
 ```rust,ignore
 let mut psk = zeroize::Zeroizing::new(String::with_capacity(64)); // room for a 63-character WPA2 passphrase
-TextField::new(&mut psk).password(true).hint("Password").show(ui, &mut cx.widgets());
+fairing::widgets::show(TextField::new(&mut psk).password(true).hint("Password"), ui, &mut cx.widgets());
 ```
 
 `fairing` does not depend on `zeroize`. `TextField::password(true)` clears the

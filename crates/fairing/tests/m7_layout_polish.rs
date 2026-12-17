@@ -69,7 +69,7 @@ fn a_title_reserves_a_controls_height_only_for_an_action() -> fairing::Result<()
         height_of(&b, ui, |ui| layout::title(ui, cx, "Plain"));
         height_of(&a, ui, |ui| {
             layout::header(ui, cx, "With a button", None, |ui, cx| {
-                let _ = BigButton::new("Go").show(ui, &mut cx.widgets());
+                let _ = fairing::widgets::show(BigButton::new("Go"), ui, &mut cx.widgets());
             });
         });
     })?;

@@ -22,11 +22,13 @@ fn bench() -> fairing::Result<Harness> {
                 ui.scope(|ui| {
                     ui.set_max_width(200.0);
                     let room = ui.available_width();
-                    let rect = BigButton::new("Pay ₩0")
-                        .min_size(egui::vec2(400.0, 48.0))
-                        .show(ui, &mut cx.widgets())
-                        .response
-                        .rect;
+                    let rect = fairing::widgets::show(
+                        BigButton::new("Pay ₩0").min_size(egui::vec2(400.0, 48.0)),
+                        ui,
+                        &mut cx.widgets(),
+                    )
+                    .response
+                    .rect;
                     button = Some((rect, room));
                 });
             });

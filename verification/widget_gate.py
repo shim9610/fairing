@@ -1,4 +1,7 @@
 """All compiled public GUI entry points must have the sealed dispatch shape."""
+import hashlib
+import json
+from pathlib import Path
 import re
 from validation import require
 
@@ -47,14 +50,95 @@ def wrapper(b, by_id):
             re.match(r'^_\d+ = ', s) for q in fallback['blocks'] for s in q['statements']), fail)
 
 
-def check(inventory):
+BASELINE = Path(__file__).with_name('widget-signatures.json')
+CONTROL = KERNEL + 'Control'
+OUTPUT = KERNEL + 'ControlOutput'
+
+
+def signatures(inventory):
+    # Independent of GUI recognition. Include private trait implementations,
+    # including blanket implementations, and the internal kernel helpers.
+    modules = {}
+    for b in inventory['bodies']:
+        if b['closure'] or not (b['public'] or b['impl_protocol'] or b['id'].startswith('kernel::')):
+            continue
+        module = (b['impl_owner'] or inventory['crate'] + '::' + b['id']).split('::')[:2]
+        args = [a['type'] for a in b['locals'][1:b['argument_count'] + 1]]
+        bounds = sorted(c['predicate'] for c in b['bounds'])
+        record = [b['id'], b['visibility'], b['impl_owner'], b['impl_protocol'], args,
+                  b['return_type'], bounds]
+        modules.setdefault('::'.join(module), []).append(json.dumps(record))
+    return {k: hashlib.sha256('\n'.join(sorted(v)).encode()).hexdigest() for k, v in modules.items()}
+
+
+def check_surface(inventory, profile):
+    actual = signatures(inventory)
+    expected = json.loads(BASELINE.read_text())[profile][inventory['crate']]
+    drift = sorted(k for k in actual.keys() | expected.keys() if actual.get(k) != expected.get(k))
+    require(not drift, 'Unreviewed compiled signature changes: ' + str(drift))
+
+
+def render(b):
+    fail = 'Unapproved render signature: ' + b['id']
+    require(b['argument_count'] == 1 and b['id'].endswith('::render'), fail)
+    arg = b['locals'][1]['shape']
+    require(arg.get('id') == KERNEL + 'Approved' and
+            [a['value'].get('id') for a in arg['arguments']] == [b['impl_owner'], KERNEL + 'Frame'], fail)
+    first = b['blocks'][0]
+    require(first.get('canonical_callee') == KERNEL + 'Impl::into_frame'
+            and [a['value'] for a in first['arguments']] == ['copy _1']
+            and all(re.fullmatch(r'_\d+ = const false', s) for s in first['statements']), fail)
+
+
+def check_show(b):
+    fail = 'Non-exclusive Control dispatch'
+    require(any(c['self_type'] == 'W' and c['trait'] == CONTROL for c in b['bounds']), fail)
+    blocks = b['blocks']
+    require(len(blocks) == 7, fail)
+    issue, branch, unreachable, deny, run, fallback, ret = blocks
+    require(issue.get('canonical_callee') == KERNEL + 'approve'
+            and issue['statements'] == ["_5 = kernel::Frame::<'_, '_, '_> { ui: copy _2, cx: copy _3 }"]
+            and [a['value'] for a in issue['arguments']] == ['copy _1', 'move _5']
+            and issue['successors'] == [1] and issue['destination_value']['local'] == 4
+            and branch['statements'] == ['_6 = discriminant(_4)']
+            and branch['terminator'] == 'switchInt(move _6) -> [0: bb4, 1: bb3, otherwise: bb2]'
+            and unreachable['kind'] == 'unreachable'
+            and run.get('canonical_callee') == CONTROL + '::render'
+            and run['statements'] == ["_7 = move ((_4 as Ok).0: kernel::Approved<W, kernel::Frame<'_, '_, '_>>)"]
+            and [a['value'] for a in run['arguments']] == ['copy _7']
+            and deny.get('canonical_callee') == KERNEL + 'denied' and deny['successors'] == [5]
+            and fallback.get('canonical_callee') == OUTPUT + '::denied'
+            and deny['destination_value'] == fallback['argument_values'][0]
+            and all(q['successors'] == [6] and q['destination_value']['local'] == 0 for q in (run, fallback))
+            and ret['kind'] == 'return' and not ret['statements'], fail)
+
+
+def check(inventory, profile='all'):
     bodies = inventory['bodies']
     by_id = {'fairing_widgets::' + b['id']: b for b in bodies}
-    entries = [b for b in bodies if is_entry(b)]
-    require(entries and any(b['id'].endswith('::show') for b in entries), 'Empty widget inventory')
-    for b in entries:
-        wrapper(b, by_id)
+    check_surface(inventory, profile)
+    entries = []
+    for b in bodies:
+        if b['closure']:
+            continue
+        if b['impl_protocol'] == CONTROL:
+            render(b)
+        elif b['impl_protocol'] == OUTPUT:
+            require(all(q['kind'] == 'return' or (q['cleanup'] and q['kind'] == 'unwind')
+                        or (q['kind'] == 'drop' and re.match(r'drop\(_[12]\) ->', q['terminator']))
+                        or q.get('canonical_callee') == 'alloc::vec::Impl::new'
+                        for q in b['blocks']) and all(re.match(r'^_\d+ = ', s)
+                        for q in b['blocks'] for s in q['statements']), 'Effect on control denial: ' + b['id'])
+            continue
+        elif b['id'] == 'kernel::show':
+            check_show(b)
+        elif is_entry(b):
+            wrapper(b, by_id)
+        else:
+            continue
+        entries.append(b['id'])
     constructors = [b['id'] for b in bodies for fact in b['constructions']
                     if fact['owner'] == KERNEL + 'Approved']
-    require(constructors == ['kernel::dispatch'], 'Unexpected widget approval construction')
-    return sorted(b['id'] for b in entries)
+    require(constructors == ['kernel::approve'], 'Unexpected widget approval construction')
+    require(sorted(entries) == json.loads(BASELINE.read_text())['entries'], 'Widget admission coverage changed')
+    return sorted(entries)

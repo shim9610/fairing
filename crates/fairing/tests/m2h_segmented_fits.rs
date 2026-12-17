@@ -46,7 +46,7 @@ fn seen(width: f32, long: bool) -> fairing::Result<Seen> {
                 ui.set_max_width(width);
                 let control = SegmentedControl::new(labels, 0);
                 let fits = control.fits(ui, &cx.widgets());
-                let pick = control.show(ui, &mut cx.widgets());
+                let pick = fairing::widgets::show(control, ui, &mut cx.widgets());
                 let height = pick.response.rect.height();
                 if let Some(s) = cx.app_mut::<Seen>() {
                     s.fits = fits;

@@ -67,9 +67,11 @@ fn the_button_padding_reaches_the_widget() -> fairing::Result<()> {
     // With a short label the `min_size` floor bites and the width does not change however much the padding grows —
     // a length where the content decides the width is used.
     fn draw(ui: &mut egui::Ui, cx: &mut Cx<'_>, sink: &Cell<f32>) {
-        let r = BigButton::new("Confirm and continue")
-            .kind(ButtonKind::Primary)
-            .show(ui, &mut cx.widgets());
+        let r = fairing::widgets::show(
+            BigButton::new("Confirm and continue").kind(ButtonKind::Primary),
+            ui,
+            &mut cx.widgets(),
+        );
         sink.set(r.response.rect.width());
     }
     // **Both ends are pinned, rather than one end and an assumption about the default.** The default

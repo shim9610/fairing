@@ -26,10 +26,13 @@ fn bench(selected: usize, wrap: bool) -> fairing::Result<Harness> {
             else {
                 return;
             };
-            let response = WheelPicker::new("w", &HOURS, &mut selected)
-                .wrap(wrap)
-                .width(200.0)
-                .show(ui, &mut cx.widgets());
+            let response = fairing::widgets::show(
+                WheelPicker::new("w", &HOURS, &mut selected)
+                    .wrap(wrap)
+                    .width(200.0),
+                ui,
+                &mut cx.widgets(),
+            );
             if let Some(b) = cx.app_mut::<Bench>() {
                 b.selected = selected;
                 b.drum = response.rect;

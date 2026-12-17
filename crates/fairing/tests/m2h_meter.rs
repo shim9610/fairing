@@ -66,7 +66,7 @@ fn bench(bench: Bench) -> fairing::Result<Harness> {
             if let Some(after) = stale_after {
                 meter = meter.stale_after(after).heartbeat(beat);
             }
-            let reading = meter.show(ui, &mut cx.widgets());
+            let reading = fairing::widgets::show(meter, ui, &mut cx.widgets());
             if let Some(b) = cx.app_mut::<Bench>() {
                 (b.on_surface, b.warning, b.danger) = inks;
                 b.state = reading.state;

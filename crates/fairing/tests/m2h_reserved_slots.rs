@@ -42,10 +42,13 @@ fn shapes_of(
 fn a_feature_cards_action_disc_stays_inside_the_card() -> fairing::Result<()> {
     let shapes = shapes_of(|ui, cx| {
         layout::page(ui, cx, "p", |ui, cx| {
-            let _ = FeatureCard::new("Quick Test")
-                .body("Use default settings.")
-                .action(icon::ARROW_RIGHT, "start")
-                .show(ui, &mut cx.widgets());
+            let _ = fairing::widgets::show(
+                FeatureCard::new("Quick Test")
+                    .body("Use default settings.")
+                    .action(icon::ARROW_RIGHT, "start"),
+                ui,
+                &mut cx.widgets(),
+            );
         });
     })?;
     // The disc is the only filled circle on the frame; the card is the filled rect around it.

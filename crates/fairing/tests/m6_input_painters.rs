@@ -63,22 +63,24 @@ fn gallery(state: Rc<RefCell<Inputs>>) -> impl FnMut(&mut egui::Ui, &mut Cx<'_>)
     move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
         let mut s = state.borrow_mut();
         let mut w = cx.widgets();
-        let _ = TouchSlider::new(&mut s.level, 0.0..=100.0).show(ui, &mut w);
-        let _ = Stepper::new(&mut s.count).range(0..=2).show(ui, &mut w);
-        let _ = NumberField::new(&mut s.setpoint)
-            .range(0.0..=10.0)
-            .step(0.5)
-            .decimals(1)
-            .unit("mm")
-            .show(ui, &mut w);
-        let _ = TextField::new(&mut s.name).id_salt("name").show(ui, &mut w);
-        let _ = WheelPicker::new("wheel", &TURNS, &mut s.wheel).show(ui, &mut w);
-        let _ = Dropdown::new("pick", &OPTIONS, &mut s.pick).show(ui, &mut w);
-        let _ = PinPad::new(&mut s.pin).len(4).show(ui, &mut w);
+        let _ = fairing::widgets::show(TouchSlider::new(&mut s.level, 0.0..=100.0), ui, &mut w);
+        let _ = fairing::widgets::show(Stepper::new(&mut s.count).range(0..=2), ui, &mut w);
+        let _ = fairing::widgets::show(
+            NumberField::new(&mut s.setpoint)
+                .range(0.0..=10.0)
+                .step(0.5)
+                .decimals(1)
+                .unit("mm"),
+            ui,
+            &mut w,
+        );
+        let _ = fairing::widgets::show(TextField::new(&mut s.name).id_salt("name"), ui, &mut w);
+        let _ = fairing::widgets::show(WheelPicker::new("wheel", &TURNS, &mut s.wheel), ui, &mut w);
+        let _ = fairing::widgets::show(Dropdown::new("pick", &OPTIONS, &mut s.pick), ui, &mut w);
+        let _ = fairing::widgets::show(PinPad::new(&mut s.pin).len(4), ui, &mut w);
         let hide = s.hide_path;
-        let _ = PatternPad::new(&mut s.pattern)
-            .show_path(!hide)
-            .show(ui, &mut w);
+        let _ =
+            fairing::widgets::show(PatternPad::new(&mut s.pattern).show_path(!hide), ui, &mut w);
     }
 }
 

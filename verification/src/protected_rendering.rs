@@ -391,15 +391,17 @@ fn protected_widget_rechecks_after_revocation_even_with_independent_resources() 
             };
             let mut widgets = cx.widgets();
             assert!(IconButton::measure(&widgets) > 0.);
-            assert!(BigButton::new("ALLOWED")
-                .show(ui, &mut widgets)
-                .response
-                .rect
-                .is_positive());
+            assert!(
+                fairing::widgets::show(BigButton::new("ALLOWED"), ui, &mut widgets)
+                    .response
+                    .rect
+                    .is_positive()
+            );
             controller.revoke();
             let cursor = ui.cursor();
             assert_eq!(IconButton::measure(&widgets), 0.);
-            let response = BigButton::new("FORBIDDEN").show(ui, &mut widgets).response;
+            let response =
+                fairing::widgets::show(BigButton::new("FORBIDDEN"), ui, &mut widgets).response;
             assert_eq!(response.rect, egui::Rect::NOTHING);
             assert!(!response.clicked() && !response.enabled());
             let mut local = WidgetCx {
@@ -412,7 +414,7 @@ fn protected_widget_rechecks_after_revocation_even_with_independent_resources() 
                 painters: None,
             };
             let mut value = false;
-            let denied = Switch::new(&mut value).show(ui, &mut local);
+            let denied = fairing::widgets::show(Switch::new(&mut value), ui, &mut local);
             assert!(!value && !denied.changed());
             assert_eq!(denied.rect, egui::Rect::NOTHING);
             assert_eq!(cursor, ui.cursor());

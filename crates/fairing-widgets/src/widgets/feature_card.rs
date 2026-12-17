@@ -111,127 +111,6 @@ impl<'a> FeatureCard<'a> {
         self
     }
 
-    /// Draw at the current cursor, taking the available width.
-    /// Title, supporting text and action are measured before determining the height;
-    /// [`rows`](Self::rows) provides a minimum height.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> FeatureCardPick {
-        crate::kernel::dispatch(self, |widget| {
-            let m = &cx.theme.metrics;
-            // **`content_inset`, on both axes.** That token is the crate's answer to this exact
-            // question — "where a row's, a card's or a bar's content starts, measured in from its
-            // edge" — and it exists because five different paddings once disagreed by four du.
-            //
-            // Not `card_pad`: that is the small extra a *stack of rows* needs so the first and last do
-            // not sit in the corner's curve, and each of those rows already carries its own height.
-            // This card draws its title flush at the top with no row box around it, so at `card_pad`
-            // the words land on the frame.
-            let pad = m.content_inset;
-            let gap = cx.theme.control.line_gap;
-            // **Ask the button, do not guess at it.** This was `m.touch_target`, and an `IconButton`
-            // is `max(control_height, icon_button + 2 * (press_grow + focus_gap + stroke_mark))` - a
-            // number anchored to the eye where `touch_target` is anchored to the hand, so the
-            // two are free to disagree. When they did, the card reserved the smaller of them and the
-            // button, which floors itself and does not shrink to fit, drew its disc hanging out of the
-            // card's bottom edge. `IconButton::measure` is the number the button will use.
-            let disc = IconButton::measure(cx);
-            let width = ui.available_width();
-
-            let title_font = cx.theme.display(m.type_scale.heading);
-            let title_h = ui.ctx().fonts_mut(|f| f.row_height(&title_font));
-            let body_font = egui::FontId::proportional(m.type_scale.small);
-            // The art takes its share off the right before the words are measured, so a long line
-            // wraps inside its own column instead of running under the drawing.
-            let art_w = widget.art.as_ref().map_or(0.0, |_| width * ART_SHARE);
-            let text_w = (width - pad * 2.0 - art_w).max(1.0);
-            let body = widget.body.map(|body| {
-                ui.ctx().fonts_mut(|f| {
-                    f.layout(
-                        body.to_owned(),
-                        body_font,
-                        cx.theme.color(ColorRole::Muted),
-                        text_w,
-                    )
-                })
-            });
-            let body_h = body.as_ref().map_or(0.0, |g| gap + g.rect.height());
-            let disc_h = widget.action.as_ref().map_or(0.0, |_| gap * 2.0 + disc);
-            let height = (pad * 2.0 + title_h + body_h + disc_h).max(m.row_height * widget.rows);
-
-            let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
-            // Square, and never taller than the card's inner height — a drawing that touches the
-            // frame reads as a crop rather than as a mark.
-            let art_at = widget.art.as_ref().map(|art| {
-                let side = art_w.min(height - pad * 2.0);
-                let at = Rect::from_center_size(
-                    egui::pos2(rect.right() - pad - art_w * 0.5, rect.center().y),
-                    Vec2::splat(side),
-                );
-                (art, at)
-            });
-            // Pinned to the foot, so a row of cards has its discs on one line whatever their text.
-            let action_at = widget.action.as_ref().map(|_| {
-                Rect::from_min_size(
-                    egui::pos2(rect.left() + pad, rect.bottom() - pad - disc),
-                    Vec2::splat(disc),
-                )
-            });
-            let title_at = egui::pos2(rect.left() + pad, rect.top() + pad);
-            if let Some(custom) = cx
-                .painters
-                .as_deref_mut()
-                .and_then(|p| p.feature_card.as_mut())
-            {
-                custom.invoke(
-                    ui.painter(),
-                    &mut FeatureCardLook {
-                        rect,
-                        text: Rect::from_min_size(title_at, Vec2::new(text_w, title_h + body_h)),
-                        title: widget.title,
-                        body: widget.body,
-                        art: art_at,
-                        action: action_at,
-                        lit: widget.lit,
-                        outlined: widget.outlined,
-                        pressed: response.is_pointer_button_down_on(),
-                        theme: cx.theme,
-                        icons: &mut *cx.icons,
-                    },
-                );
-            } else {
-                let body_at = egui::pos2(title_at.x, title_at.y + title_h + gap);
-                widget.paint_card(
-                    ui,
-                    cx,
-                    rect,
-                    art_at,
-                    (title_at, title_font),
-                    body.map(|galley| (galley, body_at)),
-                );
-            }
-
-            let action = if let (Some((icon, name)), Some(at)) = (widget.action, action_at) {
-                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at));
-                IconButton::new(icon, name)
-                    .kind(if widget.lit {
-                        ButtonKind::Primary
-                    } else {
-                        ButtonKind::Normal
-                    })
-                    .show(&mut child, cx)
-                    .response
-                    .clicked()
-            } else {
-                false
-            };
-
-            FeatureCardPick { response, action }
-        })
-        .unwrap_or_else(|| FeatureCardPick {
-            response: crate::kernel::denied(ui),
-            action: false,
-        })
-    }
-
     /// The built-in card under its action disc: the ground, the edge where it was asked for, the
     /// art in its square, the title and the body where they go.
     fn paint_card(
@@ -286,6 +165,135 @@ impl<'a> FeatureCard<'a> {
         );
         if let Some((galley, at)) = body {
             ui.painter().galley(at, galley, egui::Color32::BLACK);
+        }
+    }
+}
+
+impl crate::kernel::Control for FeatureCard<'_> {
+    type Output = FeatureCardPick;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let m = &cx.theme.metrics;
+        // **`content_inset`, on both axes.** That token is the crate's answer to this exact
+        // question — "where a row's, a card's or a bar's content starts, measured in from its
+        // edge" — and it exists because five different paddings once disagreed by four du.
+        //
+        // Not `card_pad`: that is the small extra a *stack of rows* needs so the first and last do
+        // not sit in the corner's curve, and each of those rows already carries its own height.
+        // This card draws its title flush at the top with no row box around it, so at `card_pad`
+        // the words land on the frame.
+        let pad = m.content_inset;
+        let gap = cx.theme.control.line_gap;
+        // **Ask the button, do not guess at it.** This was `m.touch_target`, and an `IconButton`
+        // is `max(control_height, icon_button + 2 * (press_grow + focus_gap + stroke_mark))` - a
+        // number anchored to the eye where `touch_target` is anchored to the hand, so the
+        // two are free to disagree. When they did, the card reserved the smaller of them and the
+        // button, which floors itself and does not shrink to fit, drew its disc hanging out of the
+        // card's bottom edge. `IconButton::measure` is the number the button will use.
+        let disc = IconButton::measure(cx);
+        let width = ui.available_width();
+
+        let title_font = cx.theme.display(m.type_scale.heading);
+        let title_h = ui.ctx().fonts_mut(|f| f.row_height(&title_font));
+        let body_font = egui::FontId::proportional(m.type_scale.small);
+        // The art takes its share off the right before the words are measured, so a long line
+        // wraps inside its own column instead of running under the drawing.
+        let art_w = widget.art.as_ref().map_or(0.0, |_| width * ART_SHARE);
+        let text_w = (width - pad * 2.0 - art_w).max(1.0);
+        let body = widget.body.map(|body| {
+            ui.ctx().fonts_mut(|f| {
+                f.layout(
+                    body.to_owned(),
+                    body_font,
+                    cx.theme.color(ColorRole::Muted),
+                    text_w,
+                )
+            })
+        });
+        let body_h = body.as_ref().map_or(0.0, |g| gap + g.rect.height());
+        let disc_h = widget.action.as_ref().map_or(0.0, |_| gap * 2.0 + disc);
+        let height = (pad * 2.0 + title_h + body_h + disc_h).max(m.row_height * widget.rows);
+
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+        // Square, and never taller than the card's inner height — a drawing that touches the
+        // frame reads as a crop rather than as a mark.
+        let art_at = widget.art.as_ref().map(|art| {
+            let side = art_w.min(height - pad * 2.0);
+            let at = Rect::from_center_size(
+                egui::pos2(rect.right() - pad - art_w * 0.5, rect.center().y),
+                Vec2::splat(side),
+            );
+            (art, at)
+        });
+        // Pinned to the foot, so a row of cards has its discs on one line whatever their text.
+        let action_at = widget.action.as_ref().map(|_| {
+            Rect::from_min_size(
+                egui::pos2(rect.left() + pad, rect.bottom() - pad - disc),
+                Vec2::splat(disc),
+            )
+        });
+        let title_at = egui::pos2(rect.left() + pad, rect.top() + pad);
+        if let Some(custom) = cx
+            .painters
+            .as_deref_mut()
+            .and_then(|p| p.feature_card.as_mut())
+        {
+            custom.invoke(
+                ui.painter(),
+                &mut FeatureCardLook {
+                    rect,
+                    text: Rect::from_min_size(title_at, Vec2::new(text_w, title_h + body_h)),
+                    title: widget.title,
+                    body: widget.body,
+                    art: art_at,
+                    action: action_at,
+                    lit: widget.lit,
+                    outlined: widget.outlined,
+                    pressed: response.is_pointer_button_down_on(),
+                    theme: cx.theme,
+                    icons: &mut *cx.icons,
+                },
+            );
+        } else {
+            let body_at = egui::pos2(title_at.x, title_at.y + title_h + gap);
+            widget.paint_card(
+                ui,
+                cx,
+                rect,
+                art_at,
+                (title_at, title_font),
+                body.map(|galley| (galley, body_at)),
+            );
+        }
+
+        let action = if let (Some((icon, name)), Some(at)) = (widget.action, action_at) {
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at));
+            crate::widgets::show(
+                IconButton::new(icon, name).kind(if widget.lit {
+                    ButtonKind::Primary
+                } else {
+                    ButtonKind::Normal
+                }),
+                &mut child,
+                cx,
+            )
+            .response
+            .clicked()
+        } else {
+            false
+        };
+
+        FeatureCardPick { response, action }
+    }
+}
+impl crate::kernel::ControlOutput for FeatureCardPick {
+    fn denied(response: egui::Response) -> Self {
+        FeatureCardPick {
+            response,
+            action: false,
         }
     }
 }

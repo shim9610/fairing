@@ -116,7 +116,17 @@ def component_replacement(path):
     return None
 
 
+MIGRATED_CONTROLS = frozenset("BigButton Checkbox Chip ChipRow CountBadge Dropdown FeatureCard IconButton ListRow MediaCard Meter NumberField PatternPad PinPad ProgressBar ProgressRing Radio RadioGroup SegmentedControl StatusLamp Stepper Switch TextField TouchSlider WheelPicker".split())
+
+
+def migrated_show(key):
+    return (key.startswith('fairing_widgets::widgets::') and key.endswith('::show#function')
+            and key.split('::')[-2] in MIGRATED_CONTROLS)
+
+
 def replacement(key):
+    if migrated_show(key):
+        return 'fairing_widgets::widgets::show(widget, ui, cx)'
     path, kind = key.rsplit('#', 1)
     member = path.rsplit('::', 1)[-1]
     component = component_replacement(path)
@@ -145,9 +155,14 @@ def replacement(key):
 
 def change_details(key, decision):
     """Concrete decisions for every intentional removal/signature change."""
+    if decision == 'remove' and migrated_show(key):
+        return {'reason': 'Only the shared kernel can bind the receiver to its exact UI and resource arguments.',
+                'current_usage': 'Replace widget.show(ui, cx) with fairing_widgets::widgets::show(widget, ui, cx).',
+                'compatibility': 'Source migration required. Keep the same builder, UI, context and result handling.',
+                'replacement': replacement(key)}
     if decision == "add" and key.startswith("fairing_widgets::kernel"):
         return {"reason": "Bind a built-in widget operation to a single live admission for its exact receiver.",
-                "current_usage": "Use the existing widget methods. Fairing owns the sealed implementation and approval constructor. Nested restrictions cannot replace an enclosing policy."}
+                "current_usage": "Use fairing_widgets::widgets::show(widget, ui, cx). Fairing owns the sealed implementation and approval constructor. Nested restrictions cannot replace an enclosing policy."}
     path, kind = key.rsplit('#', 1)
     if decision == 'change' and key == 'fairing::shell::Shell::accept_auth_response_with#function':
         return {

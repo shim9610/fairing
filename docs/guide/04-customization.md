@@ -986,10 +986,9 @@ use fairing::widgets::{Dropdown, Opener};
 
 fn body(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>, picked: &mut usize) {
     let no_match = cx.strings.get(labels::NO_MATCH);
-    Dropdown::new("pump", &["Inlet", "Outlet"], picked)
+    fairing::widgets::show(Dropdown::new("pump", &["Inlet", "Outlet"], picked)
         .opener(Opener::Search)
-        .no_match(no_match)
-        .show(ui, &mut cx.widgets());
+        .no_match(no_match), ui, &mut cx.widgets());
 }
 ```
 

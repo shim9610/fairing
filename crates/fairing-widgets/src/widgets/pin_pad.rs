@@ -115,7 +115,7 @@ impl PinPadResponse {
 /// # fn ui(ui: &mut egui::Ui, cx: &mut fairing_widgets::WidgetCx<'_>, pin: &mut String) {
 /// use fairing_widgets::widgets::PinPad;
 ///
-/// let pad = PinPad::new(pin).len(4).show(ui, cx);
+/// let pad = fairing_widgets::widgets::show(PinPad::new(pin).len(4), ui, cx);
 /// if pad.submitted {
 ///     let entered = std::mem::take(pin);
 ///     // hand `entered` to whatever checks it
@@ -251,106 +251,114 @@ impl<'a> PinPad<'a> {
     }
 
     /// **The size the pad takes in `room`**, without drawing it — for a caller laying a card out
-    /// around it. [`PinPad::show`] allocates exactly this in `ui.available_size()`.
+    /// around it. [`crate::widgets::show`] allocates exactly this in `ui.available_size()`.
     #[must_use]
     pub fn measure(cx: &Cx<'_>, room: Vec2) -> Vec2 {
         crate::kernel::dispatch(crate::kernel::Primitive, |_| Geometry::of(cx, room).size())
             .unwrap_or(Vec2::ZERO)
     }
+}
 
-    /// Draw it.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> PinPadResponse {
-        crate::kernel::dispatch(self, |mut widget| {
-            let geometry = Geometry::of(cx, ui.available_size());
-            let Geometry {
-                key_w,
-                key_h,
-                gap,
-                dot,
-                dots_h,
-            } = geometry;
-            let (rect, response) = ui.allocate_exact_size(geometry.size(), Sense::hover());
+impl crate::kernel::Control for PinPad<'_> {
+    type Output = PinPadResponse;
 
-            let mut changed = false;
-            let mut submitted = false;
-            let grid_top = rect.min.y + dots_h + gap;
-            let mut drawn = [(PadKey::Ok, Rect::NOTHING); 12];
-            for (i, key) in keys(widget.order).into_iter().enumerate() {
-                // Twelve keys in three columns: both casts are of indices below 12.
-                #[allow(clippy::cast_precision_loss)]
-                let (col, row) = ((i % 3) as f32, (i / 3) as f32);
-                let at = Rect::from_min_size(
-                    egui::pos2(
-                        rect.min.x + col * (key_w + gap),
-                        grid_top + row * (key_h + gap),
-                    ),
-                    Vec2::new(key_w, key_h),
-                );
-                if let Some(slot) = drawn.get_mut(i) {
-                    *slot = (key, at);
-                }
-                let id = response.id.with(("pin.key", i));
-                // Erase and OK have nothing to do on an empty buffer, and say so by dimming.
-                let live =
-                    widget.enabled && (matches!(key, PadKey::Digit(_)) || !widget.pin.is_empty());
-                let sense = if live { Sense::click() } else { Sense::hover() };
-                let key_response = ui.interact(at, id, sense);
-                let pressed = live && key_response.is_pointer_button_down_on();
-                let motion = cx.theme.motion;
-                let tween = if pressed {
-                    motion.press
-                } else {
-                    motion.press_release
-                };
-                let press = cx.animate(id.with("press"), if pressed { 1.0 } else { 0.0 }, tween);
-                let state = KeyState {
-                    pressed,
-                    press,
-                    live,
-                };
-                draw_key(ui, cx, at, key, (state, widget.enabled));
-                if key_response.clicked() {
-                    let (c, s) = widget.press(key);
-                    changed |= c;
-                    submitted |= s;
-                }
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (mut widget, ui, cx) = approval.into_frame();
+        let geometry = Geometry::of(cx, ui.available_size());
+        let Geometry {
+            key_w,
+            key_h,
+            gap,
+            dot,
+            dots_h,
+        } = geometry;
+        let (rect, response) = ui.allocate_exact_size(geometry.size(), Sense::hover());
+
+        let mut changed = false;
+        let mut submitted = false;
+        let grid_top = rect.min.y + dots_h + gap;
+        let mut drawn = [(PadKey::Ok, Rect::NOTHING); 12];
+        for (i, key) in keys(widget.order).into_iter().enumerate() {
+            // Twelve keys in three columns: both casts are of indices below 12.
+            #[allow(clippy::cast_precision_loss)]
+            let (col, row) = ((i % 3) as f32, (i / 3) as f32);
+            let at = Rect::from_min_size(
+                egui::pos2(
+                    rect.min.x + col * (key_w + gap),
+                    grid_top + row * (key_h + gap),
+                ),
+                Vec2::new(key_w, key_h),
+            );
+            if let Some(slot) = drawn.get_mut(i) {
+                *slot = (key, at);
             }
-            if widget.keyboard && widget.enabled {
-                let typed: Vec<PadKey> = ui.input(|i| {
-                    i.events
-                        .iter()
-                        .filter_map(|event| match event {
-                            // A held key's auto-repeat is not a second press.
-                            egui::Event::Key {
-                                key,
-                                pressed: true,
-                                repeat: false,
-                                ..
-                            } => hardware_key(*key),
-                            _ => None,
-                        })
-                        .collect()
-                });
-                for key in typed {
-                    let (c, s) = widget.press(key);
-                    changed |= c;
-                    submitted |= s;
-                }
+            let id = response.id.with(("pin.key", i));
+            // Erase and OK have nothing to do on an empty buffer, and say so by dimming.
+            let live =
+                widget.enabled && (matches!(key, PadKey::Digit(_)) || !widget.pin.is_empty());
+            let sense = if live { Sense::click() } else { Sense::hover() };
+            let key_response = ui.interact(at, id, sense);
+            let pressed = live && key_response.is_pointer_button_down_on();
+            let motion = cx.theme.motion;
+            let tween = if pressed {
+                motion.press
+            } else {
+                motion.press_release
+            };
+            let press = cx.animate(id.with("press"), if pressed { 1.0 } else { 0.0 }, tween);
+            let state = KeyState {
+                pressed,
+                press,
+                live,
+            };
+            draw_key(ui, cx, at, key, (state, widget.enabled));
+            if key_response.clicked() {
+                let (c, s) = widget.press(key);
+                changed |= c;
+                submitted |= s;
             }
-            widget.draw_dots(ui, cx, rect, (dots_h, dot));
-            PinPadResponse {
-                response,
-                changed,
-                submitted,
-                keys: drawn,
+        }
+        if widget.keyboard && widget.enabled {
+            let typed: Vec<PadKey> = ui.input(|i| {
+                i.events
+                    .iter()
+                    .filter_map(|event| match event {
+                        // A held key's auto-repeat is not a second press.
+                        egui::Event::Key {
+                            key,
+                            pressed: true,
+                            repeat: false,
+                            ..
+                        } => hardware_key(*key),
+                        _ => None,
+                    })
+                    .collect()
+            });
+            for key in typed {
+                let (c, s) = widget.press(key);
+                changed |= c;
+                submitted |= s;
             }
-        })
-        .unwrap_or_else(|| PinPadResponse {
-            response: crate::kernel::denied(ui),
+        }
+        widget.draw_dots(ui, cx, rect, (dots_h, dot));
+        PinPadResponse {
+            response,
+            changed,
+            submitted,
+            keys: drawn,
+        }
+    }
+}
+impl crate::kernel::ControlOutput for PinPadResponse {
+    fn denied(response: egui::Response) -> Self {
+        PinPadResponse {
+            response,
             changed: false,
             submitted: false,
             keys: [(PadKey::Erase, Rect::NOTHING); 12],
-        })
+        }
     }
 }
 
@@ -421,7 +429,7 @@ fn draw_key(
 }
 
 /// The pad's lengths in a given room — one function, read by [`PinPad::measure`] and
-/// [`PinPad::show`] alike, so a card laid out around the pad and the pad itself agree.
+/// [`crate::widgets::show`] alike, so a card laid out around the pad and the pad itself agree.
 #[derive(Debug, Clone, Copy)]
 struct Geometry {
     key_w: f32,

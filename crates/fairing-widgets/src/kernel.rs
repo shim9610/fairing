@@ -112,14 +112,68 @@ controls!(
     WheelPicker<'_>
 );
 
+// Private issuance is the only constructor, including for the generic helpers.
+fn approve<T: FairingElement, A>(target: T, operation: A) -> Result<Approved<T, A>, A> {
+    if !allowed() {
+        return Err(operation);
+    }
+    Ok(Approved { target, operation })
+}
+
 pub(crate) fn dispatch<T: FairingElement, R, F: FnOnce(T) -> R>(
     target: T,
     operation: F,
 ) -> Option<R> {
-    if !allowed() {
-        return None;
+    let approval = approve(target, operation).ok()?;
+    Some(T::execute(approval))
+}
+
+/// Arguments of one render call. Only the kernel binds them to the receiver.
+pub struct Frame<'ui, 'cx, 'resources> {
+    ui: &'ui mut egui::Ui,
+    cx: &'cx mut crate::WidgetCx<'resources>,
+}
+
+impl<'ui, 'cx, 'resources, W: Control> Approved<W, Frame<'ui, 'cx, 'resources>> {
+    pub(crate) fn into_frame(self) -> (W, &'ui mut egui::Ui, &'cx mut crate::WidgetCx<'resources>) {
+        (self.target, self.operation.ui, self.operation.cx)
     }
-    Some(T::execute(Approved { target, operation }))
+}
+
+/// An inert result for a denied request. Receives only a disabled response.
+#[doc(hidden)]
+pub trait ControlOutput: Sized {
+    /// Construct an empty result without running the control.
+    fn denied(response: egui::Response) -> Self;
+}
+
+/// A built-in control can only render its own approved receiver and arguments.
+///
+/// ```compile_fail
+/// use fairing_widgets::{kernel::Control, widgets::BigButton};
+/// BigButton::render(BigButton::new("unapproved"));
+/// ```
+pub trait Control: FairingElement {
+    /// Result returned to the UI.
+    type Output: ControlOutput;
+
+    /// Consume a single invocation. The caller cannot substitute a receiver or UI.
+    fn render(approval: Approved<Self, Frame<'_, '_, '_>>) -> Self::Output;
+}
+
+/// Request one control invocation. The kernel binds the exact control, UI and resources.
+///
+/// ```compile_fail
+/// use fairing_widgets::{WidgetCx, widgets::show};
+/// fn raw(ui: &mut egui::Ui, cx: &mut WidgetCx<'_>) {
+///     show(egui::Button::new("raw"), ui, cx);
+/// }
+/// ```
+pub fn show<W: Control>(widget: W, ui: &mut egui::Ui, cx: &mut crate::WidgetCx<'_>) -> W::Output {
+    match approve(widget, Frame { ui, cx }) {
+        Ok(approval) => W::render(approval),
+        Err(frame) => W::Output::denied(denied(frame.ui)),
+    }
 }
 
 // No UI registration, input read, layout allocation or paint on rejection.

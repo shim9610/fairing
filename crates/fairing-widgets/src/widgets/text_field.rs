@@ -8,7 +8,7 @@
 //! ```no_run
 //! # use fairing_widgets::{widgets::TextField, WidgetCx};
 //! # fn ui(ui: &mut egui::Ui, cx: &mut WidgetCx<'_>, name: &mut String) {
-//! TextField::new(name).hint("Machine name").show(ui, cx);
+//! fairing_widgets::widgets::show(TextField::new(name).hint("Machine name"), ui, cx);
 //! # }
 //! ```
 
@@ -263,122 +263,6 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// Draw it. On the frame the text changed, `response.changed()`.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        crate::kernel::dispatch(self, |widget| {
-            let m = cx.theme.metrics;
-            let line = ui.text_style_height(&egui::TextStyle::Body);
-            let pad_x = m.screen_inset;
-            // **A single-line field gives the padding back out of the height.** egui settles a field's height
-            // as `padding + line height`, so to get the finger's height the vertical left over has to be given
-            // back as padding above and below — otherwise `add_sized` grows only the field and the text clings
-            // to the top.
-            //
-            // **Multi-line is the opposite.** The text flows from the top, so the padding is fixed and the
-            // height settled by the line count. Using the single-line arithmetic as it stands floats the hint
-            // in the middle of the field and it does not read as an empty note.
-            let (height, pad_y) = if widget.multiline {
-                let pad = m.screen_inset;
-                (line.mul_add(LINES_F, pad * 2.0), pad)
-            } else {
-                let h = m.touch_target * HEIGHT;
-                (h, ((h - line) / 2.0).max(0.0))
-            };
-            let width = widget.width.unwrap_or_else(|| ui.available_width());
-            let is_password = widget.password;
-            let is_sensitive = is_password || widget.sensitive;
-            let (empty, multiline, enabled) = (
-                widget.text.as_str().is_empty(),
-                widget.multiline,
-                widget.enabled && ui.is_enabled(),
-            );
-            let eye = is_password && widget.reveal && !multiline;
-            // The reveal state is read before the edit is built (it decides the mask), so a field with
-            // an eye names its id up front — the same id the painter path already names.
-            let id = (eye
-                || cx
-                    .painters
-                    .as_deref()
-                    .is_some_and(|p| p.text_field.is_some()))
-            .then(|| {
-                widget
-                    .id_salt
-                    .map_or_else(|| ui.next_auto_id(), |salt| ui.make_persistent_id(salt))
-            });
-            let shown = eye && id.is_some_and(|id| Reveal::shown(ui.ctx(), id, enabled));
-            let mut margin = egui::Margin::symmetric(round_i8(pad_x), round_i8(pad_y));
-            if eye {
-                // The eye is the edit's own right margin, so a tap on it is a tap on the field.
-                margin.right = round_i8(height.min(width));
-            }
-
-            let edit = if multiline {
-                egui::TextEdit::multiline(widget.text)
-                    .password(widget.password)
-                    .desired_rows(LINES)
-            } else {
-                egui::TextEdit::singleline(widget.text).password(is_password && !shown)
-            };
-            let mut edit = edit
-                .hint_text(widget.hint.unwrap_or_default())
-                .margin(margin)
-                .desired_width(width);
-            let custom = cx
-                .painters
-                .as_deref_mut()
-                .and_then(|p| p.text_field.as_mut());
-            let response = if let (Some(custom), Some(id)) = (custom, id) {
-                // A painter draws the field and egui's `TextEdit` the text over it, so the field is
-                // drawn first: its rect is taken before the edit, and the edit is given its id so
-                // the focus can be read before it runs.
-                let (rect, _) =
-                    ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
-                custom.invoke(
-                    ui.painter(),
-                    &mut TextFieldLook {
-                        rect,
-                        focused: ui.memory(|m| m.has_focus(id)),
-                        empty,
-                        password: is_password,
-                        reveal: eye.then_some(shown),
-                        multiline,
-                        enabled,
-                        theme: cx.theme,
-                        icons: &mut *cx.icons,
-                    },
-                );
-                // Given a frame, egui leaves out the edit's margin: the padding goes in the frame.
-                let edit = edit.id(id).frame(egui::Frame::NONE.inner_margin(margin));
-                ui.add_enabled_ui(enabled, |ui| ui.put(rect, edit)).inner
-            } else {
-                if let Some(id) = id {
-                    edit = edit.id(id);
-                } else if let Some(salt) = widget.id_salt {
-                    edit = edit.id_salt(salt);
-                }
-                ui.add_enabled_ui(enabled, |ui| ui.add_sized([width, height], edit))
-                    .inner
-            };
-            // Selecting text is a drag the field owns, and it says so: the rail's page swipe leaves
-            // it alone.
-            crate::drag::claim_if_held(&response);
-            if enabled {
-                widget.keys.ask(ui.ctx(), response.id);
-            } else {
-                let _ = crate::interaction::take::<Keys>(ui.ctx(), Keys::slot(response.id));
-                crate::interaction::forget_focus(ui.ctx(), response.id);
-            }
-            if eye {
-                Self::eye(ui, cx, &response, shown);
-            }
-            if is_sensitive {
-                Self::forget_undo_history(ui, response.id);
-            }
-            response
-        })
-        .unwrap_or_else(|| crate::kernel::denied(ui))
-    }
-
     /// The reveal button: flip on a tap that fell on it, then draw the glyph for what a tap will do
     /// next — an eye while the text is masked, the struck eye while it shows.
     fn eye(ui: &egui::Ui, cx: &mut Cx<'_>, response: &Response, shown: bool) {
@@ -424,6 +308,124 @@ impl<'a> TextField<'a> {
             state.clear_undoer();
             state.store(ui.ctx(), id);
         }
+    }
+}
+
+impl crate::kernel::Control for TextField<'_> {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let m = cx.theme.metrics;
+        let line = ui.text_style_height(&egui::TextStyle::Body);
+        let pad_x = m.screen_inset;
+        // **A single-line field gives the padding back out of the height.** egui settles a field's height
+        // as `padding + line height`, so to get the finger's height the vertical left over has to be given
+        // back as padding above and below — otherwise `add_sized` grows only the field and the text clings
+        // to the top.
+        //
+        // **Multi-line is the opposite.** The text flows from the top, so the padding is fixed and the
+        // height settled by the line count. Using the single-line arithmetic as it stands floats the hint
+        // in the middle of the field and it does not read as an empty note.
+        let (height, pad_y) = if widget.multiline {
+            let pad = m.screen_inset;
+            (line.mul_add(LINES_F, pad * 2.0), pad)
+        } else {
+            let h = m.touch_target * HEIGHT;
+            (h, ((h - line) / 2.0).max(0.0))
+        };
+        let width = widget.width.unwrap_or_else(|| ui.available_width());
+        let is_password = widget.password;
+        let is_sensitive = is_password || widget.sensitive;
+        let (empty, multiline, enabled) = (
+            widget.text.as_str().is_empty(),
+            widget.multiline,
+            widget.enabled && ui.is_enabled(),
+        );
+        let eye = is_password && widget.reveal && !multiline;
+        // The reveal state is read before the edit is built (it decides the mask), so a field with
+        // an eye names its id up front — the same id the painter path already names.
+        let id = (eye
+            || cx
+                .painters
+                .as_deref()
+                .is_some_and(|p| p.text_field.is_some()))
+        .then(|| {
+            widget
+                .id_salt
+                .map_or_else(|| ui.next_auto_id(), |salt| ui.make_persistent_id(salt))
+        });
+        let shown = eye && id.is_some_and(|id| Reveal::shown(ui.ctx(), id, enabled));
+        let mut margin = egui::Margin::symmetric(round_i8(pad_x), round_i8(pad_y));
+        if eye {
+            // The eye is the edit's own right margin, so a tap on it is a tap on the field.
+            margin.right = round_i8(height.min(width));
+        }
+
+        let edit = if multiline {
+            egui::TextEdit::multiline(widget.text)
+                .password(widget.password)
+                .desired_rows(LINES)
+        } else {
+            egui::TextEdit::singleline(widget.text).password(is_password && !shown)
+        };
+        let mut edit = edit
+            .hint_text(widget.hint.unwrap_or_default())
+            .margin(margin)
+            .desired_width(width);
+        let custom = cx
+            .painters
+            .as_deref_mut()
+            .and_then(|p| p.text_field.as_mut());
+        let response = if let (Some(custom), Some(id)) = (custom, id) {
+            // A painter draws the field and egui's `TextEdit` the text over it, so the field is
+            // drawn first: its rect is taken before the edit, and the edit is given its id so
+            // the focus can be read before it runs.
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+            custom.invoke(
+                ui.painter(),
+                &mut TextFieldLook {
+                    rect,
+                    focused: ui.memory(|m| m.has_focus(id)),
+                    empty,
+                    password: is_password,
+                    reveal: eye.then_some(shown),
+                    multiline,
+                    enabled,
+                    theme: cx.theme,
+                    icons: &mut *cx.icons,
+                },
+            );
+            // Given a frame, egui leaves out the edit's margin: the padding goes in the frame.
+            let edit = edit.id(id).frame(egui::Frame::NONE.inner_margin(margin));
+            ui.add_enabled_ui(enabled, |ui| ui.put(rect, edit)).inner
+        } else {
+            if let Some(id) = id {
+                edit = edit.id(id);
+            } else if let Some(salt) = widget.id_salt {
+                edit = edit.id_salt(salt);
+            }
+            ui.add_enabled_ui(enabled, |ui| ui.add_sized([width, height], edit))
+                .inner
+        };
+        // Selecting text is a drag the field owns, and it says so: the rail's page swipe leaves
+        // it alone.
+        crate::drag::claim_if_held(&response);
+        if enabled {
+            widget.keys.ask(ui.ctx(), response.id);
+        } else {
+            let _ = crate::interaction::take::<Keys>(ui.ctx(), Keys::slot(response.id));
+            crate::interaction::forget_focus(ui.ctx(), response.id);
+        }
+        if eye {
+            Self::eye(ui, cx, &response, shown);
+        }
+        if is_sensitive {
+            Self::forget_undo_history(ui, response.id);
+        }
+        response
     }
 }
 

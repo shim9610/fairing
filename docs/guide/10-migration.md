@@ -1,5 +1,25 @@
 # 10. Migration from an earlier checkout
 
+## Updating to 0.3.0-beta.1
+
+Replace `widget.show(ui, cx)` on built-in controls with
+`fairing::widgets::show(widget, ui, cx)`. Standalone users can import
+`fairing_widgets::widgets::show`. Pass the same builder and borrows and
+handle the same result. For example, a switch now uses
+`show(Switch::new(&mut enabled), ui, cx).changed()`.
+
+The shared function accepts only sealed controls and checks the current
+policy before rendering. Application-owned native egui widgets and layout
+callbacks such as `Unroll::show(ui, body)` keep their existing syntax.
+
+Result semantics remain specific to the control. Use `clicked()` for a
+standalone radio or list row. A standalone radio owns no selection value.
+`RadioGroup` writes the selection through and reports the new index on
+the frame it changes. Value editors signal updates with `changed()`.
+`FeatureCard` measures its content before applying the minimum row count.
+`SegmentedControl::fits` predicts the strip or stacked layout for the
+available width each frame.
+
 ## Updating from 0.1.0-beta.1
 
 - The optional `chrono` feature and `ChronoClock` API now use `jiff` internally.

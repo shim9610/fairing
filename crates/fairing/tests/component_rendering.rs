@@ -38,14 +38,21 @@ fn render(
                 let mut on = true;
                 let mut value = 0.5;
                 let response = match widget {
-                    Widget::Switch => Switch::new(&mut on).show(ui, &mut cx.widgets()),
-                    Widget::Slider => {
-                        TouchSlider::new(&mut value, 0.0..=1.0).show(ui, &mut cx.widgets())
+                    Widget::Switch => {
+                        fairing::widgets::show(Switch::new(&mut on), ui, &mut cx.widgets())
                     }
-                    Widget::Row => ListRow::new("row")
-                        .trailing_icon(fairing::icon::GAUGE)
-                        .trailing("rendered-value")
-                        .show(ui, &mut cx.widgets()),
+                    Widget::Slider => fairing::widgets::show(
+                        TouchSlider::new(&mut value, 0.0..=1.0),
+                        ui,
+                        &mut cx.widgets(),
+                    ),
+                    Widget::Row => fairing::widgets::show(
+                        ListRow::new("row")
+                            .trailing_icon(fairing::icon::GAUGE)
+                            .trailing("rendered-value"),
+                        ui,
+                        &mut cx.widgets(),
+                    ),
                 };
                 out.set(response.rect);
             },
