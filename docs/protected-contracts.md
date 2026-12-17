@@ -175,3 +175,35 @@ proof status. Acceptance checks remain active under Python `-O`/`-OO` and
 `PYTHONOPTIMIZE`; CI runs negative receipt controls normally and with `-O`.
 `--profile all` and `--profile minimal` each check one profile. Receipts bind local
 artifacts to source inputs and assume the tools and evidence files are trusted.
+
+## Delayed edits and effect review
+
+The shell invalidates pending OSK input on authenticator replacement, fresh
+requests, cancellation, lock and session transitions. Reusing a widget ID cannot
+preserve the old queue across these resets. The input hook owns the per-viewport
+event buffers. Ordinary text, composition, traversal and deletion share the same
+final decision. Pending taps check that decision again before resuming.
+
+Kani and Verus check the production admission predicate with independent widget
+IDs, generations, window activity and focus-transfer observations. The MIR
+checker follows both successors of the actual decision in the compiled input
+hook. It requires a positive result for each append and consumes that result.
+An unreachable append cannot establish the positive case. The compiler
+inventory also pins the reviewed MIR of keyboard helpers and mutable input
+access sites. Login tests exercise widget identity reuse and focus transfer.
+The proof assumes egui reports the correct focus and the host uses the shell's
+lifecycle methods. It ends at handoff to egui. Subsequent application callbacks
+can still manipulate egui directly.
+
+For both Linux feature profiles, verification/effect-sites.json records reviewed
+input code and caller/callee counts for service, authenticator, session and
+selected standard-library effects. New calls or changed counts require review.
+This inventory does not establish authorization of every backend operation.
+Indirect calls, arbitrary external libraries and other feature combinations
+need separate review. A changed fingerprint calls for inspecting the compiled
+operation and its guard before updating the individual entry.
+
+verification/unmapped-state.json freezes the names and field shapes of existing
+types outside proof inputs. Regenerating state-schema.json alone cannot approve
+new unmapped types. Review any exception independently, including the reason it
+cannot carry an effect, and add a negative control for new effect classes.

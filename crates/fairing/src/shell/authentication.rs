@@ -178,6 +178,8 @@ impl Shell {
     }
 
     fn set_authenticator_in(&mut self, authenticator: impl Authenticator + 'static) {
+        #[cfg(feature = "osk")]
+        self.osk.0.revoke_edits();
         self.pending_auth = None;
         if self.access.uses_session_tokens() {
             let from = self
@@ -455,6 +457,8 @@ impl Shell {
     /// Announce a change of subject and pass it on: `SessionChanged`, the screens that no longer
     /// pass closed, and — on the way down — the shade and an unlock prompt closed too.
     pub(super) fn session_changed(&mut self, change: SessionChange) {
+        #[cfg(feature = "osk")]
+        self.osk.0.revoke_edits();
         self.events
             .push(ShellEvent::Access(AccessEvent::SessionChanged {
                 from: change.from,
@@ -527,6 +531,8 @@ impl Shell {
     /// comes up. Idle locks and token-mode locks still reset authority and invalidate pending
     /// authentication without an internal prompt.
     pub(super) fn lock_now(&mut self, idle: bool) {
+        #[cfg(feature = "osk")]
+        self.osk.0.revoke_edits();
         self.events.push(ShellEvent::LockRequested);
         let methods = self.prompt_methods();
         let can_prompt = methods.is_some();
@@ -559,6 +565,8 @@ impl Shell {
     }
     /// Start a fresh lock challenge; repeated explicit locks revoke the old check too.
     pub(super) fn show_lock(&mut self, methods: Vec<AuthMethod>) {
+        #[cfg(feature = "osk")]
+        self.osk.0.revoke_edits();
         let already_locked = self.prompt.is_lock_screen();
         // An unlock under way gives way to the lock, and so does the shade.
         if self.prompt.is_open() || self.pending_auth.is_some() {
@@ -828,6 +836,8 @@ impl Shell {
         &mut self,
         target: AuthorizationTarget,
     ) -> Option<crate::access::AuthRequestId> {
+        #[cfg(feature = "osk")]
+        self.osk.0.revoke_edits();
         let request = crate::access::AuthRequestId::issue(self.session_time());
         self.pending_auth = request.map(|request| PendingAuthorization { request, target });
         if request.is_none() {
@@ -838,6 +848,8 @@ impl Shell {
     }
     /// Close the prompt without an answer and notify the authenticator, if installed.
     pub(super) fn cancel_prompt(&mut self) {
+        #[cfg(feature = "osk")]
+        self.osk.0.revoke_edits();
         self.pending_auth = None;
         if let Some(auth) = self.access.authenticator_mut() {
             auth.cancel();

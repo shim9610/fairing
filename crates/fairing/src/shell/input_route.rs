@@ -16,3 +16,17 @@ pub(crate) fn regions_can_capture(
 ) -> bool {
     overlay_closed && !prompt_open && !overview_open
 }
+
+/// Zero denotes no focused widget (egui IDs are nonzero). A new input
+/// scope revokes even a delivery addressed to a reused widget ID.
+#[cfg_attr(not(feature = "osk"), allow(dead_code))]
+pub(crate) fn admits_edit(
+    target: u64,
+    focus: u64,
+    issued: u64,
+    current: u64,
+    active: bool,
+    redirect: bool,
+) -> bool {
+    target == focus && issued == current && active && !redirect
+}

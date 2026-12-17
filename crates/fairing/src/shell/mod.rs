@@ -61,7 +61,7 @@ mod env_scale;
 mod event;
 mod gesture_regions;
 mod handle;
-mod input_route;
+pub(crate) mod input_route;
 mod layout;
 pub(crate) mod slots;
 

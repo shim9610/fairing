@@ -1005,6 +1005,15 @@ impl Osk {
     }
 
     /// While out of sight, the press counts as released.
+    pub(crate) fn revoke_edits(&mut self) {
+        self.release_press();
+        self.flush_composer();
+        self.last_focus = None;
+        if let Some(ctx) = &self.ctx {
+            inject::revoke(ctx);
+        }
+    }
+
     fn release_press(&mut self) {
         self.pending.clear();
         if let Some(ctx) = &self.ctx {

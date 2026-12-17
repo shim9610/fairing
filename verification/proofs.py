@@ -286,6 +286,9 @@ declaration = '#[path = "../crates/fairing/src/shell/input_route.rs"]\nmod input
 if input_harness.count(declaration) != 1:
     raise SystemExit("Review input Kani source binding")
 for name, old, new in [
+    ("edit-owner", "target == focus && issued == current", "issued == current"),
+    ("edit-scope", "target == focus && issued == current", "target == focus"),
+    ("edit-redirect", "active && !redirect", "active"),
     ("input-route", "geometry_changed && fresh_primary_press && region_claimed", "geometry_changed || fresh_primary_press || region_claimed"),
     ("modal-capture", "overlay_closed && !prompt_open && !overview_open", "overlay_closed && !overview_open"),
 ]:

@@ -89,7 +89,10 @@ def extract(path):
             value['type'] = normalize(body['type'], doc)
         # This label only binds a type to proof inputs. It is not a claim that all
         # methods/field effects or the enclosing application have been verified.
-        if name.startswith('fairing_widgets::interaction::concrete::'):
+        if name in ('fairing::osk::press::Pending', 'fairing::osk::inject::Edits',
+                    'fairing::osk::inject::InjectPlugin'):
+            value['proof_input'] = 'delayed-edit-admission'
+        elif name.startswith('fairing_widgets::interaction::concrete::'):
             value['proof_input'] = 'concrete-carriers'
         elif name.startswith('fairing_widgets::interaction::rules::'):
             value['proof_input'] = 'lifecycle-kernel'
@@ -126,8 +129,19 @@ def build(profile):
 
 def source_inputs():
     paths = list((ROOT / 'crates').rglob('*.rs')) + list((ROOT / 'crates').rglob('Cargo.toml'))
-    paths += [ROOT / 'Cargo.toml', ROOT / 'Cargo.lock', ROOT / 'verification/tools.json', Path(__file__)]
+    paths += [ROOT / 'Cargo.toml', ROOT / 'Cargo.lock', ROOT / 'verification/tools.json', ROOT / 'verification/unmapped-state.json', Path(__file__)]
     return {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(paths)}
+
+
+def check_unmapped(profiles, policy):
+    # Updating the compiler inventory with --write cannot approve a new gap.
+    # Freeze legacy exceptions by name AND full compiler-derived shape.
+    for profile, types in profiles.items():
+        for name, item in types.items():
+            if item['proof_input'] is None:
+                actual = hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest()
+                if policy[profile].get(name, policy['common'].get(name)) != actual:
+                    raise SystemExit(f'Unclassified state in {profile}: {name}. Bind a proof or review an explicit exception.')
 
 
 def main():
@@ -165,6 +179,7 @@ def main():
         lines += declarations(types, '      ')
         lines.append('    }' + (',' if i + 1 < len(differences) else ''))
     encoded = '\n'.join(lines + ['  }', '}']) + '\n'
+    check_unmapped(profiles, json.loads((ROOT / 'verification/unmapped-state.json').read_text()))
     if args.write:
         BASELINE.write_text(encoded)
     if not BASELINE.exists() or json.loads(BASELINE.read_text()) != actual:

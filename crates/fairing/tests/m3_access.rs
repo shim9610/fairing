@@ -2414,3 +2414,102 @@ fn first_prompt_accepts_keys_on_a_fractional_viewport() -> fairing::Result<()> {
     assert!(!h.shell.unlock_prompt_visible());
     Ok(())
 }
+
+#[cfg(feature = "osk")]
+mod keyboard_audit {
+    use super::*;
+    struct PasswordOnly(Rc<RefCell<Seen>>);
+
+    impl Authenticator for PasswordOnly {
+        fn methods(&self) -> Vec<AuthMethod> {
+            vec![AuthMethod::Password {
+                needs_user: false,
+                keys: fairing::widgets::Keys::Latin,
+            }]
+        }
+
+        fn submit(
+            &mut self,
+            _request: fairing::access::AuthRequestId,
+            credential: Credential,
+            _now: Instant,
+        ) -> AuthOutcome {
+            let Credential::Password { user, secret } = credential else {
+                return AuthOutcome::Denied {
+                    message: "no".to_owned(),
+                };
+            };
+
+            *self.0.borrow_mut() = Seen { user, secret };
+            AuthOutcome::Denied {
+                message: "test".to_owned(),
+            }
+        }
+    }
+    #[test]
+    fn audit_password_replacement() -> fairing::Result<()> {
+        let first = Rc::new(RefCell::new(Seen::default()));
+        let second = Rc::new(RefCell::new(Seen::default()));
+        let mut h = custom(PasswordOnly(Rc::clone(&first)))?;
+        h.run_for(0.4);
+        for label in ["a", "b", "c"] {
+            let p = h
+                .shell
+                .osk()
+                .key_rect(label)
+                .ok_or_else(|| fail("key"))?
+                .center();
+            h.press(p);
+            h.release(p);
+        }
+        h.frame();
+        h.shell.set_authenticator(PasswordOnly(Rc::clone(&second)));
+        h.frames(8);
+        h.type_text("z");
+        h.frames(2);
+        h.key(egui::Key::Enter);
+        h.frames(3);
+        assert_eq!(first.borrow().secret, "");
+        assert_eq!(second.borrow().secret, "z");
+        Ok(())
+    }
+
+    #[test]
+    fn audit_password_key_must_not_move_to_username() -> fairing::Result<()> {
+        let seen = Rc::new(RefCell::new(Seen::default()));
+        let mut h = custom(Accounts(Rc::clone(&seen)))?;
+        h.run_for(0.4);
+        let user = h
+            .ctx
+            .memory(egui::Memory::focused)
+            .ok_or_else(|| fail("username"))?;
+        h.type_text("ada");
+        h.frames(2);
+        tap_text(&mut h, "Password")?;
+        h.frames(3);
+        let pass = h
+            .ctx
+            .memory(egui::Memory::focused)
+            .ok_or_else(|| fail("password"))?;
+        assert_ne!(user, pass);
+        let p = h
+            .shell
+            .osk()
+            .key_rect("a")
+            .ok_or_else(|| fail("key"))?
+            .center();
+        h.press(p);
+        h.release(p);
+        h.frame();
+        h.ctx.memory_mut(|m| m.request_focus(user));
+        h.frames(3);
+        h.ctx.memory_mut(|m| m.request_focus(pass));
+        h.frame();
+        h.type_text("z");
+        h.frames(2);
+        h.key(egui::Key::Enter);
+        h.frames(3);
+        assert_eq!(seen.borrow().user.as_deref(), Some("ada"));
+        Ok(())
+    }
+}

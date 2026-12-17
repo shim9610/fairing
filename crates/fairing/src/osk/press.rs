@@ -27,6 +27,7 @@ pub(super) struct DrawOut {
 // checks the caret, and a delete cannot overtake earlier text.
 #[derive(Default)]
 pub(super) struct Pending {
+    issued: u64,
     hits: std::collections::VecDeque<(KeyIndex, usize)>,
     target: Option<(Id, LayerId, egui::ViewportId, Rect, u64)>,
 }
@@ -46,22 +47,41 @@ impl Pending {
         }
     }
 
-    fn resume(&mut self, ctx: &Context, layer: LayerId, focus: Option<Id>) -> DrawOut {
+    fn resume(
+        &mut self,
+        ctx: &Context,
+        layer: LayerId,
+        focus: Option<Id>,
+        generation: u64,
+    ) -> DrawOut {
         let mut out = DrawOut::default();
         if let Some((id, old_layer, viewport, screen, pass)) = self.target.take() {
-            if focus == Some(id)
+            let allowed = ctx.input(|i| {
+                super::inject::admits(
+                    Some(id),
+                    focus,
+                    self.issued,
+                    generation,
+                    i.focused,
+                    i.pointer.primary_pressed()
+                        || i.events.iter().any(|e| {
+                            matches!(
+                                e,
+                                Event::WindowFocused(false)
+                                    | Event::Key {
+                                        key: egui::Key::Tab,
+                                        pressed: true,
+                                        ..
+                                    }
+                            )
+                        }),
+                )
+            });
+            if allowed
                 && layer == old_layer
                 && viewport == ctx.viewport_id()
                 && pass == ctx.cumulative_pass_nr()
-                && ctx.input(|i| {
-                    i.focused
-                        && !i.pointer.primary_pressed()
-                        && i.viewport_rect() == screen
-                        && !i
-                            .events
-                            .iter()
-                            .any(|e| matches!(e, Event::WindowFocused(false)))
-                })
+                && ctx.input(egui::InputState::viewport_rect) == screen
             {
                 out.hit = self.hits.pop_front();
             } else {
@@ -120,10 +140,12 @@ impl KeyPanel<'_> {
     ) -> DrawOut {
         let plugin = ctx.plugin_or_default::<super::inject::InjectPlugin>();
         let mut plugin = plugin.lock();
+        let generation = plugin.generation;
         let route = &mut plugin.route;
         route.arm(ctx, self.layer, self.visible);
         let focus = ctx.memory(egui::Memory::focused);
-        let mut out = pending.resume(ctx, self.layer, focus);
+        let mut out = pending.resume(ctx, self.layer, focus, generation);
+        pending.issued = generation;
         if !route.matches(ctx, self.layer) {
             *held = None;
             pending.schedule(ctx, self.layer, focus);

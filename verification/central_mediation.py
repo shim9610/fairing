@@ -446,7 +446,9 @@ def check(profile):
     m.graph(profile)
     data=[json.loads((m.OUT / profile / (crate + '.json')).read_text()) for crate in m.CRATES]
     data[0]['_profile']=profile
-    return analyze(data)
+    import effect_gate
+    reviewed = effect_gate.check(profile, data)
+    return analyze(data) | {'reviewed_effect_sites': reviewed}
 
 
 def main():
