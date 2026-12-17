@@ -151,12 +151,20 @@ def context_contracts(bodies):
             calls = [block for block in body['blocks'] if block.get('callable_trait')
                      or block.get('canonical_callee') == 'fairing_widgets::kernel::restrict']
             policy = bodies.get(name + '::{closure#0}', {})
-            checks = [q for q in policy.get('blocks', []) if q['kind'] == 'call']
+            checks = policy.get('blocks', [])
             if (len(calls) != 1 or calls[0].get('canonical_callee') != 'fairing_widgets::kernel::restrict'
                     or value(calls[0]['arguments'][2]['value']) != ('parameter', '_3')
                     or value(calls[0]['arguments'][1]['value']) != ('borrow', ('scoped-context',))
-                    or len(checks) != 1 or checks[0].get('canonical_callee') != KERNEL + 'Impl::allows_access'
-                    or checks[0]['destination_value']['local'] != 0
+                    or [q['kind'] for q in checks] != ['call', 'switch', 'call', 'goto', 'return']
+                    or checks[0].get('canonical_callee') != KERNEL + 'Impl::allows_access'
+                    or checks[0]['successors'] != [1]
+                    or checks[1]['statements'] or checks[1]['discriminant'] != 'move _' + str(checks[0]['destination_value']['local'])
+                    or [(arm['value'], arm['target']) for arm in checks[1]['branches']] != [('0', 3)]
+                    or checks[1]['otherwise'] != 2
+                    or checks[2].get('canonical_callee') != 'fairing::access::tracked::current'
+                    or checks[2]['destination_value']['local'] != 0 or checks[2]['successors'] != [4]
+                    or checks[3]['statements'] != ['_0 = const false'] or checks[3]['successors'] != [4]
+                    or checks[4]['statements']
                     or not any(' { path: copy _2, access: copy ' in s for s in calls[0]['statements'])):
                 errors.append({'kind': 'scope-callback-forwarding', 'body': name})
             scopes.append({'body': name, 'path_source': 'second argument', 'callback_context': 'borrow of constructed scoped Cx'})

@@ -12,6 +12,9 @@ import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 CONTROL_NAMES = [
+    "widget-paint-key",
+    "widget-measure-key",
+    "widget-screen-key",
     "osk-button", "osk-layer", "osk-region", "osk-batch",
     "back-default", "component-shade", "component-lock", "pane-slot", "component-switch", "component-slider", "component-row",
     "permission-value", "element-measure", "element-layout", "element-revision", "element-identity", "screen-requirement", "screen-metadata-recheck", "nav-permission-layout",
@@ -86,6 +89,18 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
         print(name + (": rejected broken production code" if failure else ": passed"), flush=True)
 
     scenarios = [
+        ("widget-paint-key", "protected_rendering::widget_rejects_key_drift_in_screen_measure_and_paint",
+         "crates/fairing/src/access/mediation/element.rs",
+         [("let _watch = crate::access::tracked::watch(self.source.as_ref(), gate);", "let _watch = ();")],
+         False, "stale key at stage 4"),
+        ("widget-measure-key", "protected_rendering::widget_rejects_key_drift_in_screen_measure_and_paint",
+         "crates/fairing/src/access/mediation/element.rs",
+         [("let _watch = crate::access::tracked::watch(self.source.as_ref(), binding.gate());", "let _watch = ();")],
+         False, "stale key at stage 2"),
+        ("widget-screen-key", "protected_rendering::widget_rejects_key_drift_in_screen_measure_and_paint",
+         "crates/fairing/src/access/mediation/declared.rs",
+         [("let _watch = crate::access::tracked::watch(source.as_ref(), binding.gate());", "let _watch = ();")],
+         False, "stale key at stage 1"),
         ("back-default", "unit/screen::tests::default_back_action_is_pop",
          "crates/fairing/src/screen/mod.rs",
          [("fn on_back(&mut self, _cx: &mut Cx<'_>) -> BackAction {\n        BackAction::Pop", "fn on_back(&mut self, _cx: &mut Cx<'_>) -> BackAction {\n        BackAction::Consumed")],

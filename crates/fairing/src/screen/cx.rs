@@ -317,7 +317,11 @@ impl<'a> Cx<'a> {
             hidden,
             frame: *frame,
         };
-        fairing_widgets::kernel::restrict(&|| path.allows_access(access), &mut scoped, callback)
+        fairing_widgets::kernel::restrict(
+            &|| path.allows_access(access) && crate::access::tracked::current(),
+            &mut scoped,
+            callback,
+        )
     }
 
     /// **The app's own state** — whatever it handed to

@@ -43,6 +43,7 @@ impl<P: Permission> ElementHandle<P> {
             if self.requirement().grant() != *binding.gate() {
                 return None;
             }
+            let _watch = crate::access::tracked::watch(self.source.as_ref(), binding.gate());
             Some(self.body.measure(available, cx))
         })??;
         Some((binding, size))
@@ -77,6 +78,7 @@ impl<P: Permission> ElementHandle<P> {
             if self.requirement().grant() != *gate {
                 return false;
             }
+            let _watch = crate::access::tracked::watch(self.source.as_ref(), gate);
             self.body.paint(&mut child, cx);
             cx.authority_stamp() == Some(stamp)
         })

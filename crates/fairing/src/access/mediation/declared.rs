@@ -47,6 +47,7 @@ impl<P: PermissionValue, S: Screen> Declared<P, S> {
                         return None;
                     }
                 }
+                let _watch = crate::access::tracked::watch(source.as_ref(), binding.gate());
                 Some(callback(body, cx))
             })
             .flatten()

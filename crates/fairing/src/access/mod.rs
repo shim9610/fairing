@@ -16,6 +16,7 @@ pub use mediation::protected;
 pub(crate) mod mediation;
 pub(crate) mod operation_admission;
 mod protected_dispatch;
+pub(crate) mod tracked;
 pub use protected::{
     Permission, PermissionBinding, PermissionBound, PermissionKey, PermissionValue, Protected,
     ProtectedDeclaration,

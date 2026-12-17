@@ -424,3 +424,61 @@ fn protected_widget_rechecks_after_revocation_even_with_independent_resources() 
     assert!(!has_text(&mut h, "FORBIDDEN"));
     assert!(observed.get());
 }
+
+struct Drift {
+    key: Rc<Cell<Right>>,
+    calls: Rc<Cell<u8>>,
+}
+
+impl Drift {
+    fn check(&self, cx: &mut Cx<'_>, stage: u8) {
+        let widgets = cx.widgets();
+        assert!(fairing::widgets::IconButton::measure(&widgets) > 0.0);
+        self.key.set(WRITE);
+        let size = fairing::widgets::IconButton::measure(&widgets);
+        self.key.set(READ);
+        assert_eq!(size, 0.0, "stale key at stage {stage}");
+        self.calls.set(self.calls.get() | stage);
+    }
+}
+impl PermissionBound for Drift {
+    type Required = Right;
+    fn required_permission(&self) -> Right {
+        self.key.get()
+    }
+}
+impl fairing::Screen for Drift {
+    fn ui(&mut self, _: &mut egui::Ui, cx: &mut Cx<'_>) {
+        self.check(cx, 1);
+    }
+}
+impl Element for Drift {
+    fn measure(&mut self, _: egui::Vec2, cx: &mut Cx<'_>) -> egui::Vec2 {
+        self.check(cx, 2);
+        egui::vec2(120.0, 32.0)
+    }
+    fn paint(&mut self, _: &mut egui::Ui, cx: &mut Cx<'_>) {
+        self.check(cx, 4);
+    }
+}
+#[test]
+fn widget_rejects_key_drift_in_screen_measure_and_paint() {
+    let calls = Rc::new(Cell::new(0));
+    for screen in [true, false] {
+        let mut h = host();
+        let key = Rc::new(Cell::new(READ));
+        let body = Drift {
+            key: key.clone(),
+            calls: calls.clone(),
+        };
+        if screen {
+            h.shell.add_tracked_screen("drift", key, body);
+        } else {
+            h.shell
+                .add_elements("drift", ElementTree::tracked_leaf(key, body));
+        }
+        let _owner = login(&mut h, "drift", false);
+        h.frames(3);
+    }
+    assert_eq!(calls.get(), 7);
+}

@@ -87,6 +87,15 @@ second control, even with a fresh `WidgetCx`. A denial returns an inert
 response or the operation's empty result. It cannot erase pixels already
 painted or undo work that was admitted before revocation.
 
+Tracked screens and tree elements additionally retain their expected key for
+the lifetime of each admitted callback. The thread-local stack holds only
+references to sealed permission cells and the expected gates. After checking
+the host policy, every widget compares all live keys against that stack.
+A scope guard pops the entry on return or unwind. This is a check at the time
+of use. Changing a key and restoring it between checks does not revoke a
+session. Three mutation tests remove the guard independently from screen
+dispatch, measurement and painting.
+
 The widget crate seals `FairingElement`. Only `kernel::dispatch` constructs
 `Approved<T, F>`. The approval owns the receiver and the exact closure, and
 `execute` consumes both. Controls retain their normal method signatures.
