@@ -260,7 +260,7 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
          False, "a completed hold re-fired when animation progress changed"),
         ("numeric-owner", "widget_lifecycle::stale_numeric_drafts_cannot_override_authoritative_values",
          "crates/fairing-widgets/src/widgets/number_field.rs",
-         [("d.seed_bits == self.value.to_bits() && d.seed == figure(*self.value, self.decimals)", "true"),
+         [("d.seed_bits == widget.value.to_bits() && d.seed == figure(*widget.value, widget.decimals)", "true"),
           ("draft.seed_bits == self.value.to_bits() && draft.seed == shown", "true"),
           ("d.seed_bits == self.value.to_bits() && d.seed == shown", "true")],
          False, "a stale numeric draft overwrote the authoritative value"),
