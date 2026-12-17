@@ -42,8 +42,11 @@
 mod authentication;
 mod host;
 mod observation;
+pub(crate) struct NotificationCommand(());
 mod operations;
 pub use observation::ShellView;
+pub(crate) use operations::HostCommand;
+pub(crate) use settings_dispatch::WriteCommand;
 mod navigation;
 mod protected;
 pub use host::HostedShell;
@@ -51,6 +54,7 @@ pub use protected::ProtectedShell;
 mod render;
 mod settings_dispatch;
 mod update;
+pub(crate) use update::PowerCommand;
 
 mod back_route;
 mod background;
@@ -1067,7 +1071,7 @@ impl Shell {
             Some(SettingValue::Bool(true))
         );
         if !silent {
-            self.services.audio.play_cue(crate::services::Cue::Notify);
+            let _ = self.services.submit_notification(NotificationCommand(()));
         }
         if self.config.notify.heads_up && self.overlay.is_closed() {
             self.heads_up

@@ -2,7 +2,7 @@
 
 use super::{Shell, ShellEvent, ShellHandle};
 use crate::access::{
-    AuthResponse, Authenticator, Permission, PermissionBound, Protected, ProtectedDeclaration,
+    AuthResponse, Authenticator, PermissionValue as Permission, Protected, ProtectedDeclaration,
 };
 use crate::screen::LaunchAction;
 
@@ -82,10 +82,14 @@ impl ProtectedShell {
         &mut self,
         config: &crate::settings::SettingsConfig,
         entries: Vec<crate::settings::screens::SettingsEntry>,
-        mut permission_for: impl FnMut(&str) -> P,
+        default: P,
+        overrides: &[(&str, P)],
     ) {
         for decl in crate::settings::declarations(&mut self.inner, config, entries) {
-            let permission = permission_for(decl.id());
+            let permission = overrides
+                .iter()
+                .find(|(id, _)| *id == decl.id())
+                .map_or(default, |(_, key)| *key);
             self.add(Protected::new(permission, decl));
         }
     }
@@ -96,28 +100,36 @@ impl ProtectedShell {
         self.inner.add(element.into_decl());
     }
 
-    /// Register an application screen whose required enum value is mandatory.
-    /// Fairing creates its guarded adapter; callers do not invoke the screen guard.
-    pub fn add_screen<S: crate::screen::Screen + PermissionBound + 'static>(
+    /// Register an immutable permission without calling application metadata.
+    pub fn add_screen<P: Permission, S: crate::screen::Screen + 'static>(
         &mut self,
-        id: impl Into<String>,
+        id: &str,
+        required: P,
         screen: S,
     ) {
-        let required = screen.required_permission();
         self.add(Protected::new(
             required,
-            crate::access::mediation::declared::declared(id, screen, required),
+            crate::access::mediation::declared::declared(id, screen, required, None),
         ));
     }
 
-    /// Register an owned UI tree. Filtering, measurement, layout and paint dispatch
-    /// are performed by the library using every node's current requirement.
-    pub fn add_elements<P: Permission>(
+    /// Track declarative metadata. A changed key blocks the old registration.
+    pub fn add_tracked_screen<P: Permission, S: crate::screen::Screen + 'static>(
         &mut self,
-        id: impl Into<String>,
-        tree: crate::elements::ElementTree<P>,
+        id: &str,
+        key: std::rc::Rc<std::cell::Cell<P>>,
+        screen: S,
     ) {
-        self.add_screen(id, tree);
+        let required = key.get();
+        self.add(Protected::new(
+            required,
+            crate::access::mediation::declared::declared(id, screen, required, Some(key)),
+        ));
+    }
+
+    /// Register a tree with the root key stored by Fairing.
+    pub fn add_elements<P: Permission>(&mut self, id: &str, tree: crate::elements::ElementTree<P>) {
+        self.add_screen(id, tree.root_key(), tree);
     }
 
     /// Observe supported host state without a legacy-shell or component loan.

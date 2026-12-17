@@ -67,8 +67,7 @@ Token installation does not rebind that waker. Publication and revocation use it
 to request a UI update. Issuance and updates
 allocate on the issuer side. `snapshot(now)` and direct gate-name checks borrow
 the published state; they do not allocate or retry an overlapping publication.
-Typed convenience checks also invoke the application's `Permission::gate` mapping,
-whose allocation behavior belongs to that implementation. Lookup work depends on
+Typed checks read the static grant name directly. Lookup work depends on
 the issued catalog and gate-name lengths, without a universal execution-time bound.
 
 In `routing` mode, or without a built-in prompt method, token mode emits
@@ -228,10 +227,7 @@ complete application security, OS isolation or cryptographic authentication.
 
 ## Typed permission requirements
 
-Enable `config.access.session_tokens` and call `build_protected`. Define your own
-permission enum or small value struct and implement `Permission::gate(self)` to
-map each value to its issuer-controlled token-grant identifier. Different variants
-of one enum can name independent grants. Fairing owns the token comparison and
+Enable `config.access.session_tokens` and call `build_protected`. Declare static grant names with a domain marker type. Fairing owns the token comparison and
 callback dispatch; permission metadata does not grant authority.
 
 ```rust
@@ -239,35 +235,29 @@ use fairing::{action, Gate, LaunchAction, ProtectedShell, Shell, ShellConfig};
 use fairing::access::{Permission, Protected, SessionGrant};
 use fairing::elements::{element, ElementTree};
 
-#[derive(Clone, Copy)]
-enum AppPermission { ViewResults, ExportResults }
-impl Permission for AppPermission {
-    fn gate(self) -> Gate {
-        Gate::borrowed(match self {
-            Self::ViewResults => "results.view",
-            Self::ExportResults => "results.export",
-        })
-    }
-}
+struct App;
+type Right = fairing::access::PermissionKey<App>;
+const VIEW: Right = Right::new("results.view");
+const EXPORT: Right = Right::new("results.export");
 
 fn build(ctx: &fairing::egui::Context) -> fairing::Result<ProtectedShell> {
     let mut config = ShellConfig::default();
     config.access.session_tokens = true;
     let mut shell = Shell::builder(config).build_protected(ctx)?;
-    shell.add(Protected::new(AppPermission::ExportResults, action("export", |cx| {
+    shell.add(Protected::new(EXPORT, action("export", |cx| {
         let _ = cx.app::<usize>();
     })));
-    shell.add_elements("results", ElementTree::column(AppPermission::ViewResults, 8.0, vec![
-        element(AppPermission::ViewResults, fairing::egui::vec2(200.0, 32.0), |ui, _| {
+    shell.add_elements("results", ElementTree::column(VIEW, 8.0, vec![
+        element(VIEW, fairing::egui::vec2(200.0, 32.0), |ui, _| {
             ui.heading("Results");
         }),
-        element(AppPermission::ExportResults, fairing::egui::vec2(200.0, 48.0), |ui, cx| {
+        element(EXPORT, fairing::egui::vec2(200.0, 48.0), |ui, cx| {
             if ui.button("Export").clicked() { cx.launch(LaunchAction::run("export")); }
         }),
     ])?);
     // The issuer supplies these values after credential verification.
-    let _grants = [SessionGrant::base_for(AppPermission::ViewResults),
-                   SessionGrant::base_for(AppPermission::ExportResults)];
+    let _grants = [SessionGrant::base_for(VIEW),
+                   SessionGrant::base_for(EXPORT)];
     Ok(shell)
 }
 ```
@@ -280,12 +270,14 @@ public bypass.
 
 ### External elements and framework-owned layout
 
-Implement `PermissionBound` with a mandatory `required_permission` method returning
-your enum value. Custom widgets/painters additionally implement `elements::Element`
-(`measure` and `paint`). Construct `ElementTree::leaf`, `row` or `column`, then call
-`ProtectedShell::add_elements`. For ordinary `Screen` implementations with the same
-metadata contract, call `add_screen`. Neither API requires application code to call
-a guard around each dispatched hook or child.
+Implement `elements::Element` for measurement and paint. Build a tree with
+`ElementTree::leaf(key, element)`, `row` or `column` and call `add_elements`.
+For ordinary screens, use `add_screen(id, key, screen)`. A tracked screen checks
+the current key against its registration on every dispatch. A tracked leaf uses
+its current key for measurement and compares it again before paint. A tree root
+retains its registration requirement. Values are sampled, so a change followed
+by a return to the original key between samples is not a revocation event.
+Use issuer revocation for that purpose.
 
 Fairing excludes denied children before measuring and allocating row/column space,
 gaps or input regions. It builds geometry in library code, validates the plan, then

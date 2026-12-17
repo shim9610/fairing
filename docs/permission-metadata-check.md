@@ -1,10 +1,9 @@
 # Checking application permission declarations
 
-`Permission::gate` maps an application-owned value to a grant identifier.
-`PermissionBound::required_permission` returns an element's requirement. These
-methods execute before admission, so they must provide metadata without causing
-effects or diverging. Ordinary Rust trait checks enforce their signatures, but do
-not establish that contract.
+This optional checker covers application-owned implementations of `Permission::gate`
+and `PermissionBound::required_permission`. As of 0.3 Fairing registration takes
+a sealed `PermissionKey<Domain>` directly. Code that still uses the older traits
+to convert client metadata can check its own mapping before registration.
 
 ## Run against an application workspace
 

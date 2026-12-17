@@ -21,7 +21,7 @@ supplied without forking the crate.
 The global painter/layout hooks below are for ordinary `ShellBuilder::build`.
 `build_protected` rejects untyped hooks, widget-painter bundles, image loaders and
 procedural wallpapers before setup. For protected custom drawing, implement
-`Element + PermissionBound` and register a typed tree with `add_elements`; see
+`Element` with a separate key and register a typed tree with `add_elements`; see
 [typed integration](../session-tokens.md#typed-permission-requirements). Themes,
 metrics and other data-only configuration remain supported.
 

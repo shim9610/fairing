@@ -13,13 +13,8 @@ use fairing::{
 };
 use std::time::Duration;
 
-#[derive(Clone, Copy)]
-struct Operate;
-impl Permission for Operate {
-    fn gate(self) -> Gate {
-        Gate::borrowed("device.operate")
-    }
-}
+const OPERATE: fairing::access::PermissionKey<()> =
+    fairing::access::PermissionKey::new("device.operate");
 
 fn build(ctx: &egui::Context) -> fairing::Result<ProtectedShell> {
     let config = ShellConfig::default().configure(|c| {
@@ -28,7 +23,7 @@ fn build(ctx: &egui::Context) -> fairing::Result<ProtectedShell> {
     });
     let mut shell = Shell::builder(config).build_protected(ctx)?;
     shell.add(Protected::new(
-        Operate,
+        OPERATE,
         fairing::action("work", |cx| {
             if let Some(count) = cx.app_mut::<usize>() {
                 *count += 1;
@@ -54,7 +49,7 @@ fn login(h: &mut Harness<ProtectedShell>, expires: bool) -> SessionController {
     let now = h.shell.session_time();
     let (owner, token) = SessionController::issue(
         Subject::default(),
-        vec![SessionGrant::base_for(Operate)],
+        vec![SessionGrant::base_for(OPERATE)],
         expires.then(|| now.checked_add(Duration::from_secs(1)).unwrap()),
         now,
         fairing::services::Waker::new(&h.ctx),
@@ -123,12 +118,13 @@ fn protected_settings_register_with_application_values_without_implying_write_gr
     fairing::settings::add_all_protected(
         &mut h.shell,
         &fairing::settings::SettingsConfig::default().ignoring_capabilities(),
-        |_| Operate,
+        OPERATE,
+        &[],
     );
     assert!(h.shell.observe().has_screen("settings.display"));
     assert!(h.shell.observe().has_screen("settings.credentials"));
     let _owner = login(&mut h, false);
-    assert!(h.shell.observe().allows(&Operate.gate()));
+    assert!(h.shell.observe().allows(&OPERATE.gate()));
     assert!(!h
         .shell
         .observe()

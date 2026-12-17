@@ -1190,21 +1190,16 @@ pub fn bounded_display_contract(bytes: &[u8]) {
 #[cfg(all(test, not(miri)))]
 mod device_authority_contracts {
     use fairing::access::{
-        AccessEvent, AuthOutcome, Permission, Protected, SessionController, SessionGrant, Subject,
+        AccessEvent, AuthOutcome, Protected, SessionController, SessionGrant, Subject,
     };
     use fairing::services::{mock, Waker};
     use fairing::settings::{keys, SettingValue};
     use fairing::testing::Harness;
-    use fairing::{action, Gate, LaunchAction, ProtectedShell, Shell, ShellConfig, ShellEvent};
+    use fairing::{action, LaunchAction, ProtectedShell, Shell, ShellConfig, ShellEvent};
     use std::{cell::RefCell, rc::Rc};
 
-    #[derive(Clone, Copy)]
-    struct View;
-    impl Permission for View {
-        fn gate(self) -> Gate {
-            Gate::borrowed("test.device.view")
-        }
-    }
+    const VIEW: fairing::access::PermissionKey<()> =
+        fairing::access::PermissionKey::new("test.device.view");
 
     fn issue(harness: &mut Harness<ProtectedShell>, radio_grants: bool) -> SessionController {
         harness
@@ -1222,7 +1217,7 @@ mod device_authority_contracts {
             })
             .expect("session challenge");
         let mut grants = vec![
-            SessionGrant::base_for(View),
+            SessionGrant::base_for(VIEW),
             SessionGrant::base(keys::RADIO_AIRPLANE),
         ];
         if radio_grants {
@@ -1256,7 +1251,7 @@ mod device_authority_contracts {
             let issuer = Rc::new(RefCell::new(Some(issue(&mut harness, radio_grants))));
             let callback_issuer = Rc::clone(&issuer);
             harness.shell.add(Protected::new(
-                View,
+                VIEW,
                 action("airplane", move |cx| {
                     cx.set_setting(keys::RADIO_AIRPLANE, SettingValue::Bool(true));
                     if revoke_on_enqueue {

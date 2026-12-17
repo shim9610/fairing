@@ -5,6 +5,12 @@ use super::{
     ShellEvent, TOUCH_GRACE,
 };
 
+pub(crate) struct PowerCommand(crate::services::PowerRequest);
+impl PowerCommand {
+    pub(crate) fn take(self) -> crate::services::PowerRequest {
+        self.0
+    }
+}
 impl Shell {
     /// Handle a knock's result: on an opening, check the gate; otherwise only the hint.
     pub(super) fn after_knock(
@@ -63,7 +69,7 @@ impl Shell {
         &mut self,
         request: crate::services::PowerRequest,
     ) -> crate::services::ServiceResult {
-        self.services.power.request(request)
+        self.services.submit_power(PowerCommand(request))
     }
     /// Decide whether to show the mouse cursor (`[shell] cursor`).
     ///

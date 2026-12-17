@@ -50,12 +50,16 @@ class EffectControls(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         data = json.loads((mediation.OUT / "all/fairing.json").read_text())
+        cls.keys = [b for b in data["bodies"] if (b["impl_protocol"] or "").endswith("::PermissionValue")]
         cls.service = {
             "storage_schema": [item for item in data["storage_schema"]
                                if item["id"] == service.REQUEST + "ServiceRequest"],
             "bodies": [body for body in data["bodies"] if body["canonical_id"] in (
                 service.EXECUTE, service.HOST, service.HOST + "::Closure", service.GATE,
-                service.SETTINGS, service.SETTINGS + "::Closure", service.DECIDE)]
+                service.SETTINGS, service.SETTINGS + "::Closure", service.DECIDE)
+                       or body["canonical_id"] in service.ISSUERS
+                       or body["canonical_id"].startswith(service.SUBMIT)
+                       or body["canonical_id"] in {"fairing::" + p + "::Impl::take" for p in service.TAKE.values()}]
         }
         service.prove("all", [cls.service])
         cls.builder = {
@@ -69,6 +73,27 @@ class EffectControls(unittest.TestCase):
         gate.input_binding(cls.inputs)
         cls.hook = next(b for b in data["bodies"] if b["canonical_id"] == gate.HOOK)
         gate.delivery_cut(cls.hook)
+
+    def test_key_substitution_and_metadata_callbacks_are_rejected(self):
+        import central_mediation as c
+        c.check_keys(self.keys)
+        with self.assertRaisesRegex(AssertionError, "Unexpected permission implementation"):
+            c.check_keys(self.keys * 2)
+        forged = deepcopy(self.keys)
+        forged[0]["blocks"][0]["statements"] = ['_2 = const "other"']
+        with self.assertRaisesRegex(AssertionError, "registered name"):
+            c.check_keys(forged)
+        for method in ("Permission::gate", "PermissionBound::required_permission"):
+            with self.assertRaisesRegex(AssertionError, "metadata callback"):
+                c.check_keys(self.keys + [dict(id="new", impl_protocol=None, blocks=[],
+                    protocol_references=[dict(id=c.KERNEL + "protected::" + method)])])
+
+    def test_backend_command_cannot_bypass_dispatcher(self):
+        data = deepcopy(self.service)
+        data["bodies"].append(dict(id="new", canonical_id="new", blocks=[],
+            protocol_references=[dict(id="fairing::services::WifiBackend::set_enabled")]))
+        with self.assertRaisesRegex(AssertionError, "Direct backend"):
+            service.prove("all", [data])
 
     def test_every_present_builder_hook_must_reject(self):
         validation = next(b for b in self.builder["bodies"] if b["canonical_id"] == builder.CHECK)
@@ -113,6 +138,12 @@ class EffectControls(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, reason):
                     service.prove("all", [data])
 
+        mutate(service.WRITE + "send_bool_target", lambda b: b[8].update(statements=b[10]["statements"]), "Wrong setting variant")
+        mutate(service.WRITE + "apply_setting_to_backend", lambda b: b[30].update(statements=b[32]["statements"]), "Wrong setting variant")
+        mutate(service.SUBMIT + "host", lambda b: b[1]["successors"].append(0), "replay")
+        mutate(service.SUBMIT + "power", lambda b: b[1]["statements"].clear(), "substitution")
+        mutate(service.WRITE + "send_bool_target", lambda b: b[5]["branches"][0].update(target=16), "without current authority")
+        mutate(service.WRITE + "apply_setting_to_backend", lambda b: b[26]["branches"][0].update(target=30), "without current authority")
         mutate(service.SETTINGS, lambda b: b[2]["branches"][0].update(target=3), "Denial")
         mutate(service.SETTINGS, lambda b: b[3]["statements"].append("_10 = move _1"), "substituted")
         mutate(service.SETTINGS, lambda b: b[10]["successors"].append(0), "Replayed")

@@ -333,27 +333,29 @@ pub fn add_all_with(
 }
 
 /// Register built-in screens with application-owned permission values.
-/// The mapper selects each screen's requirement during registration; it grants no authority.
+/// The default and per-screen overrides are data. They grant no authority.
 /// Screen write operations retain their separate setting/credential and device-operation
 /// gates. Include the needed operation keys from [`keys`] in the issuer grant catalog.
 #[cfg(feature = "settings")]
-pub fn add_all_protected<P: crate::access::Permission>(
+pub fn add_all_protected<P: crate::access::PermissionValue>(
     shell: &mut crate::ProtectedShell,
     config: &SettingsConfig,
-    permission_for: impl FnMut(&str) -> P,
+    default: P,
+    overrides: &[(&str, P)],
 ) {
-    add_all_protected_with(shell, config, screens::entries(), permission_for);
+    add_all_protected_with(shell, config, screens::entries(), default, overrides);
 }
 
 /// Protected registration with a custom settings-home list.
 #[cfg(feature = "settings")]
-pub fn add_all_protected_with<P: crate::access::Permission>(
+pub fn add_all_protected_with<P: crate::access::PermissionValue>(
     shell: &mut crate::ProtectedShell,
     config: &SettingsConfig,
     entries: Vec<screens::SettingsEntry>,
-    permission_for: impl FnMut(&str) -> P,
+    default: P,
+    overrides: &[(&str, P)],
 ) {
-    shell.register_settings(config, entries, permission_for);
+    shell.register_settings(config, entries, default, overrides);
 }
 
 #[cfg(feature = "settings")]

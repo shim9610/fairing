@@ -7,7 +7,7 @@ A screen is a registered UI body: an `FnMut(&mut egui::Ui, &mut Cx)` closure or 
 
 The examples below use ordinary `Shell` registration. In a `ProtectedShell`, wrap
 declarations in `Protected::new(permission, declaration)`, or use `add_screen` for
-`Screen + PermissionBound` and `add_elements` for an owned permission-aware tree.
+`Screen` with a separate key and `add_elements` for an owned permission-aware tree.
 See [typed registration](../session-tokens.md#typed-permission-requirements).
 
 ## 1. Five kinds of declaration

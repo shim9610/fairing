@@ -123,7 +123,7 @@ def obligations(graph, legacy_fields):
         callee = block.get("canonical_callee", "")
         # The command proof ends at the user policy and trusted host,
         # so keep their actual entry calls as independent obligations.
-        if callee == "fairing::services::request::Impl::execute":
+        if callee == "fairing::services::request::Impl::execute" or callee.startswith("fairing::services::request::Impl::submit_"):
             kind = "command-authority-source"
         elif callee.startswith(("std::fs::", "std::process::", "std::net::")):
             kind = "system-call"

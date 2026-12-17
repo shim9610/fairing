@@ -72,7 +72,7 @@ def contracts(report):
 def category(key, traits):
     path, kind = key.rsplit('#', 1)
     if path in traits or path.rsplit('::', 1)[0] in traits:
-        return 'external-traits' if 'ProtectedDeclaration' not in path and 'HostedShell' not in path else 'sealed-registration'
+        return 'external-traits' if 'ProtectedDeclaration' not in path and 'HostedShell' not in path and 'PermissionValue' not in path else 'sealed-registration'
     if '::config::' in path or any(name in path for name in ('::Options', '::InboxConfig', '::SettingsConfig')):
         return 'configuration'
     if '::access::' in path:
@@ -146,6 +146,38 @@ def replacement(key):
 def change_details(key, decision):
     """Concrete decisions for every intentional removal/signature change."""
     path, kind = key.rsplit('#', 1)
+    if decision == 'change' and key == 'fairing::shell::Shell::accept_auth_response_with#function':
+        return {
+            'reason': 'Rustdoc records the imported AuthResponse spelling. Both spellings resolve to fairing::access::auth::AuthResponse.',
+            'replacement': 'fairing::shell::Shell::accept_auth_response_with',
+            'compatibility': 'Existing callers use the same method and argument types in both feature profiles.',
+            'current_usage': 'Deliver the correlated AuthResponse with mutable application state through Shell::accept_auth_response_with.',
+        }
+    if decision == 'change' and key in {
+        'fairing::access::mediation::protected::PermissionBinding#struct',
+        'fairing::access::mediation::protected::Protected#struct',
+        'fairing::access::session::SessionGrant::base_for#function',
+        'fairing::access::session::SessionGrant::inactive_for#function',
+        'fairing::access::session::SessionGrant::temporary_for#function',
+        'fairing::access::session::SessionSnapshot::allows_permission#function',
+        'fairing::elements::Element#trait', 'fairing::elements::ElementTree#struct',
+        'fairing::elements::ElementTree::leaf#function', 'fairing::elements::element#function',
+        'fairing::shell::protected::ProtectedShell::add#function',
+        'fairing::shell::protected::ProtectedShell::add_screen#function',
+        'fairing::shell::protected::ProtectedShell::add_elements#function',
+    }:
+        usage = {
+            'add_screen': 'Call add_screen(id, key, screen) or add_tracked_screen(id, shared_key, screen).',
+            'leaf': 'Call ElementTree::leaf(key, element) or tracked_leaf(shared_key, element).',
+            'Element': 'Implement measure and paint. Pass the required key during registration.',
+            'temporary_for': 'Supply a PermissionKey and a SessionDeadline obtained from SessionTime::checked_add.',
+        }
+        return {
+            'current_usage': usage.get(path.rsplit('::', 1)[1], 'Supply a PermissionKey<Domain> for the declared grant.'),
+            'reason': 'Prevent client metadata callbacks during protected admission by binding a sealed grant key.',
+            'replacement': path,
+            'compatibility': 'Migrate the permission type to PermissionKey<Domain> and pass keys explicitly. See the 0.3 migration guide.',
+        }
     if decision == 'change' and path == 'fairing::VERSION' and kind == 'constant':
         return {
             'current_usage': 'Read fairing::VERSION for the compiled package version.',
@@ -173,7 +205,6 @@ def change_details(key, decision):
     if decision == 'change' and kind == 'function' and path in {
         'fairing::access::session::SessionGrant::new',
         'fairing::access::session::SessionGrant::temporary',
-        'fairing::access::session::SessionGrant::temporary_for',
         'fairing::access::session::SessionGrant::temporary_until',
     }:
         return {

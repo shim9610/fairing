@@ -116,18 +116,18 @@ impl SessionGrant {
 
     /// A base grant for the same application value used by a protected element.
     #[must_use]
-    pub fn base_for<P: super::Permission>(permission: P) -> Self {
-        Self::base(permission.gate())
+    pub fn base_for<P: super::PermissionValue>(permission: P) -> Self {
+        Self::base(permission.grant())
     }
     /// A temporary grant for an application permission value.
     #[must_use]
-    pub fn temporary_for<P: super::Permission>(permission: P, until: SessionDeadline) -> Self {
-        Self::temporary(permission.gate(), until)
+    pub fn temporary_for<P: super::PermissionValue>(permission: P, until: SessionDeadline) -> Self {
+        Self::temporary(permission.grant(), until)
     }
     /// Reserve an application permission value for later issuance.
     #[must_use]
-    pub fn inactive_for<P: super::Permission>(permission: P) -> Self {
-        Self::inactive(permission.gate())
+    pub fn inactive_for<P: super::PermissionValue>(permission: P) -> Self {
+        Self::inactive(permission.grant())
     }
     /// A base permission.
     #[must_use]
@@ -283,8 +283,8 @@ pub struct SessionSnapshot<'a> {
 impl SessionSnapshot<'_> {
     /// Check the application permission value used by a protected element.
     #[must_use]
-    pub fn allows_permission<P: super::Permission>(&self, permission: P) -> bool {
-        self.allows(&permission.gate())
+    pub fn allows_permission<P: super::PermissionValue>(&self, permission: P) -> bool {
+        self.allows(&permission.grant())
     }
     /// Immutable identity metadata; level is a display/legacy-policy attribute, not a grant.
     #[must_use]

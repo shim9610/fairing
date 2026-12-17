@@ -53,24 +53,20 @@ shell. See [05 Authentication](05-access-control.md#53-what-each-method-draws).
 
 ### Issuer-controlled sessions
 
-The earlier type-wide `Permission::GATE` API is replaced by value-based mapping.
-Pass values to `PermissionBinding::new`, `Protected::new`, all typed grant helpers
-and `SessionSnapshot::allows_permission`. `PermissionBound` is now an external
-metadata contract with a mandatory `required_permission` method. Fairing retains
-ownership of authorization; implementations return values rather than decisions.
-
-`ProtectedShell::add_screen` guards an external `Screen + PermissionBound`.
-`add_elements` owns an `ElementTree` and filters/measures/lays out/paints its children.
-Use these APIs instead of manually invoking a guard for every nested child. A
-registered screen's requirement stays fixed; replace it to change that declaration.
+For 0.3, define `struct App;` and `const VIEW: PermissionKey<App> = PermissionKey::new("view");`.
+Import `fairing::access::PermissionKey`. Convert application enums to keys before registration.
+Typed grants, snapshots, elements and protected declarations use these same keys.
+Pass the key separately to `add_screen(id, VIEW, screen)` and `ElementTree::leaf(VIEW, element)`.
+Use `add_tracked_screen(id, shared_key, screen)` or `tracked_leaf(shared_key, element)`
+with an `Rc<Cell<PermissionKey<App>>>` for live data. A changed screen key blocks dispatch
+until restored or re-registered. For settings, replace the mapping closure with
+a default key and `&[("screen-id", OTHER_KEY)]`. The first matching override wins.
 See [the element integration example](../session-tokens.md#typed-permission-requirements)
 for custom measurement/paint implementations and compilation contracts.
 
 `ShellBuilder::build_protected` adds an opt-in typed registration facade. Enable
 `access.session_tokens`, wrap each configured screen/action/status/nav/tile in
-`Protected::new(value, declaration)`, and implement `Permission::gate(self)` for
-your own enum or small `Copy` value struct. Different variants may name distinct
-grants. Use `SessionGrant::base_for(value)` on the issuer side. The facade does not expose
+`Protected::new(value, declaration)`, and choose a grant name for each operation. Use `SessionGrant::base_for(value)` on the issuer side. The facade does not expose
 mutable legacy registration. Protected screen/action icons are hidden on refusal;
 screen lifecycle callbacks are also denied after revocation. Factory construction
 is deferred to the first authorized hook. See [typed requirements](../session-tokens.md#typed-permission-requirements)

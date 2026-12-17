@@ -28,19 +28,12 @@ impl UpdateSource<Vec<u8>> for Slot {
 }
 
 // A downstream crate owns its permission vocabulary and element implementation.
-#[derive(Clone, Copy)]
-enum ConsumerPermission {
-    View,
-    Edit,
-}
-impl fairing::access::Permission for ConsumerPermission {
-    fn gate(self) -> fairing::Gate {
-        fairing::Gate::borrowed(match self {
-            Self::View => "consumer.view",
-            Self::Edit => "consumer.edit",
-        })
-    }
-}
+#[derive(Debug, PartialEq, Eq)]
+struct ConsumerPermissionDomain;
+type ConsumerPermission = fairing::access::PermissionKey<ConsumerPermissionDomain>;
+const VIEW: ConsumerPermission = ConsumerPermission::new("consumer.view");
+const EDIT: ConsumerPermission = ConsumerPermission::new("consumer.edit");
+
 struct ConsumerElement(ConsumerPermission);
 impl fairing::access::PermissionBound for ConsumerElement {
     type Required = ConsumerPermission;
@@ -88,11 +81,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         protected.add_elements(
             "consumer-tree",
             fairing::elements::ElementTree::row(
-                ConsumerPermission::View,
+                VIEW,
                 4.0,
                 vec![
-                    fairing::elements::ElementTree::leaf(ConsumerElement(ConsumerPermission::View)),
-                    fairing::elements::ElementTree::leaf(ConsumerElement(ConsumerPermission::Edit)),
+                    fairing::elements::ElementTree::leaf(VIEW, ConsumerElement(VIEW)),
+                    fairing::elements::ElementTree::leaf(EDIT, ConsumerElement(EDIT)),
                 ],
             )?,
         );
@@ -113,8 +106,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(grant.is_base());
     assert_eq!(grant.temporary_until(), None);
     let _grants = [
-        fairing::access::SessionGrant::base_for(ConsumerPermission::View),
-        fairing::access::SessionGrant::inactive_for(ConsumerPermission::Edit),
+        fairing::access::SessionGrant::base_for(VIEW),
+        fairing::access::SessionGrant::inactive_for(EDIT),
     ];
     let mut port = Slot(None);
     let buffer = vec![1, 2, 3];

@@ -1,12 +1,20 @@
 //! Settings dispatch for `Shell`.
 
 use crate::access::operation_admission::OperationAdmission;
+use crate::services::ServiceRequest;
 
 use super::{
     bool_ack, keys, percent_from_f64, Gate, LaunchAction, PendingBool, SettingAuthority,
     SettingKey, SettingValue, Shell, ShellEvent, ThemeFade,
 };
 
+// Only this module can bind a command to its admission. No Clone or Copy.
+pub(crate) struct WriteCommand<'a>(crate::services::ServiceRequest<'a>);
+impl<'a> WriteCommand<'a> {
+    pub(crate) fn take(self) -> crate::services::ServiceRequest<'a> {
+        self.0
+    }
+}
 impl Shell {
     /// Writing a settings value (the enforcement point). The gate = the key name. On a failure,
     /// `UnlockRequested { then: Set }`. It updates [`Shell::settings`], calls the backend of a
@@ -212,12 +220,13 @@ impl Shell {
         if !self.accepts_setting_authority(key, authority) {
             return;
         }
-        let result = match key.0.as_ref() {
-            keys::WIFI_ENABLED => self.services.wifi.set_enabled(desired),
-            keys::BLUETOOTH_ENABLED => self.services.bluetooth.set_enabled(desired),
-            keys::AUDIO_MUTED => self.services.audio.set_muted(desired),
+        let request = match key.0.as_ref() {
+            keys::WIFI_ENABLED => ServiceRequest::WifiEnabled(desired),
+            keys::BLUETOOTH_ENABLED => ServiceRequest::BluetoothEnabled(desired),
+            keys::AUDIO_MUTED => ServiceRequest::AudioMuted(desired),
             _ => return,
         };
+        let result = self.services.submit_write(WriteCommand(request));
         if result.is_ok() && reported.is_some() && self.builtin_bool(key) != Some(desired) {
             self.pending_bools.insert(
                 key.clone(),
@@ -349,9 +358,16 @@ impl Shell {
             SettingValue::Bool(b) => u8::from(*b) * 100,
             SettingValue::Text(_) => 0,
         };
+        if !self.accepts_setting_authority(key, authority) {
+            return;
+        }
         let result = match key.0.as_ref() {
-            keys::DISPLAY_BRIGHTNESS => self.services.display.set_brightness(as_u8),
-            keys::AUDIO_VOLUME => self.services.audio.set_volume(as_u8),
+            keys::DISPLAY_BRIGHTNESS => self
+                .services
+                .submit_write(WriteCommand(ServiceRequest::DisplayBrightness(as_u8))),
+            keys::AUDIO_VOLUME => self
+                .services
+                .submit_write(WriteCommand(ServiceRequest::AudioVolume(as_u8))),
             keys::RADIO_AIRPLANE => {
                 for radio in [keys::WIFI_ENABLED, keys::BLUETOOTH_ENABLED] {
                     self.apply_setting_to_backend(

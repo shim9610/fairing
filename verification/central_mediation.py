@@ -19,7 +19,7 @@ PROTOCOLS = set()
 FUNCTIONS = {'core::ops::function::Fn', 'core::ops::function::FnMut', 'core::ops::function::FnOnce'}
 CARRIERS = set()
 # Fixed kernel interfaces; these are metadata/authority contracts, not a payload roster.
-OBSERVATION_PROTOCOLS = {'fairing::access::AccessPolicy'} | {KERNEL+'protected::'+name for name in ('Permission','PermissionBound','sealed::Declaration')}
+OBSERVATION_PROTOCOLS = {'fairing::access::AccessPolicy'} | {KERNEL+'protected::'+name for name in ('PermissionValue','sealed::Declaration')}
 
 
 def kernel(name):
@@ -158,6 +158,26 @@ def context_contracts(bodies):
     if len(constructors) != 2 or len(scopes) != 1:
         errors.append({'kind': 'context-constructor-inventory', 'constructors': len(constructors)})
     return errors, scopes
+
+
+def check_keys(bodies):
+    """The carrier inventory may classify a sealed key as data only under this check."""
+    prefix = KERNEL + 'protected::'
+    implementations = [b for b in bodies if b['impl_protocol'] == prefix + 'PermissionValue']
+    require(len(implementations) == 1 and implementations[0]['impl_owner'] == prefix + 'PermissionKey',
+            'Unexpected permission implementation')
+    read, ret = implementations[0]['blocks']
+    require(read.get('canonical_callee') == 'fairing::access::Impl::borrowed'
+            and read['statements'] == ['_2 = copy (_1.0: &str)']
+            and [a['value'] for a in read['arguments']] == ['move _2']
+            and read['terminator'].startswith('_0 = access::Gate::borrowed(')
+            and read['successors'] == [1] and not ret['statements'] and ret['kind'] == 'return',
+            'Permission key does not forward the registered name')
+    forbidden = {prefix + 'Permission::gate', prefix + 'PermissionBound::required_permission'}
+    for body in bodies:
+        require(not any(r['id'] in forbidden for r in body['protocol_references'])
+                and not any(b.get('canonical_callee') in forbidden for b in body['blocks']),
+                'Application metadata callback in ' + body['id'])
 
 
 def analyze(data):
@@ -460,6 +480,7 @@ def check(profile):
     data=[json.loads((m.OUT / profile / (crate + '.json')).read_text()) for crate in m.CRATES]
     data[0]['_profile']=profile
     import effect_gate
+    check_keys([b for crate in data for b in crate["bodies"]])
     reviewed = effect_gate.check(profile, data)
     result = analyze(data)
     gaps = effect_gate.obligations(graph, result['legacy_callable_fields_requiring_construction_proof'])

@@ -66,7 +66,7 @@ macro_rules! protected_contract {
     };
     (declaration $target:ty => $variant:ident, $field:ident $(, $visibility:ident)?) => {
         protected_contract! { declaration $target {
-            fn protect<P: Permission>(mut self,binding:PermissionBinding<P>)->Decl {
+            fn protect<P: PermissionValue>(mut self,binding:PermissionBinding<P>)->Decl {
                 self.gate=Some(binding.gate().clone());
                 $(self.$visibility=Visibility::Hidden;)?
                 self.$field=self.$field.required(binding);

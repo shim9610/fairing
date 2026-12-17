@@ -1,5 +1,15 @@
 //! `Cx` — the handle a screen uses to ask the shell for services and navigation.
 
+// Only this module can bind a command to its admission. No Clone or Copy.
+#[cfg(feature = "settings")]
+pub(crate) struct SettingsCommand<'a>(crate::services::ServiceRequest<'a>);
+#[cfg(feature = "settings")]
+impl<'a> SettingsCommand<'a> {
+    pub(crate) fn take(self) -> crate::services::ServiceRequest<'a> {
+        self.0
+    }
+}
+
 use super::{ChromePolicy, LaunchAction, Lifecycle, Registry, ScreenValue};
 use crate::access::{Access, Gate, LevelTable, Session};
 use crate::i18n::Strings;
@@ -823,7 +833,7 @@ impl<'a> Cx<'a> {
                 "device operation denied",
             ));
         }
-        self.services.execute(request)
+        self.services.submit_settings(SettingsCommand(request))
     }
 
     /// Observe the current access decision for conditional content. Token mode checks

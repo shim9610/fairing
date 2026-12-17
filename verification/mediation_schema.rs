@@ -77,7 +77,24 @@ fn declarations(tcx: TyCtxt<'_>) -> Vec<Contract> {
                     role: role.to_owned(),
                     protocols: payload.map(|ty| protocols(tcx, ty)).unwrap_or_default(),
                     parameters: payload
-                        .map(|value| raw_parameters_in(tcx, value, false))
+                        .map(|value| {
+                            let mut parameters = raw_parameters_in(tcx, value, false);
+                            // Only parameters constrained to the sealed, compiler-checked
+                            // data key lack an executable payload. Keep their storage shape.
+                            for clause in tcx.param_env(implementation).caller_bounds() {
+                                let Some(bound) = clause.as_trait_clause() else {
+                                    continue;
+                                };
+                                if identity(tcx, bound.def_id())
+                                    == "fairing::access::mediation::protected::PermissionValue"
+                                {
+                                    if let ty::Param(p) = bound.self_ty().skip_binder().kind() {
+                                        parameters.retain(|index| *index != p.index);
+                                    }
+                                }
+                            }
+                            parameters
+                        })
                         .unwrap_or_default(),
                     generated,
                     payload_shape: payload

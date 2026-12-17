@@ -272,14 +272,20 @@ site to receive credit. The proof categories have different scopes.
 These checks target the pinned compiler. Changes to the layout of MIR or
 standard library lowering can require a review even with unchanged behavior.
 
-### Counterexample to unconditional metadata purity
+### Declarative keys and command dispatch
 
 Run `cargo run --locked --manifest-path verification/Cargo.toml --example metadata_boundary`.
-The example deliberately supplies a client that violates the documented
-side-effect-free requirement on `PermissionBound::required_permission`.
-It registers a screen with no session grant. A write during metadata lookup
-falsifies the unconditional assertion and makes the example exit unsuccessfully.
-The example also checks that no screen UI ran during registration. It shows
-why a universal proof about arbitrary Rust effects cannot use metadata purity
-as a theorem derived from the trait signature. It does not demonstrate an
-unauthorized screen render or a privilege grant.
+The client has an effectful getter and no session grant. Both counters must remain zero.
+The compiler checker requires one sealed key implementation forwarding its stored name,
+and rejects calls and function references to the open metadata methods. The compiler
+extractor treats only the sealed key parameter as data when tracing carrier payloads.
+
+The private service executor accepts requests from five consuming adapters. The
+compiled checks bind each adapter to its issuer, trace the underlying request and
+reject direct references to the command methods outside the dispatcher. A settings
+write must pass the authority predicate before submission, including delayed retries.
+The compiler checks each of the five setting names against its command variant and the value forwarded from the matching arm.
+The predicate accepts trusted restoration and legacy writes without a session stamp.
+These caller classifications, input normalization, external backend behavior
+and the correctness of the host's grant catalog remain separate obligations.
+Unresolved effects still block merge and release.

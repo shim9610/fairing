@@ -294,7 +294,7 @@ impl TileDecl {
             body.get_mut().library_requirement(gate);
         }
     }
-    pub(crate) fn protect_panel<P: crate::access::Permission>(
+    pub(crate) fn protect_panel<P: crate::access::PermissionValue>(
         mut self,
         binding: crate::access::PermissionBinding<P>,
     ) -> Self {

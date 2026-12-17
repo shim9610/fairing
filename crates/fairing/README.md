@@ -104,9 +104,9 @@ is terminal and wakes the shell. Grant fields are private; use their constructor
 and `gate()`, `is_base()` and `temporary_until()` readers.
 
 `ShellBuilder::build_protected` requires `access.session_tokens = true` and returns
-`ProtectedShell`. Define your enum or value struct with `Permission::gate(self)`,
+`ProtectedShell`. In the development version, define a `PermissionKey<Domain>`,
 then register `Protected::new(value, declaration)`. External
-`Screen + PermissionBound` implementations use `add_screen`; `ElementTree` uses
+`Screen` implementations use `add_screen(id, key, screen)`; `ElementTree` uses
 `add_elements`. Trees omit denied children before measurement/layout and recheck
 live authority before paint. A missing, revoked or expired token denies protected
 work; declaring a permission never grants it. A screen requirement guards the

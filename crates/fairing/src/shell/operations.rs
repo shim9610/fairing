@@ -3,6 +3,13 @@
 use super::Shell;
 use crate::chrome::{NavStyle, Slot, StatusItemSpec};
 
+// Only this module can bind a command to its admission. No Clone or Copy.
+pub(crate) struct HostCommand<'a>(crate::services::ServiceRequest<'a>);
+impl<'a> HostCommand<'a> {
+    pub(crate) fn take(self) -> crate::services::ServiceRequest<'a> {
+        self.0
+    }
+}
 impl Shell {
     /// Send one synchronous trusted-host backend command without lending the store.
     /// This preserves the authority of the former `services_mut` host API; user
@@ -25,7 +32,7 @@ impl Shell {
         use crate::services::{ErrorKind, ServiceError};
         let mut result = Err(ServiceError::new(ErrorKind::Other, "shell unavailable"));
         self.contain_fault(|shell| {
-            result = shell.services.execute(request);
+            result = shell.services.submit_host(HostCommand(request));
             shell.handle.waker().wake();
         });
         result

@@ -1,27 +1,20 @@
 //! Public protected-host histories observe actual callback entries and painted output.
 use fairing::access::{
-    AccessEvent, AuthOutcome, Permission, PermissionBound, SessionController, SessionGrant, Subject,
+    AccessEvent, AuthOutcome, PermissionBound, SessionController, SessionGrant, Subject,
 };
 use fairing::elements::{Element, ElementTree};
 use fairing::testing::Harness;
-use fairing::{egui, Cx, Gate, LaunchAction, ProtectedShell, Shell, ShellConfig, ShellEvent};
+use fairing::{egui, Cx, LaunchAction, ProtectedShell, Shell, ShellConfig, ShellEvent};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-#[derive(Clone, Copy)]
-enum Right {
-    Read,
-    Write,
-}
-impl Permission for Right {
-    fn gate(self) -> Gate {
-        Gate::borrowed(match self {
-            Self::Read => "render.read",
-            Self::Write => "render.write",
-        })
-    }
-}
+#[derive(Debug, PartialEq, Eq)]
+struct RightDomain;
+type Right = fairing::access::PermissionKey<RightDomain>;
+const READ: Right = Right::new("render.read");
+const WRITE: Right = Right::new("render.write");
+
 fn host() -> Harness<ProtectedShell> {
     Harness::from_builder(|ctx| {
         let config = ShellConfig::default().configure(|c| {
@@ -49,8 +42,8 @@ fn login(h: &mut Harness<ProtectedShell>, id: &str, expires: bool) -> SessionCon
     let (owner, token) = SessionController::issue(
         Subject::default(),
         vec![
-            SessionGrant::base_for(Right::Read),
-            SessionGrant::inactive_for(Right::Write),
+            SessionGrant::base_for(READ),
+            SessionGrant::inactive_for(WRITE),
         ],
         expires.then(|| now.checked_add(Duration::from_secs(1)).unwrap()),
         now,
@@ -95,12 +88,15 @@ impl Element for Leaf {
     }
 }
 fn leaf(right: Right, marker: &'static str, entries: &Rc<Cell<usize>>) -> ElementTree<Right> {
-    ElementTree::leaf(Leaf {
+    ElementTree::leaf(
         right,
-        marker,
-        entries: Rc::clone(entries),
-        revoke_on_measure: None,
-    })
+        Leaf {
+            right,
+            marker,
+            entries: Rc::clone(entries),
+            revoke_on_measure: None,
+        },
+    )
 }
 
 #[test]
@@ -111,14 +107,14 @@ fn nested_public_tree_reflows_grants_and_removes_revoked_output() {
     h.shell.add_elements(
         "tree",
         ElementTree::column(
-            Right::Read,
+            READ,
             8.0,
             vec![ElementTree::row(
-                Right::Read,
+                READ,
                 12.0,
                 vec![
-                    leaf(Right::Read, "READ_MARKER", &read),
-                    leaf(Right::Write, "WRITE_MARKER", &write),
+                    leaf(READ, "READ_MARKER", &read),
+                    leaf(WRITE, "WRITE_MARKER", &write),
                 ],
             )
             .unwrap()],
@@ -135,10 +131,7 @@ fn nested_public_tree_reflows_grants_and_removes_revoked_output() {
     assert_eq!(write.get(), 0, "denied leaf entered measure or paint");
     owner
         .replace_grants(
-            vec![
-                SessionGrant::base_for(Right::Read),
-                SessionGrant::base_for(Right::Write),
-            ],
+            vec![SessionGrant::base_for(READ), SessionGrant::base_for(WRITE)],
             None,
             h.shell.session_time(),
         )
@@ -148,7 +141,7 @@ fn nested_public_tree_reflows_grants_and_removes_revoked_output() {
     assert!(write.get() > 0);
     owner
         .replace_grants(
-            vec![SessionGrant::base_for(Right::Read)],
+            vec![SessionGrant::base_for(READ)],
             None,
             h.shell.session_time(),
         )
@@ -196,11 +189,12 @@ impl fairing::Screen for DeclaredScreen {
 #[test]
 fn declared_public_screen_rejects_metadata_drift_and_session_expiry() {
     let mut h = host();
-    let right = Rc::new(Cell::new(Right::Read));
+    let right = Rc::new(Cell::new(READ));
     let entries = Rc::new(Cell::new(0));
     let hooks = Rc::new(Cell::new(0));
-    h.shell.add_screen(
+    h.shell.add_tracked_screen(
         "declared",
+        Rc::clone(&right),
         DeclaredScreen {
             right: Rc::clone(&right),
             entries: Rc::clone(&entries),
@@ -213,7 +207,7 @@ fn declared_public_screen_rejects_metadata_drift_and_session_expiry() {
     h.shell.handle().back();
     h.frame();
     h.shell.add(fairing::access::Protected::new(
-        Right::Read,
+        READ,
         fairing::screen("child", |_: &mut egui::Ui, cx: &mut Cx<'_>| {
             cx.finish_with(fairing::screen::ScreenValue::Int(42));
         }),
@@ -225,12 +219,12 @@ fn declared_public_screen_rejects_metadata_drift_and_session_expiry() {
         7,
         "declared UI lifecycle, Back and result paths were not exercised"
     );
-    right.set(Right::Write);
+    right.set(WRITE);
     let before = entries.get();
     h.frames(2);
     assert!(!has_text(&mut h, "DECLARED_MARKER"));
     assert_eq!(entries.get(), before);
-    right.set(Right::Read);
+    right.set(READ);
     assert!(has_text(&mut h, "DECLARED_MARKER"));
     h.sleep(2.0);
     let before = entries.get();
@@ -249,16 +243,19 @@ fn revocation_during_public_tree_measurement_blocks_sibling_and_paint() {
     h.shell.add_elements(
         "tree",
         ElementTree::row(
-            Right::Read,
+            READ,
             8.0,
             vec![
-                ElementTree::leaf(Leaf {
-                    right: Right::Read,
-                    marker: "REVOKING_MARKER",
-                    entries: Rc::clone(&first),
-                    revoke_on_measure: Some(Rc::clone(&owner)),
-                }),
-                leaf(Right::Read, "SIBLING_MARKER", &sibling),
+                ElementTree::leaf(
+                    READ,
+                    Leaf {
+                        right: READ,
+                        marker: "REVOKING_MARKER",
+                        entries: Rc::clone(&first),
+                        revoke_on_measure: Some(Rc::clone(&owner)),
+                    },
+                ),
+                leaf(READ, "SIBLING_MARKER", &sibling),
             ],
         )
         .unwrap(),
@@ -284,7 +281,7 @@ fn public_factory_is_lazy_and_rechecks_authority_before_screen_hooks() {
         let entries = Rc::new(Cell::new(0));
         let hooks = Rc::new(Cell::new(0));
         h.shell.add(fairing::access::Protected::new(
-            Right::Read,
+            READ,
             fairing::screen("landing", |_: &mut egui::Ui, _: &mut Cx<'_>| {}),
         ));
         let (issuer, built, painted, called) = (
@@ -294,14 +291,14 @@ fn public_factory_is_lazy_and_rechecks_authority_before_screen_hooks() {
             Rc::clone(&hooks),
         );
         h.shell.add(fairing::access::Protected::new(
-            Right::Read,
+            READ,
             fairing::screen_with("factory", move || {
                 built.set(built.get() + 1);
                 if revoke_in_factory {
                     issuer.borrow_mut().as_mut().unwrap().revoke();
                 }
                 DeclaredScreen {
-                    right: Rc::new(Cell::new(Right::Read)),
+                    right: Rc::new(Cell::new(READ)),
                     entries: Rc::clone(&painted),
                     hooks: Rc::clone(&called),
                 }

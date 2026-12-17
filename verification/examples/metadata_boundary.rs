@@ -39,6 +39,7 @@ fn main() -> fairing::Result<()> {
     let draws = Rc::new(Cell::new(0));
     shell.add_screen(
         "probe",
+        fairing::access::PermissionKey::<()>::new("metadata-probe.view"),
         Probe {
             writes: writes.clone(),
             draws: draws.clone(),

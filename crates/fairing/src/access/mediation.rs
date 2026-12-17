@@ -2,7 +2,9 @@
 #[macro_use]
 pub(crate) mod contract;
 
-use super::{protected_dispatch, Gate, Permission, PermissionBinding, Visibility};
+use super::{
+    protected_dispatch, Gate, PermissionBinding, PermissionValue as Permission, Visibility,
+};
 use crate::screen::{BackAction, Cx, Lifecycle, Screen, ScreenDecl, ScreenValue};
 
 #[derive(Clone)]

@@ -212,6 +212,7 @@ jobs:
           CARGO_TARGET_DIR: target/assurance-tests
         run: |
           mkdir -p target/assurance/logs
+          cargo run --locked --manifest-path verification/Cargo.toml --example metadata_boundary
           cargo test --locked --manifest-path verification/Cargo.toml --lib -- --skip widget_lifecycle:: --skip transitions::deadlines::expiry_cancels_old_replies_before_replacement_and_fresh_input 2>&1 | tee target/assurance/logs/properties.log
       - name: Exhaust bounded Inbox channel schedules
         env:

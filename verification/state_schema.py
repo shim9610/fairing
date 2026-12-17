@@ -92,6 +92,18 @@ def extract(path):
         if name in ('fairing::osk::press::Pending', 'fairing::osk::inject::Edits',
                     'fairing::osk::inject::InjectPlugin'):
             value['proof_input'] = 'delayed-edit-admission'
+        elif name in ('fairing::shell::operations::HostCommand','fairing::screen::cx::SettingsCommand',
+                      'fairing::shell::settings_dispatch::WriteCommand','fairing::shell::update::PowerCommand',
+                      'fairing::shell::NotificationCommand'):
+            value['proof_input'] = 'service-command-routing'
+        elif name in ('fairing::access::mediation::protected::PermissionKey',
+                      'fairing::access::mediation::protected::PermissionBinding',
+                      'fairing::access::mediation::protected::Protected',
+                      'fairing::access::mediation::declared::Declared',
+                      'fairing::access::mediation::element::ElementHandle') or name in {
+                'fairing::elements::'+part for part in ('ChildPlan','ElementTree','Node','PainterElement',
+                                                       'Plan','PlanNode','layout_token::LayoutToken')}:
+            value['proof_input'] = 'protected-key-and-layout'
         elif name.startswith('fairing_widgets::interaction::concrete::'):
             value['proof_input'] = 'concrete-carriers'
         elif name.startswith('fairing_widgets::interaction::rules::'):

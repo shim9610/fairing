@@ -4,6 +4,23 @@ Notable changes to the fairing crates are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). From 0.1.0 the crates follow
 [Semantic Versioning](https://semver.org/). APIs may change between beta releases.
 
+## 0.3.0-beta.1 (unreleased)
+
+### Breaking changes
+
+- Use `PermissionKey<Domain>` for protected registration and typed grants. Supply the key
+  explicitly to `add_screen(id, key, screen)` and `ElementTree::leaf(key, element)`.
+  Use `add_tracked_screen` or `tracked_leaf` with `Rc<Cell<_>>` for changing requirements.
+  The shell reads the value without running application metadata callbacks.
+- Settings registration takes a default key and a slice of screen ID overrides.
+  See the [migration guide](docs/guide/10-migration.md#issuer-controlled-sessions).
+
+### Security
+
+- Confine backend command dispatch to private execution with separate consumable
+  commands for trusted hosts, settings, notification sounds and power operations.
+  Recheck pending setting authority before issuing a command.
+
 ## 0.2.0-beta.4 — 2026-12-14
 
 ### Fixed

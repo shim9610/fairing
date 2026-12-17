@@ -1,5 +1,13 @@
 # Permission values and framework-owned UI dispatch
 
+## Changes in 0.3
+
+The original specification below describes application-provided getters.
+The [current contract](protected-contracts.md#declarative-keys-and-command-dispatch)
+replaces those getters with mandatory `PermissionKey<Domain>` values and tracked
+cells. The [migration guide](guide/10-migration.md#issuer-controlled-sessions)
+shows the registration signatures. Applications still own the grant vocabulary.
+
 ## Status and checkpoint
 
 This is the original execution-architecture specification for issue #11. The
