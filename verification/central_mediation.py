@@ -443,12 +443,27 @@ def analyze(data):
 
 def check(profile):
     # Validate source/inventory receipts before consuming any compiler facts.
-    m.graph(profile)
+    graph = m.graph(profile)
     data=[json.loads((m.OUT / profile / (crate + '.json')).read_text()) for crate in m.CRATES]
     data[0]['_profile']=profile
     import effect_gate
     reviewed = effect_gate.check(profile, data)
-    return analyze(data) | {'reviewed_effect_sites': reviewed}
+    result = analyze(data)
+    gaps = effect_gate.obligations(graph, result['legacy_callable_fields_requiring_construction_proof'])
+    # The separate state-schema job checks exact correspondence with rustdoc.
+    # Join against actual compiler-discovered carriers, never proof_input labels.
+    import state_schema
+    schema = json.loads(state_schema.BASELINE.read_text())
+    types = schema['common'] | schema['profiles'][profile]
+    require(types and schema['common'], 'Empty state inventory')
+    carriers = {item['owner'] for item in result['discovered_contracts']
+                if item['generated'] and item['role'] == 'carrier'}
+    gaps.extend({'kind': 'unbound-capability', 'type': name}
+                for name in state_schema.unbound_capabilities(types) if name not in carriers)
+    result.update(reviewed_effect_sites=reviewed, unresolved_effects=gaps)
+    if gaps:
+        result['status'] = 'rejected'
+    return result
 
 
 def main():

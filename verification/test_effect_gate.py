@@ -5,7 +5,43 @@ import unittest
 
 import effect_gate as gate
 import mediation
-from state_schema import check_unmapped
+from state_schema import check_unmapped, unbound_capabilities
+
+
+class ClosureControls(unittest.TestCase):
+    def evaluate(self, call=None, fields=(), locals_=()):
+        name = "fairing::ordinary"
+        body = dict(canonical_id=name, public=True, closure=False, locals=locals_)
+        block = {"kind": "return"} if call is None else call
+        graph = ({name: body}, {(name, 0): block}, set(), {}, [], [], [], [], [])
+        return gate.obligations(graph, fields)
+
+    def test_inert_body_can_pass(self):
+        self.assertEqual(self.evaluate(), [])
+
+    def test_legacy_callable_alone_blocks(self):
+        self.assertEqual(self.evaluate(fields=["Painter::body"]),
+                         [{"kind": "callable-storage", "field": "Painter::body"}])
+
+    def test_known_backend_with_no_authorization_evidence_blocks(self):
+        # Even a current baseline entry must yield an obligation.
+        callee = "fairing::services::NetworkBackend::configure"
+        policy = json.loads(gate.POLICY.read_text())["all"]
+        self.assertTrue(any(key.endswith(" -> " + callee) for key in policy))
+        gaps = self.evaluate(dict(kind="call", canonical_callee=callee,
+                                  local_protocol=True, location={}))
+        self.assertEqual(gaps[0]["kind"], "service-or-auth-protocol")
+        self.assertEqual(gaps[0]["public_path_without_dispatch"], ["fairing::ordinary"])
+
+    def test_direct_mutable_input_without_calls_blocks(self):
+        gaps = self.evaluate(locals_=[{"type": "&mut egui::RawInput"}])
+        self.assertEqual(gaps[0]["kind"], "mutable-input")
+
+    def test_proof_label_cannot_certify_nested_executable_fields(self):
+        for shape in ("function_pointer", "dyn_trait"):
+            item = {"proof_input": "claimed", "fields": [{"type": {"tuple": [{shape: {}}]}}]}
+            self.assertEqual(unbound_capabilities({"Queue": item}), ["Queue"])
+        self.assertEqual(unbound_capabilities({"Point": {"fields": [{"primitive": "f32"}]}}), [])
 
 
 class EffectControls(unittest.TestCase):

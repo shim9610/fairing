@@ -144,6 +144,24 @@ def check_unmapped(profiles, policy):
                     raise SystemExit(f'Unclassified state in {profile}: {name}. Bind a proof or review an explicit exception.')
 
 
+def unbound_capabilities(types):
+    """A matching schema hash cannot discharge an executable field."""
+    def carries_effect(value):
+        if isinstance(value, list):
+            return any(map(carries_effect, value))
+        if not isinstance(value, dict):
+            return False
+        if 'function_pointer' in value or 'dyn_trait' in value:
+            return True
+        if value.get('symbol') in ('core::ops::function::Fn', 'core::ops::function::FnMut',
+                                   'core::ops::function::FnOnce'):
+            return True
+        return any(map(carries_effect, value.values()))
+
+    return sorted(name for name, item in types.items()
+                  if carries_effect(item))
+
+
 def main():
     if platform.system() != 'Linux' or platform.machine() != 'x86_64':
         raise SystemExit('This reviewed compiler inventory targets Linux x86_64')

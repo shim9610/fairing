@@ -207,3 +207,28 @@ verification/unmapped-state.json freezes the names and field shapes of existing
 types outside proof inputs. Regenerating state-schema.json alone cannot approve
 new unmapped types. Review any exception independently, including the reason it
 cannot carry an effect, and add a negative control for new effect classes.
+
+### Unresolved effects block assurance
+
+The protected-contracts summary includes per-profile `unresolved_effects`.
+A nonempty list rejects the profile even when the protected payload routing
+solver returns UNSAT and every inventory hash matches. CI retains this report
+in callback-mediation-evidence. The state-schema job independently requires
+the schema used for this join to match fresh compiler output.
+
+The checker joins dynamic and callable state with compiler-generated carriers.
+It reports legacy callable fields, other mutable input bodies, selected system
+and authority calls, local protocol calls, callable and indirect dispatch,
+unresolved closure targets and unsupported terminators. A public path is a
+possible call chain through the conservative graph with the dispatcher cut.
+An empty path does not clear a site. Separate findings may describe the same
+operation. A finding is an outstanding proof obligation, not confirmation of
+unauthorized behavior. Pure observations and authorized internal adapters
+may require additional evidence as well.
+
+To close a finding, enforce mediation or establish a machine-checked reason
+the site cannot perform the effect, then exercise the check with a negative
+control. Inventory regeneration, proof labels and caller name exemptions
+cannot discharge these obligations. This analysis still depends on the
+compiler export, selected effects and two configured Linux feature profiles.
+It does not model arbitrary foreign code or implicit destructor effects.

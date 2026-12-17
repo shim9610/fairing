@@ -106,7 +106,9 @@ jobs:
           python3 verification/test_run_tests.py
           python3 -O verification/test_validation.py
           python3 verification/mediation.py --require-proved
-          python3 -O verification/test_effect_gate.py
+      - name: Challenge the effect gate even when current routes are rejected
+        if: always()
+        run: python3 -O verification/test_effect_gate.py
       - name: Require SAT and UNSAT compiler-fixture controls
         if: always()
         run: |
