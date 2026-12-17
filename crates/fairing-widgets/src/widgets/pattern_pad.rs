@@ -196,7 +196,7 @@ impl<'a> PatternPad<'a> {
     /// `ui.available_size()`.
     #[must_use]
     pub fn measure(cx: &Cx<'_>, room: Vec2, grid: u8) -> Vec2 {
-        crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        crate::kernel::dispatch(cx.security, crate::kernel::Primitive, |_| {
             Geometry::of(cx, room, grid.clamp(MIN_GRID, MAX_GRID)).size()
         })
         .unwrap_or(Vec2::ZERO)
@@ -272,6 +272,7 @@ impl<'a> PatternPad<'a> {
                     theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return;
         }
@@ -319,7 +320,7 @@ impl crate::kernel::Control for PatternPad<'_> {
         };
         let (rect, response) = ui.allocate_exact_size(geometry.size(), sense);
         // The path follows the finger, and says so: the rail's page swipe leaves this drag alone.
-        crate::drag::claim_if_held(&response);
+        crate::drag::claim_if_held(&response, cx.security);
         let centers = geometry.centers(rect);
         let hit = geometry.cell * HIT_RATIO;
         let trace_id = response.id.with("pattern.trace");

@@ -526,8 +526,14 @@ fn tile(ui: &mut egui::Ui, cx: &mut Cx<'_>, cell: &layout::Cell<'_, Tile>, lit: 
         egui::Vec2::splat(glyph),
     );
     let style = crate_icon_style(glyph, ink);
-    cx.icons
-        .paint(ui.painter(), at, &cell.item.icon, &style, cx.theme);
+    cx.icons.paint(
+        ui.painter(),
+        at,
+        &cell.item.icon,
+        &style,
+        cx.theme,
+        cx.security(),
+    );
     // The word in the same ink as the glyph. A quiet tile is a thing to press, not a thing
     // turned off: in `Muted` the eight unlit toggles of the controls page read as disabled.
     let label_y = at.bottom() + m.screen_inset;

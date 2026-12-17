@@ -370,7 +370,8 @@ fn admitted_callbacks_cannot_install_persistent_icon_or_widget_callbacks() -> cr
                 ui.max_rect(),
                 &crate::icons::IconRef::Custom(id),
                 &crate::icons::IconStyle::sized(20.0),
-                cx.theme
+                cx.theme,
+                crate::SHELL_UI
             ),
             "callback escaped its admission scope"
         );
@@ -413,7 +414,8 @@ fn panicking_admitted_callback_cannot_leave_painters_in_the_shell() -> crate::Re
             ui.max_rect(),
             &crate::icons::IconRef::Custom(id),
             &crate::icons::IconStyle::sized(20.0),
-            cx.theme
+            cx.theme,
+            crate::SHELL_UI
         ));
     })
     .drop_without_applying_deltas();

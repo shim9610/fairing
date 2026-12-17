@@ -150,6 +150,7 @@ impl crate::kernel::Control for Stepper<'_> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return response;
         }
@@ -282,7 +283,8 @@ fn paint_end(ui: &egui::Ui, cx: &mut Cx<'_>, cell: Rect, icon: &IconRef, end: En
         color: IconColor::Fixed(ink.glyph.gamma_multiply(alpha)),
         ..IconStyle::default()
     };
-    cx.icons.paint(ui.painter(), at, icon, &style, cx.theme);
+    cx.icons
+        .paint(ui.painter(), at, icon, &style, cx.theme, cx.security);
 }
 
 impl Stepper<'_> {

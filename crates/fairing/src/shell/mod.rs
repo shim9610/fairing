@@ -1538,6 +1538,7 @@ fn draw_prompt(
     let bottom = layout.osk.map_or(root.max.y, |osk| osk.min.y);
     let mut cx = PromptCx {
         widgets: fairing_widgets::WidgetCx {
+            security: crate::SHELL_UI,
             theme: parts.theme,
             icons: &mut *parts.icons,
             anims: &mut *parts.animations,

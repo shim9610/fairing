@@ -160,12 +160,17 @@ pub(super) fn draw_slot_content(
             &slot.icon,
             &shadow,
             cx.theme,
+            crate::SHELL_UI,
         );
     }
-    if !cx
-        .icons
-        .paint(&painter, drawn_icon, &slot.icon, &style, cx.theme)
-    {
+    if !cx.icons.paint(
+        &painter,
+        drawn_icon,
+        &slot.icon,
+        &style,
+        cx.theme,
+        crate::SHELL_UI,
+    ) {
         // An empty generated set, or a name it does not know: the placeholder circle.
         painter.circle_stroke(
             drawn_icon.center(),
@@ -194,10 +199,14 @@ pub(super) fn draw_lock(painter: &egui::Painter, icon: Rect, cx: &mut DesktopCtx
     );
     let inner = Rect::from_center_size(badge.center(), egui::vec2(lock, lock));
     let style = IconStyle::sized(lock).color(crate::icons::IconColor::Role(ColorRole::Warning));
-    if !cx
-        .icons
-        .paint(painter, inner, &builtin::LOCK, &style, cx.theme)
-    {
+    if !cx.icons.paint(
+        painter,
+        inner,
+        &builtin::LOCK,
+        &style,
+        cx.theme,
+        crate::SHELL_UI,
+    ) {
         painter.circle_filled(
             badge.center(),
             cx.theme.metrics.desktop_badge_dot_r,
@@ -223,7 +232,13 @@ pub(super) fn draw_badge(
     // keep clear of it, so it is dropped here rather than threaded through the cell layout.
     let _occupied = CountBadge::new(badge.as_value())
         .tone(BadgeTone::Alert)
-        .paint_over(painter, cx.theme, icon, BadgeAnchor::TopEnd);
+        .paint_over(
+            painter,
+            cx.theme,
+            icon,
+            BadgeAnchor::TopEnd,
+            crate::SHELL_UI,
+        );
 }
 /// The label, wrapped over `label_lines` lines with `…` on overflow. Submit its current text,
 /// font and width to egui layout on each draw.

@@ -11,17 +11,78 @@ use crate::widgets::{
 };
 use std::cell::Cell;
 
-scoped_tls_hkt::scoped_thread_local!(static POLICY: for<'a> &'a dyn Fn() -> bool);
+/// A live authorization predicate. A protected context borrows this exact
+/// object and cannot outlive it. Only its active scope grants execution.
+pub struct Policy<'a> {
+    check: &'a dyn Fn() -> bool,
+}
+
+impl<'a> Policy<'a> {
+    /// Bind the live decision for this callback.
+    pub fn new(check: &'a dyn Fn() -> bool) -> Self {
+        Self { check }
+    }
+
+    /// Borrow this policy for widget and primitive calls.
+    #[must_use]
+    pub fn context(&self) -> SecurityContext<'_> {
+        SecurityContext { policy: Some(self) }
+    }
+}
+
+/// Required authority for a single UI operation. No default or implicit grant.
+///
+/// ```compile_fail
+/// let _: fairing_widgets::kernel::SecurityContext<'_> = Default::default();
+/// ```
+/// ```compile_fail
+/// fn raw(ctx: &egui::Context) {
+///     fairing_widgets::drag::claim(ctx);
+/// }
+/// ```
+#[derive(Clone, Copy)]
+pub struct SecurityContext<'a> {
+    policy: Option<&'a Policy<'a>>,
+}
+
+impl SecurityContext<'static> {
+    /// Explicit public access for standalone widgets and shell-owned UI.
+    /// All active restrictions still apply, including to a prebuilt context.
+    #[must_use]
+    pub const fn public() -> Self {
+        Self { policy: None }
+    }
+}
+
+struct Scope<'a> {
+    policy: &'a Policy<'a>,
+    parent: Option<&'a Scope<'a>>,
+}
+
+scoped_tls_hkt::scoped_thread_local!(static POLICY: for<'a> &'a Scope<'a>);
 std::thread_local! { static CHECKING: Cell<bool> = const { Cell::new(false) }; }
 
-/// Add a restriction for this synchronous invocation. Nesting can only
-/// narrow access. No policy reference escapes, including during unwinding.
+/// Narrow access for this synchronous invocation, including nested callbacks.
 #[doc(hidden)]
-pub fn restrict<T, R>(policy: &dyn Fn() -> bool, context: T, run: impl FnOnce(T) -> R) -> R {
+pub fn restrict<T, R>(policy: &Policy<'_>, context: T, run: impl FnOnce(T) -> R) -> R {
     if POLICY.is_set() {
-        POLICY.with(|parent| POLICY.set(&|| policy() && parent(), || run(context)))
+        POLICY.with(|parent| {
+            POLICY.set(
+                &Scope {
+                    policy,
+                    parent: Some(parent),
+                },
+                || run(context),
+            )
+        })
     } else {
-        POLICY.set(policy, || run(context))
+        POLICY.set(
+            &Scope {
+                policy,
+                parent: None,
+            },
+            || run(context),
+        )
     }
 }
 
@@ -32,12 +93,32 @@ impl Drop for Reset {
     }
 }
 
-fn allowed() -> bool {
+fn admits(security: SecurityContext<'_>, scope: Option<&Scope<'_>>) -> bool {
+    if let Some(required) = security.policy {
+        if !scope.is_some_and(|current| std::ptr::eq(current.policy, required)) {
+            return false;
+        }
+    }
+    let mut cursor = scope;
+    while let Some(current) = cursor {
+        if !(current.policy.check)() {
+            return false;
+        }
+        cursor = current.parent;
+    }
+    true
+}
+
+fn allowed(security: SecurityContext<'_>) -> bool {
     if CHECKING.replace(true) {
         return false;
     }
     let _reset = Reset;
-    !POLICY.is_set() || POLICY.with(|check| check())
+    if POLICY.is_set() {
+        POLICY.with(|current| admits(security, Some(current)))
+    } else {
+        admits(security, None)
+    }
 }
 
 mod sealed {
@@ -113,18 +194,23 @@ controls!(
 );
 
 // Private issuance is the only constructor, including for the generic helpers.
-fn approve<T: FairingElement, A>(target: T, operation: A) -> Result<Approved<T, A>, A> {
-    if !allowed() {
+fn approve<T: FairingElement, A>(
+    security: SecurityContext<'_>,
+    target: T,
+    operation: A,
+) -> Result<Approved<T, A>, A> {
+    if !allowed(security) {
         return Err(operation);
     }
     Ok(Approved { target, operation })
 }
 
 pub(crate) fn dispatch<T: FairingElement, R, F: FnOnce(T) -> R>(
+    security: SecurityContext<'_>,
     target: T,
     operation: F,
 ) -> Option<R> {
-    let approval = approve(target, operation).ok()?;
+    let approval = approve(security, target, operation).ok()?;
     Some(T::execute(approval))
 }
 
@@ -170,7 +256,7 @@ pub trait Control: FairingElement {
 /// }
 /// ```
 pub fn show<W: Control>(widget: W, ui: &mut egui::Ui, cx: &mut crate::WidgetCx<'_>) -> W::Output {
-    match approve(widget, Frame { ui, cx }) {
+    match approve(cx.security, widget, Frame { ui, cx }) {
         Ok(approval) => W::render(approval),
         Err(frame) => W::Output::denied(denied(frame.ui)),
     }
@@ -196,16 +282,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn protected_calls_require_the_exact_live_scope() {
+        let live = Cell::new(true);
+        let check = || live.get();
+        let policy = Policy::new(&check);
+        let other = Policy::new(&check);
+        let invoke = || dispatch(policy.context(), Primitive, |_| 1);
+        assert_eq!(invoke(), None);
+        restrict(&other, (), |()| assert_eq!(invoke(), None));
+        restrict(&policy, (), |()| {
+            assert_eq!(invoke(), Some(1));
+            live.set(false);
+            assert_eq!(invoke(), None);
+            let public = SecurityContext::public();
+            assert_eq!(dispatch(public, Primitive, |_| 1), None);
+        });
+        live.set(true);
+        assert_eq!(invoke(), None);
+    }
+
+    #[test]
     fn nesting_cannot_replace_the_parent_or_reuse_a_previous_decision() {
         let live = Cell::new(true);
-        let invoke = || dispatch(Primitive, |_| true);
-        restrict(&|| live.get(), (), |()| {
+        let invoke = || dispatch(SecurityContext::public(), Primitive, |_| true);
+        restrict(&Policy::new(&|| live.get()), (), |()| {
             assert_eq!(invoke(), Some(true));
             restrict(
-                &|| {
+                &Policy::new(&|| {
                     live.set(false);
                     true
-                },
+                }),
                 (),
                 |()| assert_eq!(invoke(), None),
             );
@@ -217,14 +323,14 @@ mod tests {
     #[test]
     #[expect(clippy::panic, reason = "exercise unwinding through both scope guards")]
     fn policy_reentry_is_denied_and_unwind_restores_the_previous_scope() {
-        let invoke = || dispatch(Primitive, |_| 42);
-        restrict(&|| false, (), |()| {
+        let invoke = || dispatch(SecurityContext::public(), Primitive, |_| 42);
+        restrict(&Policy::new(&|| false), (), |()| {
             let panic = std::panic::catch_unwind(|| {
                 restrict(
-                    &|| {
+                    &Policy::new(&|| {
                         assert_eq!(invoke(), None);
                         panic!("unexpected observer failure")
-                    },
+                    }),
                     (),
                     |()| invoke(),
                 )
@@ -243,7 +349,7 @@ mod tests {
         let now = Instant::now();
         fade.set(1, now);
         let calls = Cell::new(0);
-        restrict(&|| calls.get() == 0, (), |()| {
+        restrict(&Policy::new(&|| calls.get() == 0), (), |()| {
             fade.paint(
                 now + Duration::from_millis(60),
                 &ParamStyle {
@@ -253,6 +359,7 @@ mod tests {
                     stroke_px: 1.0,
                 },
                 |_, _| calls.set(calls.get() + 1),
+                crate::kernel::SecurityContext::public(),
             );
         });
         assert_eq!(calls.get(), 1);

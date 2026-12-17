@@ -211,7 +211,14 @@ impl Scene {
             runner.ctx.memory(|m| m.has_focus(self.text_id)),
             "history blocked text focus"
         );
-        assert_eq!(Keys::of(&runner.ctx, self.text_id), Keys::Latin);
+        assert_eq!(
+            Keys::of(
+                &runner.ctx,
+                self.text_id,
+                fairing::fairing_widgets::kernel::SecurityContext::public()
+            ),
+            Keys::Latin
+        );
         self.frame(runner, key(egui::Key::A, Modifiers::COMMAND));
         self.frame(runner, vec![Event::Text("recovered".into())]);
         assert_eq!(self.text, "recovered", "history blocked text replacement");

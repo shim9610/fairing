@@ -352,6 +352,7 @@ fn bounded_display_pressure() -> Result<(), Box<dyn std::error::Error>> {
         &fairing::icons::IconRef::Builtin("missing-pressure-fixture"),
         &icon_style,
         &icon_theme,
+        fairing::fairing_widgets::kernel::SecurityContext::public(),
     );
     let dismissal_deferred = shell.try_dismiss_notification(notification_id)
         == Err(AdmissionError::AllocationFailed)
@@ -366,9 +367,22 @@ fn bounded_display_pressure() -> Result<(), Box<dyn std::error::Error>> {
     let no_rejection_log = LOG_CALLS.load(std::sync::atomic::Ordering::Relaxed) == log_before;
     let status = window.extend(&samples);
     let clipped = status.discarded == 9968 && window.recent(4).copied().eq(9996..10000);
-    let preview = paint_image_preview(&source, [512, 512], &mut pixels, [64, 64], 4096)
-        .is_ok_and(fairing::memory::DisplayStatus::is_reduced);
-    let warned = paint_display_warning(&mut warning, [96, 12], 96 * 12).is_ok()
+    let preview = paint_image_preview(
+        &source,
+        [512, 512],
+        &mut pixels,
+        [64, 64],
+        4096,
+        fairing::fairing_widgets::kernel::SecurityContext::public(),
+    )
+    .is_ok_and(fairing::memory::DisplayStatus::is_reduced);
+    let warned = paint_display_warning(
+        &mut warning,
+        [96, 12],
+        96 * 12,
+        fairing::fairing_widgets::kernel::SecurityContext::public(),
+    )
+    .is_ok()
         && warning
             .as_chunks::<4>()
             .0

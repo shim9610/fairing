@@ -150,9 +150,14 @@ pub fn tab_bar(
         };
         {
             let widgets = cx.widgets();
-            widgets
-                .icons
-                .paint(ui.painter(), at, &tab.icon, &style, widgets.theme);
+            widgets.icons.paint(
+                ui.painter(),
+                at,
+                &tab.icon,
+                &style,
+                widgets.theme,
+                widgets.security,
+            );
         }
         ui.painter().galley(
             egui::pos2(
@@ -290,7 +295,8 @@ pub fn advanced_rows(
     if *revealed {
         // No indent: these are the group's own rows, not a body under a header.
         if let Some(band) = unroll(ui, &mut cx.widgets(), id, true, 0.0) {
-            let _ = band.show(ui, |ui| body(ui, cx));
+            let security = cx.security();
+            let _ = band.show(ui, |ui| body(ui, cx), security);
         }
     }
     tapped
@@ -860,6 +866,7 @@ pub(super) fn folding_item(
         icon,
         &style,
         cx.theme,
+        cx.security(),
     );
     // The words, where the row had them, fading over the first stretch of the fold.
     let fade = 1.0 - (k / LABEL_FADE).min(1.0);

@@ -526,7 +526,7 @@ impl HeadsUp {
         }
         banner.pressed = response.is_pointer_button_down_on();
         // Its drag — up and away — is its own, and it says so.
-        crate::drag::claim_if_held(&response);
+        crate::drag::claim_if_held(&response, crate::SHELL_UI);
         if response.drag_started() {
             self.begin_drag();
         }
@@ -630,20 +630,7 @@ fn paint_banner(
     };
     let painter = ui.painter();
     let metrics = theme.metrics;
-    painter.rect_filled(
-        rect,
-        metrics.corner_radius,
-        theme.color(ColorRole::SurfaceVariant),
-    );
-    painter.rect_stroke(
-        rect,
-        metrics.corner_radius,
-        egui::Stroke::new(
-            theme.control.stroke_hairline,
-            theme.color(ColorRole::Outline),
-        ),
-        egui::StrokeKind::Inside,
-    );
+    paint_banner_background(painter, rect, theme);
     // The in-chrome icon size rule (half of `icon_size` = 24 px) — the same as a panel tile's.
     let m = theme.components.heads_up;
     let icon_size = metrics.icon_size * 0.5;
@@ -702,7 +689,15 @@ fn paint_banner(
                 egui::pos2(rect.min.x + inset + icon_size / 2.0, y + block_h / 2.0),
                 egui::vec2(icon_size, icon_size),
             );
-            crate::icons::paint(painter, icon_rect, def, accent, style.stroke_px(), icons);
+            crate::icons::paint(
+                painter,
+                icon_rect,
+                def,
+                accent,
+                style.stroke_px(),
+                icons,
+                crate::SHELL_UI,
+            );
         }
     }
     painter.galley(
@@ -722,8 +717,33 @@ fn paint_banner(
         // Through the widget's own painter rather than two `rect_filled` calls of its own. The
         // pair it replaces drew the track in `Outline`, which measures 1.15-1.65 against these
         // grounds: an empty banner bar was **invisible in all four shipped palettes**.
-        crate::widgets::paint_bar(painter, theme, track, progress, ColorRole::Primary);
+        crate::widgets::paint_bar(
+            painter,
+            theme,
+            track,
+            progress,
+            ColorRole::Primary,
+            crate::SHELL_UI,
+        );
     }
+}
+
+fn paint_banner_background(painter: &egui::Painter, rect: Rect, theme: &Theme) {
+    let metrics = theme.metrics;
+    painter.rect_filled(
+        rect,
+        metrics.corner_radius,
+        theme.color(ColorRole::SurfaceVariant),
+    );
+    painter.rect_stroke(
+        rect,
+        metrics.corner_radius,
+        egui::Stroke::new(
+            theme.control.stroke_hairline,
+            theme.color(ColorRole::Outline),
+        ),
+        egui::StrokeKind::Inside,
+    );
 }
 
 #[cfg(test)]

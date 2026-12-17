@@ -624,8 +624,8 @@ fn search_edit(
     id: egui::Id,
     edit: Rect,
     query: &mut String,
-    hint: &str,
-    colour: Color32,
+    (hint, colour): (&str, Color32),
+    security: crate::kernel::SecurityContext<'_>,
 ) {
     let field = ui
         .scope_builder(
@@ -647,7 +647,7 @@ fn search_edit(
         )
         .inner;
     // Selecting the query is a drag the field owns, and it says so.
-    crate::drag::claim_if_held(&field);
+    crate::drag::claim_if_held(&field, security);
 }
 
 /// The one row a search with nothing found shows. Not a row that can be picked.
@@ -700,7 +700,13 @@ fn shield(ui: &egui::Ui, id: egui::Id, bounds: Rect, dim: Option<Color32>) -> bo
 /// content beyond the bound — another pane, the desktop — closes the list. (The keyboard's
 /// keys reaching the search at all is the keyboard's doing: it claims its panel as a widget
 /// and keeps its layer on top of the order, see `osk`.)
-fn dismissed(ui: &egui::Ui, pick: Pick, shield_tapped: bool, place: &Placement) -> Pick {
+fn dismissed(
+    ui: &egui::Ui,
+    pick: Pick,
+    shield_tapped: bool,
+    place: &Placement,
+    security: crate::kernel::SecurityContext<'_>,
+) -> Pick {
     if !matches!(pick, Pick::None) {
         return pick;
     }
@@ -710,7 +716,7 @@ fn dismissed(ui: &egui::Ui, pick: Pick, shield_tapped: bool, place: &Placement) 
     let pressed_at = ctx.input(|i| {
         i.pointer
             .any_pressed()
-            .then(|| crate::drag::press_point(i).or(i.pointer.interact_pos()))
+            .then(|| crate::drag::press_point(i, security).or(i.pointer.interact_pos()))
             .flatten()
     });
     let outside_bound = pressed_at.is_some_and(|p| {

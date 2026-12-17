@@ -54,6 +54,53 @@ class WidgetControls(unittest.TestCase):
         cls.inventory = json.loads((mediation.OUT / 'all/fairing_widgets.json').read_text())
         cls.entries, cls.sites = widget_gate.check(cls.inventory)
 
+    def test_security_binding_cannot_be_replaced_at_issuance_or_reborrow(self):
+        bodies = self.inventory['bodies']
+        issuer = next(b for b in bodies if b['id'] == "kernel::Policy::<'a>::context")
+        raw = deepcopy(issuer)
+        raw['blocks'][0]['statements'][0] = '_2 = const None'
+        with self.assertRaisesRegex(AssertionError, 'Invalid policy binding'):
+            self.gate.check_issuance([raw if b is issuer else b for b in bodies])
+        again = deepcopy(next(b for b in bodies if b['id'] == "cx::WidgetCx::<'_>::reborrow"))
+        again['blocks'][0]['statements'][0] = '_2 = copy _3'
+        with self.assertRaisesRegex(AssertionError, 'Detached security'):
+            self.gate.check_binding(dict(self.inventory, bodies=[again]))
+
+    def test_scope_reader_specialization_requires_exact_closure_and_preserves_effects(self):
+        from dispatch_effects import scope_calls
+        bodies = {'fairing_widgets::' + b['id']: b for b in self.inventory['bodies']}
+        reader = "fairing_widgets::kernel::_::<impl kernel::POLICY<'static>>::with"
+        invoke, = [q for q in bodies[reader]['blocks'] if q.get('callable_trait')]
+        site = reader, invoke['block']
+        calls = {site: set()}
+        selected = {}
+        for purpose in ('restrict', 'allowed'):
+            name = 'fairing_widgets::kernel::' + purpose
+            q, = [q for q in bodies[name]['blocks'] if q.get('canonical_callee') ==
+                  'fairing_widgets::kernel::_::Impl::with']
+            caller = name, q['block']
+            selected[caller] = q['closure_arguments'][0], 0
+            calls[caller] = {(reader, 0)}
+            calls[site].add(selected[caller])
+        _, edges = scope_calls(bodies, calls, set(), {}, set())
+        for caller, target in selected.items():
+            (instance, _), = edges[caller]
+            self.assertEqual(edges[instance, site[1]], {target})
+        self.assertEqual(len(calls[site]), 2)
+        with self.assertRaisesRegex(AssertionError, 'independent effects'):
+            scope_calls(bodies, calls, {(reader, 0)}, {}, set())
+        changed = dict(bodies)
+        changed[name] = deepcopy(bodies[name])
+        changed[name]['blocks'][q['block']]['generic_objects'][0]['objects'] = []
+        with self.assertRaisesRegex(AssertionError, 'unique concrete'):
+            scope_calls(changed, calls, set(), {}, set())
+
+    def test_explicit_helper_security_is_forwarded(self):
+        claim = deepcopy(next(b for b in self.inventory['bodies'] if b['id'] == 'drag::claim'))
+        claim['blocks'][0]['arguments'][0]['value'] = 'copy _1'
+        with self.assertRaisesRegex(AssertionError, 'Replaced security input'):
+            self.gate.wrapper(claim, {})
+
     def test_build_ids_are_unstable_but_bounds_and_paths_matter(self):
         normalize = self.gate.stable_predicate
         bound = "FnOnce(&mut T) Region(BrNamed(DefId(0:7654 ~ widgets[3adf]::show::'_)))"
@@ -104,25 +151,29 @@ class WidgetControls(unittest.TestCase):
 
     def test_control_dispatch_bound_and_denial_branch_are_mandatory(self):
         entry = next(b for b in self.inventory['bodies'] if b['id'] == 'kernel::show')
-        for mutation in ('bound', 'branch', 'receiver', 'denial_write'):
+        for mutation in ('bound', 'branch', 'receiver', 'denial_write', 'policy'):
             raw = deepcopy(entry)
             if mutation == 'bound':
                 raw['bounds'] = []
             elif mutation == 'denial_write':
                 raw['blocks'][5]['statements'].append('(*_3) = copy _4')
+            elif mutation == 'policy':
+                raw['blocks'][0]['statements'][0] = '_5 = copy _1'
             elif mutation == 'branch':
                 raw['blocks'][1]['terminator'] = 'goto -> bb4'
             else:
-                raw['blocks'][0]['arguments'][0]['value'] = 'copy _2'
+                raw['blocks'][0]['arguments'][1]['value'] = 'copy _2'
             with self.assertRaisesRegex(AssertionError, 'Non-exclusive Control'):
                 self.gate.check_show(raw)
 
     def test_receiver_substitution_and_post_dispatch_write_are_rejected(self):
         entry = next(b for b in self.inventory['bodies'] if b['id'].endswith('Radio::draw'))
-        for mutate in ('substitute', 'write'):
+        for mutate in ('substitute', 'security', 'write'):
             raw = deepcopy(entry)
             if mutate == 'substitute':
-                raw['blocks'][0]['arguments'][0]['value'] = 'move _2'
+                raw['blocks'][0]['arguments'][1]['value'] = 'move _2'
+            elif mutate == 'security':
+                raw['blocks'][0]['arguments'][0]['value'] = 'copy _1'
             else:
                 raw['blocks'][1]['statements'].append('(*_3) = copy _4')
             with self.assertRaises(AssertionError):

@@ -35,6 +35,7 @@ impl Runner {
         self.time += f64::from(self.dt);
         self.anims.tick(self.dt, self.frame);
         let mut cx = WidgetCx {
+            security: fairing::fairing_widgets::kernel::SecurityContext::public(),
             theme: &self.theme,
             icons: &mut self.icons,
             anims: &mut self.anims,
@@ -384,12 +385,27 @@ fn absent_or_disabled_fields_cannot_keep_a_keyboard_request_alive() {
     r.frame(vec![], |ui, cx| {
         id = fairing::widgets::show(TextField::new(&mut text).keys(Keys::Digits), ui, cx).id;
     });
-    assert_eq!(Keys::of(&r.ctx, id), Keys::Digits);
+    assert_eq!(
+        Keys::of(
+            &r.ctx,
+            id,
+            fairing::fairing_widgets::kernel::SecurityContext::public()
+        ),
+        Keys::Digits
+    );
     r.frame(vec![], |_, _| {});
-    let _ = Keys::of(&r.ctx, id); // A keyboard consumer is not the owner.
+    let _ = Keys::of(
+        &r.ctx,
+        id,
+        fairing::fairing_widgets::kernel::SecurityContext::public(),
+    ); // A keyboard consumer is not the owner.
     r.frame(vec![], |_, _| {});
     assert_eq!(
-        Keys::of(&r.ctx, id),
+        Keys::of(
+            &r.ctx,
+            id,
+            fairing::fairing_widgets::kernel::SecurityContext::public()
+        ),
         Keys::Any,
         "a keyboard reader renewed an absent field"
     );
@@ -404,7 +420,14 @@ fn a_disabled_field_releases_only_its_own_keyboard_and_focus() {
     r.frame(vec![], |ui, cx| {
         id = fairing::widgets::show(TextField::new(&mut text).keys(Keys::Digits), ui, cx).id;
     });
-    assert_eq!(Keys::of(&r.ctx, id), Keys::Digits);
+    assert_eq!(
+        Keys::of(
+            &r.ctx,
+            id,
+            fairing::fairing_widgets::kernel::SecurityContext::public()
+        ),
+        Keys::Digits
+    );
     r.ctx.memory_mut(|m| m.request_focus(id));
     r.frame(vec![], |ui, cx| {
         fairing::widgets::show(
@@ -414,7 +437,11 @@ fn a_disabled_field_releases_only_its_own_keyboard_and_focus() {
         );
     });
     assert_eq!(
-        Keys::of(&r.ctx, id),
+        Keys::of(
+            &r.ctx,
+            id,
+            fairing::fairing_widgets::kernel::SecurityContext::public()
+        ),
         Keys::Any,
         "disabled input retained its keyboard request"
     );

@@ -273,8 +273,9 @@ pub fn paint_elevation(
     rect: Rect,
     radius: CornerRadius,
     level: Elevation,
+    security: crate::kernel::SecurityContext<'_>,
 ) {
-    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
         let ink = theme.elevate(level);
         if ink.is_none() {
             return;

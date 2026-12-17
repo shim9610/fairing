@@ -41,7 +41,7 @@ impl Dropdown<'_> {
             theme: cx.theme,
             icons: &mut *cx.icons,
         };
-        custom.invoke(painter, &mut look);
+        custom.invoke(painter, &mut look, cx.security);
         *ground = look.ground;
         true
     }
@@ -286,7 +286,14 @@ impl Dropdown<'_> {
         let rect = face.rect;
         if face.container {
             let radius = CornerRadius::same(round_u8(t.card_radius));
-            crate::theme::paint_elevation(ui.painter(), cx.theme, rect, radius, Elevation::Raised);
+            crate::theme::paint_elevation(
+                ui.painter(),
+                cx.theme,
+                rect,
+                radius,
+                Elevation::Raised,
+                cx.security,
+            );
             let painter = ui.painter();
             painter.rect_filled(rect, radius, ink.face.pressed_if(face.pressed, ink));
             painter.rect_stroke(

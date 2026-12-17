@@ -766,9 +766,14 @@ fn draw_item(
     let style = IconStyle::sized(size).enabled(live);
     let painter = ui.painter().clone();
     let drawn = icon.is_some_and(|icon| {
-        parts
-            .icons
-            .paint(&painter, icon_rect, icon, &style, parts.theme)
+        parts.icons.paint(
+            &painter,
+            icon_rect,
+            icon,
+            &style,
+            parts.theme,
+            crate::SHELL_UI,
+        )
     });
     if !drawn {
         let color = style.resolve_color(parts.theme);

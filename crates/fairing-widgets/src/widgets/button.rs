@@ -321,7 +321,8 @@ impl BigButton {
             // throws the role away and paints `Muted`, which would be a fifth disabled mechanism
             // in a widget that is meant to have exactly one.
             let style = IconStyle::sized(t.icon).color(IconColor::Fixed(ink.label));
-            cx.icons.paint(ui.painter(), at, icon, &style, cx.theme);
+            cx.icons
+                .paint(ui.painter(), at, icon, &style, cx.theme, cx.security);
             x += lead;
         }
         let size = galley.size();
@@ -405,6 +406,7 @@ impl crate::kernel::Control for BigButton {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
         } else {
             let ink = Ink::of(cx, widget.kind, pressed, widget.enabled);
@@ -416,7 +418,7 @@ impl crate::kernel::Control for BigButton {
                 paint_focus_ring(ui.painter(), drawn, t, ink.focus);
             }
             if let Some(hold) = hold {
-                paint_ring(ui.painter(), drawn, hold, ink, t);
+                paint_ring(ui.painter(), drawn, hold, ink, t, cx.security);
             }
         }
         LongPressResponse {
@@ -567,7 +569,14 @@ fn ring_rect(drawn: Rect, t: Tokens, scale: f32) -> Rect {
 }
 
 /// The built-in ring on the button `drawn`, while the hold is under way.
-fn paint_ring(painter: &egui::Painter, drawn: Rect, hold: Hold, ink: Ink, t: Tokens) {
+fn paint_ring(
+    painter: &egui::Painter,
+    drawn: Rect,
+    hold: Hold,
+    ink: Ink,
+    t: Tokens,
+    security: crate::kernel::SecurityContext<'_>,
+) {
     if hold.progress <= 0.0 {
         return;
     }
@@ -590,6 +599,7 @@ fn paint_ring(painter: &egui::Painter, drawn: Rect, hold: Hold, ink: Ink, t: Tok
         ring_rect(drawn, t, hold.scale),
         hold.progress,
         &style,
+        security,
     );
 }
 

@@ -29,6 +29,7 @@
 //! # let output = ctx.run_ui(egui::RawInput::default(), |ui| {
 //! // Inside your egui update, where you have a `ui`:
 //! let mut cx = WidgetCx {
+//!     security: fairing_widgets::kernel::SecurityContext::public(),
 //!     theme: &theme,
 //!     icons: &mut icons,
 //!     anims: &mut anims,

@@ -1068,9 +1068,14 @@ fn draw_instance(
                         let mut faded = painter.clone();
                         faded.set_opacity(card.icon_opacity);
                         let style = IconStyle::sized(size);
-                        draw.parts
-                            .icons
-                            .paint(&faded, icon_rect, icon, &style, draw.parts.theme);
+                        draw.parts.icons.paint(
+                            &faded,
+                            icon_rect,
+                            icon,
+                            &style,
+                            draw.parts.theme,
+                            crate::SHELL_UI,
+                        );
                     }
                 }
             }

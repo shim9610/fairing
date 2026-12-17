@@ -205,13 +205,13 @@ impl<'a> NumberField<'a> {
         let band = Rect::from_center_size(cell.center(), Vec2::new(cell.width(), line));
         let response = ui.put(band, edit);
         // Selecting the figure is a drag the field owns, and it says so.
-        crate::drag::claim_if_held(&response);
+        crate::drag::claim_if_held(&response, cx.security);
         // A number pad, with the point and the sign this field can take.
         super::Keys::Number {
             decimal: self.decimals > 0,
             sign: *self.range.start() < 0.0,
         }
-        .ask(ui.ctx(), response.id);
+        .ask(ui.ctx(), response.id, cx.security);
         if response.has_focus() {
             crate::interaction::store(ui.ctx(), key, draft);
             return false;
@@ -317,6 +317,7 @@ impl crate::kernel::Control for NumberField<'_> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
         } else {
             paint_track(ui.painter(), cx, track, ink);
@@ -505,7 +506,8 @@ fn paint_end(
     let at = Rect::from_center_size(cell.center(), Vec2::splat(glyph));
     // Sized to the glyph, so the stroke follows it rather than `default()`'s 24.
     let style = IconStyle::sized(glyph).color(IconColor::Fixed(ink.glyph.gamma_multiply(alpha)));
-    cx.icons.paint(ui.painter(), at, icon, &style, cx.theme);
+    cx.icons
+        .paint(ui.painter(), at, icon, &style, cx.theme, cx.security);
 }
 
 /// The figure, where the field is not editable.

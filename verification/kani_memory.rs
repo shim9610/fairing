@@ -78,7 +78,12 @@ fn fixed_display_retains_latest_data_without_overflow_storage() {
 mod kernel {
     pub struct Primitive;
 
-    pub fn dispatch<R>(_: Primitive, _: impl FnOnce(Primitive) -> R) -> Option<R> {
+    pub struct SecurityContext<'a>(pub &'a ());
+    pub fn dispatch<R>(
+        _: SecurityContext<'_>,
+        _: Primitive,
+        _: impl FnOnce(Primitive) -> R,
+    ) -> Option<R> {
         panic!("storage proof reached the UI dispatch boundary")
     }
 }

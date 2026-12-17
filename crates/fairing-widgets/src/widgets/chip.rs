@@ -82,7 +82,7 @@ impl<'a> Chip<'a> {
     /// The size this chip will take, without drawing it.
     #[must_use]
     pub fn measure(&self, ui: &egui::Ui, cx: &Cx<'_>) -> Vec2 {
-        crate::kernel::dispatch(self, |widget| {
+        crate::kernel::dispatch(cx.security, self, |widget| {
             let t = Tokens::read(ui, cx);
             let h = widget.height.map_or_else(
                 || stack_height(&t, widget.icon.is_some()),
@@ -183,6 +183,7 @@ impl crate::kernel::Control for Chip<'_> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return response;
         }
@@ -358,7 +359,7 @@ fn stack_height(t: &Tokens, has_icon: bool) -> f32 {
 /// Paint a fade at lane edges with additional off-screen content, using the
 /// page colour. The fade is omitted at an end with no further content.
 pub fn paint_lane_fade(ui: &egui::Ui, cx: &Cx<'_>, lane: Rect, content: f32, offset: f32) {
-    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+    crate::kernel::dispatch(cx.security, crate::kernel::Primitive, |_| {
         // Half a chip: enough to say "cut off on purpose", not enough to hide one.
         let ramp = cx.theme.metrics.touch_target * 0.5;
         let over = content - lane.width();
@@ -505,7 +506,8 @@ fn paint_stack(
             color: crate::icons::IconColor::Fixed(ink.label),
             ..crate::icons::IconStyle::default()
         };
-        cx.icons.paint(ui.painter(), at, icon, &style, cx.theme);
+        cx.icons
+            .paint(ui.painter(), at, icon, &style, cx.theme, cx.security);
     }
     let text_top = if icon.is_some() {
         top + t.icon + t.gap

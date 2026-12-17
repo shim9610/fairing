@@ -111,13 +111,23 @@ use the same private constructor `kernel::approve` on every invocation.
 Custom painters are held in a private slot and rechecked on each invocation.
 The two drawing callbacks of a crossfade receive separate checks.
 
-The shell lends the policy through a synchronous thread-local scope. A nested
-restriction checks its own predicate first and then the enclosing policy.
-Reentry while deciding is denied. Unwinding restores the old scope. The scope
-has no effect on another thread, another instance of the crate, or work
-scheduled after return. Standalone widgets outside this scope use public
-access. Do not export protected work to such contexts. Native egui code
-called by the application and application-owned state remain host responsibilities.
+Both the shared entry and each of the 43 specialized entries must receive
+a `SecurityContext`, either in the required `WidgetCx.security` field or as
+the final argument. The private approval constructor accepts no unbound
+call. `Cx::widgets` and `WidgetCx::reborrow` forward the original binding.
+A protected callback borrows a fresh `Policy` instance. The shell uses the
+same instance for the context and its synchronous thread-local scope.
+A missing scope or a different top policy denies a protected invocation,
+even if that other policy uses the same predicate.
+
+The shell explicitly supplies public authority for its own infrastructure.
+Standalone callers must request public access explicitly. Every invocation,
+including one with an independently constructed public context, walks the
+active scope from child to parent. Reentry while deciding is denied.
+Unwinding restores the old scope. Policy references cannot transfer to
+another thread. Other crate instances, application-owned native egui code,
+application state and work scheduled outside the callback remain host
+responsibilities.
 Official controls using egui internally are included in the widget check.
 
 The MIR check in `verification/widget_gate.py` compares compiled public
@@ -137,8 +147,10 @@ of the common entry and the dispatch, forwarding and denial paths of specialized
 operations. The effect report joins the two verified branches to the
 compiled caller, basic block and callee. A missing or duplicate branch
 fails the check. Adjacent dispatches remain separate obligations.
-Kani checks successive decisions and receiver and frame binding
-using a Boolean policy observer and a test UI. Verus checks the production path walk under the
+Kani checks the production admission and forwarding functions with test
+UI resources and a model of thread-local lookup. It checks missing and
+mismatched scopes, reentry and all four combinations of parent and child
+decisions at depth two. Fault controls remove each of those checks. Verus checks the production path walk under the
 documented access-observer contract. Neither verifies the TLS implementation.
 The protected rendering regression exercises the actual shell, observer,
 scope and widget together. These checks do not establish complete mediation

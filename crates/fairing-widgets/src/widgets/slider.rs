@@ -273,7 +273,7 @@ impl crate::kernel::Control for TouchSlider<'_> {
         }
         // It follows the finger, and says so: a gesture read off the raw pointer — the rail's
         // fold on a swipe across the page — leaves this drag alone.
-        crate::drag::claim_if_held(&response);
+        crate::drag::claim_if_held(&response, cx.security);
         let t = ((*widget.value - lo) / span).clamp(0.0, 1.0);
 
         let pressed = widget.enabled && response.is_pointer_button_down_on();
@@ -321,6 +321,7 @@ impl crate::kernel::Control for TouchSlider<'_> {
                     theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return response;
         }
@@ -334,7 +335,7 @@ impl crate::kernel::Control for TouchSlider<'_> {
         if focused {
             paint_focus_ring(ui.painter(), rect, silhouette, theme);
         }
-        let x = paint_track(ui.painter(), rect, t, paint);
+        let x = paint_track(ui.painter(), rect, t, paint, cx.security);
         // The value label: only while held, disappearing on release by the same tween. At alpha 0
         // it is not built.
         if grow > 0.01 {
@@ -466,8 +467,14 @@ impl TrackPaint {
     clippy::must_use_candidate,
     reason = "it is a draw call first; the returned x is a convenience for a caller hanging a label off the mover"
 )]
-pub fn paint_track(painter: &egui::Painter, rect: Rect, t: f32, p: TrackPaint) -> f32 {
-    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+pub fn paint_track(
+    painter: &egui::Painter,
+    rect: Rect,
+    t: f32,
+    p: TrackPaint,
+    security: crate::kernel::SecurityContext<'_>,
+) -> f32 {
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
         let axis = value_axis(rect, p.base_track);
         let y = rect.center().y;
         let x = axis.min.x + axis.width() * t.clamp(0.0, 1.0);

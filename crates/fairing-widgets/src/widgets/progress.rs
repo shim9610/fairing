@@ -265,6 +265,7 @@ impl crate::kernel::Control for ProgressBar<'_> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return response;
         }
@@ -539,8 +540,15 @@ fn stop_dot(last: Rect, head_x: f32) -> Option<egui::Pos2> {
 ///
 /// Determinate only: an indeterminate bar needs a clock and a repaint request, and both come from
 /// a `Ui`.
-pub fn paint_bar(painter: &egui::Painter, theme: &Theme, rect: Rect, value: f32, tone: ColorRole) {
-    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+pub fn paint_bar(
+    painter: &egui::Painter,
+    theme: &Theme,
+    rect: Rect,
+    value: f32,
+    tone: ColorRole,
+    security: crate::kernel::SecurityContext<'_>,
+) {
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
         let ink = Ink {
             track: theme.color(ColorRole::SurfaceVariant),
             edge: theme.color(ColorRole::ControlEdge),

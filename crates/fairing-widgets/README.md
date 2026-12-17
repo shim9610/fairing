@@ -53,6 +53,7 @@ let (mut on, mut count) = (true, 3);
 
 // Inside your egui update, where you have a `ui`:
 let mut cx = WidgetCx {
+    security: fairing_widgets::kernel::SecurityContext::public(),
     theme: &theme,
     icons: &mut icons,
     anims: &mut anims,

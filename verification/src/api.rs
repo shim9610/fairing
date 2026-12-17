@@ -1161,7 +1161,13 @@ pub fn bounded_display_contract(bytes: &[u8]) {
             .copied()));
     }
     let mut target = [0u8; 96 * 12 * 4];
-    paint_display_warning(&mut target, [96, 12], 96 * 12).unwrap();
+    paint_display_warning(
+        &mut target,
+        [96, 12],
+        96 * 12,
+        fairing::fairing_widgets::kernel::SecurityContext::public(),
+    )
+    .unwrap();
     assert!(target
         .as_chunks::<4>()
         .0
@@ -1176,14 +1182,27 @@ pub fn bounded_display_contract(bytes: &[u8]) {
     let source = [0u8; 64];
     let mut small = [0u8; 16];
     let original = small;
-    let result = paint_image_preview(&source, [width, height], &mut small, [2, 2], 4);
+    let result = paint_image_preview(
+        &source,
+        [width, height],
+        &mut small,
+        [2, 2],
+        4,
+        fairing::fairing_widgets::kernel::SecurityContext::public(),
+    );
     if width.checked_mul(height) == Some(16) && width != 0 && height != 0 {
         assert!(result.is_ok());
     } else {
         assert!(result.is_err());
         assert_eq!(small, original);
     }
-    assert!(paint_display_warning(&mut target, [usize::MAX, 2], usize::MAX).is_err());
+    assert!(paint_display_warning(
+        &mut target,
+        [usize::MAX, 2],
+        usize::MAX,
+        fairing::fairing_widgets::kernel::SecurityContext::public()
+    )
+    .is_err());
     assert_eq!(target, before);
 }
 

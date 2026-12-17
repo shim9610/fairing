@@ -159,6 +159,10 @@ pub use egui;
 /// shell in the way. They are re-exported here under the names they have always
 /// had, so integrator code does not change: `fairing::unit::Dim` is `fairing_widgets::unit::Dim`.
 pub use fairing_widgets;
+
+/// Public shell infrastructure. A live callback scope always narrows it.
+pub(crate) const SHELL_UI: fairing_widgets::kernel::SecurityContext<'static> =
+    fairing_widgets::kernel::SecurityContext::public();
 pub use fairing_widgets::{drag, error, fonts, icons, memory, motion, theme, unit, widgets};
 
 pub use access::{AccessEvent, Gate, Level, LevelTable, Subject, Visibility};

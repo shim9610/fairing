@@ -71,7 +71,7 @@ impl IconButton {
     /// The side this button allocates, without drawing it.
     #[must_use]
     pub fn measure(cx: &Cx<'_>) -> f32 {
-        crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+        crate::kernel::dispatch(cx.security, crate::kernel::Primitive, |_| {
             let c = &cx.theme.control;
             slot_side(
                 crate::theme::control_height(&cx.theme.metrics, &cx.theme.control),
@@ -160,6 +160,7 @@ impl crate::kernel::Control for IconButton {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
         } else {
             let ink = Ink::of(cx, widget.kind, pressed, widget.enabled);
@@ -170,8 +171,14 @@ impl crate::kernel::Control for IconButton {
                 color: crate::icons::IconColor::Fixed(ink.glyph),
                 ..crate::icons::IconStyle::default()
             };
-            cx.icons
-                .paint(ui.painter(), at, &widget.icon, &style, cx.theme);
+            cx.icons.paint(
+                ui.painter(),
+                at,
+                &widget.icon,
+                &style,
+                cx.theme,
+                cx.security,
+            );
             paint_arc(ui.painter(), cx, held, &ink);
             if focused && progress <= 0.0 {
                 let gap = cx.theme.control.focus_gap;
@@ -317,7 +324,13 @@ fn paint_arc(painter: &egui::Painter, cx: &Cx<'_>, at: Held, ink: &Ink) {
         danger: ink.arc,
         stroke_px: cx.theme.control.stroke_mark,
     };
-    crate::icons::parametric::progress_ring(painter, arc_rect(cx, at), at.progress, &style);
+    crate::icons::parametric::progress_ring(
+        painter,
+        arc_rect(cx, at),
+        at.progress,
+        &style,
+        cx.security,
+    );
 }
 
 #[cfg(test)]

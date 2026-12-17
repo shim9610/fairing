@@ -41,6 +41,7 @@ CASES=[
  ('forged-contract','crates/fairing/src/access/mediation/execution.rs',None,'\nstruct Bypass;impl super::contract::Carrier for Bypass{type Payload=dyn Screen;}\n','contract-not-generated'),
  ('exposed-payload','crates/fairing/src/access/mediation/execution.rs','    body: Option<Box<dyn Screen>>,','    pub(crate) body: Option<Box<dyn Screen>>,','payload-field-visibility'),
  ('macro-bypass','crates/fairing/src/access/mediation/execution.rs','self.invoke(requirement,cx,|body,cx|body.$name($($arg,)*cx));','if let Some(body)=&mut self.body {body.$name($($arg,)*cx);}','unguarded-payload-entry'),
+ ('discard-widget-policy','crates/fairing/src/screen/cx.rs','security: policy.context(),','security: fairing_widgets::kernel::SecurityContext::public(),','detached-widget-policy'),
  ('discard-ancestors','crates/fairing/src/screen/cx.rs','authority_path: Some(path),','authority_path: None,','scope-context-contract'),
  ('replace-global-icons','crates/fairing/src/screen/cx.rs','icons: &mut icons,','icons: &mut *self.icons,','scoped-resource-aliases-global'),
  ('wrong-permission','crates/fairing/src/screen/cx.rs','self.access.allows(gate)','self.access.allows(&Gate::borrowed("public"))','context-observer-binding'),

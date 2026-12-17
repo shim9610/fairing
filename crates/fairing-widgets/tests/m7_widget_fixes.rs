@@ -102,6 +102,7 @@ impl Rig {
         } = self;
         let mut output = ctx.run_ui(input, |ui| {
             let mut cx = WidgetCx {
+                security: fairing_widgets::kernel::SecurityContext::public(),
                 theme,
                 icons,
                 anims,
@@ -781,6 +782,7 @@ fn custom_icons_sharing_a_name_draw_as_themselves() -> TestResult {
                 &IconRef::Custom(id),
                 &IconStyle::sized(48.0),
                 cx.theme,
+                fairing_widgets::kernel::SecurityContext::public(),
             )
         })?;
         Ok(shapes.iter().find_map(|c| match &c.shape {

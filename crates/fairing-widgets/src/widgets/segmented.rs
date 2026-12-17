@@ -56,7 +56,7 @@ impl<'a> SegmentedControl<'a> {
     /// use this result to choose an alternative control.
     #[must_use]
     pub fn fits(&self, ui: &egui::Ui, cx: &Cx<'_>) -> bool {
-        crate::kernel::dispatch(self, |widget| {
+        crate::kernel::dispatch(cx.security, self, |widget| {
             let font = egui::TextStyle::Button.resolve(ui.style());
             widget.cell_width(ui, cx, &font).is_some()
         })
@@ -182,6 +182,7 @@ impl<'a> SegmentedControl<'a> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return SegmentedPick { response, picked };
         }

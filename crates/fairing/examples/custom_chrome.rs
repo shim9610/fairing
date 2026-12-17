@@ -294,9 +294,14 @@ fn slot_painter(ui: &mut egui::Ui, slot: SlotCx<'_>) {
     let style = IconStyle::sized(inner.width())
         .color(IconColor::Role(ColorRole::OnSurface))
         .enabled(slot.allowed);
-    let _ = slot
-        .icons
-        .paint(&painter, inner, &slot.slot.icon, &style, theme);
+    let _ = slot.icons.paint(
+        &painter,
+        inner,
+        &slot.slot.icon,
+        &style,
+        theme,
+        fairing_widgets::kernel::SecurityContext::public(),
+    );
     // Lay out the translated label below the badge using egui's text layout API.
     painter.text(
         egui::pos2(center.x, slot.cell.max.y - 14.0),

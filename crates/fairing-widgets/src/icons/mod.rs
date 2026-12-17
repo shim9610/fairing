@@ -297,8 +297,9 @@ impl IconSet {
         icon: &IconRef,
         style: &IconStyle,
         theme: &Theme,
+        security: crate::kernel::SecurityContext<'_>,
     ) -> bool {
-        crate::kernel::dispatch(self, |widget| {
+        crate::kernel::dispatch(security, self, |widget| {
             let color = style.resolve_color(theme);
             match icon {
                 IconRef::Builtin(name) => {
@@ -314,6 +315,7 @@ impl IconSet {
                         color,
                         style.stroke_px(),
                         &mut widget.cache,
+                        security,
                     );
                     true
                 }
@@ -337,6 +339,7 @@ impl IconSet {
                                     color,
                                     style.stroke_px(),
                                     &mut widget.cache,
+                                    security,
                                 );
                                 true
                             }

@@ -109,7 +109,7 @@ impl<'a> StatusLamp<'a> {
     /// The size this lamp will take, without drawing it — what a strip needs to lay equal cells out.
     #[must_use]
     pub fn measure(&self, ui: &egui::Ui, cx: &Cx<'_>) -> Vec2 {
-        crate::kernel::dispatch(self, |widget| {
+        crate::kernel::dispatch(cx.security, self, |widget| {
             let d = lamp_size(&cx.theme.metrics, &cx.theme.control);
             let galley = widget.galley(ui, cx, Color32::PLACEHOLDER);
             Vec2::new(
@@ -160,6 +160,7 @@ impl crate::kernel::Control for StatusLamp<'_> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return response;
         }

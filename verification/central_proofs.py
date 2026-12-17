@@ -205,7 +205,8 @@ def main():
     controls = []
     import widget_proof
     widget_proof.check(OUT, lambda path: execute(path, env, kani))
-    controls.append({'case': 'widget-bypass', 'status': 'security-assertion-rejected'})
+    controls.extend({'case': case, 'status': 'security-assertion-rejected'}
+                    for case in ('widget-bypass', 'scope-absent', 'scope-swapped', 'scope-parent', 'scope-reentry'))
     for label, old, new, assertion in [
         ('bypass-admission', 'let allowed = admission.allows(cx);', 'let allowed = true;', 'common admission was bypassed or duplicated'),
         ('legacy-in-protected-mode', 'Self::Legacy => !cx.requires_mediation(),', 'Self::Legacy => true,', 'common admission was bypassed or duplicated'),

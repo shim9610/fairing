@@ -638,7 +638,15 @@ fn paint_toast(
             egui::pos2(rect.min.x + inset + icon_size / 2.0, rect.center().y),
             egui::vec2(icon_size, icon_size),
         );
-        crate::icons::paint(painter, icon_rect, def, accent, style.stroke_px(), icons);
+        crate::icons::paint(
+            painter,
+            icon_rect,
+            def,
+            accent,
+            style.stroke_px(),
+            icons,
+            crate::SHELL_UI,
+        );
     }
     item.wrap = wrap;
     // The galleys are not held across frames — a growing atlas throws the UVs out.

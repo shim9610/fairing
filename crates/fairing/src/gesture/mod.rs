@@ -187,7 +187,7 @@ impl GestureEngine {
             down: i.pointer.primary_down(),
             pressed: i.pointer.primary_pressed(),
             released: i.pointer.primary_released(),
-            press: crate::drag::press_point(i),
+            press: crate::drag::press_point(i, crate::SHELL_UI),
             pos: i.pointer.interact_pos(),
             velocity: i.pointer.velocity(),
             dt: Duration::from_secs_f32(i.stable_dt.clamp(0.0, crate::motion::MAX_DT)),

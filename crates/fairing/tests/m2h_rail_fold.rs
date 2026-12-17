@@ -684,7 +684,11 @@ fn a_region_that_keeps_its_drags_is_left_alone_by_the_page_swipe() -> fairing::R
                             ui.max_rect().min,
                             egui::vec2(ui.available_width(), ui.max_rect().height() / 3.0),
                         );
-                        fairing::drag::keep(ui.ctx(), region);
+                        fairing::drag::keep(
+                            ui.ctx(),
+                            region,
+                            fairing_widgets::kernel::SecurityContext::public(),
+                        );
                         // The pad reads its own drag, the way a pan or a scrub would.
                         let pad =
                             ui.interact(region, ui.scope_id().with("pad"), egui::Sense::drag());

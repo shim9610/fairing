@@ -161,8 +161,13 @@ impl<'a> CountBadge<'a> {
 
     /// The pill's size, without drawing it.
     #[must_use]
-    pub fn measure(&self, painter: &egui::Painter, theme: &Theme) -> Vec2 {
-        crate::kernel::dispatch(self, |widget| {
+    pub fn measure(
+        &self,
+        painter: &egui::Painter,
+        theme: &Theme,
+        security: crate::kernel::SecurityContext<'_>,
+    ) -> Vec2 {
+        crate::kernel::dispatch(security, self, |widget| {
             let h = widget.height.unwrap_or(theme.control.badge_h);
             if matches!(widget.value, BadgeValue::Dot) {
                 return Vec2::splat(h * theme.control.badge_dot_ratio);
@@ -183,12 +188,13 @@ impl<'a> CountBadge<'a> {
         theme: &Theme,
         host: Rect,
         anchor: BadgeAnchor,
+        security: crate::kernel::SecurityContext<'_>,
     ) -> Rect {
-        crate::kernel::dispatch(self, |widget| {
+        crate::kernel::dispatch(security, self, |widget| {
             if !widget.visible() {
                 return Rect::NOTHING;
             }
-            let size = widget.measure(painter, theme);
+            let size = widget.measure(painter, theme, security);
             let at = Rect::from_center_size(anchor.on(host), size);
             let ink = Ink::of(theme, widget.tone, true, widget.enabled);
             paint(painter, theme, at, widget.value, ink);
@@ -205,7 +211,7 @@ impl crate::kernel::Control for CountBadge<'_> {
         approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
     ) -> Self::Output {
         let (widget, ui, cx) = approval.into_frame();
-        let size = widget.measure(ui.painter(), cx.theme);
+        let size = widget.measure(ui.painter(), cx.theme, cx.security);
         let visible = widget.visible();
         let take = if visible || widget.reserve {
             size
@@ -230,6 +236,7 @@ impl crate::kernel::Control for CountBadge<'_> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return response;
         }

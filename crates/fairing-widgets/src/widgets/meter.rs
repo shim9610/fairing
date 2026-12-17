@@ -458,6 +458,7 @@ impl crate::kernel::Control for Meter<'_> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
         } else {
             let at = |v: f32| track.min.x + fraction(v, &widget.scale) * track.width();

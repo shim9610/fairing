@@ -254,8 +254,10 @@ impl<'a> PinPad<'a> {
     /// around it. [`crate::widgets::show`] allocates exactly this in `ui.available_size()`.
     #[must_use]
     pub fn measure(cx: &Cx<'_>, room: Vec2) -> Vec2 {
-        crate::kernel::dispatch(crate::kernel::Primitive, |_| Geometry::of(cx, room).size())
-            .unwrap_or(Vec2::ZERO)
+        crate::kernel::dispatch(cx.security, crate::kernel::Primitive, |_| {
+            Geometry::of(cx, room).size()
+        })
+        .unwrap_or(Vec2::ZERO)
     }
 }
 
@@ -381,6 +383,7 @@ impl PinPad<'_> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
         } else {
             paint_dots(
@@ -422,6 +425,7 @@ fn draw_key(
                 theme: cx.theme,
                 icons: &mut *cx.icons,
             },
+            cx.security,
         );
     } else {
         paint_key(ui, cx, at, key, state);
@@ -576,6 +580,7 @@ fn paint_key(ui: &egui::Ui, cx: &mut Cx<'_>, at: Rect, key: PadKey, state: KeySt
                 &crate::icons::builtin::CHECK,
                 &style,
                 theme,
+                cx.security,
             );
         }
     }

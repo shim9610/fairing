@@ -48,7 +48,7 @@ pub fn unroll(
     open: bool,
     indent: f32,
 ) -> Option<Unroll> {
-    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+    crate::kernel::dispatch(cx.security, crate::kernel::Primitive, |_| {
         let anim = id.with("unroll");
         let was = ui.data(|d| d.get_temp::<bool>(id.with("was_open")).unwrap_or(false));
         if open && !was {
@@ -79,8 +79,13 @@ impl Unroll {
     /// Lay the body out under the cursor, clipped to the band shown this frame, and advance the
     /// caller's cursor by the band. The body `Ui` runs top-down from the indent and is as tall as
     /// it needs; a scroll area does not belong inside it.
-    pub fn show(self, ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) -> Unrolled {
-        crate::kernel::dispatch(self, |widget| {
+    pub fn show(
+        self,
+        ui: &mut egui::Ui,
+        add: impl FnOnce(&mut egui::Ui),
+        security: crate::kernel::SecurityContext<'_>,
+    ) -> Unrolled {
+        crate::kernel::dispatch(security, self, |widget| {
             let top_left = ui.cursor().min;
             let width = ui.available_width();
             let shown = (widget.natural * widget.k).max(0.0);
@@ -96,7 +101,7 @@ impl Unroll {
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
             child.set_clip_rect(clip);
-            crate::kernel::dispatch(crate::kernel::Primitive, |_| add(&mut child))
+            crate::kernel::dispatch(security, crate::kernel::Primitive, |_| add(&mut child))
                 .unwrap_or_default();
             let used = (child.min_rect().max.y - top_left.y).max(0.0);
             ui.data_mut(|d| d.insert_temp(widget.id.with("natural"), used));

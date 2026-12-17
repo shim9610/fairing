@@ -794,7 +794,7 @@ impl Rail {
         // the gestures and the shade, which learned the same lesson).
         let (origin, now, down) = ui.input(|i| {
             (
-                crate::drag::press_point(i),
+                crate::drag::press_point(i, cx.security()),
                 i.pointer.interact_pos(),
                 i.pointer.any_down(),
             )
@@ -810,7 +810,9 @@ impl Rail {
         // finger lifts. Kept here because no claim is made on the release frame — and let go
         // when nothing is down rather than on `any_released`, which a touch that is cancelled
         // (a `PointerGone` with no release) never sends.
-        if crate::drag::claimed(ctx) || from.is_some_and(|at| crate::drag::kept(ctx, at)) {
+        if crate::drag::claimed(ctx, cx.security())
+            || from.is_some_and(|at| crate::drag::kept(ctx, at, cx.security()))
+        {
             ctx.data_mut(|d| d.insert_temp(owned_id, true));
         }
         let owned = ctx.data(|d| d.get_temp::<bool>(owned_id).unwrap_or(false));
@@ -1303,8 +1305,9 @@ impl<'a> ExpandableRow<'a> {
         }
 
         let indent = cx.theme.control.icon + cx.theme.components.list_row.pad;
+        let security = cx.security();
         let unrolled = unroll(ui, &mut cx.widgets(), id, *open, indent)
-            .map(|band| band.show(ui, |ui| body(ui, cx)));
+            .map(|band| band.show(ui, |ui| body(ui, cx), security));
         if let Some(out) = unrolled {
             if out.rect.height() > 1.0 {
                 // The line between the header and its body — the body's first row draws none

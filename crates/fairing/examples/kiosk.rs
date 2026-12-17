@@ -1287,6 +1287,7 @@ fn menu_tile(
             cx.theme,
             cell.visual,
             BadgeAnchor::TopEnd,
+            cx.security(),
         );
     }
 }
@@ -1709,7 +1710,13 @@ impl Screen for Progress {
             egui::Vec2::splat(reach.height().min(reach.width()) * 0.22),
         );
         let style = IconStyle::sized(ring.width()).color(IconColor::Role(ColorRole::Primary));
-        icons::parametric::progress_ring(ui.painter(), ring, done, &style.param_style(cx.theme));
+        icons::parametric::progress_ring(
+            ui.painter(),
+            ring,
+            done,
+            &style.param_style(cx.theme),
+            cx.security(),
+        );
 
         let total = cx.app::<Order>().map_or(0, Order::total);
         centered_fit(
@@ -1796,6 +1803,7 @@ fn receipt_options(
                         &IconRef::Builtin("close"),
                         &style,
                         cx.theme,
+                        cx.security(),
                     );
                     None
                 }

@@ -50,7 +50,7 @@ impl Radio {
     /// every frame. The mark is centred in `rect` on both axes at `control.mark_size`, whatever size
     /// `rect` is.
     pub fn draw(self, painter: &egui::Painter, cx: &mut Cx<'_>, id: Id, rect: Rect) {
-        crate::kernel::dispatch(self, |widget| {
+        crate::kernel::dispatch(cx.security, self, |widget| {
             widget.paint(painter, cx, id, rect, Press::default());
         })
         .unwrap_or_default();
@@ -90,6 +90,7 @@ impl Radio {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return;
         }

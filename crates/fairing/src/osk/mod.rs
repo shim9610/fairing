@@ -770,7 +770,7 @@ impl Osk {
         // frame pressed the panel, not the page.
         let outside = ctx.input(|i| {
             i.pointer.primary_pressed()
-                && crate::drag::press_point(i)
+                && crate::drag::press_point(i, crate::SHELL_UI)
                     .or(i.pointer.interact_pos())
                     .is_none_or(|p| !osk_rect.contains(p))
         });
@@ -1248,7 +1248,15 @@ fn paint_key(
             let size = (theme.metrics.icon_size * 0.5).min(draw_rect.height() * 0.6);
             let icon_rect = Rect::from_center_size(draw_rect.center(), egui::vec2(size, size));
             let style = IconStyle::sized(size);
-            crate::icons::paint(painter, icon_rect, def, color, style.stroke_px(), icons);
+            crate::icons::paint(
+                painter,
+                icon_rect,
+                def,
+                color,
+                style.stroke_px(),
+                icons,
+                crate::SHELL_UI,
+            );
         }
     }
 }

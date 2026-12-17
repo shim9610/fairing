@@ -36,7 +36,20 @@ def wrapper(b, by_id):
     require(all(re.match(r'^_\d+ = ', s) for block in (entry, unwrap)
                 for s in block['statements']), 'Effect outside widget admission: ' + name)
     require(unwrap['argument_values'][0] == entry['destination_value'], fail)
-    target, operation = entry['arguments']
+    security, target, operation = entry['arguments']
+    arguments = b['locals'][1:b['argument_count'] + 1]
+    direct = [a['local'] for a in arguments if a['shape'].get('id') == KERNEL + 'SecurityContext']
+    contexts = [a['local'] for a in arguments if 'cx::WidgetCx<' in a['type']]
+    require(len(direct) + len(contexts) == 1, 'Missing or ambiguous security context: ' + name)
+    if direct:
+        require(security['value'] == f'copy _{direct[0]}' and not any(
+            s.startswith(f'_{direct[0]} = ') for s in entry['statements']), 'Replaced security input: ' + name)
+    else:
+        local = security['value'].removeprefix('move ')
+        require(re.fullmatch(r'_\d+', local) and
+                [s for s in entry['statements'] if s.startswith(local + ' = ')] ==
+                [f"{local} = copy ((*_{contexts[0]}).0: kernel::SecurityContext<'_>)"],
+                'Detached widget policy: ' + name)
     require(target['value'] in ('copy _1', 'move _1', 'const kernel::Primitive')
             and operation['type'].startswith('{closure@')
             and entry['closure_arguments'] == ['fairing_widgets::' + name + '::{closure#0}'], fail)
@@ -77,7 +90,43 @@ def signatures(inventory):
     return {k: hashlib.sha256('\n'.join(sorted(v)).encode()).hexdigest() for k, v in modules.items()}
 
 
+def check_binding(inventory):
+    # These are distinct from public helper arguments. The shell and the
+    # reborrow path must copy the original context, not mint a public one.
+    widgets = inventory['crate'] == 'fairing_widgets'
+    name = "cx::WidgetCx::<'_>::reborrow" if widgets else "screen::cx::Cx::<'a>::widgets"
+    matches = [b for b in inventory['bodies'] if b['id'] == name]
+    fail = 'Detached security context: ' + name
+    require(len(matches) == 1, fail)
+    body = matches[0]
+    policy = 'kernel::SecurityContext' if widgets else KERNEL + 'SecurityContext'
+    defs = [s for block in body['blocks'] for s in block['statements'] if s.startswith('_2 = ')]
+    fields = [field['value'] for c in body['constructions'] for field in c['fields']
+              if field['field'] == 'fairing_widgets::cx::WidgetCx::security']
+    require(defs == [f"_2 = copy ((*_1).0: {policy}<'_>)"] and fields == ['move _2'], fail)
+
+
+def check_issuance(bodies):
+    issuers = {b['id']: b for b in bodies if any(
+        f['owner'] in (KERNEL + 'Policy', KERNEL + 'SecurityContext') for f in b['constructions'])}
+    expected = {
+        "kernel::Policy::<'a>::new": ["_0 = kernel::Policy::<'_> { check: copy _1 }"],
+        "kernel::Policy::<'a>::context": [
+            "_2 = std::option::Option::<&kernel::Policy<'_>>::Some(copy _1)",
+            "_0 = kernel::SecurityContext::<'_> { policy: move _2 }"],
+        "kernel::SecurityContext::<'static>::public": [
+            "_1 = std::option::Option::<&kernel::Policy<'_>>::None",
+            "_0 = kernel::SecurityContext::<'_> { policy: move _1 }"],
+    }
+    require(issuers.keys() == expected.keys(), 'Unknown policy issuer')
+    for name, body in issuers.items():
+        blocks = body['blocks']
+        require(len(blocks) == 1 and blocks[0]['kind'] == 'return'
+                and blocks[0]['statements'] == expected[name], 'Invalid policy binding: ' + name)
+
+
 def check_surface(inventory, profile):
+    check_binding(inventory)
     actual = signatures(inventory)
     expected = json.loads(BASELINE.read_text())[profile][inventory['crate']]
     drift = sorted(k for k in actual.keys() | expected.keys() if actual.get(k) != expected.get(k))
@@ -103,19 +152,20 @@ def check_show(b):
     require(len(blocks) == 7, fail)
     issue, branch, unreachable, deny, run, fallback, ret = blocks
     require(issue.get('canonical_callee') == KERNEL + 'approve'
-            and issue['statements'] == ["_5 = kernel::Frame::<'_, '_, '_> { ui: copy _2, cx: copy _3 }"]
-            and [a['value'] for a in issue['arguments']] == ['copy _1', 'move _5']
+            and issue['statements'] == ["_5 = copy ((*_3).0: kernel::SecurityContext<'_>)",
+                                         "_6 = kernel::Frame::<'_, '_, '_> { ui: copy _2, cx: copy _3 }"]
+            and [a['value'] for a in issue['arguments']] == ['move _5', 'copy _1', 'move _6']
             and issue['successors'] == [1] and issue['destination_value']['local'] == 4
-            and branch['statements'] == ['_6 = discriminant(_4)']
-            and branch['terminator'] == 'switchInt(move _6) -> [0: bb4, 1: bb3, otherwise: bb2]'
+            and branch['statements'] == ['_7 = discriminant(_4)']
+            and branch['terminator'] == 'switchInt(move _7) -> [0: bb4, 1: bb3, otherwise: bb2]'
             and unreachable['kind'] == 'unreachable'
             and run.get('canonical_callee') == CONTROL + '::render'
-            and run['statements'] == ["_7 = move ((_4 as Ok).0: kernel::Approved<W, kernel::Frame<'_, '_, '_>>)"]
-            and [a['value'] for a in run['arguments']] == ['copy _7']
+            and run['statements'] == ["_8 = move ((_4 as Ok).0: kernel::Approved<W, kernel::Frame<'_, '_, '_>>)"]
+            and [a['value'] for a in run['arguments']] == ['copy _8']
             and deny.get('canonical_callee') == KERNEL + 'denied' and deny['successors'] == [5]
-            and deny['statements'] == ["_8 = move ((_4 as Err).0: kernel::Frame<'_, '_, '_>)",
-                                       '_11 = no_retag copy (_8.0: &mut egui::Ui)', '_10 = &(*_11)']
-            and [a['value'] for a in deny['arguments']] == ['move _10']
+            and deny['statements'] == ["_9 = move ((_4 as Err).0: kernel::Frame<'_, '_, '_>)",
+                                       '_12 = no_retag copy (_9.0: &mut egui::Ui)', '_11 = &(*_12)']
+            and [a['value'] for a in deny['arguments']] == ['move _11']
             and not fallback['statements'] and len(fallback['argument_values']) == 1
             and fallback.get('canonical_callee') == OUTPUT + '::denied'
             and deny['destination_value'] == fallback['argument_values'][0]
@@ -129,6 +179,7 @@ def check(inventory, profile='all'):
     bodies = inventory['bodies']
     by_id = {'fairing_widgets::' + b['id']: b for b in bodies}
     check_surface(inventory, profile)
+    check_issuance(bodies)
     entries = []
     sites = set()
     for b in bodies:

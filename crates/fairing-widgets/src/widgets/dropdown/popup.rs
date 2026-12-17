@@ -158,7 +158,7 @@ impl Dropdown<'_> {
             Pos2::new(slot.left, slot.line.min.y),
             Pos2::new(slot.mark_x - t.mark * 0.5 - t.gap, slot.line.max.y),
         );
-        search_edit(ui, t, id, edit, query, self.shown(), text);
+        search_edit(ui, t, id, edit, query, (self.shown(), text), cx.security);
         if !painted {
             divider(ui.painter(), t, &skin, rect, ink);
         }
@@ -279,7 +279,7 @@ impl Dropdown<'_> {
                 edge_fades(ui.painter(), rows, ground, t.target * FADE_ROWS, out);
             }
         });
-        dismissed(ui, pick, shield_tapped, &place)
+        dismissed(ui, pick, shield_tapped, &place, cx.security)
     }
     /// The grid: finger-sized cells in a near-square block, anchored like the list.
     pub(super) fn grid(
@@ -340,7 +340,7 @@ impl Dropdown<'_> {
                 edge_fades(ui.painter(), rows, ground, t.target * FADE_ROWS, out);
             }
         });
-        dismissed(ui, pick, shield_tapped, &place)
+        dismissed(ui, pick, shield_tapped, &place, cx.security)
     }
     /// One cell: the chosen one wears the accent, the rest the control face. Returns whether it
     /// was picked.
@@ -453,7 +453,7 @@ impl Dropdown<'_> {
                 edge_fades(ui.painter(), body, ground, t.target * FADE_ROWS, out);
             }
         });
-        dismissed(ui, pick, shield_tapped, &place)
+        dismissed(ui, pick, shield_tapped, &place, cx.security)
     }
     /// The sheet's first row: its title at the left, a close button at the right — drawn here
     /// unless a painter drew the sheet (`painted`), pressed either way. Returns whether the close
@@ -565,7 +565,7 @@ impl Dropdown<'_> {
             }
         });
         crate::interaction::store(ui.ctx(), query_id, query);
-        dismissed(ui, pick, shield_tapped, &place)
+        dismissed(ui, pick, shield_tapped, &place, cx.security)
     }
     /// The options that contain `query`, case-insensitively, in their own order. An empty query
     /// matches everything.

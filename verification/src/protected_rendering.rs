@@ -405,6 +405,7 @@ fn protected_widget_rechecks_after_revocation_even_with_independent_resources() 
             assert_eq!(response.rect, egui::Rect::NOTHING);
             assert!(!response.clicked() && !response.enabled());
             let mut local = WidgetCx {
+                security: fairing::fairing_widgets::kernel::SecurityContext::public(),
                 theme: &Theme::light(),
                 icons: &mut IconSet::new(),
                 anims: &mut AnimationStore::new(),

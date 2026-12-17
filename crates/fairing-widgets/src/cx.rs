@@ -12,6 +12,8 @@ use crate::widgets::WidgetPainters;
 /// shell registry, device services or application access state. The shell supplies
 /// one through `Cx::widgets()`.
 pub struct WidgetCx<'a> {
+    /// Required policy binding for every widget call, including reborrows.
+    pub security: crate::kernel::SecurityContext<'a>,
     /// The resolved theme — palette, metrics, component tokens, motion.
     pub theme: &'a Theme,
     /// The icon set, for drawing an [`IconRef`](crate::icons::IconRef).
@@ -36,7 +38,7 @@ impl WidgetCx<'_> {
     ///
     /// The same call the shell's `Cx::animate` makes, scoped the same way.
     pub fn animate(&mut self, id: egui::Id, target: f32, tween: Tween) -> f32 {
-        crate::kernel::dispatch(self, |widget| {
+        crate::kernel::dispatch(self.security, self, |widget| {
             widget
                 .anims
                 .animate(id.with(widget.anim_scope), target, tween, widget.frame)
@@ -47,6 +49,7 @@ impl WidgetCx<'_> {
     /// Borrow it again for a nested call, without giving up this one.
     pub fn reborrow(&mut self) -> WidgetCx<'_> {
         WidgetCx {
+            security: self.security,
             theme: self.theme,
             icons: &mut *self.icons,
             anims: &mut *self.anims,
@@ -74,6 +77,7 @@ mod tests {
         let (mut icons, mut anims) = (IconSet::new(), AnimationStore::new());
         let mut painters = WidgetPainters::new();
         let mut cx = WidgetCx {
+            security: crate::kernel::SecurityContext::public(),
             theme: &theme,
             icons: &mut icons,
             anims: &mut anims,

@@ -84,7 +84,8 @@ pub(super) fn icon_at(
     // the glyph is.
     let style = IconStyle::sized(side).color(IconColor::Fixed(colour));
     let rect = Rect::from_center_size(at, Vec2::splat(side));
-    cx.icons.paint(ui.painter(), rect, icon, &style, cx.theme);
+    cx.icons
+        .paint(ui.painter(), rect, icon, &style, cx.theme, cx.security);
 }
 /// The top two corners of `c`, the bottom two square.
 pub(super) const fn top_corners(c: CornerRadius) -> CornerRadius {
@@ -112,6 +113,7 @@ pub(super) fn paint_skin(painter: &egui::Painter, cx: &Cx<'_>, skin: &Skin) {
         skin.rect,
         skin.corners,
         Elevation::Floating,
+        cx.security,
     );
     painter.rect_filled(skin.rect, skin.corners, skin.ground);
     if let Some(stroke) = skin.stroke {
@@ -146,7 +148,14 @@ pub(super) fn paint_panel(
     corners: CornerRadius,
     ground: Color32,
 ) {
-    crate::theme::paint_elevation(painter, cx.theme, rect, corners, Elevation::Floating);
+    crate::theme::paint_elevation(
+        painter,
+        cx.theme,
+        rect,
+        corners,
+        Elevation::Floating,
+        cx.security,
+    );
     painter.rect_filled(rect, corners, ground);
 }
 /// The corners a row's pressed fill rounds: the ones it shares with the list.

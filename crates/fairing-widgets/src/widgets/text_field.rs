@@ -58,8 +58,13 @@ impl Keys {
 
     /// Ask for these keys for the field `id` (the field's `Response::id`). Called each frame the
     /// field is drawn; the latest ask stands.
-    pub fn ask(self, ctx: &egui::Context, id: egui::Id) {
-        crate::kernel::dispatch(self, |widget| {
+    pub fn ask(
+        self,
+        ctx: &egui::Context,
+        id: egui::Id,
+        security: crate::kernel::SecurityContext<'_>,
+    ) {
+        crate::kernel::dispatch(security, self, |widget| {
             crate::interaction::store(ctx, Self::slot(id), widget);
         })
         .unwrap_or_default();
@@ -68,8 +73,12 @@ impl Keys {
     /// What the field `id` asked for — [`Keys::Any`] if it never asked or its request expired.
     /// The owner renews its request each drawn pass; reading this value does not renew it.
     #[must_use]
-    pub fn of(ctx: &egui::Context, id: egui::Id) -> Self {
-        crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+    pub fn of(
+        ctx: &egui::Context,
+        id: egui::Id,
+        security: crate::kernel::SecurityContext<'_>,
+    ) -> Self {
+        crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
             crate::interaction::load(
                 ctx,
                 Self::slot(id),
@@ -295,7 +304,8 @@ impl<'a> TextField<'a> {
             ..IconStyle::default()
         };
         let glyph = Rect::from_center_size(at.center(), Vec2::splat(c.icon));
-        cx.icons.paint(ui.painter(), glyph, &icon, &style, cx.theme);
+        cx.icons
+            .paint(ui.painter(), glyph, &icon, &style, cx.theme, cx.security);
     }
 
     /// Clear egui undo history after drawing a sensitive field.
@@ -397,6 +407,7 @@ impl crate::kernel::Control for TextField<'_> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             // Given a frame, egui leaves out the edit's margin: the padding goes in the frame.
             let edit = edit.id(id).frame(egui::Frame::NONE.inner_margin(margin));
@@ -412,9 +423,9 @@ impl crate::kernel::Control for TextField<'_> {
         };
         // Selecting text is a drag the field owns, and it says so: the rail's page swipe leaves
         // it alone.
-        crate::drag::claim_if_held(&response);
+        crate::drag::claim_if_held(&response, cx.security);
         if enabled {
-            widget.keys.ask(ui.ctx(), response.id);
+            widget.keys.ask(ui.ctx(), response.id, cx.security);
         } else {
             let _ = crate::interaction::take::<Keys>(ui.ctx(), Keys::slot(response.id));
             crate::interaction::forget_focus(ui.ctx(), response.id);

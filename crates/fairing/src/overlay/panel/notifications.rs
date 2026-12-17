@@ -150,6 +150,7 @@ pub(super) fn swipe_hint(
         icon,
         &icon_style,
         theme,
+        crate::SHELL_UI,
     );
 }
 /// One notification card (the icon disc · the title · the body · the progress · the close).
@@ -240,6 +241,7 @@ pub(super) fn draw_notification_row(
         icon,
         &icon_style,
         theme,
+        crate::SHELL_UI,
     );
 
     // With `[notify] dismiss_button = false` the × is not drawn at all — the only ways to dismiss are a
@@ -331,6 +333,7 @@ pub(super) fn draw_notification_row(
         &builtin::CLOSE,
         &x_style,
         theme,
+        crate::SHELL_UI,
     );
     CardOut {
         closed: close_resp.clicked(),

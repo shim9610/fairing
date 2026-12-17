@@ -60,7 +60,7 @@ impl<'a> Switch<'a> {
     /// Boolean value. No independent focus ring or press growth is added.
     /// The row ID keys retained travel animation.
     pub fn draw(self, painter: &egui::Painter, cx: &mut Cx<'_>, id: Id, rect: Rect) {
-        crate::kernel::dispatch(self, |widget| {
+        crate::kernel::dispatch(cx.security, self, |widget| {
             let track = Rect::from_center_size(rect.center(), Self::drawn_size(cx.theme));
             widget.paint(painter, cx, id, (rect, track), Drive::default());
         })
@@ -151,6 +151,7 @@ impl<'a> Switch<'a> {
                     theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return;
         }
@@ -261,7 +262,7 @@ impl crate::kernel::Control for Switch<'_> {
         };
         let (slot_rect, mut response) = ui.allocate_exact_size(slot, sense);
         // The knob follows the finger, and says so: the rail's page swipe leaves this drag alone.
-        crate::drag::claim_if_held(&response);
+        crate::drag::claim_if_held(&response, cx.security);
         // The track is centred in the slot on both axes: the silhouette is derived from the slot,
         // never the other way round.
         let track = Rect::from_center_size(slot_rect.center(), drawn);

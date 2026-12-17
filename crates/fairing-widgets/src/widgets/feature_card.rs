@@ -154,7 +154,8 @@ impl<'a> FeatureCard<'a> {
             // `default()` style would draw it with a list icon's stroke.
             let style = crate::icons::IconStyle::sized(at.width().min(at.height()))
                 .color(crate::icons::IconColor::Role(ColorRole::Primary));
-            cx.icons.paint(ui.painter(), at, art, &style, theme);
+            cx.icons
+                .paint(ui.painter(), at, art, &style, theme, cx.security);
         }
         ui.painter().text(
             title_at,
@@ -256,6 +257,7 @@ impl crate::kernel::Control for FeatureCard<'_> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
         } else {
             let body_at = egui::pos2(title_at.x, title_at.y + title_h + gap);

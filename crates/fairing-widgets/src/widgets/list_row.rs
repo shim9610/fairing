@@ -300,7 +300,8 @@ impl ListRow {
             let style = crate::icons::IconStyle::sized(mark)
                 .enabled(self.enabled)
                 .color(crate::icons::IconColor::Role(ColorRole::Muted));
-            cx.icons.paint(ui.painter(), at, &icon, &style, cx.theme);
+            cx.icons
+                .paint(ui.painter(), at, &icon, &style, cx.theme, cx.security);
             right -= mark + c.pad;
         }
         if let (Some(on), Some(slot)) = (self.trailing_switch.take(), switch_slot) {
@@ -373,6 +374,7 @@ impl ListRow {
                 theme: cx.theme,
                 icons: &mut *cx.icons,
             },
+            cx.security,
         );
         if let (Some(on), Some(slot)) = (self.trailing_switch, switch) {
             self.switch_slot = Some(slot);
@@ -518,7 +520,7 @@ impl ListRow {
     /// same way the tiles do: it fires **once** at the threshold, and the release that ends it is
     /// not also a tap.
     pub fn show_with_long_press(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> RowPress {
-        crate::kernel::dispatch(self, |mut widget| {
+        crate::kernel::dispatch(cx.security, self, |mut widget| {
             let m = &cx.theme.metrics;
             // Floor row height against the configured row/widget heights, touch target
             // and the measured title/subtitle height.
@@ -625,7 +627,9 @@ fn long_press(ui: &egui::Ui, cx: &Cx<'_>, response: &Response) -> bool {
             return false;
         }
         // From where the finger came down: the slop below is measured from there.
-        let origin = ui.input(crate::drag::press_point).unwrap_or(at);
+        let origin = ui
+            .input(|input| crate::drag::press_point(input, cx.security))
+            .unwrap_or(at);
         crate::interaction::store(ui.ctx(), key, (now, origin, false));
         return false;
     };
@@ -726,7 +730,7 @@ fn paint_icon(
         style = style.color(crate::icons::IconColor::Role(role));
     }
     cx.icons
-        .paint(ui.painter(), icon_rect, icon, &style, cx.theme);
+        .paint(ui.painter(), icon_rect, icon, &style, cx.theme, cx.security);
     size
 }
 

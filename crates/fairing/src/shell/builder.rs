@@ -1168,7 +1168,7 @@ impl ShellBuilder {
         // Install configured definitions before applying the style, including regular-face
         // fallbacks for the strong family even when the supplied font set is empty.
         // Startup frame checks can restore family names after host definition replacement.
-        fonts.install(ctx);
+        fonts.install(ctx, crate::SHELL_UI);
         if !fonts.has_bold() {
             // egui's own face has one weight, so the titles come out flat and nothing on the
             // screen says why.
@@ -1176,7 +1176,7 @@ impl ShellBuilder {
                 "[fonts] no bold face is registered, so screen titles and other strong text draw in the regular weight. Add one with ShellBuilder::font(FontSource::from_path(\"bold\", path)?.families(FontFamilies::Strong).priority(FontPriority::First)) - fairing::fonts::strong_font() finds a system bold (guide 01 §4.2)"
             );
         }
-        theme.apply(ctx);
+        theme.apply(ctx, crate::SHELL_UI);
         let mut services = services.unwrap_or_else(|| Services::builder().build());
         let waker = Waker::new(ctx);
         services.attach(&waker);

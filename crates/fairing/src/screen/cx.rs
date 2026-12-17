@@ -181,6 +181,7 @@ impl CxParts<'_> {
         registry: Option<&'a mut Registry>,
     ) -> Cx<'a> {
         Cx {
+            security: fairing_widgets::kernel::SecurityContext::public(),
             authority_path: None,
             registry,
             shell: self.shell,
@@ -225,6 +226,7 @@ fn guest_pane(host: &PaneInfo, rect: egui::Rect) -> PaneInfo {
 
 /// The handle to reach for when you need it.
 pub struct Cx<'a> {
+    security: fairing_widgets::kernel::SecurityContext<'a>,
     authority_path: Option<&'a crate::access::mediation::AuthorityPath<'a>>,
     /// notify / toast / launch / close … from any thread.
     pub shell: &'a ShellHandle,
@@ -274,6 +276,7 @@ impl<'a> Cx<'a> {
         callback: impl FnOnce(&mut Cx<'_>) -> R,
     ) -> R {
         let Self {
+            security: _,
             authority_path: _,
             shell,
             session,
@@ -296,7 +299,10 @@ impl<'a> Cx<'a> {
         } = self;
         let mut icons = IconSet::new();
         let mut painters = fairing_widgets::widgets::WidgetPainters::new();
+        let check = || path.allows_access(access) && crate::access::tracked::current();
+        let policy = fairing_widgets::kernel::Policy::new(&check);
         let mut scoped = Cx {
+            security: policy.context(),
             authority_path: Some(path),
             shell,
             session,
@@ -317,11 +323,7 @@ impl<'a> Cx<'a> {
             hidden,
             frame: *frame,
         };
-        fairing_widgets::kernel::restrict(
-            &|| path.allows_access(access) && crate::access::tracked::current(),
-            &mut scoped,
-            callback,
-        )
+        fairing_widgets::kernel::restrict(&policy, &mut scoped, callback)
     }
 
     /// **The app's own state** — whatever it handed to
@@ -917,6 +919,12 @@ impl<'a> Cx<'a> {
         self.animations.keep_animating();
     }
 
+    /// Borrow the authority of this callback for a drawing or input helper.
+    #[must_use]
+    pub fn security(&self) -> fairing_widgets::kernel::SecurityContext<'a> {
+        self.security
+    }
+
     /// Lend a [`WidgetCx`](fairing_widgets::WidgetCx) for a widget call.
     ///
     /// It supplies theme, icon, animation and painting context without exposing the
@@ -924,6 +932,7 @@ impl<'a> Cx<'a> {
     /// still use references it obtains independently.
     pub fn widgets(&mut self) -> fairing_widgets::WidgetCx<'_> {
         fairing_widgets::WidgetCx {
+            security: self.security,
             theme: self.theme,
             icons: &mut *self.icons,
             anims: &mut *self.animations,

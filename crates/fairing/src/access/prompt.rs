@@ -1027,7 +1027,14 @@ fn card(
         theme.metrics.corner_radius * theme.control.card_radius_ratio,
     ));
     let Some(paint) = card_painter else {
-        paint_elevation(faded, theme, rect, radius, Elevation::Floating);
+        paint_elevation(
+            faded,
+            theme,
+            rect,
+            radius,
+            Elevation::Floating,
+            crate::SHELL_UI,
+        );
         faded.rect_filled(rect, radius, theme.color(ColorRole::Surface));
         return;
     };
@@ -1595,9 +1602,14 @@ fn hint_line(ui: &mut egui::Ui, cx: &mut PromptCx<'_>, hint: &str, width: f32) {
         Vec2::splat(size),
     );
     let style = crate::icons::IconStyle::sized(size).color(crate::icons::IconColor::Fixed(color));
-    cx.widgets
-        .icons
-        .paint(ui.painter(), icon, &crate::icon::LOCK, &style, theme);
+    cx.widgets.icons.paint(
+        ui.painter(),
+        icon,
+        &crate::icon::LOCK,
+        &style,
+        theme,
+        crate::SHELL_UI,
+    );
     ui.painter().galley(
         egui::pos2(x + size * 1.4, rect.center().y - galley.size().y / 2.0),
         galley,

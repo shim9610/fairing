@@ -212,6 +212,7 @@ impl<'a> WheelPicker<'a> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return;
         }
@@ -300,7 +301,7 @@ impl crate::kernel::Control for WheelPicker<'_> {
         let admitted = transition.admitted;
         if admitted {
             // The drum owns this live gesture; the surrounding page swipe leaves it alone.
-            crate::drag::claim_if_held(&response);
+            crate::drag::claim_if_held(&response, cx.security);
             if widget.steer(ui, cx, &response, rect, row_h, &mut drum.payload.pos) {
                 drum.payload.caller = false;
             }

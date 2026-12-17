@@ -1018,6 +1018,7 @@ fn add_screens(shell: &mut fairing::Shell) {
                                 &IconStyle::sized(side)
                                     .color(fairing::icons::IconColor::Role(ColorRole::Primary)),
                                 cx.theme,
+                                fairing_widgets::kernel::SecurityContext::public(),
                             );
                             x += side + m.screen_inset * 2.0;
                         }
@@ -1094,6 +1095,7 @@ fn add_m2_icons_screen(shell: &mut fairing::Shell) {
                             &IconRef::Builtin(cell.item),
                             &IconStyle::sized(side),
                             cx.theme,
+                            fairing_widgets::kernel::SecurityContext::public(),
                         );
                         // The names vary in length (`hard-drive` against `sd-card`), so they are shrunk
                         // to the cell's width — at a fixed size they intrude on the neighbour.
@@ -1826,14 +1828,53 @@ enum Param {
 impl Param {
     fn draw(self, painter: &egui::Painter, rect: egui::Rect, style: &parametric::ParamStyle) {
         match self {
-            Self::Wifi(level, off) => parametric::wifi(painter, rect, level, off, style),
+            Self::Wifi(level, off) => parametric::wifi(
+                painter,
+                rect,
+                level,
+                off,
+                style,
+                fairing_widgets::kernel::SecurityContext::public(),
+            ),
             Self::Battery(percent, charging) => {
-                parametric::battery(painter, rect, percent, charging, style);
+                parametric::battery(
+                    painter,
+                    rect,
+                    percent,
+                    charging,
+                    style,
+                    fairing_widgets::kernel::SecurityContext::public(),
+                );
             }
-            Self::Volume(level, muted) => parametric::volume(painter, rect, level, muted, style),
-            Self::Bluetooth(state) => parametric::bluetooth(painter, rect, state, style),
-            Self::Signal(bars) => parametric::signal(painter, rect, bars, style),
-            Self::Ring(t) => parametric::progress_ring(painter, rect, t, style),
+            Self::Volume(level, muted) => parametric::volume(
+                painter,
+                rect,
+                level,
+                muted,
+                style,
+                fairing_widgets::kernel::SecurityContext::public(),
+            ),
+            Self::Bluetooth(state) => parametric::bluetooth(
+                painter,
+                rect,
+                state,
+                style,
+                fairing_widgets::kernel::SecurityContext::public(),
+            ),
+            Self::Signal(bars) => parametric::signal(
+                painter,
+                rect,
+                bars,
+                style,
+                fairing_widgets::kernel::SecurityContext::public(),
+            ),
+            Self::Ring(t) => parametric::progress_ring(
+                painter,
+                rect,
+                t,
+                style,
+                fairing_widgets::kernel::SecurityContext::public(),
+            ),
         }
     }
 }

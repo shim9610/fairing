@@ -157,7 +157,7 @@ impl<'a> MediaCard<'a> {
     /// ```
     #[must_use]
     pub fn height_for(&self, width: f32, ui: &egui::Ui, cx: &Cx<'_>) -> f32 {
-        crate::kernel::dispatch(self, |widget| match widget.shape {
+        crate::kernel::dispatch(cx.security, self, |widget| match widget.shape {
             MediaShape::Tile => width / widget.aspect + widget.text_height(ui, cx),
             MediaShape::Row => widget
                 .text_height(ui, cx)
@@ -183,6 +183,7 @@ impl<'a> MediaCard<'a> {
             rect,
             CornerRadius::same(round_u8(radius)),
             cx.theme.card_elevation(),
+            cx.security,
         );
         ui.painter()
             .rect_filled(rect, CornerRadius::same(round_u8(radius)), ink.card);
@@ -394,6 +395,7 @@ impl crate::kernel::Control for MediaCard<'_> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
         } else {
             widget.paint_card(ui, cx, rect, (image_rect, text_rect.shrink(pad)), ink);

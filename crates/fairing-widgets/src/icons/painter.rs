@@ -374,8 +374,9 @@ pub fn paint(
     color: Color32,
     stroke_px: f32,
     cache: &mut IconCache,
+    security: crate::kernel::SecurityContext<'_>,
 ) {
-    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
         let size = rect.width().min(rect.height());
         if size <= 0.0 || color == Color32::TRANSPARENT {
             return;
@@ -648,6 +649,7 @@ mod tests {
                     egui::Color32::WHITE,
                     stroke,
                     &mut cache,
+                    crate::kernel::SecurityContext::public(),
                 );
             });
             let shapes = std::mem::take(&mut output.shapes);

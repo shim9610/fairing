@@ -97,7 +97,7 @@ def context_contracts(bodies):
     for name, body in bodies.items():
         facts = body['constructions']
         for fact in facts:
-            if path_field in fact['written_fields']:
+            if {path_field, cx_type + '::security'}.intersection(fact['written_fields']):
                 errors.append({'kind': 'authority-path-write', 'body': name})
             if fact['owner'] == cx_type:
                 constructors.append((name, body, fact))
@@ -141,8 +141,11 @@ def context_contracts(bodies):
 
         field = next(f for f in fact['fields'] if f['field'] == path_field)
         actual = value(field['value'])
+        binding = next(f['value'] for f in fact['fields'] if f['field'] == cx_type + '::security')
         if body['id'] == "screen::cx::CxParts::<'_>::cx_in":
-            if actual != ('aggregate', 'core::option::Option', 'None', ()):
+            if (actual != ('aggregate', 'core::option::Option', 'None', ())
+                    or body['blocks'][0].get('canonical_callee') != 'fairing_widgets::kernel::Impl::public'
+                    or binding != 'move _' + str(body['blocks'][0]['destination_value']['local'])):
                 errors.append({'kind': 'root-context-contract', 'body': name, 'actual': actual})
         elif body['id'].startswith('screen::cx::Cx::') and body['id'].endswith('::with_protected_resources'):
             expected = ('aggregate', 'core::option::Option', 'Some', (('parameter', '_2'),))
@@ -152,6 +155,9 @@ def context_contracts(bodies):
                      or block.get('canonical_callee') == 'fairing_widgets::kernel::restrict']
             policy = bodies.get(name + '::{closure#0}', {})
             checks = policy.get('blocks', [])
+            # The actual closure, the Policy it initializes, the Cx binding
+            # and the active scope must refer to the very same instance.
+            build, borrow = body['blocks'][2:4]
             if (len(calls) != 1 or calls[0].get('canonical_callee') != 'fairing_widgets::kernel::restrict'
                     or value(calls[0]['arguments'][2]['value']) != ('parameter', '_3')
                     or value(calls[0]['arguments'][1]['value']) != ('borrow', ('scoped-context',))
@@ -165,7 +171,20 @@ def context_contracts(bodies):
                     or checks[2]['destination_value']['local'] != 0 or checks[2]['successors'] != [4]
                     or checks[3]['statements'] != ['_0 = const false'] or checks[3]['successors'] != [4]
                     or checks[4]['statements']
-                    or not any(' { path: copy _2, access: copy ' in s for s in calls[0]['statements'])):
+                    or build.get('canonical_callee') != 'fairing_widgets::kernel::Impl::new'
+                    or build['destination_value']['local'] != 23
+                    or [a['value'] for a in build['arguments']] != ['move _24']
+                    or len(build['statements']) != 4
+                    or build['statements'][0] != '_41 = no_retag copy (*_14)'
+                    or not re.fullmatch(r'_22 = \{closure@[^}]+\} \{ path: copy _2, access: copy _41 \}', build['statements'][1])
+                    or build['statements'][2:] != ['_25 = &_22',
+                        '_24 = copy _25 as &dyn std::ops::Fn() -> bool (PointerCoercion(Unsize, Implicit))']
+                    or borrow.get('canonical_callee') != 'fairing_widgets::kernel::Impl::context'
+                    or borrow['statements'] != ['_28 = &_23']
+                    or [a['value'] for a in borrow['arguments']] != ['move _28']
+                    or binding != 'move _' + str(borrow['destination_value']['local'])
+                    or calls[0]['arguments'][0]['value'] != 'copy _38'
+                    or '_38 = &_23' not in calls[0]['statements']):
                 errors.append({'kind': 'scope-callback-forwarding', 'body': name})
             scopes.append({'body': name, 'path_source': 'second argument', 'callback_context': 'borrow of constructed scoped Cx'})
         else:

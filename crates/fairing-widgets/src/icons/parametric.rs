@@ -16,8 +16,9 @@
 //! ```no_run
 //! # use fairing_widgets::icons::parametric::{self, ParamStyle};
 //! # fn draw(painter: &egui::Painter, rect: egui::Rect, style: ParamStyle, prev: u8, next: u8, u: f32) {
-//! parametric::wifi(painter, rect, prev, false, &style.with_alpha(1.0 - u));
-//! parametric::wifi(painter, rect, next, false, &style.with_alpha(u));
+//! let security = fairing_widgets::kernel::SecurityContext::public();
+//! parametric::wifi(painter, rect, prev, false, &style.with_alpha(1.0 - u), security);
+//! parametric::wifi(painter, rect, next, false, &style.with_alpha(u), security);
 //! # }
 //! ```
 //!
@@ -148,8 +149,15 @@ fn arc(painter: &Painter, center: Pos2, radius: f32, start: f32, sweep: f32, str
 ///
 /// Four concentric arcs spread 45° each about (12, 19). Only the
 /// arcs with `i < level` take the main colour; the rest are [`ParamStyle::muted`].
-pub fn wifi(painter: &Painter, rect: Rect, level: u8, off: bool, style: &ParamStyle) {
-    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+pub fn wifi(
+    painter: &Painter,
+    rect: Rect,
+    level: u8,
+    off: bool,
+    style: &ParamStyle,
+    security: crate::kernel::SecurityContext<'_>,
+) {
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
         let grid = Grid::new(rect);
         if grid.is_empty() {
             return;
@@ -194,8 +202,15 @@ fn slash(painter: &Painter, grid: Grid, color: Color32, stroke_px: f32) {
 /// **separately** and uses the whole `rect`. A battery is a wide shape and the status bar allots
 /// it that much room. The outline is an inside stroke so it does not exceed the
 /// body rectangle, and the terminal attaches on the right.
-pub fn battery(painter: &Painter, rect: Rect, percent: u8, charging: bool, style: &ParamStyle) {
-    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+pub fn battery(
+    painter: &Painter,
+    rect: Rect,
+    percent: u8,
+    charging: bool,
+    style: &ParamStyle,
+    security: crate::kernel::SecurityContext<'_>,
+) {
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
         let unit_x = rect.width() / 24.0;
         let unit_y = rect.height() / 24.0;
         if unit_x <= 0.0 || unit_y <= 0.0 {
@@ -263,8 +278,15 @@ fn bolt(painter: &Painter, body: Rect, color: Color32) {
 }
 
 /// Volume level `level: 0..=3`, with an X on the right when `muted`.
-pub fn volume(painter: &Painter, rect: Rect, level: u8, muted: bool, style: &ParamStyle) {
-    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+pub fn volume(
+    painter: &Painter,
+    rect: Rect,
+    level: u8,
+    muted: bool,
+    style: &ParamStyle,
+    security: crate::kernel::SecurityContext<'_>,
+) {
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
         let grid = Grid::new(rect);
         if grid.is_empty() {
             return;
@@ -316,8 +338,14 @@ fn cross(painter: &Painter, from: Pos2, to: Pos2, stroke: Stroke) {
 }
 
 /// The Bluetooth state. `Connected` puts two dots either side of the rune.
-pub fn bluetooth(painter: &Painter, rect: Rect, state: BtIconState, style: &ParamStyle) {
-    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+pub fn bluetooth(
+    painter: &Painter,
+    rect: Rect,
+    state: BtIconState,
+    style: &ParamStyle,
+    security: crate::kernel::SecurityContext<'_>,
+) {
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
         let grid = Grid::new(rect);
         if grid.is_empty() {
             return;
@@ -353,8 +381,14 @@ pub fn bluetooth(painter: &Painter, rect: Rect, state: BtIconState, style: &Para
 }
 
 /// Signal bars `bars: 0..=4`. Filled bars take the main colour and the rest [`ParamStyle::muted`].
-pub fn signal(painter: &Painter, rect: Rect, bars: u8, style: &ParamStyle) {
-    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+pub fn signal(
+    painter: &Painter,
+    rect: Rect,
+    bars: u8,
+    style: &ParamStyle,
+    security: crate::kernel::SecurityContext<'_>,
+) {
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
         let grid = Grid::new(rect);
         if grid.is_empty() {
             return;
@@ -375,8 +409,14 @@ pub fn signal(painter: &Painter, rect: Rect, bars: u8, style: &ParamStyle) {
 }
 
 /// A progress ring, `t ∈ [0, 1]`. Clockwise from 12 o'clock.
-pub fn progress_ring(painter: &Painter, rect: Rect, t: f32, style: &ParamStyle) {
-    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+pub fn progress_ring(
+    painter: &Painter,
+    rect: Rect,
+    t: f32,
+    style: &ParamStyle,
+    security: crate::kernel::SecurityContext<'_>,
+) {
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
         let side = rect.width().min(rect.height());
         if side <= 0.0 || style.stroke_px <= 0.0 {
             return;
@@ -462,7 +502,16 @@ mod tests {
             for off in [false, true] {
                 assert_inside(
                     "wifi",
-                    painted_bounds(|p, r| wifi(p, r, level, off, &style)),
+                    painted_bounds(|p, r| {
+                        wifi(
+                            p,
+                            r,
+                            level,
+                            off,
+                            &style,
+                            crate::kernel::SecurityContext::public(),
+                        );
+                    }),
                 );
             }
         }
@@ -470,7 +519,16 @@ mod tests {
             for charging in [false, true] {
                 assert_inside(
                     "battery",
-                    painted_bounds(|p, r| battery(p, r, percent, charging, &style)),
+                    painted_bounds(|p, r| {
+                        battery(
+                            p,
+                            r,
+                            percent,
+                            charging,
+                            &style,
+                            crate::kernel::SecurityContext::public(),
+                        );
+                    }),
                 );
             }
         }
@@ -478,23 +536,47 @@ mod tests {
             for muted in [false, true] {
                 assert_inside(
                     "volume",
-                    painted_bounds(|p, r| volume(p, r, level, muted, &style)),
+                    painted_bounds(|p, r| {
+                        volume(
+                            p,
+                            r,
+                            level,
+                            muted,
+                            &style,
+                            crate::kernel::SecurityContext::public(),
+                        );
+                    }),
                 );
             }
         }
         for state in [BtIconState::Off, BtIconState::On, BtIconState::Connected] {
             assert_inside(
                 "bluetooth",
-                painted_bounds(|p, r| bluetooth(p, r, state, &style)),
+                painted_bounds(|p, r| {
+                    bluetooth(
+                        p,
+                        r,
+                        state,
+                        &style,
+                        crate::kernel::SecurityContext::public(),
+                    );
+                }),
             );
         }
         for bars in 0..=4u8 {
-            assert_inside("signal", painted_bounds(|p, r| signal(p, r, bars, &style)));
+            assert_inside(
+                "signal",
+                painted_bounds(|p, r| {
+                    signal(p, r, bars, &style, crate::kernel::SecurityContext::public());
+                }),
+            );
         }
         for t in [0.0f32, 0.25, 0.5, 0.99, 1.0] {
             assert_inside(
                 "progress_ring",
-                painted_bounds(|p, r| progress_ring(p, r, t, &style)),
+                painted_bounds(|p, r| {
+                    progress_ring(p, r, t, &style, crate::kernel::SecurityContext::public());
+                }),
             );
         }
     }
@@ -506,7 +588,14 @@ mod tests {
         let wide = Rect::from_min_size(pos2(40.0, 30.0), Vec2::new(33.6, 24.0));
         let mut bounds = Rect::NOTHING;
         for shape in painted(wide, |painter, rect| {
-            battery(painter, rect, 100, false, &style);
+            battery(
+                painter,
+                rect,
+                100,
+                false,
+                &style,
+                crate::kernel::SecurityContext::public(),
+            );
         }) {
             let shape = shape.visual_bounding_rect();
             if shape.is_finite() {
@@ -524,7 +613,14 @@ mod tests {
         let style = style();
         let fills = |percent: u8, charging: bool| -> Vec<Color32> {
             painted(target(), |painter, rect| {
-                battery(painter, rect, percent, charging, &style);
+                battery(
+                    painter,
+                    rect,
+                    percent,
+                    charging,
+                    &style,
+                    crate::kernel::SecurityContext::public(),
+                );
             })
             .iter()
             .filter_map(|shape| match shape {
@@ -545,12 +641,51 @@ mod tests {
         let style = style();
         let empty = Rect::from_min_size(pos2(10.0, 10.0), Vec2::ZERO);
         let shapes = painted(empty, |painter, rect| {
-            wifi(painter, rect, 3, false, &style);
-            battery(painter, rect, 50, true, &style);
-            volume(painter, rect, 2, false, &style);
-            bluetooth(painter, rect, BtIconState::On, &style);
-            signal(painter, rect, 3, &style);
-            progress_ring(painter, rect, 0.5, &style);
+            wifi(
+                painter,
+                rect,
+                3,
+                false,
+                &style,
+                crate::kernel::SecurityContext::public(),
+            );
+            battery(
+                painter,
+                rect,
+                50,
+                true,
+                &style,
+                crate::kernel::SecurityContext::public(),
+            );
+            volume(
+                painter,
+                rect,
+                2,
+                false,
+                &style,
+                crate::kernel::SecurityContext::public(),
+            );
+            bluetooth(
+                painter,
+                rect,
+                BtIconState::On,
+                &style,
+                crate::kernel::SecurityContext::public(),
+            );
+            signal(
+                painter,
+                rect,
+                3,
+                &style,
+                crate::kernel::SecurityContext::public(),
+            );
+            progress_ring(
+                painter,
+                rect,
+                0.5,
+                &style,
+                crate::kernel::SecurityContext::public(),
+            );
         });
         let drawn = shapes
             .iter()
@@ -578,7 +713,14 @@ mod tests {
         let counts: Vec<usize> = (0..=4u8)
             .map(|level| {
                 painted(rect, |painter, rect| {
-                    wifi(painter, rect, level, false, &style);
+                    wifi(
+                        painter,
+                        rect,
+                        level,
+                        false,
+                        &style,
+                        crate::kernel::SecurityContext::public(),
+                    );
                 })
                 .iter()
                 .filter(|shape| match shape {
@@ -601,7 +743,16 @@ mod tests {
     fn wifi_off_mutes_every_arc_and_adds_a_slash() {
         let style = style();
         let rect = Rect::from_min_size(pos2(0.0, 0.0), Vec2::splat(48.0));
-        let shapes = painted(rect, |painter, rect| wifi(painter, rect, 4, true, &style));
+        let shapes = painted(rect, |painter, rect| {
+            wifi(
+                painter,
+                rect,
+                4,
+                true,
+                &style,
+                crate::kernel::SecurityContext::public(),
+            );
+        });
         let lit = shapes
             .iter()
             .filter(|shape| match shape {

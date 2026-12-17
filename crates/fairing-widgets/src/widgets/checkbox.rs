@@ -112,6 +112,7 @@ impl crate::kernel::Control for Checkbox<'_> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return response;
         }

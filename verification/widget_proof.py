@@ -7,14 +7,48 @@ SOURCE = Path(__file__).resolve().parents[1] / 'crates/fairing-widgets/src/kerne
 
 CLIENT = """
 mod egui { pub struct Ui(pub u16); pub struct Response; }
-struct WidgetCx<'a>(&'a mut u8);
+struct WidgetCx<'a> { calls: &'a mut u8, security: controls::SecurityContext<'a> }
 mod controls {
     use super::egui;
     fn denied(_: &egui::Ui) -> egui::Response { egui::Response }
     use std::cell::Cell;
     thread_local! { static LIVE: Cell<bool> = const { Cell::new(false) }; }
-    fn allowed() -> bool { LIVE.get() }
+    thread_local! {
+        static CHECKING: Cell<bool> = const { Cell::new(false) };
+        static ACTIVE: Cell<bool> = const { Cell::new(true) };
+    }
+    struct TestScope;
+    static POLICY: TestScope = TestScope;
+    impl TestScope {
+        fn is_set(&self) -> bool { ACTIVE.get() }
+        fn with<R>(&self, f: impl FnOnce(&Scope<'_>) -> R) -> R {
+            let live = || LIVE.get();
+            let policy = Policy::new(&live);
+            f(&Scope {policy: &policy, parent: None})
+        }
+    }
     @KERNEL@
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn authority_requires_the_current_scope_and_both_decisions() {
+        let inner: bool = kani::any();
+        let parent: bool = kani::any();
+        let check = || inner;
+        let outer = || parent;
+        let a = Policy::new(&check);
+        let b = Policy::new(&outer);
+        let root = Scope {policy: &b, parent: None};
+        let child = Scope {policy: &a, parent: Some(&root)};
+        assert!(!admits(a.context(), None), "absent scope must deny");
+        assert!(!admits(b.context(), Some(&child)), "wrong policy must deny");
+        assert_eq!(admits(a.context(), Some(&child)), inner && parent, "ancestor must authorize");
+        assert_eq!(admits(SecurityContext::public(), Some(&child)), inner && parent);
+        assert!(admits(SecurityContext::public(), None));
+        ACTIVE.set(false);
+        assert!(dispatch(a.context(), Probe(0), |_| ()).is_none(), "missing scope reached execution");
+        CHECKING.set(true);
+        assert!(!allowed(SecurityContext::public()), "reentry must deny");
+    }
     struct Probe(u16);
     impl sealed::Sealed for Probe {}
     impl ControlOutput for Option<u16> {
@@ -25,7 +59,7 @@ mod controls {
         fn render(approval: Approved<Self, Frame<'_, '_, '_>>) -> Self::Output {
             let (p, ui, cx) = approval.into_frame();
             ui.0 = p.0;
-            *cx.0 += 1;
+            *cx.calls += 1;
             Some(p.0)
         }
     }
@@ -39,12 +73,12 @@ mod controls {
         let mut ui = egui::Ui(start);
         let mut calls = 0u8;
         LIVE.set(a);
-        let left = show(Probe(first), &mut ui, &mut crate::WidgetCx(&mut calls));
+        let left = show(Probe(first), &mut ui, &mut crate::WidgetCx {calls: &mut calls, security: SecurityContext::public()});
         assert_eq!(calls, u8::from(a), "control entry count diverged from live grants");
         assert_eq!(left, a.then_some(first));
         assert_eq!(ui.0, left.unwrap_or(start));
         LIVE.set(b);
-        let right = show(Probe(second), &mut ui, &mut crate::WidgetCx(&mut calls));
+        let right = show(Probe(second), &mut ui, &mut crate::WidgetCx {calls: &mut calls, security: SecurityContext::public()});
         assert_eq!(calls, u8::from(a) + u8::from(b));
         assert_eq!(right, b.then_some(second));
         assert_eq!(ui.0, right.or(left).unwrap_or(start));
@@ -58,9 +92,9 @@ mod controls {
         let first: u16 = kani::any();
         let second: u16 = kani::any();
         LIVE.set(a);
-        let left = dispatch(Probe(first), |p| { calls += 1; last = Some(p.0); p.0 });
+        let left = dispatch(SecurityContext::public(), Probe(first), |p| { calls += 1; last = Some(p.0); p.0 });
         LIVE.set(b);
-        let right = dispatch(Probe(second), |p| { calls += 1; last = Some(p.0); p.0 });
+        let right = dispatch(SecurityContext::public(), Probe(second), |p| { calls += 1; last = Some(p.0); p.0 });
         assert_eq!(calls, u8::from(a) + u8::from(b), "widget entry count diverged from live grants");
         assert_eq!(left, a.then_some(first));
         assert_eq!(right, b.then_some(second));
@@ -71,20 +105,32 @@ mod controls {
 
 def generate():
     text = SOURCE.read_text()
+    policy = text[text.index("pub struct Policy<"):text.index('scoped_tls_hkt::')]+text[text.index('struct Reset;'):text.index('mod sealed {')]
     types = text[text.index('mod sealed {'):text.index('impl<T: FairingElement>')]
     dispatch = text[text.index('fn approve<'):text.index('// No UI registration')]
-    return CLIENT.replace('@KERNEL@', types + dispatch)
+    return CLIENT.replace('@KERNEL@', policy + types + dispatch)
 
 
 def check(out, execute):
     source = generate()
-    for name, code in [('widget', source), ('widget-bypass', source.replace('if !allowed()', 'if false'))]:
+    faults = {
+        'scope-reentry': ('if CHECKING.replace(true)', 'if false', 'reentry must deny'),
+        'scope-absent': ('if !scope.is_some_and', 'if scope.is_some() && !scope.is_some_and', 'absent scope must deny'),
+        'scope-swapped': ('std::ptr::eq(current.policy, required)', 'true', 'wrong policy must deny'),
+        'scope-parent': ('cursor = current.parent;', 'cursor = None;', 'ancestor must authorize'),
+    }
+    for name, code in [('widget', source), ('widget-bypass', source.replace('if !allowed(security)', 'if false')),
+                       *((k, source.replace(old, new)) for k, (old, new, _) in faults.items())]:
         path = out / (name + '.rs')
         path.write_text(code)
         result = execute(path)
         log = result.stdout + result.stderr
         if name == 'widget':
-            require(not result.returncode and log.count('VERIFICATION:- SUCCESSFUL') == 2, log[-2000:])
+            require(not result.returncode and log.count('VERIFICATION:- SUCCESSFUL') == 3, log[-2000:])
+        elif name in faults:
+            require(result.returncode and re.search(
+                r'Status: FAILURE\n\s*- Description: "*' + re.escape(faults[name][2]), log),
+                name + ' did not fail its security assertion: ' + log[-900:])
         else:
             require(result.returncode and 'control entry count diverged from live grants' in log and re.search(
                 r'Status: FAILURE\n\s*- Description: "*widget entry count diverged from live grants"*(?:\n|$)', log),

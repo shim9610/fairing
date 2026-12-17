@@ -468,7 +468,7 @@ impl Overview {
                 Sense::hover()
             };
             let surface = ui.interact(content, id.with("surface"), sense);
-            crate::drag::claim_if_held(&surface);
+            crate::drag::claim_if_held(&surface, crate::SHELL_UI);
             let card_at = |at: Pos2, scroll: f32| {
                 (0..cards.len())
                     .find(|&i| deck.card(i, scroll).contains(at))
@@ -735,6 +735,7 @@ impl Overview {
 /// The widget context the overview's buttons draw with, from the frame's parts.
 fn widget_cx<'p>(parts: &'p mut CxParts<'_>) -> WidgetCx<'p> {
     WidgetCx {
+        security: crate::SHELL_UI,
         theme: parts.theme,
         icons: &mut *parts.icons,
         anims: &mut *parts.animations,
@@ -861,7 +862,14 @@ fn paint_card(
     let mut p = painter.clone();
     p.set_opacity(alpha);
     let radius = card_radius(theme);
-    paint_elevation(&p, theme, rect, radius, Elevation::Floating);
+    paint_elevation(
+        &p,
+        theme,
+        rect,
+        radius,
+        Elevation::Floating,
+        crate::SHELL_UI,
+    );
     p.rect_filled(rect, radius, theme.color(ColorRole::Surface));
     let icon = theme.control.icon;
     let title_font = theme.strong(theme.metrics.type_scale.body);
@@ -874,7 +882,7 @@ fn paint_card(
         );
         let style =
             IconStyle::sized(icon).color(IconColor::Fixed(theme.color(ColorRole::OnSurface)));
-        icons.paint(&p, at, glyph, &style, theme);
+        icons.paint(&p, at, glyph, &style, theme, crate::SHELL_UI);
     }
     let text_x = header.min.x + icon + theme.control.gap;
     let room = (header.max.x - theme.control.icon_button - text_x).max(1.0);
@@ -898,7 +906,7 @@ fn paint_card(
         let body = Rect::from_min_max(egui::pos2(rect.min.x, header.max.y), rect.max);
         let at = Rect::from_center_size(body.center(), Vec2::splat(big));
         let style = IconStyle::sized(big).color(IconColor::Fixed(muted));
-        icons.paint(&p, at, glyph, &style, theme);
+        icons.paint(&p, at, glyph, &style, theme, crate::SHELL_UI);
     }
 }
 

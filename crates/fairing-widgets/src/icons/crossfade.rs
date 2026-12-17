@@ -102,17 +102,18 @@ impl<T: Copy + PartialEq> ParamFade<T> {
         now: Instant,
         style: &ParamStyle,
         mut draw: impl FnMut(T, &ParamStyle),
+        security: crate::kernel::SecurityContext<'_>,
     ) {
-        crate::kernel::dispatch(self, move |widget| {
+        crate::kernel::dispatch(security, self, move |widget| {
             let t = widget.progress(now);
             if let Some(prev) = widget.prev {
                 if t < 1.0 {
                     let alpha = Easing::CubicOut.apply(t);
-                    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+                    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
                         draw(prev, &style.with_alpha(1.0 - alpha));
                     })
                     .unwrap_or_default();
-                    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+                    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
                         draw(widget.cur, &style.with_alpha(alpha));
                     })
                     .unwrap_or_default();
@@ -121,8 +122,10 @@ impl<T: Copy + PartialEq> ParamFade<T> {
                 widget.prev = None;
                 widget.since = None;
             }
-            crate::kernel::dispatch(crate::kernel::Primitive, |_| draw(widget.cur, style))
-                .unwrap_or_default();
+            crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
+                draw(widget.cur, style);
+            })
+            .unwrap_or_default();
         })
         .unwrap_or_default();
     }
@@ -149,7 +152,12 @@ mod tests {
     /// The (value, main colour alpha) pairs that were drawn.
     fn painted(fade: &mut ParamFade<u8>, now: Instant) -> Vec<(u8, u8)> {
         let mut out = Vec::new();
-        fade.paint(now, &style(), |value, s| out.push((value, s.color.a())));
+        fade.paint(
+            now,
+            &style(),
+            |value, s| out.push((value, s.color.a())),
+            crate::kernel::SecurityContext::public(),
+        );
         out
     }
 

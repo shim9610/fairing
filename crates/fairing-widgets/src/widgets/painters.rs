@@ -1256,10 +1256,14 @@ impl std::fmt::Debug for WidgetPainters {
 // Raw painters stay private to this module. No Deref or extraction.
 pub(crate) struct PainterSlot<F>(F);
 impl<F> PainterSlot<F> {
-    pub(crate) fn invoke<L>(&mut self, painter: &egui::Painter, look: &mut L)
-    where
+    pub(crate) fn invoke<L>(
+        &mut self,
+        painter: &egui::Painter,
+        look: &mut L,
+        security: crate::kernel::SecurityContext<'_>,
+    ) where
         F: FnMut(&egui::Painter, &mut L),
     {
-        crate::kernel::dispatch(self, |slot| (slot.0)(painter, look)).unwrap_or_default();
+        crate::kernel::dispatch(security, self, |slot| (slot.0)(painter, look)).unwrap_or_default();
     }
 }

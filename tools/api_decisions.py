@@ -153,8 +153,58 @@ def replacement(key):
     raise ValueError('Removal has no reviewed migration: ' + key)
 
 
+# Reviewed public primitives which now require a final security argument.
+SECURITY_ARGUMENT = {
+    'drag::claim',
+    'drag::claim_if_held',
+    'drag::claimed',
+    'drag::keep',
+    'drag::kept',
+    'drag::press_point',
+    'fonts::FontSet::install',
+    'fonts::families_are_live',
+    'icons::IconSet::paint',
+    'icons::crossfade::ParamFade::paint',
+    'icons::painter::paint',
+    'icons::parametric::battery',
+    'icons::parametric::bluetooth',
+    'icons::parametric::progress_ring',
+    'icons::parametric::signal',
+    'icons::parametric::volume',
+    'icons::parametric::wifi',
+    'memory::display::paint_display_warning',
+    'memory::display::paint_image_preview',
+    'theme::Theme::apply',
+    'theme::elevation::paint_elevation',
+    'widgets::badge::CountBadge::measure',
+    'widgets::badge::CountBadge::paint_over',
+    'widgets::progress::paint_bar',
+    'widgets::slider::paint_track',
+    'widgets::text_field::Keys::ask',
+    'widgets::text_field::Keys::of',
+    'widgets::unroll::Unroll::show',
+}
+
+
 def change_details(key, decision):
     """Concrete decisions for every intentional removal/signature change."""
+    path = key.split('#')[0]
+    if decision == 'change' and path.removeprefix('fairing_widgets::') in SECURITY_ARGUMENT:
+        return {'reason': 'Require an explicit policy binding at every primitive execution.',
+                'current_usage': 'Pass cx.security() as the last argument in shell callbacks. Standalone public UI supplies SecurityContext::public().',
+                'compatibility': 'Source migration required. The final argument is mandatory.',
+                'replacement': path}
+    if key == 'fairing_widgets::cx::WidgetCx::security#struct_field':
+        return {'reason': 'Bind all render and measurement calls to the original policy.',
+                'current_usage': 'Borrow cx.widgets() or explicitly set security in a standalone literal.',
+                'compatibility': 'Source migration required for all WidgetCx literals.'}
+    if key == 'fairing::screen::cx::Cx::security#function':
+        return {'reason': 'Provide the current callback authority to drawing and input primitives.',
+                'current_usage': 'Pass the value from cx.security() directly to the helper.'}
+    if key.startswith(('fairing_widgets::kernel::Policy', 'fairing_widgets::kernel::SecurityContext',
+                       'fairing_widgets::kernel::restrict#')):
+        return {'reason': 'Bind protected operations to one live callback policy. Public access must be explicit.',
+                'current_usage': 'Pass policy.context() within restrict(&policy, context, run). An absent or different scope denies a protected call.'}
     if decision == 'remove' and migrated_show(key):
         return {'reason': 'Only the shared kernel can bind the receiver to its exact UI and resource arguments.',
                 'current_usage': 'Replace widget.show(ui, cx) with fairing_widgets::widgets::show(widget, ui, cx).',
@@ -369,7 +419,8 @@ def compact(ledger):
     result['decisions'] = {}
     for key, record in ledger['decisions'].items():
         stored = dict(record)
-        specific = record['decision'] in {'change', 'remove'} or key.startswith('fairing_widgets::kernel')
+        specific = record['decision'] in {'change', 'remove'} or key.startswith('fairing_widgets::kernel') or key in {
+            'fairing_widgets::cx::WidgetCx::security#struct_field', 'fairing::screen::cx::Cx::security#function'}
         for field, reference in [('reason', key if specific else record['category']),
                                  ('current_usage', key if specific else key.rsplit('#', 1)[1]),
                                  ('compatibility', key if specific else record['decision'])]:

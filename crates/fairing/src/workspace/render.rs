@@ -39,7 +39,7 @@ impl Workspace {
             let press = ctx.input(|i| {
                 i.pointer
                     .any_pressed()
-                    .then(|| crate::drag::press_point(i))
+                    .then(|| crate::drag::press_point(i, crate::SHELL_UI))
                     .flatten()
             });
             if let Some(at) = press {
@@ -672,7 +672,7 @@ impl Workspace {
                     handle_id.with("grip"),
                     egui::Sense::click_and_drag(),
                 );
-                crate::drag::claim_if_held(&response);
+                crate::drag::claim_if_held(&response, crate::SHELL_UI);
                 if response.double_clicked() {
                     Some(DividerAction::Even)
                 } else if response.drag_stopped() {

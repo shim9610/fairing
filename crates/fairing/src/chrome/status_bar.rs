@@ -1693,9 +1693,14 @@ fn draw_builtin(
             // Use the narrow accessor to avoid cloning the owned backend snapshot.
             let wifi = &parts.services.wifi;
             fades.wifi.set((wifi.strength(), !wifi.enabled()), now);
-            fades.wifi.paint(now, &pstyle, |(level, off), s| {
-                parametric::wifi(painter, icon_rect, level, off, s);
-            });
+            fades.wifi.paint(
+                now,
+                &pstyle,
+                |(level, off), s| {
+                    parametric::wifi(painter, icon_rect, level, off, s, crate::SHELL_UI);
+                },
+                crate::SHELL_UI,
+            );
         }
         StatusItem::Bluetooth => {
             let bt = &parts.services.bluetooth;
@@ -1707,16 +1712,33 @@ fn draw_builtin(
                 BtIconState::On
             };
             fades.bluetooth.set(state, now);
-            fades.bluetooth.paint(now, &pstyle, |state, s| {
-                parametric::bluetooth(painter, icon_rect, state, s);
-            });
+            fades.bluetooth.paint(
+                now,
+                &pstyle,
+                |state, s| {
+                    parametric::bluetooth(painter, icon_rect, state, s, crate::SHELL_UI);
+                },
+                crate::SHELL_UI,
+            );
         }
         StatusItem::Battery => {
             if let Some(b) = parts.services.power.battery() {
                 fades.battery.set((b.percent, b.charging), now);
-                fades.battery.paint(now, &pstyle, |(percent, charging), s| {
-                    parametric::battery(painter, icon_rect, percent, charging, s);
-                });
+                fades.battery.paint(
+                    now,
+                    &pstyle,
+                    |(percent, charging), s| {
+                        parametric::battery(
+                            painter,
+                            icon_rect,
+                            percent,
+                            charging,
+                            s,
+                            crate::SHELL_UI,
+                        );
+                    },
+                    crate::SHELL_UI,
+                );
             }
         }
         StatusItem::Volume => {
@@ -1724,9 +1746,14 @@ fn draw_builtin(
                 fades
                     .volume
                     .set((volume_step(audio.level), audio.muted), now);
-                fades.volume.paint(now, &pstyle, |(step, muted), s| {
-                    parametric::volume(painter, icon_rect, step, muted, s);
-                });
+                fades.volume.paint(
+                    now,
+                    &pstyle,
+                    |(step, muted), s| {
+                        parametric::volume(painter, icon_rect, step, muted, s, crate::SHELL_UI);
+                    },
+                    crate::SHELL_UI,
+                );
             }
         }
         StatusItem::Ethernet => {
@@ -1742,6 +1769,7 @@ fn draw_builtin(
                     &crate::icons::builtin::ETHERNET,
                     &dimmed,
                     theme,
+                    crate::SHELL_UI,
                 );
             }
         }
@@ -1752,6 +1780,7 @@ fn draw_builtin(
                 &crate::icons::builtin::BRIGHTNESS,
                 &style,
                 theme,
+                crate::SHELL_UI,
             );
         }
         StatusItem::Lock => {
@@ -1762,6 +1791,7 @@ fn draw_builtin(
                     &crate::icons::builtin::UNLOCK,
                     &style,
                     theme,
+                    crate::SHELL_UI,
                 );
             }
         }
@@ -1770,9 +1800,14 @@ fn draw_builtin(
                 egui::pos2(rect.min.x + style.size / 2.0, rect.center().y),
                 egui::vec2(style.size, style.size),
             );
-            parts
-                .icons
-                .paint(painter, bell, &crate::icons::builtin::BELL, &style, theme);
+            parts.icons.paint(
+                painter,
+                bell,
+                &crate::icons::builtin::BELL,
+                &style,
+                theme,
+                crate::SHELL_UI,
+            );
             // From 100 the badge reads "99+", keeping the displayed digit count bounded.
             // The text buffer is reused; layout receives an owned string on each draw.
             let Some(galley) = badge_galley(&spec.id, fades.unread, painter, style.size, texts)

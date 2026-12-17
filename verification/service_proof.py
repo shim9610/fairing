@@ -166,7 +166,7 @@ def settings_entry(body, predicate):
     require(key["statements"] == ["_13 = const false", "_13 = const true", "_5 = &_2"]
             and len(test["statements"]) == 2 and test["statements"][0] == "_7 = &(*_1)"
             and re.fullmatch(r"_6 = \{closure@[^{}]+\} \{ self: move _7 \}", test["statements"][1])
-            and run["statements"] == ["_12 = no_retag copy ((*_1).3: &mut services::Services)",
+            and run["statements"] == ["_12 = no_retag copy ((*_1).4: &mut services::Services)",
                                       "_13 = const false", "_11 = move _2", "_10 = screen::cx::SettingsCommand::<'_>(move _11)"],
             "Service request or context substituted")
     require(branch(split, "_3", True) == 3 and branch(split, "_3", False) != 3,

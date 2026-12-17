@@ -113,7 +113,7 @@ use crate::cx::WidgetCx as Cx;
 /// The A7 press scale: `press_scale` while held, 1 on release. Stored per `id` in the shell's
 /// store. The return value is the scale to draw at right now.
 pub fn press_scale(cx: &mut Cx<'_>, id: egui::Id, pressed: bool) -> f32 {
-    crate::kernel::dispatch(crate::kernel::Primitive, |_| {
+    crate::kernel::dispatch(cx.security, crate::kernel::Primitive, |_| {
         let tokens = cx.theme.motion;
         let target = if pressed { tokens.press_scale } else { 1.0 };
         let tween = if pressed {
