@@ -55,6 +55,12 @@ CONTROL = KERNEL + 'Control'
 OUTPUT = KERNEL + 'ControlOutput'
 
 
+def stable_predicate(predicate):
+    # Rustc's debug spelling of late-bound regions contains session-local
+    # indices and a crate disambiguator. Keep the crate and entire item path.
+    return re.sub(r'DefId\(\d+:\d+ ~ (\w+)\[[0-9a-f]+\]::', r'DefId(\1::', predicate)
+
+
 def signatures(inventory):
     # Independent of GUI recognition. Include private trait implementations,
     # including blanket implementations, and the internal kernel helpers.
@@ -64,7 +70,7 @@ def signatures(inventory):
             continue
         module = (b['impl_owner'] or inventory['crate'] + '::' + b['id']).split('::')[:2]
         args = [a['type'] for a in b['locals'][1:b['argument_count'] + 1]]
-        bounds = sorted(c['predicate'] for c in b['bounds'])
+        bounds = sorted(stable_predicate(c['predicate']) for c in b['bounds'])
         record = [b['id'], b['visibility'], b['impl_owner'], b['impl_protocol'], args,
                   b['return_type'], bounds]
         modules.setdefault('::'.join(module), []).append(json.dumps(record))

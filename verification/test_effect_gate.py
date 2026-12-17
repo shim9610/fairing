@@ -54,6 +54,14 @@ class WidgetControls(unittest.TestCase):
         cls.inventory = json.loads((mediation.OUT / 'all/fairing_widgets.json').read_text())
         cls.entries, cls.sites = widget_gate.check(cls.inventory)
 
+    def test_build_ids_are_unstable_but_bounds_and_paths_matter(self):
+        normalize = self.gate.stable_predicate
+        bound = "FnOnce(&mut T) Region(BrNamed(DefId(0:7654 ~ widgets[3adf]::show::'_)))"
+        other = bound.replace('0:7654', '1:22').replace('[3adf]', '[022c]')
+        self.assertEqual(normalize(bound), normalize(other))
+        for old, new in [('widgets', 'foreign'), ('show', 'raw'), ('FnOnce', 'FnMut'), ('mut ', '')]:
+            self.assertNotEqual(normalize(bound), normalize(other.replace(old, new)))
+
     def test_control_evidence_requires_both_exact_sites(self):
         hits = [dict(kind="unresolved-dispatch", body=b, block=n, callee=c)
                 for b, n, c in self.sites]
