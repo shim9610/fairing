@@ -49,7 +49,8 @@ let status = displayed.extend(&samples);
 assert!(displayed.recent(2).copied().eq([4, 5]));
 let mut emergency_rgba = [0u8; 96 * 12 * 4];
 if status.is_reduced() {
-    paint_display_warning(&mut emergency_rgba, [96, 12], 96 * 12)?;
+    paint_display_warning(&mut emergency_rgba, [96, 12], 96 * 12,
+                          fairing::fairing_widgets::kernel::SecurityContext::public())?;
 }
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```

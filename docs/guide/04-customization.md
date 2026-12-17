@@ -602,7 +602,8 @@ fn slot_painter(ui: &mut egui::Ui, slot: SlotCx<'_>) {
         .enabled(slot.allowed);
     let _ = slot
         .icons
-        .paint(&painter, inner, &slot.slot.icon, &style, theme);
+        .paint(&painter, inner, &slot.slot.icon, &style, theme,
+               fairing::fairing_widgets::kernel::SecurityContext::public());
     painter.text(
         egui::pos2(center.x, slot.cell.max.y - 14.0),
         egui::Align2::CENTER_CENTER,

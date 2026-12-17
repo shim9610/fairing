@@ -1293,7 +1293,7 @@ it. A `Latin` field on a Hangul device opens on the English side and keeps the `
 | `Number { decimal, sign }` | `NumPad { decimal, sign }` — what a `NumberField` asks for, from its decimals and range |
 | `Latin` | `Qwerty` |
 
-A raw `egui::TextEdit` asks with `Keys::Digits.ask(ui.ctx(), response.id)` each frame it is drawn.
+A raw `egui::TextEdit` asks with `Keys::Digits.ask(ui.ctx(), response.id, cx.security())` each frame it is drawn.
 
 ```rust
 use fairing::osk::{KeyAction, KeyDef, KeyFace, KeyLayout, KeyRow, OskLayout};
@@ -1569,7 +1569,7 @@ fn draw_badge(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         .color(IconColor::Role(ColorRole::Primary))
         .enabled(true);
     let painter = ui.painter().clone();
-    let _ = cx.icons.paint(&painter, rect, &icon::BELL, &style, cx.theme);
+    let _ = cx.icons.paint(&painter, rect, &icon::BELL, &style, cx.theme, cx.security());
 }
 ```
 
@@ -1587,12 +1587,12 @@ the function.
 
 | Function | Arguments |
 |---|---|
-| `wifi(painter, rect, level: u8, off: bool, style)` | `level` 0..=4 |
-| `battery(painter, rect, percent: u8, charging: bool, style)` | 20 % or below is the danger colour |
-| `volume(painter, rect, level: u8, muted: bool, style)` | `level` 0..=3 |
-| `bluetooth(painter, rect, state: BtIconState, style)` | `Off` · `On` · `Connected` |
-| `signal(painter, rect, bars: u8, style)` | `bars` 0..=4 |
-| `progress_ring(painter, rect, t: f32, style)` | `t` 0..=1, clockwise from 12 o'clock |
+| `wifi(painter, rect, level: u8, off: bool, style, security)` | `level` 0..=4 |
+| `battery(painter, rect, percent: u8, charging: bool, style, security)` | 20 % or below is the danger colour |
+| `volume(painter, rect, level: u8, muted: bool, style, security)` | `level` 0..=3 |
+| `bluetooth(painter, rect, state: BtIconState, style, security)` | `Off` · `On` · `Connected` |
+| `signal(painter, rect, bars: u8, style, security)` | `bars` 0..=4 |
+| `progress_ring(painter, rect, t: f32, style, security)` | `t` 0..=1, clockwise from 12 o'clock |
 
 `style` is a `ParamStyle`, built with `IconStyle::param_style(theme)` — that is what keeps the
 colour and stroke rules the same as the static icons.
@@ -1605,15 +1605,15 @@ use fairing::Cx;
 fn draw_wifi(ui: &mut egui::Ui, cx: &mut Cx<'_>, level: u8) {
     let rect = ui.max_rect();
     let style = IconStyle::sized(18.0).param_style(cx.theme);
-    parametric::wifi(ui.painter(), rect, level, false, &style);
+    parametric::wifi(ui.painter(), rect, level, false, &style, cx.security());
 }
 
 /// The 120 ms crossfade on a state change is the caller's.
 fn draw_wifi_crossfade(ui: &mut egui::Ui, cx: &mut Cx<'_>, prev: u8, next: u8, u: f32) {
     let rect = ui.max_rect();
     let style = IconStyle::sized(18.0).param_style(cx.theme);
-    parametric::wifi(ui.painter(), rect, prev, false, &style.with_alpha(1.0 - u));
-    parametric::wifi(ui.painter(), rect, next, false, &style.with_alpha(u));
+    parametric::wifi(ui.painter(), rect, prev, false, &style.with_alpha(1.0 - u), cx.security());
+    parametric::wifi(ui.painter(), rect, next, false, &style.with_alpha(u), cx.security());
 }
 ```
 
