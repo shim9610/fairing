@@ -426,3 +426,15 @@ pub mod interaction;
 
 #[cfg(all(test, feature = "integration", not(fairing_loom), not(miri)))]
 mod widget_lifecycle;
+
+#[cfg(all(test, feature = "integration"))]
+#[test]
+fn command_gate_names_match_external_authority() {
+    use fairing::settings::keys;
+    assert_eq!(keys::WIFI_SCAN, "wifi.scan");
+    assert_eq!(keys::BLUETOOTH_DISCOVER, "bluetooth.discover");
+    assert_eq!(keys::BLUETOOTH_CONNECT, "bluetooth.connect");
+    assert_eq!(keys::BLUETOOTH_PAIR, "bluetooth.pair");
+    assert_eq!(keys::BLUETOOTH_PAIR_RESPONSE, "bluetooth.pair.respond");
+    assert_eq!(keys::NETWORK_EDIT, "settings.network.edit");
+}

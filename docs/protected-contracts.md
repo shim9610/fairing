@@ -232,3 +232,54 @@ control. Inventory regeneration, proof labels and caller name exemptions
 cannot discharge these obligations. This analysis still depends on the
 compiler export, selected effects and two configured Linux feature profiles.
 It does not model arbitrary foreign code or implicit destructor effects.
+
+### What each discharge establishes
+
+The per-profile report keeps `discharged_effects` alongside
+`unresolved_effects`. The same body and basic block must be covered for a call
+site to receive credit. The proof categories have different scopes.
+
+* **Protected callbacks.** A compiled payload entry must be reachable from an
+  approved invocation and absent from pre-admission reachability. The existing
+  fresh-admission analysis, export checks, construction checks and UNSAT
+  certificate must succeed. A type alias can inherit opacity only when its
+  resolved outer type is an actual generated carrier.
+* **Protected builder.** The compiler reports the protected constructor and
+  its references. The success path requires token mode and the successful
+  validation of that same builder. Each direct or one-level nested callable
+  field has to be tested. An installed hook must end in an error return.
+  Only builder-private storage gets credit for this entry check. Shared
+  painter stores, later writes and the recursive wallpaper predicate need
+  separate evidence. The builder preserves alphabetical error selection.
+* **Service commands.** The compiler exports enum discriminants, direct
+  calls and references to inherent methods. Each variant must reach its
+  specified backend method once without a replay edge. The settings route
+  must borrow the request for its gate, use the current context and stamp,
+  branch on the admission result and move the same request. The checker
+  evaluates the compiled decision for all 32 combinations of observations.
+  This proves dispatch relative to the observed predicates. Truth of the
+  observations, backend behavior and payload semantics remain separate.
+  The ordinary host API can issue commands without a settings grant.
+  Command authority sources stay in the unresolved list even after
+  validating the mapping of all command variants.
+* **Delayed edits.** The compiled adapter must pass both IDs through egui's
+  value conversion and forward the other four arguments unchanged. The hook
+  checks the viewport lookup, focus source, decision operands, selected
+  buffers and append/clear branches. The exact event semantics of egui,
+  detection of redirection and revocation at every possible transition
+  are outside that local result.
+
+These checks target the pinned compiler. Changes to the layout of MIR or
+standard library lowering can require a review even with unchanged behavior.
+
+### Counterexample to unconditional metadata purity
+
+Run `cargo run --locked --manifest-path verification/Cargo.toml --example metadata_boundary`.
+The example deliberately supplies a client that violates the documented
+side-effect-free requirement on `PermissionBound::required_permission`.
+It registers a screen with no session grant. A write during metadata lookup
+falsifies the unconditional assertion and makes the example exit unsuccessfully.
+The example also checks that no screen UI ran during registration. It shows
+why a universal proof about arbitrary Rust effects cannot use metadata purity
+as a theorem derived from the trait signature. It does not demonstrate an
+unauthorized screen render or a privilege grant.

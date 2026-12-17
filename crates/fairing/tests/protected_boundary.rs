@@ -145,3 +145,13 @@ fn legacy_customization_remains_explicitly_available() {
     }
     assert!(calls.get() > 0);
 }
+
+#[test]
+fn multiple_hooks_report_the_first_name_without_calling_either() {
+    let result = builder()
+        .toast_painter(|_, _| panic!("unguarded toast"))
+        .heads_up_layout(|_, _| panic!("unguarded layout"))
+        .build_protected(&egui::Context::default());
+    assert!(matches!(result, Err(Error::Config(ref message))
+        if message.contains("untyped hook `heads_up_layout`")));
+}

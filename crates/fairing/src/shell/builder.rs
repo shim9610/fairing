@@ -270,6 +270,22 @@ impl ShellBuilder {
 
     // Exhaustive matching makes every future builder field a security review point.
     fn validate_protected_hooks(&self) -> crate::Result<()> {
+        // Keep the old alphabetical diagnostic order. A straight-line
+        // rejection chain lets the compiler check each field on the only
+        // successful path, without building or sorting a temporary list.
+        fn rejected(name: &str) -> crate::Error {
+            crate::Error::Config(format!(
+                "build_protected rejects untyped hook `{name}`; register UI with Protected<Permission, _> or use build for trusted host customization"
+            ))
+        }
+        macro_rules! reject {
+            ($field:ident, $name:literal) => {
+                if $field.is_some() {
+                    return Err(rejected($name));
+                }
+            };
+        }
+
         let Self {
             config: _,
             recovery_ui: _,
@@ -314,39 +330,24 @@ impl ShellBuilder {
             heads_up_layout,
         } = notify_hooks;
         let crate::workspace::RecentsPainters { card, ground } = recents;
-        let mut hooks = vec![
-            ("status_bar_painter", status_bar_painter.is_some()),
-            ("status_bar_layout", status_bar_layout.is_some()),
-            ("nav_bar_painter", nav_bar_painter.is_some()),
-            ("nav_bar_layout", nav_bar_layout.is_some()),
-            ("slot_painter", slot_painter.is_some()),
-            ("image_loader", image_loader.is_some()),
-            (
-                "wallpaper",
-                wallpaper.as_ref().is_some_and(wallpaper_has_callback),
-            ),
-            ("lock_screen_painter", lock_screen_painter.is_some()),
-            ("unlock_prompt_painter", unlock_prompt_painter.is_some()),
-            ("widget_painters", widget_painters.is_some()),
-            ("gesture_handle_painter", gesture_handle_painter.is_some()),
-            ("toast_painter", toast_painter.is_some()),
-            ("toast_layout", toast_layout.is_some()),
-            ("heads_up_painter", heads_up_painter.is_some()),
-            ("heads_up_layout", heads_up_layout.is_some()),
-            ("recents_card_painter", card.is_some()),
-            ("recents_ground_painter", ground.is_some()),
-        ];
+        reject!(gesture_handle_painter, "gesture_handle_painter");
+        reject!(heads_up_layout, "heads_up_layout");
+        reject!(heads_up_painter, "heads_up_painter");
+        reject!(image_loader, "image_loader");
+        reject!(lock_screen_painter, "lock_screen_painter");
+        reject!(nav_bar_layout, "nav_bar_layout");
+        reject!(nav_bar_painter, "nav_bar_painter");
         #[cfg(feature = "osk")]
         {
             let OskHooks {
                 key_layout,
                 key_painter,
             } = osk_hooks;
-            hooks.extend([
-                ("osk_key_layout", key_layout.is_some()),
-                ("osk_key_painter", key_painter.is_some()),
-            ]);
+            reject!(key_layout, "osk_key_layout");
+            reject!(key_painter, "osk_key_painter");
         }
+        reject!(card, "recents_card_painter");
+        reject!(ground, "recents_ground_painter");
         #[cfg(feature = "overlay")]
         {
             let ShadeHooks {
@@ -354,19 +355,20 @@ impl ShellBuilder {
                 tile_painter,
                 panel_painter,
             } = shade_hooks;
-            hooks.extend([
-                ("shade_tile_layout", tile_layout.is_some()),
-                ("shade_tile_painter", tile_painter.is_some()),
-                ("shade_panel_painter", panel_painter.is_some()),
-            ]);
+            reject!(panel_painter, "shade_panel_painter");
+            reject!(tile_layout, "shade_tile_layout");
+            reject!(tile_painter, "shade_tile_painter");
         }
-        // Keep the same code valid in the minimal profile without unused_mut.
-        hooks.sort_unstable_by_key(|(name, _)| *name);
-        if let Some((name, _)) = hooks.into_iter().find(|(_, installed)| *installed) {
-            return Err(crate::Error::Config(format!(
-                "build_protected rejects untyped hook `{name}`; register UI with Protected<Permission, _> or use build for trusted host customization"
-            )));
+        reject!(slot_painter, "slot_painter");
+        reject!(status_bar_layout, "status_bar_layout");
+        reject!(status_bar_painter, "status_bar_painter");
+        reject!(toast_layout, "toast_layout");
+        reject!(toast_painter, "toast_painter");
+        reject!(unlock_prompt_painter, "unlock_prompt_painter");
+        if wallpaper.as_ref().is_some_and(wallpaper_has_callback) {
+            return Err(rejected("wallpaper"));
         }
+        reject!(widget_painters, "widget_painters");
         Ok(())
     }
 

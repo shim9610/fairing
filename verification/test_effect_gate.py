@@ -5,6 +5,8 @@ import unittest
 
 import effect_gate as gate
 import mediation
+import service_proof as service
+import builder_proof as builder
 from state_schema import check_unmapped, unbound_capabilities
 
 
@@ -48,8 +50,110 @@ class EffectControls(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         data = json.loads((mediation.OUT / "all/fairing.json").read_text())
+        cls.service = {
+            "storage_schema": [item for item in data["storage_schema"]
+                               if item["id"] == service.REQUEST + "ServiceRequest"],
+            "bodies": [body for body in data["bodies"] if body["canonical_id"] in (
+                service.EXECUTE, service.HOST, service.HOST + "::Closure", service.GATE,
+                service.SETTINGS, service.SETTINGS + "::Closure", service.DECIDE)]
+        }
+        service.prove("all", [cls.service])
+        cls.builder = {
+            "bodies": [b for b in data["bodies"] if b["impl_owner"] == builder.BUILDER
+                       and b["canonical_id"] in (builder.CHECK, builder.IMPL + "build_protected")],
+            "storage_schema": [d for d in data["storage_schema"] if d["local"]],
+        }
+        builder.prove([cls.builder])
+        cls.inputs = [b for b in data["bodies"] if b["canonical_id"] in (
+            gate.HOOK, gate.ADMIT, gate.ADMIT + "::Closure")]
+        gate.input_binding(cls.inputs)
         cls.hook = next(b for b in data["bodies"] if b["canonical_id"] == gate.HOOK)
         gate.delivery_cut(cls.hook)
+
+    def test_every_present_builder_hook_must_reject(self):
+        validation = next(b for b in self.builder["bodies"] if b["canonical_id"] == builder.CHECK)
+        for block in validation["blocks"]:
+            if block["kind"] == "switch":
+                with self.subTest(block=block["block"]):
+                    mutant = deepcopy(validation)
+                    test = mutant["blocks"][block["block"]]
+                    test["otherwise"] = test["branches"][0]["target"]
+                    with self.assertRaisesRegex(AssertionError, "Installed hook"):
+                        builder.checks(mutant)
+
+    def test_added_builder_field_is_not_covered_by_existing_checks(self):
+        data = deepcopy(self.builder)
+        owner = next(t for t in data["storage_schema"] if t["id"] == builder.BUILDER)
+        field = next(f for f in owner["fields"] if builder.CALLABLES.intersection(f["raw_protocols"]))
+        owner["fields"].append(dict(field, id=builder.BUILDER + "::untested"))
+        with self.assertRaisesRegex(AssertionError, "Unchecked callable"):
+            builder.prove([data])
+
+    def test_protected_builder_must_take_validation_success_edge(self):
+        body = deepcopy(next(b for b in self.builder["bodies"] if b["canonical_id"] != builder.CHECK))
+        body["blocks"][5]["branches"][1]["target"] = 7
+        with self.assertRaisesRegex(AssertionError, "validation result"):
+            builder.entry(body)
+
+    def test_each_command_requires_its_own_backend_method(self):
+        for index, name in service.prove("all", [self.service]).items():
+            with self.subTest(variant=name):
+                data = deepcopy(self.service)
+                b = next(b for b in data["bodies"] if b["canonical_id"] == service.EXECUTE)
+                b["blocks"][index[1]]["canonical_callee"] = "fairing::services::Other::write"
+                with self.assertRaisesRegex(AssertionError, "redirected"):
+                    service.prove("all", [data])
+
+    def test_command_authority_mutations(self):
+        def mutate(body, change, reason):
+            with self.subTest(reason=reason):
+                data = deepcopy(self.service)
+                b = next(b for b in data["bodies"] if b["canonical_id"] == body)
+                change(b["blocks"])
+                with self.assertRaisesRegex(AssertionError, reason):
+                    service.prove("all", [data])
+
+        mutate(service.SETTINGS, lambda b: b[2]["branches"][0].update(target=3), "Denial")
+        mutate(service.SETTINGS, lambda b: b[3]["statements"].append("_10 = move _1"), "substituted")
+        mutate(service.SETTINGS, lambda b: b[10]["successors"].append(0), "Replayed")
+        mutate(service.DECIDE, lambda b: b[12].update(statements=["_0 = const true"]), "disagrees")
+        mutate(service.GATE, lambda b: b[7]["statements"].__setitem__(0, "_8 = const settings::keys::WIFI_SCAN"),
+               "Wrong gate")
+        mutate(service.GATE, lambda b: b[0]["branches"].append({"value": "2", "target": 6}),
+               "Host command exposed")
+        mutate(service.EXECUTE, lambda b: b[23].update(kind="goto", successors=[2]), "replay")
+
+    def test_method_reference_is_not_a_direct_call(self):
+        data = deepcopy(self.service)
+        data["bodies"].append({"id": "other", "canonical_id": "fairing::other",
+                               "blocks": [], "protocol_references": [{"id": service.EXECUTE}]})
+        with self.assertRaisesRegex(AssertionError, "Unexpected service command reference"):
+            service.prove("all", [data])
+
+    def test_certificate_cannot_cover_an_adjacent_block_or_other_effect(self):
+        site = ("body", 3)
+        valid = dict(kind="unresolved-dispatch", body="body", block=3)
+        adjacent = dict(valid, block=4)
+        unrelated = dict(valid, kind="mutable-input")
+        residual, evidence = gate.partition([valid, adjacent, unrelated], {site}, {}, {}, set())
+        self.assertEqual(residual, [adjacent, unrelated])
+        self.assertEqual(len(evidence), 1)
+
+    def test_unsealed_alias_remains_an_obligation(self):
+        gap = dict(kind="unbound-capability", type="alias")
+        types = {"alias": {"kind": "type_alias", "type": {"resolved_path": {"symbol": "Raw"}}}}
+        self.assertEqual(gate.partition([gap], set(), {}, types, {"Sealed"}), ([gap], []))
+
+    def test_edit_observations_cannot_be_substituted(self):
+        for owner, index, arg in ((gate.HOOK, 12, 1), (gate.HOOK, 12, 3),
+                                  (gate.HOOK, 12, 5), (gate.ADMIT, 2, 1)):
+            with self.subTest(body=owner, argument=arg):
+                data = deepcopy(self.inputs)
+                body = next(b for b in data if b["canonical_id"] == owner)
+                arguments = body["blocks"][index]["arguments"]
+                arguments[arg] = arguments[0]
+                with self.assertRaisesRegex(AssertionError, "Wrong argument"):
+                    gate.input_binding(data)
 
     def test_denial_cannot_reach_append(self):
         hook = deepcopy(self.hook)

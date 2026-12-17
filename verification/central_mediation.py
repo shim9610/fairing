@@ -428,7 +428,20 @@ def analyze(data):
     else:
         certificate=m.solve(data[0].get('_profile','all'),'protected-contracts',sorted(roots),nodes,edges,list(sinks))
         if certificate['solver']!='unsat':errors.append({'kind':'routing-certificate-not-unsat','solver':certificate['solver']})
+    # Sinks must actually be reachable from an approved operation. Merely
+    # failing to find a pre-admission path is insufficient for private code.
+    post = set()
+    pending = [node for targets in guard_targets.values() for node in targets]
+    while pending:
+        node = pending.pop()
+        if node not in post:
+            post.add(node)
+            pending.extend(adjacency[node])
+    guarded = sorted(node for node in (sinks.keys() & post) - previous.keys()
+                     if bodies[node[0]]['closure'] and kernel(bodies[node[0]]['canonical_id'])
+                     and sinks[node] in ('application-protocol', 'application-callable'))
     return {'status': 'registered-payload-confinement-checked' if not errors and not bypasses and not unsupported_reachable else 'rejected',
+        'guarded_sites': guarded if certificate['solver'] == 'unsat' else [],
         'resource_contract':resource_contract, 'observer_contract':observer_contract, 'layout_contract':layout_contract,
         'routing_certificate':certificate,
         'errors': errors, 'unguarded_payload_entries': bypasses, 'unsupported_reachable': unsupported_reachable,
@@ -460,6 +473,13 @@ def check(profile):
                 if item['generated'] and item['role'] == 'carrier'}
     gaps.extend({'kind': 'unbound-capability', 'type': name}
                 for name in state_schema.unbound_capabilities(types) if name not in carriers)
+    import service_proof
+    import builder_proof
+    commands = service_proof.prove(profile, data)
+    hooks = builder_proof.protected_ingress(data)
+    if result['status'] == 'registered-payload-confinement-checked':
+        gaps, evidence = effect_gate.partition(gaps, set(result['guarded_sites']), commands, types, carriers, hooks)
+        result['discharged_effects'] = evidence
     result.update(reviewed_effect_sites=reviewed, unresolved_effects=gaps)
     if gaps:
         result['status'] = 'rejected'

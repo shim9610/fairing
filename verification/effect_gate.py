@@ -84,6 +84,7 @@ def check(profile, crates):
             require(sum(b["canonical_id"] == name for b in bodies) == 1, "Missing or ambiguous " + name)
         by_name = {b["canonical_id"]: b for b in bodies}
         delivery_cut(by_name[HOOK])
+        input_binding(bodies)
         require(any(b.get("canonical_callee") == RULE for b in by_name[ADMIT]["blocks"]),
                 "Edit admission detached from production rule")
     actual = inventory(bodies)
@@ -120,7 +121,11 @@ def obligations(graph, legacy_fields):
         name, index = node
         owner = bodies[name]["canonical_id"]
         callee = block.get("canonical_callee", "")
-        if callee.startswith(("std::fs::", "std::process::", "std::net::")):
+        # The command proof ends at the user policy and trusted host,
+        # so keep their actual entry calls as independent obligations.
+        if callee == "fairing::services::request::Impl::execute":
+            kind = "command-authority-source"
+        elif callee.startswith(("std::fs::", "std::process::", "std::net::")):
             kind = "system-call"
         elif callee.startswith(("fairing::services::", "fairing::access::auth::")) and block["local_protocol"]:
             kind = "service-or-auth-protocol"
@@ -141,3 +146,92 @@ def obligations(graph, legacy_fields):
                      "callee": callee or block["callee"], "location": block["location"],
                      "public_path_without_dispatch": path[::-1]})
     return gaps
+
+
+def partition(gaps, guarded, commands, types, carriers, hooks=frozenset()):
+    """Discharge only exact compiled sites with the matching proof kind."""
+    remaining, evidence = [], []
+    for gap in gaps:
+        site = (gap.get("body"), gap.get("block"))
+        kind = gap["kind"]
+        if kind == "unresolved-dispatch" and site in guarded:
+            proof = "fresh-protected-bridge"
+        elif kind == "service-or-auth-protocol" and site in commands:
+            proof = "command-origin-and-gate:" + commands[site]
+        elif kind == "callable-storage" and gap["field"] in hooks:
+            proof = "absent-at-protected-construction"
+        elif kind == "unbound-capability" and types[gap["type"]]["kind"] == "type_alias":
+            # A direct alias of a sealed carrier cannot expose its payload.
+            target = types[gap["type"]]["type"].get("resolved_path", {}).get("symbol")
+            if target not in carriers:
+                remaining.append(gap)
+                continue
+            proof = "opaque-carrier:" + target
+        else:
+            remaining.append(gap)
+            continue
+        evidence.append(dict(gap, proof=proof))
+    require(len(gaps) == len(remaining) + len(evidence), "Incomplete effect accounting")
+    require({(g["body"], g["block"]) for g in evidence
+             if g["kind"] == "service-or-auth-protocol"} == set(commands),
+            "Missing compiled service effect")
+    require({g["field"] for g in evidence if g["kind"] == "callable-storage"} == hooks,
+            "Builder field missing from callable storage inventory")
+    return remaining, evidence
+
+
+def input_binding(bodies):
+    """Bind the approved queue and actual arguments to the production predicate."""
+    from contract_types import Values
+    from service_proof import call, branch
+    unique = {b["canonical_id"]: b for b in bodies}
+    by_id = {"fairing::" + b["id"]: b for b in bodies}
+    adapter = unique[ADMIT]["blocks"]
+    require(len(adapter) == 4 and not any(b["statements"] for b in adapter)
+            and [b["successors"] for b in adapter] == [[1], [2], [3], []]
+            and adapter[3]["kind"] == "return", "Unexpected edit adapter control flow")
+    for i, block in enumerate(adapter[:2]):
+        require(block["canonical_callee"] == "core::option::Impl::map_or"
+                and [arg["value"] for arg in block["arguments"][:2]] == [f"copy _{1+i}", "const 0_u64"]
+                and block["terminator"].startswith(f"_{7+i} = "), "Incorrect editor identity")
+        closure, = block["closure_arguments"]
+        read, ret = by_id[closure]["blocks"]
+        call(read, "egui::id::Impl::value", ["move _3"], "_0")
+        require(read["statements"] == ["_3 = &_2"] and read["successors"] == [1]
+                and ret["kind"] == "return" and not ret["statements"], "Editor identity substituted")
+    call(adapter[2], RULE, ["move _7", "move _8", "copy _3", "copy _4", "copy _5", "copy _6"], "_0")
+    hook = unique[HOOK]
+    b = hook["blocks"]
+    values = Values(hook)
+    raw = "egui::data::input::raw_input::RawInput::"
+    plugin = "fairing::osk::inject::InjectPlugin::"
+    get = values.local(9)
+    require(get[:2] == ("call", "std::collections::hash::map::Impl::get_mut") and get[3] == (
+        ("reference", ("field", ("parameter", 1), plugin + "edits", 2)),
+        ("reference", ("field", ("parameter", 3), raw + "viewport_id", 0))),
+        "Wrong viewport or plugin queue")
+    call(b[0], "egui::context::Impl::memory", ["copy _2", "egui::Memory::focused"], "_5")
+    require(b[3]["statements"] == ["_12 = discriminant(_9)"]
+            and b[3]["discriminant"] == "move _12" and {"value": "1", "target": 4} in b[3]["branches"]
+            and b[4]["statements"][0] == "_8 = move ((_9 as Some).0: &mut osk::inject::Edits)"
+            and sum(s.startswith("_8 = ") for x in b for s in x["statements"]) == 1,
+            "Wrong edit buffer")
+    require(b[12]["statements"] == [
+        "_26 = copy ((*_8).0: std::option::Option<egui::Id>)", "_27 = copy ((*_8).1: u64)",
+        "_28 = copy ((*_1).1: u64)", "_29 = copy ((*_3).10: bool)", "_30 = copy _15"]
+        and values.local(28)[2] == plugin + "generation" and values.local(29)[2] == raw + "focused",
+        "Wrong edit target, generation or activity")
+    call(b[12], ADMIT, ["move _26", "copy _5", "move _27", "move _28", "move _29", "move _30"], "_25")
+    require(branch(b[9], "_16", True) == 10 and branch(b[9], "_16", False) == 11
+            and b[10]["statements"] == ["_15 = const true"] and b[10]["successors"] == [12]
+            and b[11]["terminator"].startswith("_15 = ") and b[11]["successors"] == [12]
+            and b[8]["canonical_callee"].endswith("Iterator::any") and b[8]["terminator"].startswith("_16 = "),
+            "Redirection observation bypassed")
+    require(branch(b[13], "_25", True) == 14 and branch(b[13], "_25", False) == 15,
+            "Approval and denial inverted")
+    call(b[14], APPEND, ["move _32", "copy _33"], "_31")
+    call(b[15], "alloc::vec::Impl::clear", ["move _35"], "_34")
+    require(b[14]["statements"] == ["_32 = &mut ((*_3).7: std::vec::Vec<egui::Event>)",
+                                    "_33 = &mut ((*_8).2: std::vec::Vec<egui::Event>)"]
+            and b[15]["statements"] == ["_35 = &mut ((*_8).2: std::vec::Vec<egui::Event>)"]
+            and values.local(32)[1][2] == raw + "events", "Wrong delivery buffer")
