@@ -52,7 +52,20 @@ class WidgetControls(unittest.TestCase):
         import widget_gate
         cls.gate = widget_gate
         cls.inventory = json.loads((mediation.OUT / 'all/fairing_widgets.json').read_text())
-        cls.entries = widget_gate.check(cls.inventory)
+        cls.entries, cls.sites = widget_gate.check(cls.inventory)
+
+    def test_control_evidence_requires_both_exact_sites(self):
+        hits = [dict(kind="unresolved-dispatch", body=b, block=n, callee=c)
+                for b, n, c in self.sites]
+        self.assertEqual(len(hits), 2)
+        extra = [dict(hits[0], block=99), dict(hits[0], body="foreign"),
+                 dict(hits[0], callee="other"), dict(hits[0], kind="mutable-input")]
+        def split(rows):
+            return gate.partition(rows, set(), {}, {}, set(), widget_sites=self.sites)
+        self.assertEqual(split(hits + extra)[0], extra)
+        for invalid in (hits[:1], hits + hits[:1]):
+            with self.assertRaisesRegex(AssertionError, 'Missing or duplicate'):
+                split(invalid)
 
     def test_new_unmediated_public_method_is_rejected(self):
         entry = next(b for b in self.inventory['bodies'] if b['id'].endswith('Radio::draw'))
@@ -83,10 +96,12 @@ class WidgetControls(unittest.TestCase):
 
     def test_control_dispatch_bound_and_denial_branch_are_mandatory(self):
         entry = next(b for b in self.inventory['bodies'] if b['id'] == 'kernel::show')
-        for mutation in ('bound', 'branch', 'receiver'):
+        for mutation in ('bound', 'branch', 'receiver', 'denial_write'):
             raw = deepcopy(entry)
             if mutation == 'bound':
                 raw['bounds'] = []
+            elif mutation == 'denial_write':
+                raw['blocks'][5]['statements'].append('(*_3) = copy _4')
             elif mutation == 'branch':
                 raw['blocks'][1]['terminator'] = 'goto -> bb4'
             else:

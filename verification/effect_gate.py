@@ -148,13 +148,15 @@ def obligations(graph, legacy_fields):
     return gaps
 
 
-def partition(gaps, guarded, commands, types, carriers, hooks=frozenset()):
+def partition(gaps, guarded, commands, types, carriers, hooks=frozenset(), widget_sites=frozenset()):
     """Discharge only exact compiled sites with the matching proof kind."""
     remaining, evidence = [], []
     for gap in gaps:
         site = (gap.get("body"), gap.get("block"))
         kind = gap["kind"]
-        if kind == "unresolved-dispatch" and site in guarded:
+        if kind == "unresolved-dispatch" and (*site, gap.get("callee")) in widget_sites:
+            proof = "sealed-control-dispatch"
+        elif kind == "unresolved-dispatch" and site in guarded:
             proof = "fresh-protected-bridge"
         elif kind == "service-or-auth-protocol" and site in commands:
             proof = "command-origin-and-gate:" + commands[site]
@@ -177,6 +179,10 @@ def partition(gaps, guarded, commands, types, carriers, hooks=frozenset()):
             "Missing compiled service effect")
     require({g["field"] for g in evidence if g["kind"] == "callable-storage"} == hooks,
             "Builder field missing from callable storage inventory")
+    matched = [(g["body"], g["block"], g["callee"]) for g in evidence
+               if g["proof"] == "sealed-control-dispatch"]
+    require(len(matched) == len(widget_sites) and set(matched) == widget_sites,
+            "Missing or duplicate compiled control branch")
     return remaining, evidence
 
 

@@ -107,10 +107,16 @@ def check_show(b):
             and run['statements'] == ["_7 = move ((_4 as Ok).0: kernel::Approved<W, kernel::Frame<'_, '_, '_>>)"]
             and [a['value'] for a in run['arguments']] == ['copy _7']
             and deny.get('canonical_callee') == KERNEL + 'denied' and deny['successors'] == [5]
+            and deny['statements'] == ["_8 = move ((_4 as Err).0: kernel::Frame<'_, '_, '_>)",
+                                       '_11 = no_retag copy (_8.0: &mut egui::Ui)', '_10 = &(*_11)']
+            and [a['value'] for a in deny['arguments']] == ['move _10']
+            and not fallback['statements'] and len(fallback['argument_values']) == 1
             and fallback.get('canonical_callee') == OUTPUT + '::denied'
             and deny['destination_value'] == fallback['argument_values'][0]
             and all(q['successors'] == [6] and q['destination_value']['local'] == 0 for q in (run, fallback))
             and ret['kind'] == 'return' and not ret['statements'], fail)
+    return {('fairing_widgets::' + b['id'], q['block'], q['canonical_callee'])
+            for q in (run, fallback)}
 
 
 def check(inventory, profile='all'):
@@ -118,6 +124,7 @@ def check(inventory, profile='all'):
     by_id = {'fairing_widgets::' + b['id']: b for b in bodies}
     check_surface(inventory, profile)
     entries = []
+    sites = set()
     for b in bodies:
         if b['closure']:
             continue
@@ -131,7 +138,7 @@ def check(inventory, profile='all'):
                         for q in b['blocks'] for s in q['statements']), 'Effect on control denial: ' + b['id'])
             continue
         elif b['id'] == 'kernel::show':
-            check_show(b)
+            sites.update(check_show(b))
         elif is_entry(b):
             wrapper(b, by_id)
         else:
@@ -141,4 +148,5 @@ def check(inventory, profile='all'):
                     if fact['owner'] == KERNEL + 'Approved']
     require(constructors == ['kernel::approve'], 'Unexpected widget approval construction')
     require(sorted(entries) == json.loads(BASELINE.read_text())['entries'], 'Widget admission coverage changed')
-    return sorted(entries)
+    require(len(sites) == 2, "Missing compiled widget branches")
+    return sorted(entries), sites

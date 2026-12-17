@@ -84,7 +84,7 @@ fn gallery(state: Rc<RefCell<Displays>>) -> impl FnMut(&mut egui::Ui, &mut Cx<'_
             ui,
             &mut w,
         );
-        let _ = fairing::widgets::show(ProgressBar::indeterminate().id_salt("sweep"), ui, &mut w);
+        let _ = fairing::widgets::show(ProgressBar::indeterminate(), ui, &mut w);
         let _ = fairing::widgets::show(
             ProgressRing::determinate(0.25)
                 .value_text("25")

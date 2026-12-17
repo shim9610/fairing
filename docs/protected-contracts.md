@@ -134,7 +134,10 @@ cannot certify the body of a method or clear an unresolved effect.
 For each render implementation the checker requires the matching receiver
 and frame and consumption of the approval at entry. It checks both branches
 of the common entry and the dispatch, forwarding and denial paths of specialized
-operations. Kani checks successive decisions and receiver and frame binding
+operations. The effect report joins the two verified branches to the
+compiled caller, basic block and callee. A missing or duplicate branch
+fails the check. Adjacent dispatches remain separate obligations.
+Kani checks successive decisions and receiver and frame binding
 using a Boolean policy observer and a test UI. Verus checks the production path walk under the
 documented access-observer contract. Neither verifies the TLS implementation.
 The protected rendering regression exercises the actual shell, observer,

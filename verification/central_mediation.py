@@ -498,7 +498,7 @@ def check(profile):
     check_keys([b for crate in data for b in crate["bodies"]])
     import widget_gate
     widget_gate.check_surface(data[0], profile)
-    widget_entries = widget_gate.check(data[1], profile)
+    widget_entries, widget_sites = widget_gate.check(data[1], profile)
     reviewed = effect_gate.check(profile, data)
     result = analyze(data)
     gaps = effect_gate.obligations(graph, result['legacy_callable_fields_requiring_construction_proof'])
@@ -517,7 +517,7 @@ def check(profile):
     commands = service_proof.prove(profile, data)
     hooks = builder_proof.protected_ingress(data)
     if result['status'] == 'registered-payload-confinement-checked':
-        gaps, evidence = effect_gate.partition(gaps, set(result['guarded_sites']), commands, types, carriers, hooks)
+        gaps, evidence = effect_gate.partition(gaps, set(result['guarded_sites']), commands, types, carriers, hooks, widget_sites)
         result['discharged_effects'] = evidence
     result.update(widget_entries=widget_entries, reviewed_effect_sites=reviewed, unresolved_effects=gaps)
     if gaps:
