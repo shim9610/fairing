@@ -46,7 +46,9 @@ pub(crate) struct NotificationCommand(());
 mod operations;
 pub use observation::ShellView;
 pub(crate) use operations::HostCommand;
-pub(crate) use settings_dispatch::WriteCommand;
+mod setting_write;
+pub(crate) use setting_write::WriteCommand;
+use setting_write::WriteOrigin;
 mod navigation;
 mod protected;
 pub use host::HostedShell;
@@ -354,13 +356,7 @@ struct PendingBool {
     desired: bool,
     /// A pre-existing failed connection is not a rejection of this later radio command.
     was_failed: bool,
-    authority: Option<SettingAuthority>,
-}
-
-#[derive(Clone)]
-struct SettingAuthority {
-    admission: crate::access::operation_admission::OperationAdmission,
-    airplane: bool,
+    origin: WriteOrigin,
 }
 
 /// Stage 7: draw the status bar into a panel (or, under `BarMode::Overlay`, a `Foreground` Area).

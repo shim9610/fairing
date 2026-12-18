@@ -20,6 +20,17 @@ Notable changes to the fairing crates are recorded here. The format follows
 - Confine backend command dispatch to private execution with separate consumable
   commands for trusted hosts, settings, notification sounds and power operations.
   Recheck pending setting authority before issuing a command.
+- Queued protected requests are released only by a check of the live session. Their
+  payload cannot be read before that check, and a request is released at most once.
+- Credential administration runs in a dedicated kernel that reads the session again for
+  every operation. Under a level ceiling an ID that is not in the current list is refused
+  before the authenticator is called, a new ID cannot shadow an entry above the ceiling,
+  and the list is read again after each accepted change. Token mode refuses a batch
+  that has no retained admission.
+- A built-in setting write is built from its key after the live session is read again.
+  Without session tokens, a radio or mute target that waited behind an unacknowledged
+  command is no longer sent after the session drops below the setting's gate, and
+  airplane mode is refused when the session may not switch both radios.
 
 ## 0.2.0-beta.4 — 2026-12-14
 

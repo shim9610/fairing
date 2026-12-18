@@ -108,7 +108,7 @@ impl super::Services {
 
     pub(crate) fn submit_write(
         &mut self,
-        command: crate::shell::WriteCommand<'_>,
+        command: crate::shell::WriteCommand,
     ) -> super::ServiceResult {
         self.execute(command.take())
     }
