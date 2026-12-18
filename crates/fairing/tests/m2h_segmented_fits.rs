@@ -33,7 +33,7 @@ struct Seen {
 
 /// One frame of a control of `n` labels in a `width`-point column.
 fn seen(width: f32, long: bool) -> fairing::Result<Seen> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("r", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let Some(s) = cx.app_mut::<Seen>() else {
@@ -57,7 +57,7 @@ fn seen(width: f32, long: bool) -> fairing::Result<Seen> {
         }));
         shell.launch(fairing::LaunchAction::open("r"));
         Ok(shell)
-    })?
+    }))?
     .with_size(1600.0, 900.0)
     .with_app(Seen {
         width,

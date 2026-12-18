@@ -5,14 +5,14 @@ use fairing::testing::{single_level_access, Harness};
 use fairing::{screen, Cx, LaunchAction, Notification, NotificationId, Shell};
 
 fn shell() -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("s", |ui: &mut egui::Ui, _cx: &mut Cx<'_>| {
             ui.label("page");
         }));
         shell.launch(LaunchAction::open("s"));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(10);
     Ok(h)
 }

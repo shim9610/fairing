@@ -32,6 +32,26 @@ mod controls {
     @KERNEL@
     #[kani::proof]
     #[kani::unwind(4)]
+    fn scoped_operation_rechecks_live_ancestors() {
+        let active:bool=kani::any();
+        ACTIVE.set(active);
+        let calls=Cell::new(0u8);
+        let mut entered=0u8;
+        for _ in 0..2 {
+            let child:bool=kani::any();
+            let parent:bool=kani::any();
+            LIVE.set(child);
+            PARENT.set(parent);
+            let value:u64=kani::any();
+            let result=scoped(Callback::new(|v:u64|{calls.set(calls.get()+1); v}),value);
+            let expected=!active || (child && parent);
+            entered+=u8::from(expected);
+            assert_eq!(result,expected.then_some(value),"scope decision diverged");
+            assert_eq!(calls.get(),entered,"scope entry count diverged");
+        }
+    }
+    #[kani::proof]
+    #[kani::unwind(4)]
     fn layout_callback_rechecks_each_call() {
         let allow: bool = kani::any();
         let parent: bool = kani::any();
@@ -170,7 +190,7 @@ def check(out, execute):
         result = execute(path)
         log = result.stdout + result.stderr
         if name == 'widget':
-            require(not result.returncode and log.count('VERIFICATION:- SUCCESSFUL') == 4, log[-2000:])
+            require(not result.returncode and log.count('VERIFICATION:- SUCCESSFUL') == 5, log[-2000:])
         elif name in faults:
             require(result.returncode and re.search(
                 r'Status: FAILURE\n\s*- Description: "*' + re.escape(faults[name][2]), log),

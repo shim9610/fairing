@@ -24,7 +24,7 @@ fn shell(
     "split".clone_into(&mut config.overlay.layout);
     reveal.clone_into(&mut config.overlay.reveal);
     tune(&mut config);
-    Harness::from_builder(move |ctx| {
+    Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(config).build(ctx)?;
         shell.add(screen("s", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             fairing::layout::page(
@@ -38,7 +38,7 @@ fn shell(
         }));
         shell.launch(fairing::LaunchAction::open("s"));
         Ok(shell)
-    })
+    }))
     .map(|h| {
         let mut h = h.with_size(size.0, size.1);
         // Past the launch transition, which holds taps off while it runs.

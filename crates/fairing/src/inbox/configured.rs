@@ -198,8 +198,12 @@ mod tests {
 impl InboxConfig {
     /// Customize an extensible configuration without an exhaustive literal.
     #[must_use]
-    pub fn configure(mut self, customize: impl FnOnce(&mut Self)) -> Self {
-        customize(&mut self);
-        self
+    pub fn configure(
+        mut self,
+        security: fairing_widgets::kernel::SecurityContext<'_>,
+        customize: fairing_widgets::kernel::Callback<impl FnOnce(&mut Self)>,
+    ) -> Option<Self> {
+        customize.call1(security, &mut self)?;
+        Some(self)
     }
 }

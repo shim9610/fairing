@@ -163,14 +163,14 @@ fn main() -> fairing::Result<()> {
 
     // 2) Window options. Ship devices with Options::default() (fullscreen);
     //    only pass a size when you are looking at it on a desktop.
-    let options = Options::default().configure(|options| {
+    let options = { let mut options = Options::default();
         options.fullscreen = false;
         "mydevice".clone_into(&mut options.title);
         options.size = Some((1024.0, 600.0));
-    });
+     options };
 
     // 3) Build the shell once the window exists. The runner hands you ctx.
-    runner::run_shell(options, move |ctx| {
+    runner::run_shell(options, fairing::once(move |ctx: &fairing::egui::Context| {
         // For Korean, add a font with Shell::builder(..).fonts(..) - see 08 §6.
         let services = Services::builder().build(); // real clock, null everything else
         let mut shell = Shell::new(config, services, ctx)?;
@@ -200,7 +200,7 @@ fn main() -> fairing::Result<()> {
         );
 
         Ok(shell)
-    })
+    }))
 }
 ```
 
@@ -459,7 +459,7 @@ use fairing::{icon, screen, Cx};
 
 fn dashboard_opens_when_its_icon_is_tapped() -> fairing::Result<()> {
     // test_shell builds a harness on null backends (fixed clock) with motion.reduce = true.
-    let mut h = test_shell(single_level_access(), |shell| {
+    let mut h = test_shell(single_level_access(), fairing::once(|shell: &mut fairing::Shell| {
         shell.add(
             screen("dashboard", |ui: &mut egui::Ui, _cx: &mut Cx| {
                 ui.heading("Dashboard");
@@ -467,7 +467,7 @@ fn dashboard_opens_when_its_icon_is_tapped() -> fairing::Result<()> {
             .icon(icon::GAUGE)
             .desktop(),
         );
-    })?;
+    }))?;
 
     h.frames(2); // the desktop has to be drawn once before an icon has a Rect
     let Some(rect) = h.shell.desktop().icon_rect("dashboard") else {

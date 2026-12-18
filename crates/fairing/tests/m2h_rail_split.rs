@@ -26,7 +26,7 @@ const SWATCH: f32 = 2.0;
 
 /// The filled rects on one `rail_split` frame, and `[Surface, SurfaceVariant]` as painted there.
 fn frame(size: egui::Vec2) -> fairing::Result<(Vec<egui::epaint::RectShape>, [egui::Color32; 2])> {
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("c", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let at = ui.max_rect();
@@ -54,7 +54,7 @@ fn frame(size: egui::Vec2) -> fairing::Result<(Vec<egui::epaint::RectShape>, [eg
         }));
         shell.launch(fairing::LaunchAction::open("c"));
         Ok(shell)
-    })?;
+    }))?;
     h.set_size(size.x, size.y);
     h.frames(3);
     let shapes: Vec<egui::epaint::RectShape> = h
@@ -173,7 +173,7 @@ fn an_upright_panel_folds_the_rail_away_instead_of_cramping_both() -> fairing::R
 
 /// The arm's width on a frame where the pointer has already swiped across it.
 fn folded_arm_width(collapsible: bool) -> fairing::Result<f32> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("c", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let _ = layout::Rail::new().collapsible(collapsible).show(
@@ -185,7 +185,7 @@ fn folded_arm_width(collapsible: bool) -> fairing::Result<f32> {
         }));
         shell.launch(fairing::LaunchAction::open("c"));
         Ok(shell)
-    })?;
+    }))?;
     h.set_size(WIDE.x, WIDE.y);
     h.frames(3);
     let before = columns(&filled(&mut h)).0 .1.width();

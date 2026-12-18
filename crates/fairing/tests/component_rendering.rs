@@ -26,7 +26,7 @@ fn render(
     let out = Rc::clone(&bounds);
     let mut config = single_level_access();
     config.motion.reduce = true;
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(config)
             .control_spec(control)
             .component_spec(component)
@@ -59,7 +59,7 @@ fn render(
         ));
         shell.launch(fairing::LaunchAction::open("widget"));
         Ok(shell)
-    })?
+    }))?
     .with_size(900.0, 640.0);
     h.frames(4);
     let shapes = h.frame_shapes();
@@ -155,7 +155,7 @@ fn lock_ring_padding_reaches_the_painted_badge() -> fairing::Result<()> {
         theme.metrics.desktop_lock_ring_pad = pad;
         let mut config = fairing::testing::access_config(&["viewer", "admin"], Some("top"));
         config.motion.reduce = true;
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             let mut shell = Shell::builder(config)
                 .theme(theme)
                 .services(fairing::Services::null())
@@ -167,7 +167,7 @@ fn lock_ring_padding_reaches_the_painted_badge() -> fairing::Result<()> {
                     .desktop(),
             );
             Ok(shell)
-        })?
+        }))?
         .with_size(900.0, 640.0);
         h.frames(3);
         let icon = h
@@ -200,13 +200,13 @@ fn shade_padding_moves_the_rendered_tile_row() -> fairing::Result<()> {
         spec.shade.pad = pad;
         let mut config = single_level_access();
         config.motion.reduce = true;
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             Shell::builder(config)
                 .theme(theme)
                 .component_spec(spec)
                 .services(fairing::Services::null())
                 .build(ctx)
-        })?
+        }))?
         .with_size(900.0, 640.0);
         h.frames(2);
         h.shell.launch(fairing::LaunchAction::OpenOverlay);

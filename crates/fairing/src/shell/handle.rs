@@ -132,7 +132,10 @@ impl ShellHandle {
     ///
     /// # Errors
     /// Full or disconnected. See `BoundedSender::try_send_with` for concurrent close semantics.
-    pub fn try_send_with(&self, make: impl FnOnce() -> Command) -> Result<(), QueueErrorKind> {
+    pub fn try_send_with(
+        &self,
+        make: fairing_widgets::kernel::Callback<impl FnOnce(()) -> Command>,
+    ) -> Result<(), QueueErrorKind> {
         let result = self.tx.try_send_with(make);
         if result.is_ok() {
             self.waker.wake();
@@ -148,7 +151,7 @@ impl ShellHandle {
     /// the factory; a previously reserved factory may still run after receiver close.
     pub fn try_send_fallible_with<E>(
         &self,
-        make: impl FnOnce() -> Result<Command, E>,
+        make: fairing_widgets::kernel::Callback<impl FnOnce(()) -> Result<Command, E>>,
     ) -> Result<(), TryBuildSendError<E>> {
         let result = self.tx.try_send_fallible_with(make);
         if result.is_ok() {
@@ -168,7 +171,7 @@ impl ShellHandle {
     ) -> Result<(), TryBuildSendError<crate::notify::AdmissionError>> {
         let result = self
             .tx
-            .try_send_fallible_with(|| Toast::try_new(text).map(Command::Toast));
+            .try_send_fallible_with(crate::once(|()| Toast::try_new(text).map(Command::Toast)));
         if result.is_ok() {
             self.waker.wake();
         } else {
@@ -211,7 +214,7 @@ impl ShellHandle {
         let _ = self.try_send(command);
     }
 
-    fn post_with(&self, make: impl FnOnce() -> Command) {
+    fn post_with(&self, make: fairing_widgets::kernel::Callback<impl FnOnce(()) -> Command>) {
         let _ = self.try_send_with(make);
     }
 
@@ -247,33 +250,33 @@ impl ShellHandle {
 
     /// A badge.
     pub fn set_badge(&self, id: impl Into<String>, badge: Option<Badge>) {
-        self.post_with(|| Command::SetBadge {
+        self.post_with(crate::once(|()| Command::SetBadge {
             id: id.into(),
             badge,
-        });
+        }));
     }
 
     /// Write a setting. The shell checks the gate (`Shell::launch(LaunchAction::Set)`).
     pub fn set_setting(&self, key: impl Into<SettingKey>, value: SettingValue) {
-        self.post_with(|| Command::SetSetting {
+        self.post_with(crate::once(|()| Command::SetSetting {
             key: key.into(),
             value,
-        });
+        }));
     }
 
     /// Request an unlock: [`AccessEvent::UnlockRequested`](crate::access::AccessEvent::UnlockRequested)
     /// goes out, and in `prompt` mode with an authenticator the shell's prompt opens; a grant runs
     /// `then` through the gate.
     pub fn request_unlock(&self, gate: impl Into<Gate>, then: Option<LaunchAction>) {
-        self.post_with(|| Command::RequestUnlock {
+        self.post_with(crate::once(|()| Command::RequestUnlock {
             gate: gate.into(),
             then,
-        });
+        }));
     }
 
     /// Queue a notification from any thread. Retention and heads-up display follow shell policy.
     pub fn notify(&self, notification: Notification) {
-        self.post_with(|| Command::Notify(notification));
+        self.post_with(crate::once(|()| Command::Notify(notification)));
     }
 
     /// A toast, from any thread. Either `"text"` or a [`Toast`].
@@ -304,7 +307,7 @@ impl ShellHandle {
 
     /// Replace the motion tokens (the tuning tool). Animations in flight are left alone.
     pub fn set_motion(&self, tokens: MotionTokens) {
-        self.post_with(|| Command::SetMotion(tokens));
+        self.post_with(crate::once(|()| Command::SetMotion(tokens)));
     }
 
     /// The wake handle (hand it to backend and scenario threads).

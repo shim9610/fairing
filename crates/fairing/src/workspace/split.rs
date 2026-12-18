@@ -500,9 +500,11 @@ mod tests {
     }
 
     fn reduced() -> MotionTokens {
-        MotionTokens::from_config(&(MotionConfig::default()).configure(|api_config_value| {
+        MotionTokens::from_config(&{
+            let mut api_config_value = MotionConfig::default();
             api_config_value.reduce = true;
-        }))
+            api_config_value
+        })
     }
 
     fn content() -> Rect {

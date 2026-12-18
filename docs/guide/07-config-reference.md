@@ -739,13 +739,13 @@ customizes data; normal validation still occurs when the shell is built.
 use fairing::config::ShellConfig;
 
 fn config() -> ShellConfig {
-    ShellConfig::default().configure(|config| {
+    { let mut config = ShellConfig::default();
         config.status_bar.right = vec!["status.wifi".to_owned(), "status.battery".to_owned()];
         config.desktop.columns = 5;
         config.desktop.rows = 2;
         config.access.levels = vec!["viewer".to_owned(), "admin".to_owned()];
         config.access.default_gate = Some("top".to_owned());
-    })
+     config }
 }
 
 fn main() -> fairing::Result<()> {

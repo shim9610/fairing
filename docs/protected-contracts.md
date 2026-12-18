@@ -34,6 +34,22 @@ requirement and remains responsible for the meaning of its application code,
 including destructors. The proof does not extend to unrelated Rust closures,
 raw egui callbacks or all operations inside an admitted callback.
 
+## Compiled one-shot calls
+
+The full and minimal builds enumerate every direct `FnOnce::call_once`.
+Only five Fairing-owned edges remain. One consumes the access execution token,
+one consumes the widget approval and three forward arguments from an approved
+`Callback`. The other two edges come from the scoped TLS dependency. The
+checker verifies the argument origin, caller closures and absence of replay
+in those adapters. Their effects remain open in the global inventory.
+
+The callback effect analysis charges each verified consuming call against
+the caller's fresh admission, even on denial. The independent reachability
+query keeps the complete call graph. The callback forwarding proof requires
+the compiler-derived receiver, arguments, issuance and unique execution edge.
+A new direct call fails inventory comparison. Ordinary code inside a callback
+is still responsible for using a fresh binding for a different permission.
+
 ## Layout callbacks
 
 The public layout entry points accept an opaque `kernel::Callback<F>`.

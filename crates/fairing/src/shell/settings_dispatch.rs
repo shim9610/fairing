@@ -21,13 +21,15 @@ impl Shell {
     /// built-in key and emits [`ShellEvent::SettingChanged`]. The shell writes no files: keeping
     /// the value past a restart is the integrator's, and [`Shell::restore_settings`] hands it back.
     pub fn set_setting(&mut self, key: SettingKey, value: SettingValue) {
-        self.contain_fault(|shell| shell.set_setting_inner(key, value));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.set_setting_inner(key, value);
+        }));
     }
     pub(super) fn set_setting_inner(&mut self, key: SettingKey, value: SettingValue) {
         self.sync_session(&mut None);
         self.observe_subject_change(&mut None);
         let stamp = self.access.authority_stamp();
-        if !self.setting_allowed(&key, || LaunchAction::Set(key.clone(), value.clone())) {
+        if !self.setting_allowed(&key, Some(&value)) {
             return;
         }
         self.write_setting(
@@ -43,13 +45,13 @@ impl Shell {
         value: SettingValue,
         admission: Option<OperationAdmission>,
     ) {
-        self.contain_fault(|shell| {
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
             if shell.access.uses_session_tokens() {
                 shell.write_setting(key, value, admission);
             } else {
                 shell.set_setting_inner(key, value);
             }
-        });
+        }));
     }
     /// **Put saved settings back** — at start, from wherever the device keeps them.
     ///
@@ -113,7 +115,7 @@ impl Shell {
     /// would make a fresh shell turn already-enabled Wi-Fi on again.
     pub(super) fn toggle_setting(&mut self, key: SettingKey) {
         let stamp = self.access.authority_stamp();
-        if !self.setting_allowed(&key, || LaunchAction::Toggle(key.clone())) {
+        if !self.setting_allowed(&key, None) {
             return;
         }
         let current = self
@@ -243,13 +245,17 @@ impl Shell {
     pub(super) fn setting_allowed(
         &mut self,
         key: &SettingKey,
-        then: impl FnOnce() -> LaunchAction,
+        value: Option<&SettingValue>,
     ) -> bool {
         let gate = Gate::from(&*key.0);
         if self.access.allows(&gate) {
             return true;
         }
-        self.request_unlock(gate, Some(then()));
+        let then = match value {
+            Some(value) => LaunchAction::Set(key.clone(), value.clone()),
+            None => LaunchAction::Toggle(key.clone()),
+        };
+        self.request_unlock(gate, Some(then));
         false
     }
     fn accepts_setting_authority(
@@ -424,7 +430,11 @@ mod operation_tests {
 
     fn token_shell(grants: &[&'static str]) -> crate::Result<(Shell, SessionController)> {
         let ctx = egui::Context::default();
-        let config = ShellConfig::default().configure(|config| config.access.session_tokens = true);
+        let config = {
+            let mut config = ShellConfig::default();
+            config.access.session_tokens = true;
+            config
+        };
         let mut shell = Shell::builder(config)
             .services(mock::services())
             .build(&ctx)?;

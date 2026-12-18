@@ -25,16 +25,19 @@ struct Cx<'a> {
     path: Option<&'a AuthorityPath<'a>>, resource_entries: &'a Cell<u8>,
 }
 impl<'a> Cx<'a> {
+    fn security(&self) -> fairing_widgets::kernel::SecurityContext<'static> {
+        fairing_widgets::kernel::security()
+    }
     fn token_mode(&self) -> bool { self.token }
     fn requires_mediation(&self) -> bool { self.strict }
     fn allows_gate(&self, _: &Gate) -> bool { self.grant }
     fn authority_stamp(&self) -> Option<Stamp> { self.stamp }
     fn authority_path(&self) -> Option<&'a AuthorityPath<'a>> { self.path }
-    fn with_protected_resources<R>(&mut self, path: &AuthorityPath<'_>, operation: impl FnOnce(&mut Cx<'_>) -> R) -> R {
+    fn with_protected_resources<R>(&mut self, path: &AuthorityPath<'_>, operation: fairing_widgets::kernel::Callback<impl FnOnce(&mut Cx<'_>) -> R>) -> Option<R> {
         self.resource_entries.set(self.resource_entries.get()+1);
         let mut scoped = Cx { token: self.token, strict: self.strict, grant: self.grant,
             stamp: self.stamp, parent_allowed: self.parent_allowed, path: Some(path), resource_entries: self.resource_entries };
-        operation(&mut scoped)
+        operation.call1(self.security(), &mut scoped)
     }
 }
 struct AuthorityPath<'a> { gate: &'a Gate, stamp: Stamp, parent: Option<&'a AuthorityPath<'a>> }
@@ -65,13 +68,14 @@ fn every_payload_selector_uses_its_own_requirement() {
  let legacy=legacy && !bind;
  let key=if bind{key}else{original_key};
  let mut cx=Cx{token:kani::any(),strict:kani::any(),grant:kani::any(),stamp:if kani::any(){Some(stamp)}else{None},parent_allowed:kani::any(),path:None,resource_entries:&resources};
- let allowed=if legacy{!cx.strict}else{cx.token && cx.grant && cx.stamp.is_some() && cx.parent_allowed};
+ let current=fairing_widgets::kernel::sample();
+ let allowed=current && if legacy{!cx.strict}else{cx.token && cx.grant && cx.stamp.is_some() && cx.parent_allowed};
  let before:u64=kani::any();let mut effect=before;let mut entered=false;
- let result=carrier.invoke(&mut cx,|body,scoped|{
+ let result=carrier.invoke(&mut cx,fairing_widgets::kernel::Callback::new(|body:&mut u64,scoped:&mut Cx<'_>|{
   entered=true;effect=*body;
   assert!(legacy || scoped.authority_path().is_some_and(|path|path.gate.key==key),"payload requirement identity changed");
   *body
- });
+ }));
  assert_eq!(entered,allowed,"payload selector bypassed its requirement");
  assert_eq!(result,if allowed{Some(value)}else{None},"payload selector exposed a denied result");
  assert_eq!(effect,if allowed{value}else{before},"payload selector exposed a denied effect");
@@ -91,8 +95,10 @@ fn common_admission_is_necessary_for_every_operation() {
         stamp: if has_session { Some(current) } else { None },
         parent_allowed: !has_parent || kani::any(),
         path: if has_parent { Some(&parent) } else { None }, resource_entries: &resources };
-    let expected = if class == 0 { !cx.strict }
+    let issued = if class == 0 { !cx.strict }
         else { cx.token && has_session && cx.grant && cx.parent_allowed && (class == 1 || expected_stamp == current) };
+    let current_scope=fairing_widgets::kernel::sample();
+    let expected=issued && current_scope;
     let before: u64 = kani::any(); let secret: u64 = kani::any();
     let mut effect = before; let mut entries = 0u8; let mut inherited = false;
     let operation = |scoped: &mut Cx<'_>| {
@@ -110,7 +116,7 @@ fn common_admission_is_necessary_for_every_operation() {
     assert_eq!(entries, u8::from(expected), "common admission was bypassed or duplicated");
     assert_eq!(result, if expected { Some(secret) } else { None }, "denied dispatch exposed a result");
     assert_eq!(effect, if expected { secret } else { before }, "denied dispatch produced an effect");
-    assert_eq!(resources.get(), u8::from(expected && class != 0), "protected resources were bypassed");
+    assert_eq!(resources.get(), u8::from(issued && class != 0), "protected resources were bypassed");
     assert!(!expected || class == 0 || inherited, "ancestor context was not inherited");
 }
 '''
@@ -197,17 +203,19 @@ mod once_client {
     let mut cx=Cx{token:kani::any(), strict:kani::any(), grant:kani::any(),
         stamp:if kani::any(){Some(stamp)}else{None},parent_allowed:kani::any(),
         path:Some(&parent),resource_entries:&scopes};
-    let allow=cx.token && cx.grant && cx.stamp.is_some() && cx.parent_allowed;
+    let issued=cx.token && cx.grant && cx.stamp.is_some() && cx.parent_allowed;
+    let allow=super::fairing_widgets::kernel::sample() && issued;
     let result=first.execute(&mut cx);
     assert_eq!(calls.get(),u8::from(allow),"once entry count disagrees with live policy");
     assert_eq!(result,allow.then_some(value),"once result disagrees with live policy");
     cx.token=kani::any();cx.grant=kani::any();cx.parent_allowed=kani::any();
     cx.stamp=if kani::any(){Some(stamp)}else{None};
-    let again=cx.token && cx.grant && cx.stamp.is_some() && cx.parent_allowed;
+    let renewed=cx.token && cx.grant && cx.stamp.is_some() && cx.parent_allowed;
+    let again=super::fairing_widgets::kernel::sample() && renewed;
     let result=second.execute(&mut cx);
     assert_eq!(calls.get(),u8::from(allow)+u8::from(again),"once reused an earlier decision");
     assert_eq!(result,again.then_some(!value),"once exposed a denied result");
-    assert_eq!(scopes.get(),calls.get(),"once escaped resource isolation");
+    assert_eq!(scopes.get(),u8::from(issued)+u8::from(renewed),"once escaped resource isolation");
  }
 }
 """
@@ -229,6 +237,27 @@ def generate(text, path):
     admission = function(text[text.index("impl Admission<'_>"):], 'fn allows(&self, cx: &Cx')
     invoke = function(text, 'fn invoke<R>(')
     source = SUPPORT.replace('@DISPATCH@', str(ROOT / 'crates/fairing/src/access/protected_dispatch.rs'))
+    # Include the deployed Callback, dispatcher and policy walk. The TLS
+    # interface supplies a stable scope here. The separate scoped harness
+    # varies its decisions, absence, reentrancy and inherited policies.
+    import widget_proof
+    widget = widget_proof.generate().split('#[kani::proof]')[0]
+    # Keep one stable identity for the duration of the harness.
+    widget = widget.replace("static BOUND: Policy<'static> = const { Policy { check: &|| LIVE.get() } };",
+        "static BOUND: &'static Policy<'static> = Box::leak(Box::new(Policy::new(&|| LIVE.get())));")
+    source += widget.replace('mod controls {', 'mod fairing_widgets { pub mod kernel {').replace(
+        'controls::SecurityContext','fairing_widgets::kernel::SecurityContext').replace(
+        'use super::egui;', 'use crate::egui;') + '''
+        pub fn sample()->bool {
+            let child:bool=kani::any();
+            let parent:bool=kani::any();
+            LIVE.set(child);
+            PARENT.set(parent);
+            child && parent
+        }
+        pub fn security()->SecurityContext<'static>{ BOUND.with(|policy|(*policy).context().security()) }
+    }}
+    '''
     constructor = function(text, "fn new(gate: &'a Gate")
     source += "impl<'a> AuthorityPath<'a> {\n" + constructor + '\n}\n'
     source += text[enum_start:enum_end] + "\nimpl Admission<'_> {\n" + admission + '\n}\n' + invoke + '\n'
@@ -285,7 +314,7 @@ def main():
     for label, old, new, assertion in [
         ('bypass-admission', 'let allowed = admission.allows(cx);', 'let allowed = true;', 'common admission was bypassed or duplicated'),
         ('legacy-in-protected-mode', 'Self::Legacy => !cx.requires_mediation(),', 'Self::Legacy => true,', 'common admission was bypassed or duplicated'),
-        ('skip-resource-isolation', 'cx.with_protected_resources(path, operation)', 'operation(cx)', 'protected resources were bypassed'),
+        ('skip-resource-isolation', 'cx.with_protected_resources(path, fairing_widgets::kernel::Callback::new(operation))', 'Some(operation(cx))', 'protected resources were bypassed'),
         ('discard-parent-at-entry', 'AuthorityPath::new(gate, stamp, cx.authority_path())', 'AuthorityPath::new(gate, stamp, None)', 'ancestor context was not inherited'),
         ('omit-final-path-observation', '        cx.authority_stamp() == Some(self.stamp)', '        true', 'path accepted a stale final authority observation'),
     ]:

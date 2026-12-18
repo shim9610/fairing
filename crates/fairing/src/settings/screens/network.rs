@@ -135,12 +135,19 @@ pub fn wifi_body(ui: &mut Ui, cx: &mut Cx<'_>) {
 /// a gap in drawing or a changed subject discards the saved form. A denied
 /// `settings.network.edit` check clears it during that call.
 pub fn network_body(ui: &mut Ui, cx: &mut Cx<'_>) {
-    held(ui, cx, "fairing.settings.network.form", |ui, cx, form| {
-        if !cx.allows(NETWORK_EDIT) {
-            *form = None;
-        }
-        network_rows(ui, cx, form);
-    });
+    held(
+        ui,
+        cx,
+        "fairing.settings.network.form",
+        crate::once(
+            |ui: &mut Ui, cx: &mut Cx<'_>, form: &mut Option<NetworkForm>| {
+                if !cx.allows(NETWORK_EDIT) {
+                    *form = None;
+                }
+                network_rows(ui, cx, form);
+            },
+        ),
+    );
 }
 /// The gate an edit on `settings.network` sits behind.
 const NETWORK_EDIT: &str = keys::NETWORK_EDIT;
@@ -339,18 +346,23 @@ fn ip_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut NetworkForm, name: &str) -> 
             "net.dns",
         );
     }
-    finish_form(ui, cx, form, |cx, form| {
-        let config = if form.dhcp {
-            IpConfig::Dhcp
-        } else {
-            parse_static(&form.addr, &form.prefix, &form.gateway, &form.dns, s)?
-        };
-        cx.request_settings_service(ServiceRequest::NetworkConfigure {
-            iface: name,
-            config,
-        })
-        .map_err(|e| describe_service_error(&e, s))
-    })
+    finish_form(
+        ui,
+        cx,
+        form,
+        crate::once(|cx: &mut Cx<'_>, form: &NetworkForm| {
+            let config = if form.dhcp {
+                IpConfig::Dhcp
+            } else {
+                parse_static(&form.addr, &form.prefix, &form.gateway, &form.dns, s)?
+            };
+            cx.request_settings_service(ServiceRequest::NetworkConfigure {
+                iface: name,
+                config,
+            })
+            .map_err(|e| describe_service_error(&e, s))
+        }),
+    )
 }
 /// The hostname form. `true` when it is finished.
 fn hostname_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut NetworkForm) -> bool {
@@ -372,14 +384,19 @@ fn hostname_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut NetworkForm) -> bool {
             "Letters, digits and hyphens, up to 63, not starting or ending with a hyphen."
         ),
     );
-    finish_form(ui, cx, form, |cx, form| {
-        let name = form.hostname.trim();
-        if !valid_hostname(name) {
-            return Err(tr!(s, "`{name}` is not a valid hostname.").replace("{name}", name));
-        }
-        cx.request_settings_service(ServiceRequest::NetworkHostname(name))
-            .map_err(|e| describe_service_error(&e, s))
-    })
+    finish_form(
+        ui,
+        cx,
+        form,
+        crate::once(|cx: &mut Cx<'_>, form: &NetworkForm| {
+            let name = form.hostname.trim();
+            if !valid_hostname(name) {
+                return Err(tr!(s, "`{name}` is not a valid hostname.").replace("{name}", name));
+            }
+            cx.request_settings_service(ServiceRequest::NetworkHostname(name))
+                .map_err(|e| describe_service_error(&e, s))
+        }),
+    )
 }
 /// The error card and the Apply / Cancel rows every form ends with. `apply` runs on Apply; its
 /// error stays on the form. `true` when the form is finished.
@@ -387,7 +404,9 @@ fn finish_form(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
     form: &mut NetworkForm,
-    apply: impl FnOnce(&mut Cx<'_>, &NetworkForm) -> Result<(), String>,
+    apply: fairing_widgets::kernel::Callback<
+        impl FnOnce(&mut Cx<'_>, &NetworkForm) -> Result<(), String>,
+    >,
 ) -> bool {
     let s = cx.strings;
     if let Some(error) = &form.error {
@@ -429,7 +448,10 @@ fn finish_form(
         return true;
     }
     if apply_pressed {
-        match apply(cx, form) {
+        let Some(result) = apply.call2(cx.security(), &mut *cx, &*form) else {
+            return false;
+        };
+        match result {
             Ok(()) => return true,
             Err(error) => form.error = Some(error),
         }

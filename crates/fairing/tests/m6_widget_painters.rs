@@ -92,12 +92,12 @@ fn shell_with(painters: WidgetPainters) -> fairing::Result<(Harness, Rc<RefCell<
     let services = fairing::Services::builder()
         .clock(fairing::services::null::NullClock)
         .build();
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .services(services)
             .widget_painters(painters)
             .build(ctx)
-    })?
+    }))?
     .with_size(1024.0, 1200.0);
     let state = Rc::new(RefCell::new(Gallery::default()));
     h.shell.add(screen("gallery", gallery(Rc::clone(&state))));
@@ -555,12 +555,12 @@ fn the_shells_own_widgets_take_the_painters() -> fairing::Result<()> {
     let services = fairing::Services::builder()
         .clock(fairing::services::null::NullClock)
         .build();
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .services(services)
             .widget_painters(painters)
             .build(ctx)
-    })?
+    }))?
     .with_size(1024.0, 1400.0);
     h.shell
         .add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx<'_>| {

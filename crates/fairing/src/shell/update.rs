@@ -422,11 +422,11 @@ impl Shell {
             self.show_recovery_ui(ui);
             return;
         }
-        self.contain_fault(|shell| {
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
             let mut app = Some(app);
             shell.sync_session(&mut app);
             shell.frame_inner(ui, &mut app);
-        });
+        }));
         if self.faulted {
             crate::runtime::blank_faulted_frame(ui.ctx());
         }

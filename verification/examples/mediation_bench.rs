@@ -13,13 +13,15 @@ fn right(index: u8) -> Right {
     Right::new(["b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7"][usize::from(index % 8)])
 }
 fn host() -> Harness<ProtectedShell> {
-    Harness::from_builder(|ctx| {
-        Shell::builder(ShellConfig::default().configure(|c| {
+    Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
+        Shell::builder({
+            let mut c = ShellConfig::default();
             c.access.session_tokens = true;
             c.motion.reduce = true;
-        }))
+            c
+        })
         .build_protected(ctx)
-    })
+    }))
     .unwrap()
 }
 fn login(h: &mut Harness<ProtectedShell>, action: LaunchAction, denied: bool) -> SessionController {

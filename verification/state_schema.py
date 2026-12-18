@@ -90,14 +90,14 @@ def extract(path):
         # This label only binds a type to proof inputs. It is not a claim that all
         # methods/field effects or the enclosing application have been verified.
         if name in ('fairing::osk::press::Pending', 'fairing::osk::inject::Edits',
-                    'fairing::osk::inject::InjectPlugin'):
+                    'fairing::osk::inject::Edit', 'fairing::osk::inject::InjectPlugin'):
             value['proof_input'] = 'delayed-edit-admission'
         elif name in ('fairing::shell::operations::HostCommand','fairing::screen::cx::SettingsCommand',
                       'fairing::shell::settings_dispatch::WriteCommand','fairing::shell::update::PowerCommand',
                       'fairing::shell::NotificationCommand'):
             value['proof_input'] = 'service-command-routing'
         elif name in ('fairing::access::mediation::protected::AuthorizedFnOnce',
-                      'fairing::access::once::AdmittedOnce'):
+                      'fairing::inbox::bounded::QueueErrorKind', 'fairing::access::once::AdmittedOnce'):
             value['proof_input'] = 'authorized-once'
         elif name in ('fairing::access::mediation::protected::PermissionKey',
                       'fairing::access::mediation::protected::PermissionBinding',

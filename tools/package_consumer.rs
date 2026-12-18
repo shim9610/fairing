@@ -74,9 +74,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         read_error_kind(fairing::access::SessionReadError::Updating),
         "updating"
     );
-    let mut protected_host = Harness::from_builder(|ctx| {
+    let mut protected_host = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let protected_config =
-            fairing::ShellConfig::default().configure(|c| c.access.session_tokens = true);
+            { let mut c = fairing::ShellConfig::default(); c.access.session_tokens = true; c };
         let mut protected = fairing::Shell::builder(protected_config).build_protected(ctx)?;
         protected.add_elements(
             "consumer-tree",
@@ -90,15 +90,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             )?,
         );
         Ok(protected)
-    })?;
+    }))?;
     protected_host.frame();
     assert!(protected_host.shell.observe().has_screen("consumer-tree"));
     assert!(protected_host.shell.observe().session_token().is_none());
     let old = protected_host.shell.handle();
-    protected_host.shell.restart_with(|| {
-        let config = fairing::ShellConfig::default().configure(|c| c.access.session_tokens = true);
+    protected_host.shell.restart_with(fairing::once(|()| {
+        let config = { let mut c = fairing::ShellConfig::default(); c.access.session_tokens = true; c };
         fairing::Shell::builder(config).build_protected(&protected_host.ctx)
-    })?;
+    }))?;
     assert!(old.try_send(fairing::shell::Command::Home).is_err());
     assert!(!protected_host.shell.is_faulted());
     let grant = fairing::access::SessionGrant::new("consumer.view", true, None);

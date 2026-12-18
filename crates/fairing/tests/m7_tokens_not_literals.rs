@@ -15,7 +15,7 @@ use std::time::Duration;
 fn shade_at(policy: ScalePolicy) -> fairing::Result<Harness> {
     use fairing::settings::SettingKey;
     use fairing::{tile, TileKind};
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access())
             .physical_mm(200.0, 120.0)
             .scale_policy(policy)
@@ -24,7 +24,7 @@ fn shade_at(policy: ScalePolicy) -> fairing::Result<Harness> {
         shell.add(tile("b", TileKind::Toggle(SettingKey::from("app.b"))).label("B"));
         shell.launch(fairing::LaunchAction::OpenOverlay);
         Ok(shell)
-    })?;
+    }))?;
     h.frames(60);
     Ok(h)
 }
@@ -69,7 +69,7 @@ fn the_quick_tile_gap_follows_the_finger() -> fairing::Result<()> {
 
 /// The status card drawn at `policy`'s finger, settled.
 fn status_card_at(policy: ScalePolicy) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access())
             .physical_mm(200.0, 120.0)
             .scale_policy(policy)
@@ -79,7 +79,7 @@ fn status_card_at(policy: ScalePolicy) -> fairing::Result<Harness> {
         }));
         shell.launch(fairing::LaunchAction::open("probe"));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(30);
     Ok(h)
 }
@@ -123,16 +123,19 @@ fn the_status_card_is_set_in_the_type_scale() -> fairing::Result<()> {
 /// literal 80 ms tween, so the shell went on animating after the release with reduce on.
 #[test]
 fn a_cancelled_long_press_is_instant_under_reduce() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |shell| {
-        shell.add(screen("probe", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            let _ = fairing::widgets::show(
-                BigButton::new("Hold").long_press(Duration::from_secs(2)),
-                ui,
-                &mut cx.widgets(),
-            );
-        }));
-        shell.launch(fairing::LaunchAction::open("probe"));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|shell: &mut fairing::Shell| {
+            shell.add(screen("probe", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+                let _ = fairing::widgets::show(
+                    BigButton::new("Hold").long_press(Duration::from_secs(2)),
+                    ui,
+                    &mut cx.widgets(),
+                );
+            }));
+            shell.launch(fairing::LaunchAction::open("probe"));
+        }),
+    )?;
     h.frames(4);
     let at = h.text_rect("Hold")?.center();
     h.hold(at, 6);
@@ -153,7 +156,7 @@ fn the_status_bar_gap_is_a_component_token() -> fairing::Result<()> {
     use fairing::theme::ComponentSpec;
     use fairing::unit::{Dim, Span};
     let wide = 31.0;
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let spec = ComponentSpec {
             status_bar: [Span::fixed(Dim::du(wide)), Span::fixed(Dim::du(8.0))],
             ..ComponentSpec::default()
@@ -162,7 +165,7 @@ fn the_status_bar_gap_is_a_component_token() -> fairing::Result<()> {
             .services(fairing::services::mock::services())
             .component_spec(spec)
             .build(ctx)
-    })?;
+    }))?;
     h.frames(4);
     let sb = h.shell.status_bar();
     let mut rects: Vec<egui::Rect> = ["status.notifications", "status.bluetooth", "status.wifi"]

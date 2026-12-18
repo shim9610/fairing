@@ -280,8 +280,8 @@ impl<'a> Cx<'a> {
     pub(crate) fn with_protected_resources<R>(
         &mut self,
         path: &crate::access::mediation::AuthorityPath<'_>,
-        callback: impl FnOnce(&mut Cx<'_>) -> R,
-    ) -> R {
+        callback: fairing_widgets::kernel::Callback<impl FnOnce(&mut Cx<'_>) -> R>,
+    ) -> Option<R> {
         let Self {
             binding: _,
             shell,
@@ -407,10 +407,10 @@ impl<'a> Cx<'a> {
     /// ```no_run
     /// # struct Order { total: u32 }
     /// # fn draw(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>) {
-    /// cx.with_app::<Order, _>(|order, cx| {
+    /// cx.with_app::<Order, _>(fairing::once(|order: &mut Order, cx: &mut fairing::Cx<'_>| {
     ///     fairing::layout::title(ui, cx, "Cart");
     ///     order.total += 1;
-    /// });
+    /// }));
     /// # }
     /// ```
     ///
@@ -421,16 +421,18 @@ impl<'a> Cx<'a> {
     /// panic hook still runs before the unwind is caught.
     pub fn with_app<T: std::any::Any, R>(
         &mut self,
-        f: impl FnOnce(&mut T, &mut Self) -> R,
+        f: fairing_widgets::kernel::Callback<impl FnOnce(&mut T, &mut Self) -> R>,
     ) -> Option<R> {
         let app = self.app.take()?;
         let Some(value) = app.downcast_mut::<T>() else {
             self.app = Some(app);
             return None;
         };
-        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(value, self)));
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            f.call2(self.security(), value, &mut *self)
+        }));
         self.app = Some(app);
-        Some(crate::runtime::propagate(out))
+        crate::runtime::propagate(out)
     }
 
     /// **Whether a screen is declared under this id.**
@@ -538,7 +540,14 @@ impl<'a> Cx<'a> {
         let host_event = self.event.take();
         self.pane = guest_pane(&host_pane, ui.available_rect_before_wrap());
         let drew = self
-            .with_resident(id, |screen, cx| screen.ui(ui, cx))
+            .with_resident(
+                id,
+                crate::once(
+                    |screen: &mut crate::screen::ScreenHandle, cx: &mut crate::Cx<'_>| {
+                        screen.ui(ui, cx);
+                    },
+                ),
+            )
             .is_some();
         self.pane = host_pane;
         self.event = host_event;
@@ -557,16 +566,18 @@ impl<'a> Cx<'a> {
     pub(crate) fn with_resident<R>(
         &mut self,
         id: &str,
-        f: impl FnOnce(&mut super::ScreenHandle, &mut Self) -> R,
+        f: fairing_widgets::kernel::Callback<impl FnOnce(&mut super::ScreenHandle, &mut Self) -> R>,
     ) -> Option<R> {
         let mut screen = self.registry.as_mut()?.take_resident(id)?;
-        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut screen, self)));
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            f.call2(self.security(), &mut screen, &mut *self)
+        }));
         // put_resident drops the screen if its declaration no longer exists. Commands posted
         // through ShellHandle during ui are queued rather than removing the declaration here.
         if let Some(registry) = self.registry.as_mut() {
             registry.put_resident(id, screen);
         }
-        Some(crate::runtime::propagate(out))
+        crate::runtime::propagate(out)
     }
 
     /// Push onto the same pane (the shell checks the gate).
@@ -1085,13 +1096,16 @@ mod tests {
             parts.app = Some(&mut app);
             let mut cx = parts.cx(pane(InstanceId(1)), None);
             let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                cx.with_app::<u32, ()>(|value, _| {
+                cx.with_app::<u32, ()>(crate::once(|value: &mut u32, _: &mut crate::Cx<'_>| {
                     *value = 7;
                     panic!("synthetic app callback failure");
-                })
+                }))
             }));
             assert!(failed.is_err());
-            assert_eq!(cx.with_app::<u32, _>(|value, _| *value), Some(7));
+            assert_eq!(
+                cx.with_app::<u32, _>(crate::once(|value: &mut u32, _: &mut crate::Cx<'_>| *value)),
+                Some(7)
+            );
         }
         let mut registry = crate::screen::Registry::new();
         registry.add(
@@ -1100,12 +1114,23 @@ mod tests {
         let mut parts = fixture.parts();
         let mut cx = parts.cx_in(pane(InstanceId(1)), None, Some(&mut registry));
         let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            cx.with_resident::<()>("loan", |_, _| {
-                panic!("synthetic resident callback failure");
-            })
+            cx.with_resident::<()>(
+                "loan",
+                crate::once(
+                    |_: &mut crate::screen::ScreenHandle, _: &mut crate::Cx<'_>| {
+                        panic!("synthetic resident callback failure");
+                    },
+                ),
+            )
         }));
         assert!(failed.is_err());
-        assert_eq!(cx.with_resident("loan", |_, _| true), Some(true));
+        assert_eq!(
+            cx.with_resident(
+                "loan",
+                crate::once(|_: &mut crate::screen::ScreenHandle, _: &mut crate::Cx<'_>| true)
+            ),
+            Some(true)
+        );
         Ok(())
     }
 

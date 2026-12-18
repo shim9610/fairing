@@ -11,6 +11,24 @@ from state_schema import check_unmapped, unbound_capabilities
 
 
 class AuthorizedOnceControls(unittest.TestCase):
+    def test_direct_once_inventory_rejects_new_or_missing_edges(self):
+        import widget_gate
+        from central_mediation import CALL_ONCE, TOKEN
+        for profile in ('all', 'minimal'):
+            widgets = json.loads((mediation.OUT / profile / 'fairing_widgets.json').read_text())['bodies']
+            bodies = {'fairing_widgets::'+b['id']: b for b in widgets}
+            bodies.update({'fairing::'+b['id']: b for b in
+                           json.loads((mediation.OUT / profile / 'fairing.json').read_text())['bodies']})
+            token, = [name for name, b in bodies.items() if b['impl_owner'] == TOKEN]
+            verified = widget_gate.auxiliary_sites(widgets) | widget_gate.callback_sites(widgets)
+            verified.add((token, 0, CALL_ONCE))
+            widget_gate.direct_once_inventory(bodies, verified)
+            for changed in (bodies | {'fairing::extra': bodies[token]},
+                            {k: b for k, b in bodies.items() if k != token}):
+                with self.assertRaisesRegex(AssertionError, 'Unproved direct FnOnce'):
+                    widget_gate.direct_once_inventory(changed, verified)
+            del widgets, bodies, changed
+
     def test_binding_and_execution_are_not_interchangeable(self):
         from central_mediation import authorized_once_errors
         for profile in ('all', 'minimal'):

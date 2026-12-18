@@ -24,7 +24,7 @@ fn small_target() -> MetricsSpec {
 fn shapes_of(
     build: impl Fn(&mut egui::Ui, &mut Cx<'_>) + Send + Sync + 'static,
 ) -> fairing::Result<Vec<egui::Shape>> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access())
             .metrics_spec(small_target())
             .build(ctx)?;
@@ -33,7 +33,7 @@ fn shapes_of(
         }));
         shell.launch(fairing::LaunchAction::open("s"));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(3);
     Ok(h.frame_shapes().into_iter().map(|c| c.shape).collect())
 }

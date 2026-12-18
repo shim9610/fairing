@@ -45,16 +45,19 @@ fn gestures() -> ShellConfig {
 fn shell(config: ShellConfig) -> fairing::Result<(Harness, Log, Log)> {
     let (a_log, b_log): (Log, Log) = (Rc::default(), Rc::default());
     let (a, b) = (Rc::clone(&a_log), Rc::clone(&b_log));
-    let mut h = test_shell(config, move |sh| {
-        sh.add(screen_with("a", move || Recorder { log: Rc::clone(&a) }).title("A"));
-        sh.add(screen_with("b", move || Recorder { log: Rc::clone(&b) }).title("B"));
-        sh.add(
-            screen("c", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-                ui.label("c");
-            })
-            .title("C"),
-        );
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(screen_with("a", move || Recorder { log: Rc::clone(&a) }).title("A"));
+            sh.add(screen_with("b", move || Recorder { log: Rc::clone(&b) }).title("B"));
+            sh.add(
+                screen("c", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                    ui.label("c");
+                })
+                .title("C"),
+            );
+        }),
+    )?;
     h.frames(2);
     Ok((h, a_log, b_log))
 }
@@ -568,7 +571,7 @@ fn a_press_on_the_keyboard_is_the_keyboards() -> fairing::Result<()> {
     let mut theme = fairing::Theme::dark();
     theme.metrics.edge_px = 120.0;
     theme.motion.reduce = true;
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = fairing::Shell::builder(gestures())
             .theme(theme)
             .build(ctx)?;
@@ -584,7 +587,7 @@ fn a_press_on_the_keyboard_is_the_keyboards() -> fairing::Result<()> {
             );
         }));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("form"));
     h.frames(3);
@@ -659,30 +662,33 @@ fn behind_the_lock_screen_a_slide_switches_nothing() -> fairing::Result<()> {
 #[test]
 fn a_screen_keeps_its_scroll_through_a_switch() -> fairing::Result<()> {
     let offsets: Rc<RefCell<[f32; 2]>> = Rc::default();
-    let mut h = test_shell(gestures(), |sh| {
-        for (index, id) in ["a", "b"].into_iter().enumerate() {
-            let seen = Rc::clone(&offsets);
-            sh.add(
-                screen(id, move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-                    // The height stated, as `layout::page` does: left to the parent, a scroll
-                    // area finds nothing overflows.
-                    let out = egui::ScrollArea::vertical()
-                        .id_salt("list")
-                        .max_height(cx.pane.rect.height())
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            for row in 0..80 {
-                                ui.label(format!("{id} {row}"));
-                            }
-                        });
-                    if let Some(slot) = seen.borrow_mut().get_mut(index) {
-                        *slot = out.state.clamped_offset().y;
-                    }
-                })
-                .title(id),
-            );
-        }
-    })?;
+    let mut h = test_shell(
+        gestures(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            for (index, id) in ["a", "b"].into_iter().enumerate() {
+                let seen = Rc::clone(&offsets);
+                sh.add(
+                    screen(id, move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+                        // The height stated, as `layout::page` does: left to the parent, a scroll
+                        // area finds nothing overflows.
+                        let out = egui::ScrollArea::vertical()
+                            .id_salt("list")
+                            .max_height(cx.pane.rect.height())
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                for row in 0..80 {
+                                    ui.label(format!("{id} {row}"));
+                                }
+                            });
+                        if let Some(slot) = seen.borrow_mut().get_mut(index) {
+                            *slot = out.state.clamped_offset().y;
+                        }
+                    })
+                    .title(id),
+                );
+            }
+        }),
+    )?;
     h.frames(2);
     two_tasks(&mut h);
     // `b` scrolled down by the wheel (egui smooths a wheel over several frames).
@@ -708,17 +714,20 @@ fn a_screen_keeps_its_scroll_through_a_switch() -> fairing::Result<()> {
 /// A screen guarding its edges (`ChromePolicy::edge_guard`) keeps the bottom one too.
 #[test]
 fn an_edge_guard_keeps_the_bottom_edge() -> fairing::Result<()> {
-    let mut h = test_shell(gestures(), |sh| {
-        sh.add(
-            screen("pad", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-                ui.label("sign here");
-            })
-            .chrome(ChromePolicy {
-                edge_guard: true,
-                ..ChromePolicy::default()
-            }),
-        );
-    })?;
+    let mut h = test_shell(
+        gestures(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen("pad", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                    ui.label("sign here");
+                })
+                .chrome(ChromePolicy {
+                    edge_guard: true,
+                    ..ChromePolicy::default()
+                }),
+            );
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("pad"));
     h.frames(3);

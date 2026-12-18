@@ -26,7 +26,7 @@ fn harness(layout: &str) -> fairing::Result<Harness> {
     let mut config = single_level_access();
     layout.clone_into(&mut config.osk.layout);
     config.motion.reduce = true;
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(config).build(ctx)?;
         shell.add(screen("p", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             layout::page(
@@ -34,42 +34,44 @@ fn harness(layout: &str) -> fairing::Result<Harness> {
                 cx,
                 "p",
                 fairing::layout::content(|ui, cx| {
-                    cx.with_app::<Form, _>(|f, cx| {
-                        fairing::widgets::show(
-                            TextField::new(&mut f.pin)
-                                .hint("PIN")
-                                .id_salt("pin")
-                                .keys(Keys::Digits),
-                            ui,
-                            &mut cx.widgets(),
-                        );
-                        fairing::widgets::show(
-                            TextField::new(&mut f.name).hint("Name").id_salt("name"),
-                            ui,
-                            &mut cx.widgets(),
-                        );
-                        fairing::widgets::show(
-                            TextField::new(&mut f.host)
-                                .hint("Host")
-                                .id_salt("host")
-                                .keys(Keys::Latin),
-                            ui,
-                            &mut cx.widgets(),
-                        );
-                        fairing::widgets::show(
-                            NumberField::new(&mut f.offset)
-                                .range(-10.0..=10.0)
-                                .decimals(1),
-                            ui,
-                            &mut cx.widgets(),
-                        );
-                    });
+                    cx.with_app::<Form, _>(fairing::once(
+                        |f: &mut Form, cx: &mut fairing::Cx<'_>| {
+                            fairing::widgets::show(
+                                TextField::new(&mut f.pin)
+                                    .hint("PIN")
+                                    .id_salt("pin")
+                                    .keys(Keys::Digits),
+                                ui,
+                                &mut cx.widgets(),
+                            );
+                            fairing::widgets::show(
+                                TextField::new(&mut f.name).hint("Name").id_salt("name"),
+                                ui,
+                                &mut cx.widgets(),
+                            );
+                            fairing::widgets::show(
+                                TextField::new(&mut f.host)
+                                    .hint("Host")
+                                    .id_salt("host")
+                                    .keys(Keys::Latin),
+                                ui,
+                                &mut cx.widgets(),
+                            );
+                            fairing::widgets::show(
+                                NumberField::new(&mut f.offset)
+                                    .range(-10.0..=10.0)
+                                    .decimals(1),
+                                ui,
+                                &mut cx.widgets(),
+                            );
+                        },
+                    ));
                 }),
             );
         }));
         shell.launch(fairing::LaunchAction::open("p"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Form::default());
     // Tall enough that the keyboard a field brings up never covers the next field to tap.
     h.set_size(1024.0, 1400.0);

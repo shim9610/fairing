@@ -72,7 +72,11 @@ impl Authenticator for DemoIssuer {
 }
 
 fn build(ctx: &egui::Context) -> fairing::Result<(fairing::ProtectedShell, usize)> {
-    let config = ShellConfig::default().configure(|c| c.access.session_tokens = true);
+    let config = {
+        let mut c = ShellConfig::default();
+        c.access.session_tokens = true;
+        c
+    };
     let mut shell = Shell::builder(config)
         .authenticator(DemoIssuer {
             controller: None,
@@ -131,6 +135,6 @@ fn main() -> fairing::Result<()> {
     options.size = common::arg_size(&args);
     match common::arg_tour(&args) {
         Some(dir) => tour::run(options, dir),
-        None => fairing::runner::run_app(options, build),
+        None => fairing::runner::run_app(options, fairing::once(build)),
     }
 }

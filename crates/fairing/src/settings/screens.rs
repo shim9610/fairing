@@ -516,7 +516,7 @@ fn held<T: Clone + Send + Sync + 'static>(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
     state_id: &'static str,
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>, &mut Option<T>),
+    body: fairing_widgets::kernel::Callback<impl FnOnce(&mut Ui, &mut Cx<'_>, &mut Option<T>)>,
 ) {
     let key = egui::Id::unique((state_id, cx.pane.instance.0));
     let frame = cx.frame();
@@ -524,7 +524,12 @@ fn held<T: Clone + Send + Sync + 'static>(
     let mut value = kept
         .filter(|kept| frame.saturating_sub(kept.drawn) <= 1 && kept.subject == cx.session.subject)
         .and_then(|kept| kept.value);
-    body(ui, cx, &mut value);
+    if body
+        .call3(cx.security(), ui, &mut *cx, &mut value)
+        .is_none()
+    {
+        return;
+    }
     let state = Held {
         value,
         drawn: frame,

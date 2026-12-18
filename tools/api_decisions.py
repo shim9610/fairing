@@ -191,6 +191,23 @@ SECURITY_ARGUMENT = {
 def change_details(key, decision):
     """Concrete decisions for every intentional removal/signature change."""
     path = key.split('#')[0]
+    if path in {'fairing::once', 'fairing_widgets::kernel::scoped', 'fairing_widgets::kernel::restrict',
+                'fairing_widgets::widgets::unroll::Unroll::show', 'fairing::screen::cx::Cx::with_app',
+                'fairing::testing::test_shell', 'fairing::testing::Harness::from_builder',
+                'fairing::inbox::bounded::QueueErrorKind::Denied'} or (
+            path.startswith('fairing::runner::run_') or path.endswith(('::restart_with', '::try_send_with',
+            '::try_send_fallible_with', '::configure')) and '::services::' not in path):
+        usage = 'Wrap the operation with fairing::once or kernel::Callback::new. Handle policy denial before using the result.'
+        if path.endswith('::configure'):
+            usage = 'Pass a SecurityContext and a wrapped mutation to configure and handle None. Host startup can assign public fields on a default value.'
+        if path.endswith(('::try_send_with', '::try_send_fallible_with', '::Denied', '::restart_with')):
+            usage = 'Wrap a unit-argument factory with fairing::once(|()| build()). Handle denial as a queue or restart error.'
+        if path.endswith(('::restrict', '::scoped')):
+            usage = 'Pass a Callback and handle None on denial. An active ancestor policy remains mandatory.'
+        details = dict(reason='Bind each operation to consuming dispatch and recheck live policy. Denial cannot invoke the body.', current_usage=usage)
+        if decision == 'change':
+            details.update(compatibility='Breaking callback signature. Update callers before upgrading.', replacement=path)
+        return details
     if path.startswith(('fairing::access::mediation::protected::AuthorizedFnOnce',
                         'fairing::access::once::', 'fairing::access::mediation::protected::PermissionBinding::bind_')) or path in {
             'fairing::access::mediation::protected::PermissionBinding::run',
@@ -341,7 +358,7 @@ def change_details(key, decision):
         return {}
     if kind == 'struct' and ('::config::' in path or path.endswith(('::Options', '::InboxConfig'))):
         return {
-            'current_usage': path + '::default().configure(|value| { /* assign supported fields */ })',
+            'current_usage': path + '::default() followed by assignment to supported fields',
             'reason': 'This configuration is extensible: non_exhaustive blocks downstream exhaustive literals while Default and synchronous configure preserve field customization when optional fields are added.',
             'replacement': path + '::default()/configure; public field reads and assignment remain supported.',
             'compatibility': 'External complete struct literals, including update syntax, migrate to default/constructors; destructuring needs .. . Existing field meanings remain contracts.',
@@ -442,11 +459,16 @@ def compact(ledger):
     for key, record in ledger['decisions'].items():
         stored = dict(record)
         specific = record['decision'] in {'change', 'remove'} or key.startswith((
+            'fairing::once#', 'fairing::inbox::bounded::QueueErrorKind::Denied#',
+            'fairing::inbox::bounded::BoundedSender::try_send', 'fairing::shell::handle::ShellHandle::try_send',
+            'fairing::runner::run_', 'fairing::testing::test_shell#', 'fairing::testing::Harness::from_builder#',
+            'fairing::shell::protected::ProtectedShell::restart_with#', 'fairing::shell::Shell::restart_with#',
+            'fairing::screen::cx::Cx::with_app#', 'fairing_widgets::widgets::unroll::Unroll::show#',
             'fairing::access::mediation::protected::AuthorizedFnOnce', 'fairing::access::once::',
             'fairing::access::mediation::protected::PermissionBinding::bind_',
             'fairing::layout::', 'fairing_widgets::kernel', 'fairing_widgets::cx::WidgetResources',
             'fairing_widgets::cx::WidgetCx::protected#', 'fairing_widgets::cx::WidgetCx::standalone#',
-            'fairing_widgets::cx::WidgetCx::security#')) or key == 'fairing::screen::cx::Cx::security#function'
+            'fairing_widgets::cx::WidgetCx::security#')) or key.endswith('::configure#function') or key == 'fairing::screen::cx::Cx::security#function'
         for field, reference in [('reason', key if specific else record['category']),
                                  ('current_usage', key if specific else key.rsplit('#', 1)[1]),
                                  ('compatibility', key if specific else record['decision'])]:

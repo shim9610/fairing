@@ -16,7 +16,7 @@ fn drawing<S: std::any::Any>(
     body: impl FnMut(&mut egui::Ui, &mut Cx<'_>) + 'static,
 ) -> fairing::Result<Harness> {
     let mut body = body;
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen(
             "probe",
@@ -26,7 +26,7 @@ fn drawing<S: std::any::Any>(
         ));
         shell.launch(fairing::LaunchAction::open("probe"));
         Ok(shell)
-    })?
+    }))?
     .with_app(state);
     // Past the open transition, which draws the arriving screen as a picture of itself.
     h.frames(30);

@@ -465,3 +465,36 @@ fn authorized_once_binds_the_exact_action_and_checks_at_execution() -> crate::Re
     assert_eq!(calls.get(), 2);
     Ok(())
 }
+
+#[test]
+fn once_revocation_blocks_configuration_and_scoped_calls() -> crate::Result<()> {
+    let (mut fixture, mut owner) = fixture()?;
+    let mut parts = fixture.parts();
+    let mut cx = parts.cx(pane(InstanceId::NONE), None);
+    let entered = Cell::new(false);
+    let live = PermissionBinding::new(VIEW);
+    let result = live
+        .bind_once(|cx| {
+            let security = cx.security();
+            let pending = crate::once(|_: &mut AccessConfig| entered.set(true));
+            owner.revoke();
+            assert!(AccessConfig::default()
+                .configure(security, pending)
+                .is_none());
+            assert!(
+                fairing_widgets::kernel::scoped(crate::once(|()| entered.set(true)), ()).is_none()
+            );
+        })
+        .execute(&mut cx);
+    assert_eq!(result, Some(()));
+    assert!(!entered.get());
+    Ok(())
+}
+
+#[test]
+fn denied_dispatch_does_not_mint_an_execution_token() {
+    assert_eq!(
+        crate::access::protected_dispatch::invoke(false, || 42),
+        None
+    );
+}

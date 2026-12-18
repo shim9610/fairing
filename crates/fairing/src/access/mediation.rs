@@ -84,11 +84,12 @@ fn invoke<R>(
     let allowed = admission.allows(cx);
     protected_dispatch::invoke(allowed, || {
         if let Admission::Path(path) = admission {
-            cx.with_protected_resources(path, operation)
+            cx.with_protected_resources(path, fairing_widgets::kernel::Callback::new(operation))
         } else {
-            operation(cx)
+            fairing_widgets::kernel::Callback::new(operation).call1(cx.security(), cx)
         }
     })
+    .flatten()
 }
 // Cx supplies the inherited chain. Callers cannot omit or replace its ancestors.
 fn invoke_bound<R>(

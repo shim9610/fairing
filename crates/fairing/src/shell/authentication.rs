@@ -174,7 +174,9 @@ impl Shell {
     /// [`cancel`](Authenticator::cancel) first. Where the new one offers nothing, the prompt goes,
     /// as in `routing`.
     pub fn set_authenticator(&mut self, authenticator: impl Authenticator + 'static) {
-        self.contain_fault(|shell| shell.set_authenticator_in(authenticator));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.set_authenticator_in(authenticator);
+        }));
     }
 
     fn set_authenticator_in(&mut self, authenticator: impl Authenticator + 'static) {
@@ -385,9 +387,9 @@ impl Shell {
     /// Clock-driven hosts sample elapsed time on entry. Frame-only hosts use the latest
     /// supplied frame time. Due expiry and idle lock are processed before the result.
     pub fn accept_auth_response(&mut self, response: crate::access::AuthResponse) {
-        self.contain_fault(|shell| {
-            shell.receive_timed_auth_response(response, &mut None, Instant::now);
-        });
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.receive_timed_auth_response(response, &mut None, Instant::now());
+        }));
     }
 
     /// Deliver a host-owned authentication result with state available to its continuation.
@@ -396,21 +398,21 @@ impl Shell {
         response: AuthResponse,
         app: &mut dyn std::any::Any,
     ) {
-        self.contain_fault(|shell| {
-            shell.receive_timed_auth_response(response, &mut Some(app), Instant::now);
-        });
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.receive_timed_auth_response(response, &mut Some(app), Instant::now());
+        }));
     }
 
     /// Cancel either a built-in prompt or a host-owned token authentication challenge.
     pub fn cancel_authentication(&mut self) {
-        self.contain_fault(Self::cancel_prompt);
+        self.contain_fault(crate::once(Self::cancel_prompt));
     }
 
     fn receive_timed_auth_response(
         &mut self,
         response: crate::access::AuthResponse,
         app: &mut AppRef<'_>,
-        wall: impl FnOnce() -> Instant,
+        wall: Instant,
     ) {
         self.advance_auth_time(wall);
         let ready = authorization::Ready::prepare(self, app);
@@ -450,7 +452,7 @@ impl Shell {
                 .authenticator_mut()
                 .and_then(|auth| auth.poll(now));
             if let Some(response) = outcome {
-                self.receive_timed_auth_response(response, app, Instant::now);
+                self.receive_timed_auth_response(response, app, Instant::now());
             }
         }
     }
@@ -661,7 +663,7 @@ impl Shell {
             auth.submit(request, credential, now)
         });
         if let Some(outcome) = outcome {
-            self.receive_timed_auth_response(request.respond(outcome), app, Instant::now);
+            self.receive_timed_auth_response(request.respond(outcome), app, Instant::now());
         }
     }
     fn receive_auth_response(
@@ -947,7 +949,7 @@ mod tests {
             shell.receive_timed_auth_response(
                 request.respond(AuthOutcome::Session(token)),
                 &mut None,
-                || wall + Duration::from_secs(1),
+                wall + Duration::from_secs(1),
             );
             assert_eq!(shell.access().session_token().is_some(), runs);
             assert_eq!(calls.get(), usize::from(runs));

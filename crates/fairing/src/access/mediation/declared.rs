@@ -31,7 +31,7 @@ impl<P: PermissionValue, S: Screen> Declared<P, S> {
     fn with_body<R>(
         &mut self,
         cx: &mut Cx<'_>,
-        callback: impl FnOnce(&mut S, &mut Cx<'_>) -> R,
+        callback: fairing_widgets::kernel::Callback<impl FnOnce(&mut S, &mut Cx<'_>) -> R>,
     ) -> Option<R> {
         let Self {
             binding,
@@ -48,7 +48,7 @@ impl<P: PermissionValue, S: Screen> Declared<P, S> {
                     }
                 }
                 let _watch = crate::access::tracked::watch(source.as_ref(), binding.gate());
-                Some(callback(body, cx))
+                callback.call2(cx.security(), body, cx)
             })
             .execute(cx)
             .flatten()
@@ -56,17 +56,30 @@ impl<P: PermissionValue, S: Screen> Declared<P, S> {
 }
 impl<P: PermissionValue, S: Screen> Screen for Declared<P, S> {
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
-        self.with_body(cx, |body, cx| body.ui(ui, cx));
+        self.with_body(
+            cx,
+            fairing_widgets::kernel::Callback::new(|body: &mut S, cx: &mut Cx<'_>| body.ui(ui, cx)),
+        );
     }
     fn on_back(&mut self, cx: &mut Cx<'_>) -> BackAction {
-        self.with_body(cx, Screen::on_back)
+        self.with_body(cx, fairing_widgets::kernel::Callback::new(Screen::on_back))
             .unwrap_or(BackAction::Pop)
     }
     fn on_lifecycle(&mut self, event: Lifecycle, cx: &mut Cx<'_>) {
-        self.with_body(cx, |body, cx| body.on_lifecycle(event, cx));
+        self.with_body(
+            cx,
+            fairing_widgets::kernel::Callback::new(|body: &mut S, cx: &mut Cx<'_>| {
+                body.on_lifecycle(event, cx);
+            }),
+        );
     }
     fn on_result(&mut self, from: &str, value: ScreenValue, cx: &mut Cx<'_>) {
-        self.with_body(cx, |body, cx| body.on_result(from, value, cx));
+        self.with_body(
+            cx,
+            fairing_widgets::kernel::Callback::new(|body: &mut S, cx: &mut Cx<'_>| {
+                body.on_result(from, value, cx);
+            }),
+        );
     }
 }
 

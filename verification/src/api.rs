@@ -873,10 +873,10 @@ pub fn memory_contract(bytes: &[u8]) {
         match byte % 8 {
             0 | 1 => {
                 let ran = Cell::new(false);
-                let result = tx.clone().try_send_with(|| {
+                let result = tx.clone().try_send_with(fairing::once(|()| {
                     ran.set(true);
                     byte
-                });
+                }));
                 if queued.len() == capacity {
                     rejected += 1;
                     assert_eq!(result, Err(QueueErrorKind::Full));
@@ -920,10 +920,10 @@ pub fn memory_contract(bytes: &[u8]) {
             }
             _ => {
                 let ran = Cell::new(false);
-                let result = tx.try_send_fallible_with(|| {
+                let result = tx.try_send_fallible_with(fairing::once(|()| {
                     ran.set(true);
                     Err::<u8, _>(byte)
-                });
+                }));
                 if queued.len() == capacity {
                     rejected += 1;
                     assert!(matches!(
@@ -959,7 +959,7 @@ pub fn memory_contract(bytes: &[u8]) {
     drop(rx);
     assert_eq!(tx.stats().outstanding, 0);
     assert_eq!(
-        tx.try_send_with(|| panic!("closed factory ran")),
+        tx.try_send_with(fairing::once(|()| panic!("closed factory ran"))),
         Err(QueueErrorKind::Disconnected)
     );
 }
@@ -1025,7 +1025,7 @@ mod regressions {
                     let start = Arc::clone(&start);
                     std::thread::spawn(move || {
                         start.wait();
-                        let _ = tx.try_send_with(|| value);
+                        let _ = tx.try_send_with(fairing::once(|()| value));
                     })
                 })
                 .collect();
@@ -1259,14 +1259,18 @@ mod device_authority_contracts {
     #[test]
     fn queued_airplane_mode_requires_both_radio_grants_and_the_original_session() {
         for (radio_grants, revoke_on_enqueue) in [(false, false), (true, false), (true, true)] {
-            let mut harness = Harness::from_builder(|ctx| {
-                let config =
-                    ShellConfig::default().configure(|config| config.access.session_tokens = true);
-                Shell::builder(config)
-                    .services(mock::services())
-                    .build_protected(ctx)
-            })
-            .expect("build protected shell");
+            let mut harness =
+                Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
+                    let config = {
+                        let mut config = ShellConfig::default();
+                        config.access.session_tokens = true;
+                        config
+                    };
+                    Shell::builder(config)
+                        .services(mock::services())
+                        .build_protected(ctx)
+                }))
+                .expect("build protected shell");
             let issuer = Rc::new(RefCell::new(Some(issue(&mut harness, radio_grants))));
             let callback_issuer = Rc::clone(&issuer);
             harness.shell.add(Protected::new(

@@ -18,7 +18,7 @@ use fairing::{screen, Cx, Shell};
 
 /// A shell whose shade is one-step or two.
 fn shell(two_step: bool) -> fairing::Result<Harness> {
-    Harness::from_builder(move |ctx| {
+    Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut config = single_level_access();
         config.overlay.two_step = two_step;
         let mut shell = Shell::builder(config).build(ctx)?;
@@ -34,7 +34,7 @@ fn shell(two_step: bool) -> fairing::Result<Harness> {
         }));
         shell.launch(fairing::LaunchAction::open("s"));
         Ok(shell)
-    })
+    }))
     .map(|mut h| {
         h.frames(3);
         h
@@ -275,7 +275,7 @@ impl Default for Page {
 /// reaches the page button underneath in this fixture.
 #[test]
 fn a_press_on_the_page_closes_a_shade_resting_at_the_stop() -> fairing::Result<()> {
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut config = single_level_access();
         config.overlay.two_step = true;
         let mut shell = Shell::builder(config).build(ctx)?;
@@ -287,20 +287,22 @@ fn a_press_on_the_page_closes_a_shade_resting_at_the_stop() -> fairing::Result<(
                 fairing::layout::content(|ui, cx| {
                     // Low on the page: well under where the tiles stop.
                     ui.add_space(cx.pane.rect.height() * 0.6);
-                    cx.with_app::<Page, _>(|p, cx| {
-                        let shown =
-                            fairing::widgets::show(BigButton::new("Go"), ui, &mut cx.widgets());
-                        p.button = shown.response.rect;
-                        if shown.response.clicked() {
-                            p.presses += 1;
-                        }
-                    });
+                    cx.with_app::<Page, _>(fairing::once(
+                        |p: &mut Page, cx: &mut fairing::Cx<'_>| {
+                            let shown =
+                                fairing::widgets::show(BigButton::new("Go"), ui, &mut cx.widgets());
+                            p.button = shown.response.rect;
+                            if shown.response.clicked() {
+                                p.presses += 1;
+                            }
+                        },
+                    ));
                 }),
             );
         }));
         shell.launch(fairing::LaunchAction::open("s"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Page::default());
     h.frames(3);
     let tall = h.screen_rect().height();

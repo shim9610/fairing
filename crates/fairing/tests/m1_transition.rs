@@ -798,10 +798,13 @@ fn root_pop_animates_home_and_destroys_task() -> fairing::Result<()> {
 fn reduce_motion_transitions_are_immediate() -> fairing::Result<()> {
     let clock: Clock = Rc::new(Cell::new(0));
     let (a_log, b_log) = (new_log(), new_log());
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(recorder("a", &a_log, &clock).icon(icon::GAUGE).desktop());
-        sh.add(recorder("b", &b_log, &clock));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(recorder("a", &a_log, &clock).icon(icon::GAUGE).desktop());
+            sh.add(recorder("b", &b_log, &clock));
+        }),
+    )?;
     step(&mut h, &clock);
     for action in [
         Some(LaunchAction::open("a")),

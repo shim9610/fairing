@@ -39,7 +39,7 @@ fn shown_fraction(h: &mut Harness, accent: egui::Color32) -> f32 {
 
 /// A harness showing one ring whose value the test can change between frames.
 fn ring(allow_rewind: bool) -> fairing::Result<(Harness, egui::Color32)> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("r", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let accent = cx.theme.color(ColorRole::Primary);
@@ -57,7 +57,7 @@ fn ring(allow_rewind: bool) -> fairing::Result<(Harness, egui::Color32)> {
         }));
         shell.launch(fairing::LaunchAction::open("r"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Bench {
         value: 0.6,
         accent: egui::Color32::TRANSPARENT,
@@ -128,7 +128,7 @@ fn a_change_is_eased_over_frames_not_snapped() -> fairing::Result<()> {
 fn the_centre_text_stays_inside_the_hole_of_a_small_ring() -> fairing::Result<()> {
     use fairing::widgets::RingStyle;
     const DIAMETER: f32 = 96.0;
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("r", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let _ = fairing::widgets::show(
@@ -143,7 +143,7 @@ fn the_centre_text_stays_inside_the_hole_of_a_small_ring() -> fairing::Result<()
         }));
         shell.launch(fairing::LaunchAction::open("r"));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(20);
     // The ring: the largest mesh on the frame. Its hole ends one band width in from its edge.
     let mut ring = egui::Rect::NOTHING;

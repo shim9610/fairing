@@ -1348,9 +1348,9 @@ impl<'a> ExpandableRow<'a> {
         let unrolled = unroll(ui, &mut cx.widgets(), id, *open, indent).map(|band| {
             band.show(
                 ui,
-                |ui| {
+                crate::once(|ui: &mut egui::Ui| {
                     let _ = body.call2(cx.security(), ui, cx);
-                },
+                }),
                 security,
             )
         });

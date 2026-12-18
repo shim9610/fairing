@@ -127,7 +127,7 @@ fn follow_locale(cx: &Cx<'_>) {
 /// gets the order.
 fn with_order(cx: &mut Cx<'_>, body: impl FnOnce(&mut Order, &mut Cx<'_>)) {
     follow_locale(cx);
-    cx.with_app::<Order, _>(body);
+    cx.with_app::<Order, _>(fairing::once(body));
 }
 
 fn set_lang(lang: Lang) {
@@ -2298,11 +2298,13 @@ fn main() -> fairing::Result<()> {
     // but no title is ever on screen here: every screen hides both bars.
     set_lang(Lang::parse(&args));
     let size = common::arg_size(&args);
-    let options = (fairing::runner::Options::default()).configure(|config| {
+    let options = {
+        let mut config = fairing::runner::Options::default();
         "fairing kiosk".clone_into(&mut config.title);
         config.size = size;
         config.fullscreen = size.is_none() && common::arg_tour(&args).is_none();
-    });
+        config
+    };
     let panel_mm = common::arg_panel_mm(&args);
     let shape = Shape::pick(&args, size, panel_mm);
     let opts = Opts::parse(&args);
@@ -2314,7 +2316,7 @@ fn main() -> fairing::Result<()> {
     let build = move |ctx: &egui::Context| build(ctx, shape, opts, panel_mm, finger_mm);
     match common::arg_tour(&args) {
         Some(dir) => common::run_tour(options, dir, tour_for(shape), Box::new(build)),
-        None => fairing::runner::run_app(options, Box::new(build)),
+        None => fairing::runner::run_app(options, fairing::once(Box::new(build))),
     }
 }
 

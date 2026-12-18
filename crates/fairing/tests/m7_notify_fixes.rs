@@ -46,7 +46,7 @@ fn gated_notification_is_redacted_in_the_heads_up() -> fairing::Result<()> {
     cfg.access
         .gates
         .insert("secret".to_owned(), "admin".to_owned());
-    let mut h = test_shell(cfg, |_| {})?;
+    let mut h = test_shell(cfg, fairing::once(|_: &mut fairing::Shell| {}))?;
     h.frames(2);
     h.shell.notify(
         Notification::new(NotificationId::of("secret"), "TopSecretTitle")
@@ -81,7 +81,7 @@ fn heads_up_is_redacted_when_the_lock_screen_comes_up() -> fairing::Result<()> {
     cfg.access
         .gates
         .insert("secret".to_owned(), "maintainer".to_owned());
-    let mut h = test_shell(cfg, |_| {})?;
+    let mut h = test_shell(cfg, fairing::once(|_: &mut fairing::Shell| {}))?;
     h.frames(2);
     h.shell.handle().set_subject(Subject {
         level: Level(2),
@@ -184,7 +184,10 @@ fn tapped_tall_heads_up_slides_fully_away() -> fairing::Result<()> {
 /// A toast with `Duration::MAX` ("until tapped") neither panics the frame nor leaves by itself.
 #[test]
 fn toast_with_huge_duration_does_not_panic() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.frames(2);
     h.shell.toast(Toast::new("sticky").duration(Duration::MAX));
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.frames(3)));
@@ -197,7 +200,10 @@ fn toast_with_huge_duration_does_not_panic() -> fairing::Result<()> {
 /// The same through the handle and through a renewal (the same words pushed again).
 #[test]
 fn renewed_toast_with_huge_duration_does_not_panic() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.frames(2);
     let handle = h.shell.handle();
     handle.toast(Toast::new("pinned").duration(Duration::MAX));

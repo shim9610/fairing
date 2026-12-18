@@ -93,14 +93,14 @@ fn rig_with_timeout(seconds: u64) -> fairing::Result<Rig> {
         pending: false,
     };
     let count = Rc::clone(&runs);
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(config).authenticator(auth).build(ctx)?;
         for id in ["first", "second"] {
             let count = Rc::clone(&count);
             shell.add(action(id, move |_| count.set(count.get() + 1)));
         }
         Ok(shell)
-    })?;
+    }))?;
     h.frames(3);
     Ok(Rig {
         h,
@@ -295,7 +295,7 @@ fn removing_a_deferred_screen_does_not_reopen_authentication_after_unlock() -> f
         requests: Rc::clone(&requests),
         replies: Rc::clone(&replies),
     };
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(access_config(&["viewer", "admin"], Some("top")))
             .authenticator(auth)
             .build(ctx)?;
@@ -304,7 +304,7 @@ fn removing_a_deferred_screen_does_not_reopen_authentication_after_unlock() -> f
             |_: &mut egui::Ui, _: &mut fairing::Cx| {},
         ));
         Ok(shell)
-    })?;
+    }))?;
     h.shell.launch(LaunchAction::Lock);
     let lock = *requests.borrow().last().expect("lock challenge");
     h.shell.launch(LaunchAction::open("operation"));
@@ -433,7 +433,7 @@ fn stale_and_duplicate_replies_cannot_authorize_another_challenge() -> fairing::
     };
     let runs = Rc::new(Cell::new(0));
     let count = runs.clone();
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(access_config(&["viewer", "admin"], Some("top")))
             .authenticator(auth)
             .build(ctx)?;
@@ -442,7 +442,7 @@ fn stale_and_duplicate_replies_cannot_authorize_another_challenge() -> fairing::
             shell.add(action(id, move |_| count.set(count.get() + 1)));
         }
         Ok(shell)
-    })?;
+    }))?;
     let grant = || {
         AuthOutcome::Granted(Subject {
             level: Level(1),
@@ -489,13 +489,13 @@ fn stale_and_duplicate_replies_cannot_authorize_another_challenge() -> fairing::
     };
     let count = runs.clone();
     h.shell
-        .restart_with(move || {
+        .restart_with(fairing::once(move |()| {
             let mut shell = Shell::builder(access_config(&["viewer", "admin"], Some("top")))
                 .authenticator(replacement_auth)
                 .build(&ctx)?;
             shell.add(action("first", move |_| count.set(count.get() + 1)));
             Ok(shell)
-        })
+        }))
         .map_err(|_| fairing::Error::Config("test replacement failed".into()))?;
     h.shell.launch(LaunchAction::run("first"));
     let replacement = *requests.borrow().last().unwrap();
@@ -523,10 +523,10 @@ fn one_challenge_cannot_be_retargeted_to_another_same_gate_action() -> fairing::
     };
     let first_runs = Rc::new(Cell::new(0));
     let second_runs = Rc::new(Cell::new(0));
-    let mut h = Harness::from_builder({
+    let mut h = Harness::from_builder(fairing::once({
         let first_runs = first_runs.clone();
         let second_runs = second_runs.clone();
-        move |ctx| {
+        move |ctx: &fairing::egui::Context| {
             let mut shell = Shell::builder(access_config(&["viewer", "admin"], Some("top")))
                 .authenticator(auth)
                 .build(ctx)?;
@@ -537,7 +537,7 @@ fn one_challenge_cannot_be_retargeted_to_another_same_gate_action() -> fairing::
             );
             Ok(shell)
         }
-    })?;
+    }))?;
     let grant = || {
         AuthOutcome::Granted(Subject {
             level: Level(1),
@@ -591,9 +591,9 @@ fn declaration_replacement_cannot_inherit_its_predecessors_challenge() -> fairin
     };
     let old_runs = Rc::new(Cell::new(0));
     let new_runs = Rc::new(Cell::new(0));
-    let mut h = Harness::from_builder({
+    let mut h = Harness::from_builder(fairing::once({
         let old_runs = old_runs.clone();
-        move |ctx| {
+        move |ctx: &fairing::egui::Context| {
             let mut shell = Shell::builder(access_config(&["viewer", "admin"], Some("top")))
                 .authenticator(auth)
                 .build(ctx)?;
@@ -601,7 +601,7 @@ fn declaration_replacement_cannot_inherit_its_predecessors_challenge() -> fairin
                 .add(action("operation", move |_| old_runs.set(old_runs.get() + 1)).gate("shared"));
             Ok(shell)
         }
-    })?;
+    }))?;
     let grant = || {
         AuthOutcome::Granted(Subject {
             level: Level(1),
@@ -648,11 +648,11 @@ fn request_binding_does_not_depend_on_continuation_value_equality() -> fairing::
         requests: requests.clone(),
         replies: replies.clone(),
     };
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(access_config(&["viewer", "admin"], Some("top")))
             .authenticator(auth)
             .build(ctx)
-    })?;
+    }))?;
     let key = SettingKey::from("app.nan");
 
     h.shell.launch(LaunchAction::Set(

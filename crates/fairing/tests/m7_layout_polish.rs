@@ -20,7 +20,7 @@ fn fail(what: impl Into<String>) -> fairing::Error {
 /// One screen drawn by `body`, opened and settled.
 fn drawing(body: impl FnMut(&mut egui::Ui, &mut Cx<'_>) + 'static) -> fairing::Result<Harness> {
     let mut body = body;
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen(
             "probe",
@@ -30,21 +30,21 @@ fn drawing(body: impl FnMut(&mut egui::Ui, &mut Cx<'_>) + 'static) -> fairing::R
         ));
         shell.launch(fairing::LaunchAction::open("probe"));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(4);
     Ok(h)
 }
 
 /// The settings screens on the Mock backends, with `id` open.
 fn settings(id: &'static str) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access())
             .services(fairing::services::mock::services())
             .build(ctx)?;
         add_all(&mut shell, &SettingsConfig::default());
         shell.launch(fairing::LaunchAction::open(id));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(30);
     Ok(h)
 }

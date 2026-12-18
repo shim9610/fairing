@@ -19,7 +19,7 @@ const ENTRIES: [&str; 3] = ["Home", "Run", "Results"];
 
 /// A harness whose one screen is `rail`, with "Home" selected.
 fn harness(rail: Rail) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("c", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let _ = rail.show(
@@ -35,7 +35,7 @@ fn harness(rail: Rail) -> fairing::Result<Harness> {
         }));
         shell.launch(fairing::LaunchAction::open("c"));
         Ok(shell)
-    })?;
+    }))?;
     h.set_size(WIDE.x, WIDE.y);
     // Past the screen's own opening transition, so the rows are measured where they rest.
     h.run_for(1.0);
@@ -302,7 +302,7 @@ impl Default for Page {
 
 #[test]
 fn a_drag_a_slider_owns_never_folds_the_rail() -> fairing::Result<()> {
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("c", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let _ = Rail::new()
@@ -315,20 +315,22 @@ fn a_drag_a_slider_owns_never_folds_the_rail() -> fairing::Result<()> {
                         let _ = layout::list_item(ui, cx, icon::HOME, "Home", true);
                     }),
                     fairing::layout::content(|ui, cx| {
-                        cx.with_app::<Page, _>(|p, cx| {
-                            p.slider = fairing::widgets::show(
-                                TouchSlider::new(&mut p.value, 0.0..=100.0),
-                                ui,
-                                &mut cx.widgets(),
-                            )
-                            .rect;
-                        });
+                        cx.with_app::<Page, _>(fairing::once(
+                            |p: &mut Page, cx: &mut fairing::Cx<'_>| {
+                                p.slider = fairing::widgets::show(
+                                    TouchSlider::new(&mut p.value, 0.0..=100.0),
+                                    ui,
+                                    &mut cx.widgets(),
+                                )
+                                .rect;
+                            },
+                        ));
                     }),
                 );
         }));
         shell.launch(fairing::LaunchAction::open("c"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Page::default());
     h.set_size(WIDE.x, WIDE.y);
     h.run_for(1.0);
@@ -396,7 +398,7 @@ fn a_short_drag_on_the_page_folds_the_rail_at_once() -> fairing::Result<()> {
 /// rail is shaped like the console's - an action bar over a page - which is where it showed.
 #[test]
 fn a_folded_disc_is_whole_in_a_rail_of_scrolling_rows() -> fairing::Result<()> {
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("c", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let _ = Rail::new().collapsible(true).show(
@@ -430,7 +432,7 @@ fn a_folded_disc_is_whole_in_a_rail_of_scrolling_rows() -> fairing::Result<()> {
         }));
         shell.launch(fairing::LaunchAction::open("c"));
         Ok(shell)
-    })?;
+    }))?;
     h.set_size(WIDE.x, WIDE.y);
     h.run_for(1.0);
     Rail::new().set_folded(&h.ctx, true);
@@ -497,7 +499,7 @@ impl Default for Button {
 /// button does not.
 #[test]
 fn a_swipe_that_begins_on_a_button_folds_the_rail() -> fairing::Result<()> {
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("c", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let _ = Rail::new()
@@ -510,23 +512,25 @@ fn a_swipe_that_begins_on_a_button_folds_the_rail() -> fairing::Result<()> {
                         let _ = layout::list_item(ui, cx, icon::HOME, "Home", true);
                     }),
                     fairing::layout::content(|ui, cx| {
-                        cx.with_app::<Button, _>(|b, cx| {
-                            let shown = fairing::widgets::show(
-                                BigButton::new("Start run"),
-                                ui,
-                                &mut cx.widgets(),
-                            );
-                            b.rect = shown.response.rect;
-                            if shown.response.clicked() {
-                                b.clicks += 1;
-                            }
-                        });
+                        cx.with_app::<Button, _>(fairing::once(
+                            |b: &mut Button, cx: &mut fairing::Cx<'_>| {
+                                let shown = fairing::widgets::show(
+                                    BigButton::new("Start run"),
+                                    ui,
+                                    &mut cx.widgets(),
+                                );
+                                b.rect = shown.response.rect;
+                                if shown.response.clicked() {
+                                    b.clicks += 1;
+                                }
+                            },
+                        ));
                     }),
                 );
         }));
         shell.launch(fairing::LaunchAction::open("c"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Button::default());
     h.set_size(WIDE.x, WIDE.y);
     h.run_for(1.0);
@@ -673,7 +677,7 @@ impl Default for Pad {
 /// the rail as any other.
 #[test]
 fn a_region_that_keeps_its_drags_is_left_alone_by_the_page_swipe() -> fairing::Result<()> {
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("c", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let _ = Rail::new().collapsible(true).show(
@@ -683,30 +687,32 @@ fn a_region_that_keeps_its_drags_is_left_alone_by_the_page_swipe() -> fairing::R
                     let _ = layout::list_item(ui, cx, icon::HOME, "Home", true);
                 }),
                 fairing::layout::content(|ui, cx| {
-                    cx.with_app::<Pad, _>(|p, cx| {
-                        // A pad across the top of the page, a third of it tall.
-                        let region = egui::Rect::from_min_size(
-                            ui.max_rect().min,
-                            egui::vec2(ui.available_width(), ui.max_rect().height() / 3.0),
-                        );
-                        fairing::drag::keep(
-                            ui.ctx(),
-                            region,
-                            fairing_widgets::kernel::SecurityContext::public(),
-                        );
-                        // The pad reads its own drag, the way a pan or a scrub would.
-                        let pad =
-                            ui.interact(region, ui.scope_id().with("pad"), egui::Sense::drag());
-                        p.dragged_x += pad.drag_delta().x;
-                        p.region = region;
-                        layout::note(ui, cx, "page");
-                    });
+                    cx.with_app::<Pad, _>(fairing::once(
+                        |p: &mut Pad, cx: &mut fairing::Cx<'_>| {
+                            // A pad across the top of the page, a third of it tall.
+                            let region = egui::Rect::from_min_size(
+                                ui.max_rect().min,
+                                egui::vec2(ui.available_width(), ui.max_rect().height() / 3.0),
+                            );
+                            fairing::drag::keep(
+                                ui.ctx(),
+                                region,
+                                fairing_widgets::kernel::SecurityContext::public(),
+                            );
+                            // The pad reads its own drag, the way a pan or a scrub would.
+                            let pad =
+                                ui.interact(region, ui.scope_id().with("pad"), egui::Sense::drag());
+                            p.dragged_x += pad.drag_delta().x;
+                            p.region = region;
+                            layout::note(ui, cx, "page");
+                        },
+                    ));
                 }),
             );
         }));
         shell.launch(fairing::LaunchAction::open("c"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Pad::default());
     h.set_size(WIDE.x, WIDE.y);
     h.run_for(1.0);
@@ -753,10 +759,14 @@ struct Hide {
 /// it back — the condition is the app's — and `hidden(false)` slides it back in.
 #[test]
 fn a_rail_the_app_hides_is_gone_until_the_app_shows_it() -> fairing::Result<()> {
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("c", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            let hidden = cx.with_app::<Hide, _>(|s, _| s.hidden).unwrap_or(false);
+            let hidden = cx
+                .with_app::<Hide, _>(fairing::once(|s: &mut Hide, _: &mut fairing::Cx<'_>| {
+                    s.hidden
+                }))
+                .unwrap_or(false);
             let _ = Rail::new().collapsible(true).hidden(hidden).show(
                 ui,
                 cx,
@@ -770,7 +780,7 @@ fn a_rail_the_app_hides_is_gone_until_the_app_shows_it() -> fairing::Result<()> 
         }));
         shell.launch(fairing::LaunchAction::open("c"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Hide::default());
     h.set_size(WIDE.x, WIDE.y);
     h.run_for(1.0);

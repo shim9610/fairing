@@ -477,14 +477,14 @@ fn revoked_policy_closes_existing_screens_without_a_session_reset() -> fairing::
         cfg.motion.reduce = true;
         let allowed = Rc::new(Cell::new(true));
         let policy = MutablePolicy(Rc::clone(&allowed), "restricted");
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             let mut sh = Shell::builder(cfg).build(ctx)?;
             sh.set_policy(Box::new(policy));
             sh.add(screen("restricted", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
                 ui.label("RESTRICTED-CONTENT");
             }));
             Ok(sh)
-        })?;
+        }))?;
         h.shell.launch(LaunchAction::open("restricted"));
         h.frames(5);
         assert!(h.texts().iter().any(|(t, _)| t == "RESTRICTED-CONTENT"));
@@ -561,12 +561,12 @@ fn simultaneous_deadlines_are_applied_before_commands_and_input() -> fairing::Re
         cfg.access.gates.insert("operate".into(), "operator".into());
         let count = Rc::new(Cell::new(0));
         let ran = Rc::clone(&count);
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             let mut sh = Shell::builder(cfg).build(ctx)?;
             sh.add(action("elevate", |_| {}));
             sh.add(action("operate", move |_| ran.set(ran.get() + 1)));
             Ok(sh)
-        })?;
+        }))?;
         h.frames(3);
         h.shell.handle().set_subject(Subject {
             level: Level(1),

@@ -18,13 +18,16 @@ use std::rc::Rc;
 fn the_shell_tells_screens_when_the_pane_resizes() -> fairing::Result<()> {
     let sizes = Rc::new(RefCell::new(Vec::<egui::Vec2>::new()));
     let seen = Rc::clone(&sizes);
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(screen("a", move |_ui: &mut egui::Ui, cx: &mut Cx| {
-            if let Some(fairing::Lifecycle::Resized(size)) = cx.event {
-                seen.borrow_mut().push(size);
-            }
-        }));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(screen("a", move |_ui: &mut egui::Ui, cx: &mut Cx| {
+                if let Some(fairing::Lifecycle::Resized(size)) = cx.event {
+                    seen.borrow_mut().push(size);
+                }
+            }));
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("a"));
     h.frames(3);
     assert!(
@@ -66,18 +69,21 @@ fn closure_screen_fills_the_inset_pane_rect() -> fairing::Result<()> {
     let (s, q) = (Rc::clone(&seen), Rc::clone(&pane));
     let full = Rc::new(Cell::new(egui::Rect::NOTHING));
     let f = Rc::clone(&full);
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(screen("a", move |ui: &mut egui::Ui, cx: &mut Cx| {
-            s.set(ui.max_rect());
-            q.set(cx.pane.rect);
-        }));
-        sh.add(
-            screen("b", move |ui: &mut egui::Ui, _: &mut Cx| {
-                f.set(ui.max_rect());
-            })
-            .fullscreen(),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen("a", move |ui: &mut egui::Ui, cx: &mut Cx| {
+                s.set(ui.max_rect());
+                q.set(cx.pane.rect);
+            }));
+            sh.add(
+                screen("b", move |ui: &mut egui::Ui, _: &mut Cx| {
+                    f.set(ui.max_rect());
+                })
+                .fullscreen(),
+            );
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("a"));
     h.frames(2);
     let content = h.shell.layout().content;
@@ -107,16 +113,19 @@ fn closure_screen_fills_the_inset_pane_rect() -> fairing::Result<()> {
 
 #[test]
 fn remove_closes_open_screen_and_its_icons() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("x");
-            })
-            .icon(icon::GAUGE)
-            .desktop()
-            .dock(),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("x");
+                })
+                .icon(icon::GAUGE)
+                .desktop()
+                .dock(),
+            );
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("a"));
     h.frames(2);
     assert!(h.shell.workspace().find("a").is_some());
@@ -133,11 +142,11 @@ fn locked_screen_does_not_open_and_requests_unlock() -> fairing::Result<()> {
     // does not open and only UnlockRequested comes. The prompt itself is `m3_access.rs`.
     let mut h = test_shell(
         access_config(&["viewer", "maintainer"], Some("top")),
-        |sh| {
+        fairing::once(|sh: &mut fairing::Shell| {
             sh.add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx| {
                 ui.label("x");
             }));
-        },
+        }),
     )?;
     h.shell.handle().launch(LaunchAction::open("admin"));
     h.frames(2);
@@ -194,15 +203,18 @@ fn back_and_home_round_trip_goes_idle() -> fairing::Result<()> {
 
 #[test]
 fn desktop_icon_tap_opens_screen() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("a");
-            })
-            .icon(icon::GAUGE)
-            .desktop(),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("a");
+                })
+                .icon(icon::GAUGE)
+                .desktop(),
+            );
+        }),
+    )?;
     h.frames(2);
     let Some(rect) = h.shell.desktop().icon_rect("a") else {
         return Err(fairing::Error::Config("there is no icon Rect".to_owned()));
@@ -220,18 +232,21 @@ fn desktop_icon_tap_opens_screen() -> fairing::Result<()> {
 #[test]
 fn nav_back_pops_and_root_pop_goes_home() -> fairing::Result<()> {
     use fairing::chrome::NavItem;
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("a");
-            })
-            .icon(icon::GAUGE)
-            .desktop(),
-        );
-        sh.add(screen("b", |ui: &mut egui::Ui, _: &mut Cx| {
-            ui.label("b");
-        }));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("a");
+                })
+                .icon(icon::GAUGE)
+                .desktop(),
+            );
+            sh.add(screen("b", |ui: &mut egui::Ui, _: &mut Cx| {
+                ui.label("b");
+            }));
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("a"));
     h.frames(2);
     h.shell.handle().launch(LaunchAction::open("b"));
@@ -258,17 +273,20 @@ fn nav_back_pops_and_root_pop_goes_home() -> fairing::Result<()> {
 fn single_reuses_screen_in_another_task() -> fairing::Result<()> {
     use fairing::workspace::Instance;
     // Single, alive in another task: that task is brought forward (no new instance).
-    let mut h = test_shell(single_level_access(), |sh| {
-        for id in ["a", "b"] {
-            sh.add(
-                screen(id, |ui: &mut egui::Ui, _: &mut Cx| {
-                    ui.label("x");
-                })
-                .icon(icon::GAUGE)
-                .desktop(),
-            );
-        }
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            for id in ["a", "b"] {
+                sh.add(
+                    screen(id, |ui: &mut egui::Ui, _: &mut Cx| {
+                        ui.label("x");
+                    })
+                    .icon(icon::GAUGE)
+                    .desktop(),
+                );
+            }
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("a"));
     h.frames(2);
     h.shell.handle().home();
@@ -309,32 +327,35 @@ fn a_resident_screen_keeps_its_state_and_a_factory_one_starts_over() -> fairing:
     let resident_log = Rc::new(RefCell::new(Vec::new()));
     let factory_log = Rc::new(RefCell::new(Vec::new()));
     let (resident_in, factory_in) = (Rc::clone(&resident_log), Rc::clone(&factory_log));
-    let mut h = test_shell(single_level_access(), move |sh| {
-        // The screen's own state: a counter that lives in the closure and is written down each ui.
-        let mut drawn = 0u32;
-        sh.add(
-            screen("resident", move |ui: &mut egui::Ui, _: &mut Cx| {
-                drawn += 1;
-                resident_in.borrow_mut().push(drawn);
-                ui.label("x");
-            })
-            .icon(icon::GAUGE)
-            .desktop(),
-        );
-        sh.add(
-            screen_with("factory", move || {
-                let log = Rc::clone(&factory_in);
-                let mut drawn = 0u32;
-                move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            // The screen's own state: a counter that lives in the closure and is written down each ui.
+            let mut drawn = 0u32;
+            sh.add(
+                screen("resident", move |ui: &mut egui::Ui, _: &mut Cx| {
                     drawn += 1;
-                    log.borrow_mut().push(drawn);
+                    resident_in.borrow_mut().push(drawn);
                     ui.label("x");
-                }
-            })
-            .icon(icon::GAUGE)
-            .desktop(),
-        );
-    })?;
+                })
+                .icon(icon::GAUGE)
+                .desktop(),
+            );
+            sh.add(
+                screen_with("factory", move || {
+                    let log = Rc::clone(&factory_in);
+                    let mut drawn = 0u32;
+                    move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                        drawn += 1;
+                        log.borrow_mut().push(drawn);
+                        ui.label("x");
+                    }
+                })
+                .icon(icon::GAUGE)
+                .desktop(),
+            );
+        }),
+    )?;
 
     for id in ["resident", "factory"] {
         // Open, draw a few frames, close, then open again and draw as many.
@@ -399,30 +420,33 @@ fn draw_screen_embeds_a_registered_screen_and_a_cycle_stops() -> fairing::Result
     let can = Rc::new(RefCell::new(Vec::new()));
     let (guest_log, host_answers, host_can) =
         (Rc::clone(&log), Rc::clone(&answers), Rc::clone(&can));
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(screen("guest", move |ui: &mut egui::Ui, _: &mut Cx| {
-            guest_log.borrow_mut().push("guest drew");
-            ui.label("guest");
-        }));
-        sh.add(screen_with("factory", || {
-            |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-                ui.label("factory");
-            }
-        }));
-        sh.add(
-            screen("host", move |ui: &mut egui::Ui, cx: &mut Cx| {
-                host_answers.borrow_mut().clear();
-                host_can.borrow_mut().clear();
-                for id in ["guest", "host", "factory", "nope"] {
-                    host_can.borrow_mut().push((id, cx.can_draw_screen(id)));
-                    let drew = cx.draw_screen(ui, id);
-                    host_answers.borrow_mut().push((id, drew));
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(screen("guest", move |ui: &mut egui::Ui, _: &mut Cx| {
+                guest_log.borrow_mut().push("guest drew");
+                ui.label("guest");
+            }));
+            sh.add(screen_with("factory", || {
+                |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                    ui.label("factory");
                 }
-            })
-            .icon(icon::GAUGE)
-            .desktop(),
-        );
-    })?;
+            }));
+            sh.add(
+                screen("host", move |ui: &mut egui::Ui, cx: &mut Cx| {
+                    host_answers.borrow_mut().clear();
+                    host_can.borrow_mut().clear();
+                    for id in ["guest", "host", "factory", "nope"] {
+                        host_can.borrow_mut().push((id, cx.can_draw_screen(id)));
+                        let drew = cx.draw_screen(ui, id);
+                        host_answers.borrow_mut().push((id, drew));
+                    }
+                })
+                .icon(icon::GAUGE)
+                .desktop(),
+            );
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("host"));
     h.frames(3);
 
@@ -475,31 +499,34 @@ fn an_embedded_screen_gets_its_own_pane_and_no_lifecycle() -> fairing::Result<()
     let (guest_in, host_in, given_in) =
         (Rc::clone(&guest), Rc::clone(&host_event), Rc::clone(&given));
 
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(screen("guest", move |_ui: &mut egui::Ui, cx: &mut Cx| {
-            guest_in.set(Seen {
-                rect: cx.pane.rect,
-                instance: cx.pane.instance,
-                event: cx.event,
-            });
-        }));
-        sh.add(
-            screen("host", move |ui: &mut egui::Ui, cx: &mut Cx| {
-                host_in.set(cx.event);
-                // Half the pane, so "the host's rect" and "the guest's rect" cannot be confused.
-                let half = ui.available_rect_before_wrap();
-                let half = egui::Rect::from_min_max(
-                    half.min,
-                    egui::pos2(half.center().x, half.center().y),
-                );
-                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(half));
-                given_in.set(child.available_rect_before_wrap());
-                cx.draw_screen(&mut child, "guest");
-            })
-            .icon(icon::GAUGE)
-            .desktop(),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(screen("guest", move |_ui: &mut egui::Ui, cx: &mut Cx| {
+                guest_in.set(Seen {
+                    rect: cx.pane.rect,
+                    instance: cx.pane.instance,
+                    event: cx.event,
+                });
+            }));
+            sh.add(
+                screen("host", move |ui: &mut egui::Ui, cx: &mut Cx| {
+                    host_in.set(cx.event);
+                    // Half the pane, so "the host's rect" and "the guest's rect" cannot be confused.
+                    let half = ui.available_rect_before_wrap();
+                    let half = egui::Rect::from_min_max(
+                        half.min,
+                        egui::pos2(half.center().x, half.center().y),
+                    );
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(half));
+                    given_in.set(child.available_rect_before_wrap());
+                    cx.draw_screen(&mut child, "guest");
+                })
+                .icon(icon::GAUGE)
+                .desktop(),
+            );
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("host"));
     h.frames(1);
 
@@ -548,21 +575,24 @@ fn an_embedded_screen_still_obeys_its_own_gate() -> fairing::Result<()> {
         .access
         .gates
         .insert("service".to_owned(), "service".to_owned());
-    let mut h = test_shell(config, move |sh| {
-        sh.add(
-            screen("secret", move |_ui: &mut egui::Ui, _: &mut Cx| {
-                body_in.set(body_in.get() + 1);
-            })
-            .gate("service"),
-        );
-        sh.add(
-            screen("host", move |ui: &mut egui::Ui, cx: &mut Cx| {
-                drew_in.set(cx.draw_screen(ui, "secret"));
-            })
-            .icon(icon::GAUGE)
-            .desktop(),
-        );
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(
+                screen("secret", move |_ui: &mut egui::Ui, _: &mut Cx| {
+                    body_in.set(body_in.get() + 1);
+                })
+                .gate("service"),
+            );
+            sh.add(
+                screen("host", move |ui: &mut egui::Ui, cx: &mut Cx| {
+                    drew_in.set(cx.draw_screen(ui, "secret"));
+                })
+                .icon(icon::GAUGE)
+                .desktop(),
+            );
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("host"));
     h.frames(3);
 
@@ -584,34 +614,39 @@ fn the_app_owns_its_state_and_lends_it_to_the_screens() -> fairing::Result<()> {
         temperature: f32,
     }
 
-    let mut h = test_shell(single_level_access(), |sh| {
-        // Three screens, none of them capturing anything.
-        sh.add(
-            screen("run", |ui: &mut egui::Ui, cx: &mut Cx| {
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            // Three screens, none of them capturing anything.
+            sh.add(
+                screen("run", |ui: &mut egui::Ui, cx: &mut Cx| {
+                    if let Some(console) = cx.app_mut::<Console>() {
+                        console.sent.push("run");
+                    }
+                    ui.label("run");
+                })
+                .icon(icon::GAUGE)
+                .desktop(),
+            );
+            sh.add(screen("recipe", |ui: &mut egui::Ui, cx: &mut Cx| {
                 if let Some(console) = cx.app_mut::<Console>() {
-                    console.sent.push("run");
+                    console.sent.push("recipe");
                 }
-                ui.label("run");
-            })
-            .icon(icon::GAUGE)
-            .desktop(),
-        );
-        sh.add(screen("recipe", |ui: &mut egui::Ui, cx: &mut Cx| {
-            if let Some(console) = cx.app_mut::<Console>() {
-                console.sent.push("recipe");
-            }
-            ui.label("recipe");
-        }));
-        sh.add(screen("readout", |ui: &mut egui::Ui, cx: &mut Cx| {
-            // A read-only borrow of the same value, and `with_app` where the theme is wanted too.
-            let temperature = cx.app::<Console>().map_or(0.0, |c| c.temperature);
-            cx.with_app::<Console, _>(|console, cx| {
-                let _ = cx.theme.metrics.row_height;
-                console.sent.push("readout");
-            });
-            ui.label(format!("{temperature:.1}"));
-        }));
-    })?
+                ui.label("recipe");
+            }));
+            sh.add(screen("readout", |ui: &mut egui::Ui, cx: &mut Cx| {
+                // A read-only borrow of the same value, and `with_app` where the theme is wanted too.
+                let temperature = cx.app::<Console>().map_or(0.0, |c| c.temperature);
+                cx.with_app::<Console, _>(fairing::once(
+                    |console: &mut Console, cx: &mut fairing::Cx<'_>| {
+                        let _ = cx.theme.metrics.row_height;
+                        console.sent.push("readout");
+                    },
+                ));
+                ui.label(format!("{temperature:.1}"));
+            }));
+        }),
+    )?
     .with_app(Console {
         temperature: 42.5,
         ..Console::default()
@@ -661,14 +696,17 @@ fn an_out_of_frame_call_can_carry_the_app_state() -> fairing::Result<()> {
         seen: Vec<bool>,
     }
 
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(action("calibrate", |cx: &mut Cx<'_>| {
-            let had = cx.app::<Console>().is_some();
-            if let Some(console) = cx.app_mut::<Console>() {
-                console.seen.push(had);
-            }
-        }));
-    })?
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(action("calibrate", |cx: &mut Cx<'_>| {
+                let had = cx.app::<Console>().is_some();
+                if let Some(console) = cx.app_mut::<Console>() {
+                    console.seen.push(had);
+                }
+            }));
+        }),
+    )?
     .with_app(Console::default());
 
     // Between frames with nothing lent: the closure runs, and finds nothing.
@@ -744,20 +782,23 @@ fn a_struct_screen_can_be_resident_and_handle_back() -> fairing::Result<()> {
         }
     }
 
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            screen_of("net", Network::default())
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen_of("net", Network::default())
+                    .icon(icon::GAUGE)
+                    .desktop(),
+            );
+            sh.add(
+                screen("host", |ui: &mut egui::Ui, cx: &mut Cx| {
+                    cx.draw_screen(ui, "net");
+                })
                 .icon(icon::GAUGE)
                 .desktop(),
-        );
-        sh.add(
-            screen("host", |ui: &mut egui::Ui, cx: &mut Cx| {
-                cx.draw_screen(ui, "net");
-            })
-            .icon(icon::GAUGE)
-            .desktop(),
-        );
-    })?
+            );
+        }),
+    )?
     .with_app(Log::default());
     assert!(
         h.shell.observe().screen_is_resident("net") == Some(true),
@@ -814,7 +855,10 @@ fn a_struct_screen_can_be_resident_and_handle_back() -> fairing::Result<()> {
 #[test]
 fn toggle_setting_emits_event_and_respects_gate() -> fairing::Result<()> {
     use fairing::settings::SettingValue;
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.shell
         .handle()
         .launch(LaunchAction::Toggle("app.led".into()));
@@ -842,7 +886,7 @@ fn toggle_setting_emits_event_and_respects_gate() -> fairing::Result<()> {
     // The gate: with a two-level table and default top, the key-name gate is not crossed → the event alone.
     let mut locked = test_shell(
         access_config(&["viewer", "maintainer"], Some("top")),
-        |_| {},
+        fairing::once(|_: &mut fairing::Shell| {}),
     )?;
     locked.shell.launch(LaunchAction::Set(
         "app.led".into(),
@@ -871,14 +915,17 @@ fn evict_after_drops_stopped_owned_instance() -> fairing::Result<()> {
             ui.label("e");
         }
     }
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            fairing::screen_with("e", || Blank)
-                .icon(icon::GAUGE)
-                .desktop()
-                .evict_after(std::time::Duration::from_millis(100)),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                fairing::screen_with("e", || Blank)
+                    .icon(icon::GAUGE)
+                    .desktop()
+                    .evict_after(std::time::Duration::from_millis(100)),
+            );
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("e"));
     h.frames(2);
     h.shell.handle().home();
@@ -911,17 +958,20 @@ fn access_downgrade_closes_gated_screen_and_notifies() -> fairing::Result<()> {
         .insert("open".to_owned(), "viewer".to_owned());
     let seen = Rc::new(Cell::new(false));
     let s = Rc::clone(&seen);
-    let mut h = test_shell(config, |sh| {
-        sh.add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx| {
-            ui.label("admin");
-        }));
-        sh.add(screen("open", move |ui: &mut egui::Ui, cx: &mut Cx| {
-            if cx.event == Some(fairing::Lifecycle::AccessChanged) {
-                s.set(true);
-            }
-            ui.label("open");
-        }));
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx| {
+                ui.label("admin");
+            }));
+            sh.add(screen("open", move |ui: &mut egui::Ui, cx: &mut Cx| {
+                if cx.event == Some(fairing::Lifecycle::AccessChanged) {
+                    s.set(true);
+                }
+                ui.label("open");
+            }));
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("open"));
     h.frames(2);
     h.shell.handle().launch(LaunchAction::open("admin"));
@@ -954,17 +1004,20 @@ fn access_downgrade_closes_gated_screen_and_notifies() -> fairing::Result<()> {
 #[test]
 fn overlay_policy_keeps_status_bar() -> fairing::Result<()> {
     use fairing::screen::BarMode;
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            screen("o", |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("o");
-            })
-            .chrome(fairing::ChromePolicy {
-                status_bar: BarMode::Overlay,
-                ..fairing::ChromePolicy::default()
-            }),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen("o", |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("o");
+                })
+                .chrome(fairing::ChromePolicy {
+                    status_bar: BarMode::Overlay,
+                    ..fairing::ChromePolicy::default()
+                }),
+            );
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("o"));
     h.frames(3);
     let layout = *h.shell.layout();
@@ -1015,15 +1068,18 @@ fn new_log() -> Rc<RefCell<Vec<fairing::Lifecycle>>> {
 #[test]
 fn home_keeps_task_alive_and_icon_retap_resumes() -> fairing::Result<()> {
     use fairing::workspace::Instance;
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("a");
-            })
-            .icon(icon::GAUGE)
-            .desktop(),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("a");
+                })
+                .icon(icon::GAUGE)
+                .desktop(),
+            );
+        }),
+    )?;
     h.frames(2);
     let Some(rect) = h.shell.desktop().icon_rect("a") else {
         return Err(fairing::Error::Config("there is no icon Rect".to_owned()));
@@ -1061,17 +1117,20 @@ fn single_launch_clears_top() -> fairing::Result<()> {
     use fairing::workspace::Instance;
     use fairing::Lifecycle::Destroyed;
     let (log_b, log_c) = (new_log(), new_log());
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("a");
-            })
-            .icon(icon::GAUGE)
-            .desktop(),
-        );
-        sh.add(recorder("b", &log_b));
-        sh.add(recorder("c", &log_c));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("a");
+                })
+                .icon(icon::GAUGE)
+                .desktop(),
+            );
+            sh.add(recorder("b", &log_b));
+            sh.add(recorder("c", &log_c));
+        }),
+    )?;
     for id in ["a", "b", "c"] {
         h.shell.handle().launch(LaunchAction::open(id));
         h.frames(2);
@@ -1119,14 +1178,17 @@ fn multi_launch_pushes_new_instances() -> fairing::Result<()> {
             ui.label("m");
         }
     }
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            fairing::screen_with("m", || Blank)
-                .icon(icon::GAUGE)
-                .desktop()
-                .launch(LaunchMode::Multi),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                fairing::screen_with("m", || Blank)
+                    .icon(icon::GAUGE)
+                    .desktop()
+                    .launch(LaunchMode::Multi),
+            );
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("m"));
     h.frames(2);
     h.shell.handle().launch(LaunchAction::open("m"));
@@ -1152,14 +1214,17 @@ fn lifecycle_order_for_trait_and_closure() -> fairing::Result<()> {
     let (log_a, log_b) = (new_log(), new_log());
     let closure_events = Rc::new(RefCell::new(Vec::new()));
     let seen = Rc::clone(&closure_events);
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(recorder("a", &log_a));
-        sh.add(recorder("b", &log_b));
-        sh.add(screen("c", move |ui: &mut egui::Ui, cx: &mut Cx| {
-            seen.borrow_mut().push(cx.event);
-            ui.label("c");
-        }));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(recorder("a", &log_a));
+            sh.add(recorder("b", &log_b));
+            sh.add(screen("c", move |ui: &mut egui::Ui, cx: &mut Cx| {
+                seen.borrow_mut().push(cx.event);
+                ui.label("c");
+            }));
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("a"));
     h.frames(2);
     h.shell.handle().launch(LaunchAction::open("b"));
@@ -1193,11 +1258,14 @@ fn lifecycle_order_for_trait_and_closure() -> fairing::Result<()> {
 /// `ShellHandle: Send` — a command sent from another thread is handled on the next frame.
 #[test]
 fn handle_launch_from_other_thread() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
-            ui.label("a");
-        }));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
+                ui.label("a");
+            }));
+        }),
+    )?;
     let handle = h.shell.handle();
     std::thread::scope(|scope| {
         scope.spawn(move || handle.launch(LaunchAction::open("a")));
@@ -1274,14 +1342,17 @@ fn cx_animate_converges_and_store_prunes() -> fairing::Result<()> {
 /// With a `.fullscreen()` screen open there is no status bar and no nav bar, and the content is the whole screen.
 #[test]
 fn chrome_policy_fullscreen_expands_content() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            screen("f", |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("f");
-            })
-            .fullscreen(),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen("f", |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("f");
+                })
+                .fullscreen(),
+            );
+        }),
+    )?;
     h.frames(1);
     assert!(h.shell.layout().status.is_some() && h.shell.layout().nav.is_some());
     h.shell.handle().launch(LaunchAction::open("f"));
@@ -1305,11 +1376,14 @@ fn chrome_policy_fullscreen_expands_content() -> fairing::Result<()> {
 #[test]
 fn add_replace_closes_open_instance_and_notifies() -> fairing::Result<()> {
     use fairing::workspace::Instance;
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
-            ui.label("old");
-        }));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
+                ui.label("old");
+            }));
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("a"));
     h.frames(2);
     let old = h.shell.workspace().find("a").map(Instance::id);
@@ -1344,11 +1418,14 @@ fn add_replace_closes_open_instance_and_notifies() -> fairing::Result<()> {
 #[test]
 fn nav_back_is_disabled_on_home() -> fairing::Result<()> {
     use fairing::chrome::NavItem;
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
-            ui.label("a");
-        }));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
+                ui.label("a");
+            }));
+        }),
+    )?;
     h.frames(2);
     assert!(!h.shell.nav_bar().back_enabled, "disabled at home");
     let Some(back) = h.shell.nav_bar().item_rect(&NavItem::Back) else {
@@ -1404,7 +1481,10 @@ fn demo_config_keeps_status_bar_visible() -> fairing::Result<()> {
 /// (a built-in item is on the same id scheme). An id that is not there is `false` with no event.
 #[test]
 fn removing_a_builtin_status_item_emits_decl_removed() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.frames(1);
     let _ = h.shell.poll_events();
     assert!(h.shell.remove("status.clock"));
@@ -1427,7 +1507,10 @@ fn removing_a_builtin_status_item_emits_decl_removed() -> fairing::Result<()> {
 /// the settled idle frame records no repaint request.
 #[test]
 fn idle_without_a_visible_clock_schedules_no_repaint() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.frames(3);
     assert!(
         h.shell.status_bar().drawn_clock().is_some(),
@@ -1448,15 +1531,18 @@ fn idle_without_a_visible_clock_schedules_no_repaint() -> fairing::Result<()> {
 /// on going from not-home to home (`close_decl_instances`).
 #[test]
 fn closing_a_background_instance_at_home_does_not_repeat_went_home() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("a");
-            })
-            .icon(icon::GAUGE)
-            .desktop(),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("a");
+                })
+                .icon(icon::GAUGE)
+                .desktop(),
+            );
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("a"));
     h.frames(2);
     let Some(instance) = h

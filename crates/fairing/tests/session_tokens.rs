@@ -81,7 +81,7 @@ fn harness() -> fairing::Result<SessionHarness> {
     let auth = Rc::clone(&state);
     let count = Rc::new(Cell::new(0));
     let work = Rc::clone(&count);
-    let h = Harness::from_builder(move |ctx| {
+    let h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut config = ShellConfig::default();
         config.access.session_tokens = true;
         config.motion.reduce = true;
@@ -98,7 +98,7 @@ fn harness() -> fairing::Result<SessionHarness> {
             .gate("results.view"),
         );
         Ok(shell)
-    })?;
+    }))?;
     Ok((h, state, count))
 }
 fn issue(

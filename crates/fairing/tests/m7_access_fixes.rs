@@ -108,13 +108,13 @@ fn network_shell() -> fairing::Result<Harness> {
         config.access.gates.insert(gate.to_owned(), lvl.to_owned());
     }
     config.motion.reduce = true;
-    let h = Harness::from_builder(move |ctx| {
+    let h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(config)
             .services(fairing::services::mock::services())
             .build(ctx)?;
         add_all(&mut shell, &SettingsConfig::default());
         Ok(shell)
-    })?
+    }))?
     .with_size(1024.0, 1400.0);
     Ok(h)
 }
@@ -211,13 +211,16 @@ fn a_locked_tile_asks_for_its_gate_not_its_id() -> fairing::Result<()> {
         .access
         .gates
         .insert("heating".to_owned(), "maintainer".to_owned());
-    let mut h = test_shell(config, |sh| {
-        sh.add(
-            tile("heater", TileKind::Toggle(SettingKey::from("app.heater")))
-                .label("Heater")
-                .gate("heating"),
-        );
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                tile("heater", TileKind::Toggle(SettingKey::from("app.heater")))
+                    .label("Heater")
+                    .gate("heating"),
+            );
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::OpenOverlay);
     for _ in 0..90 {
@@ -262,11 +265,14 @@ fn a_known_lower_pin_counts_against_the_attempt_limit() -> fairing::Result<()> {
         .map(|(l, p)| ((*l).to_owned(), (*p).to_owned()))
         .collect();
     config.access.pin_table.attempt_limit = Some(3);
-    let mut h = test_shell(config, |sh| {
-        sh.add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-            ui.label("calibration");
-        }));
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                ui.label("calibration");
+            }));
+        }),
+    )?;
     h.frames(2);
     h.shell.handle().set_subject(at(1));
     h.frames(2);
@@ -310,11 +316,14 @@ fn a_lower_pin_on_the_lock_screen_does_not_demote_below_the_start() -> fairing::
         .iter()
         .map(|(l, p)| ((*l).to_owned(), (*p).to_owned()))
         .collect();
-    let mut h = test_shell(config, |sh| {
-        sh.add(screen("ops", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-            ui.label("line");
-        }));
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen("ops", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                ui.label("line");
+            }));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("ops"));
     h.frames(3);
@@ -353,16 +362,19 @@ fn a_corner_zone_is_a_square_of_the_short_side() {
 fn an_entry_without_hint_from_stays_quiet() -> fairing::Result<()> {
     let seen = std::rc::Rc::new(std::cell::Cell::new(None));
     let saw = std::rc::Rc::clone(&seen);
-    let mut h = test_shell(fairing::testing::single_level_access(), move |sh| {
-        sh.add_hidden_entry(HiddenEntry::new(
-            "service",
-            TapKnock::new(7),
-            LaunchAction::open("nowhere"),
-        ));
-        sh.add(screen("about", move |_: &mut egui::Ui, cx: &mut Cx<'_>| {
-            saw.set(Some(cx.knock_remaining("service")));
-        }));
-    })?;
+    let mut h = test_shell(
+        fairing::testing::single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add_hidden_entry(HiddenEntry::new(
+                "service",
+                TapKnock::new(7),
+                LaunchAction::open("nowhere"),
+            ));
+            sh.add(screen("about", move |_: &mut egui::Ui, cx: &mut Cx<'_>| {
+                saw.set(Some(cx.knock_remaining("service")));
+            }));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("about"));
     h.frames(3);

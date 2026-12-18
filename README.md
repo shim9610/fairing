@@ -93,7 +93,7 @@ use fairing::{egui, icon, screen, Cx, Services, Shell, ShellConfig};
 struct AppState { completed: usize }
 
 fn main() -> fairing::Result<()> {
-    fairing::runner::run_app(fairing::runner::Options::default(), |ctx| {
+    fairing::runner::run_app(fairing::runner::Options::default(), fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(ShellConfig::default())
             .services(Services::builder().build())
             .physical_mm(154.0, 86.0)
@@ -117,7 +117,7 @@ fn main() -> fairing::Result<()> {
             .desktop(),
         );
         Ok((shell, AppState::default()))
-    })
+    }))
 }
 ```
 
@@ -182,7 +182,7 @@ fn build(
     ctx: &egui::Context,
     authenticator: impl fairing::access::Authenticator + 'static,
 ) -> fairing::Result<ProtectedShell> {
-    let config = ShellConfig::default().configure(|c| c.access.session_tokens = true);
+    let config = { let mut c = ShellConfig::default(); c.access.session_tokens = true; c };
     let mut shell = Shell::builder(config)
         .authenticator(authenticator)
         .build_protected(ctx)?;

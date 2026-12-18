@@ -244,7 +244,7 @@ fixes do not establish panic/abort-free operation of the entire interactive rend
 ```rust
 use fairing::inbox::Inbox;
 let (sender, receiver) = Inbox::<u32>::bounded(8)?;
-sender.try_send_with(|| 42)?;
+sender.try_send_with(fairing::once(|()| 42))?;
 assert_eq!(receiver.try_recv()?, 42);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
@@ -374,7 +374,7 @@ unwind faults, not universal survival of stock-egui OOM.
 
 ### Restart capability and optional guidance
 
-`Shell::restart_with(|| build_shell(ctx))` closes the old inbox before invoking the
+`Shell::restart_with(fairing::once(|()| build_shell(ctx)))` closes the old inbox before invoking the
 application's factory. Success installs a fresh shell and disposes of the old one.
 Queued commands and pending shell events are not transferred; old handles stay
 disconnected, so producers need the new `shell.handle()`. The new shell's builder
@@ -411,7 +411,7 @@ use fairing::{recovery::RestartError, Shell, ShellConfig};
 fn recover(ctx: &fairing::egui::Context, shell: &mut Shell) -> Result<(), RestartError> {
     if shell.take_restart_request() {
         // Build/register the replacement appropriate to this application.
-        shell.restart_with(|| Shell::builder(ShellConfig::default()).build(ctx))?;
+        shell.restart_with(fairing::once(|()| Shell::builder(ShellConfig::default()).build(ctx)))?;
     }
     Ok(())
 }

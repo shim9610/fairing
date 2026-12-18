@@ -591,11 +591,13 @@ fn main() -> fairing::Result<()> {
     let mut shot =
         common::arg_shot(&args).map(|dir| common::OneShot::new(dir, "01-motion-lab.png", 30));
     fairing::runner::run(
-        (fairing::runner::Options::default()).configure(|config| {
+        {
+            let mut config = fairing::runner::Options::default();
             config.fullscreen = size.is_none();
             "fairing motion lab".clone_into(&mut config.title);
             config.size = size;
-        }),
+            config
+        },
         move |ui| {
             lab.frame(ui);
             if let Some(shot) = shot.as_mut() {
@@ -654,7 +656,9 @@ fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
     let mut shell = Shell::new(config, mock::services(), ctx)?;
     shell.add(
         screen("lab", move |ui: &mut egui::Ui, cx: &mut Cx| {
-            cx.with_app::<Shared, _>(|state, cx| lab_ui(ui, cx, state));
+            cx.with_app::<Shared, _>(fairing::once(
+                |state: &mut Shared, cx: &mut fairing::Cx<'_>| lab_ui(ui, cx, state),
+            ));
         })
         .title("motion lab")
         .icon(icon::GAUGE)

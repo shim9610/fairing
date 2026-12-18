@@ -145,12 +145,12 @@ fn shell_with(painters: WidgetPainters) -> fairing::Result<(Harness, Rc<RefCell<
     let services = fairing::Services::builder()
         .clock(fairing::services::null::NullClock)
         .build();
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .services(services)
             .widget_painters(painters)
             .build(ctx)
-    })?
+    }))?
     .with_size(1024.0, 2400.0);
     let state = Rc::new(RefCell::new(Displays::default()));
     h.shell.add(screen("displays", gallery(Rc::clone(&state))));
@@ -692,14 +692,14 @@ fn the_shells_settings_rows_are_drawn_by_the_row_painter() -> fairing::Result<()
             painter.rect_filled(row.rect, 0.0, MARK);
             record.borrow_mut().push(row.title.to_owned());
         });
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(fairing::testing::single_level_access())
             .services(fairing::services::mock::services())
             .widget_painters(painters)
             .build(ctx)?;
         fairing::settings::add_all(&mut shell, &fairing::settings::SettingsConfig::default());
         Ok(shell)
-    })?
+    }))?
     .with_size(480.0, 800.0);
     h.shell.launch(LaunchAction::open("settings.home"));
     h.frames(3);

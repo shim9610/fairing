@@ -43,14 +43,14 @@ macro_rules! protected_contract {
     (operation [$($generics:tt)+] $target:ty, $name:ident($($arg:ident: $ty:ty),*), |$body:ident, $context:ident| $operation:expr) => {
         impl<$($generics)+> $target {
             pub(crate) fn $name(&mut self, $($arg:$ty,)* cx:&mut Cx<'_>) {
-                self.invoke(cx, |$body,$context| { $operation; });
+                self.invoke(cx, Self::operation(|$body,$context| { $operation; }));
             }
         }
     };
     (operation $target:ty, $name:ident($($arg:ident: $ty:ty),*), |$body:ident, $context:ident| $operation:expr) => {
         impl $target {
             pub(crate) fn $name(&mut self, $($arg:$ty,)* cx:&mut Cx<'_>) {
-                self.invoke(cx, |$body,$context| { $operation; });
+                self.invoke(cx, Self::operation(|$body,$context| { $operation; }));
             }
         }
     };

@@ -11,7 +11,9 @@ impl Shell {
     /// raises an `UnlockRequested`. For `Set` / `Toggle` the key name is the gate ("writing a
     /// settings value").
     pub fn launch(&mut self, action: LaunchAction) {
-        self.contain_fault(|shell| shell.launch_in(action, &mut None));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.launch_in(action, &mut None);
+        }));
     }
     /// [`Shell::launch`] **with the app's state in hand**.
     ///
@@ -34,7 +36,9 @@ impl Shell {
     /// `LaunchAction::Run` invokes an admitted action body during this call. `Open` puts a screen
     /// up; its `ui` runs in a subsequent drawing pass with the state lent by that pass.
     pub fn launch_with(&mut self, action: LaunchAction, app: &mut dyn std::any::Any) {
-        self.contain_fault(|shell| shell.launch_in(action, &mut Some(app)));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.launch_in(action, &mut Some(app));
+        }));
     }
     /// The frame's own launch — it carries the app's state, so an `action(id, ..)` closure reached
     /// by a tap sees `cx.app()`. The public [`Shell::launch`] is this with nothing lent,
@@ -154,12 +158,16 @@ impl Shell {
     /// workspace `on_back`/pop handling. It is ignored at home and during fault quarantine.
     /// Back cancels an unlock prompt and does nothing on the lock screen.
     pub fn back(&mut self) {
-        self.contain_fault(|shell| shell.back_in(&mut None));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.back_in(&mut None);
+        }));
     }
     /// [`Shell::back`] **with the app's state in hand** — for a screen whose
     /// [`Screen::on_back`](crate::Screen::on_back) reads it. See [`Shell::launch_with`].
     pub fn back_with(&mut self, app: &mut dyn std::any::Any) {
-        self.contain_fault(|shell| shell.back_in(&mut Some(app)));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.back_in(&mut Some(app));
+        }));
     }
     /// The frame's own back — see [`Shell::launch_in`] for why there are two.
     pub(super) fn back_in(&mut self, app: &mut AppRef<'_>) {
@@ -198,22 +206,31 @@ impl Shell {
             back_route::BackTarget::Workspace => {}
         }
         let consumed = self
-            .with_parts(app, |workspace, registry, parts| {
-                let rect = workspace.focused_pane_rect();
-                let is_split = workspace.is_split();
-                let task = workspace.active_task_mut()?;
-                let top = task.top_mut()?;
-                let pane = PaneInfo {
-                    rect,
-                    outer: rect,
-                    is_split,
-                    is_focused: true,
-                    inset_bottom: 0.0,
-                    instance: top.id(),
-                };
-                let mut cx = parts.cx_in(pane, None, Some(registry));
-                Some(top.on_back(&mut cx) == BackAction::Consumed)
-            })
+            .with_parts(
+                app,
+                crate::once(
+                    |(workspace, registry, parts): (
+                        &mut super::Workspace,
+                        &mut super::Registry,
+                        &mut CxParts<'_>,
+                    )| {
+                        let rect = workspace.focused_pane_rect();
+                        let is_split = workspace.is_split();
+                        let task = workspace.active_task_mut()?;
+                        let top = task.top_mut()?;
+                        let pane = PaneInfo {
+                            rect,
+                            outer: rect,
+                            is_split,
+                            is_focused: true,
+                            inset_bottom: 0.0,
+                            instance: top.id(),
+                        };
+                        let mut cx = parts.cx_in(pane, None, Some(registry));
+                        Some(top.on_back(&mut cx) == BackAction::Consumed)
+                    },
+                ),
+            )
             .unwrap_or(false);
         if consumed {
             return;
@@ -531,26 +548,35 @@ impl Shell {
             instance: id,
         });
         if let (Some(value), Some(parent)) = (value, parent) {
-            self.with_parts(app, |workspace, registry, parts| {
-                let pane = workspace.pane_holding(parent);
-                let rect = pane
-                    .and_then(|p| workspace.pane_rect(p))
-                    .unwrap_or_else(|| workspace.focused_pane_rect());
-                let is_split = workspace.is_split();
-                let is_focused = pane.is_some_and(|p| p == workspace.focused_pane());
-                let parent = workspace.instance_mut(parent)?;
-                let pane = PaneInfo {
-                    rect,
-                    outer: rect,
-                    is_split,
-                    is_focused,
-                    inset_bottom: 0.0,
-                    instance: parent.id(),
-                };
-                let mut cx = parts.cx_in(pane, None, Some(registry));
-                parent.on_result(&decl_id, value, &mut cx);
-                Some(())
-            });
+            self.with_parts(
+                app,
+                crate::once(
+                    |(workspace, registry, parts): (
+                        &mut super::Workspace,
+                        &mut super::Registry,
+                        &mut CxParts<'_>,
+                    )| {
+                        let pane = workspace.pane_holding(parent);
+                        let rect = pane
+                            .and_then(|p| workspace.pane_rect(p))
+                            .unwrap_or_else(|| workspace.focused_pane_rect());
+                        let is_split = workspace.is_split();
+                        let is_focused = pane.is_some_and(|p| p == workspace.focused_pane());
+                        let parent = workspace.instance_mut(parent)?;
+                        let pane = PaneInfo {
+                            rect,
+                            outer: rect,
+                            is_split,
+                            is_focused,
+                            inset_bottom: 0.0,
+                            instance: parent.id(),
+                        };
+                        let mut cx = parts.cx_in(pane, None, Some(registry));
+                        parent.on_result(&decl_id, value, &mut cx);
+                        Some(())
+                    },
+                ),
+            );
         }
         self.note_went_home(was_home);
     }

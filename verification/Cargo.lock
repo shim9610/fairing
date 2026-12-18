@@ -231,6 +231,7 @@ name = "fairing-assurance"
 version = "0.3.0-beta.1"
 dependencies = [
  "fairing",
+ "fairing-widgets",
  "libfuzzer-sys",
  "loom",
  "proptest",

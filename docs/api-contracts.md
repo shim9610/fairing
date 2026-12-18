@@ -286,7 +286,7 @@ compiler-generated rustdoc JSON in minimal/all-feature configurations with
 
 | Surface | Decision | Evolution boundary |
 | --- | --- | --- |
-| Shell/widget configuration structs | Non-exhaustive, public customization fields; construct with `Default` and `.configure(...)` | Add fields with defaults while preserving this construction pattern; changing existing field types still requires migration |
+| Shell/widget configuration structs | Non-exhaustive, public customization fields; assign fields on a default value or use `configure(security, callback)` and handle denial | Add fields with defaults while preserving this construction pattern; changing existing field types still requires migration |
 | `SessionGrant` | Private fields; full constructor, typed convenience constructors and read accessors | Internal extension does not require external exhaustive literals |
 | `SessionError`, `SessionReadError`, `Decl`, `DeclKind` | Non-exhaustive | New variants require a downstream fallback; known-variant behavior remains a contract |
 | Other public value enums | Retain existing closed/open status | A closed domain model is intentionally exhaustive; review a new variant as a source change |

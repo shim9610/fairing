@@ -18,7 +18,7 @@ use crate::screen::LaunchAction;
 /// Replacement cannot downgrade to an ordinary shell:
 /// ```compile_fail
 /// fn downgrade(shell: &mut fairing::ProtectedShell, ctx: &fairing::egui::Context) {
-///     let _ = shell.restart_with(|| fairing::Shell::builder(fairing::ShellConfig::default()).build(ctx));
+///     let _ = shell.restart_with(fairing::once(|()| fairing::Shell::builder(fairing::ShellConfig::default()).build(ctx)));
 /// }
 /// ```
 pub struct ProtectedShell {
@@ -61,10 +61,13 @@ impl ProtectedShell {
     /// Construction, disposal or wake failure leaves dispatch quarantined.
     pub fn restart_with(
         &mut self,
-        build: impl FnOnce() -> crate::Result<Self>,
+        build: fairing_widgets::kernel::Callback<impl FnOnce(()) -> crate::Result<Self>>,
     ) -> Result<(), crate::recovery::RestartError> {
-        self.inner
-            .restart_with(|| build().map(|replacement| replacement.inner))
+        self.inner.restart_with(crate::once(|()| {
+            fairing_widgets::kernel::scoped(build, ())
+                .ok_or_else(|| crate::Error::Config("protected restart denied".into()))?
+                .map(|replacement| replacement.inner)
+        }))
     }
 
     /// Set optional fault guidance and clear any pending restart request.

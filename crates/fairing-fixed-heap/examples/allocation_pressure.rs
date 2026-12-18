@@ -49,7 +49,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "global")]
     let before = fairing_fixed_heap::try_stats().ok_or("allocator busy")?;
     for value in 0..10_000 {
-        tx.try_send_with(|| value)?;
+        tx.try_send_with(fairing::once(|()| value))?;
         let key = objects
             .try_insert(inbox.try_recv()?)
             .map_err(|_| "object pool full")?;
@@ -81,12 +81,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build(&ctx)?;
     let handle = shell.handle();
     for frame in 0..120_u32 {
-        handle.try_send_with(|| {
+        handle.try_send_with(fairing::once(|()| {
             fairing::shell::Command::Launch(LaunchAction::Set(
                 "device.frame".into(),
                 fairing::SettingValue::Int(i64::from(frame)),
             ))
-        })?;
+        }))?;
         let out = ctx.run_ui(
             fairing::egui::RawInput {
                 time: Some(f64::from(frame) / 60.0),
@@ -206,7 +206,7 @@ fn recoverable_pressure() -> Result<(), Box<dyn std::error::Error>> {
     // No formatting, logging or boxed error conversion while the arena is exhausted.
     let failed_text = matches!(Toast::try_new(&text), Err(AdmissionError::AllocationFailed));
     let failed_factory = matches!(
-        display.try_send_fallible_with(|| Toast::try_new(&text)),
+        display.try_send_fallible_with(fairing::once(|()| Toast::try_new(&text))),
         Err(TryBuildSendError::Build(AdmissionError::AllocationFailed))
     );
     let returned_slot = display.stats().outstanding == 0;
@@ -242,7 +242,7 @@ fn recoverable_pressure() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("recoverable pressure path failed".into());
     }
-    display.try_send_fallible_with(|| Toast::try_new("recovered"))?;
+    display.try_send_fallible_with(fairing::once(|()| Toast::try_new("recovered")))?;
     if display_rx.try_recv()?.text != "recovered" {
         return Err("factory did not recover".into());
     }
@@ -410,15 +410,18 @@ fn bounded_display_pressure() -> Result<(), Box<dyn std::error::Error>> {
         continued &= work.try_send(i).is_ok() && receive.try_recv() == Ok(i);
     }
     let factory_refused = matches!(
-        handle.try_send_fallible_with(
-            || fairing::notify::Toast::try_new(&new_text).map(fairing::shell::Command::Toast)
-        ),
+        handle.try_send_fallible_with(fairing::once(|()| fairing::notify::Toast::try_new(
+            &new_text
+        )
+        .map(fairing::shell::Command::Toast))),
         Err(fairing::inbox::TryBuildSendError::Build(
             AdmissionError::AllocationFailed
         ))
     ) && handle.queue_stats().outstanding == 0;
     let command_admitted = handle
-        .try_send_fallible_with(|| Ok::<_, AdmissionError>(fairing::shell::Command::Home))
+        .try_send_fallible_with(fairing::once(|()| {
+            Ok::<_, AdmissionError>(fairing::shell::Command::Home)
+        }))
         .is_ok();
     let not_faulted = !shell.is_faulted() && !reject_shell.is_faulted();
     let after = fairing_fixed_heap::try_stats().map(|s| s.total_allocations);

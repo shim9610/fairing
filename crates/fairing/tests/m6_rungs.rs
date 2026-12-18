@@ -45,7 +45,9 @@ fn shell_with(
     config: ShellConfig,
     build: impl FnOnce(fairing::ShellBuilder) -> fairing::ShellBuilder,
 ) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| build(Shell::builder(config)).build(ctx))?;
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
+        build(Shell::builder(config)).build(ctx)
+    }))?;
     h.shell.add(
         screen("pumps", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
             ui.label("pumps");
@@ -509,7 +511,9 @@ mod keyboard {
         build: impl FnOnce(fairing::ShellBuilder) -> fairing::ShellBuilder,
     ) -> fairing::Result<(Harness, Rc<RefCell<String>>)> {
         let config = config();
-        let mut h = Harness::from_builder(move |ctx| build(Shell::builder(config)).build(ctx))?;
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
+            build(Shell::builder(config)).build(ctx)
+        }))?;
         let text = Rc::new(RefCell::new(String::new()));
         let field = Rc::new(Cell::new(egui::Rect::NOTHING));
         let (t, f) = (Rc::clone(&text), Rc::clone(&field));
@@ -750,9 +754,9 @@ mod shade {
         config: ShellConfig,
         build: impl FnOnce(fairing::ShellBuilder) -> fairing::ShellBuilder,
     ) -> fairing::Result<Harness> {
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             build(Shell::builder(config).services(fairing::services::mock::services())).build(ctx)
-        })?;
+        }))?;
         h.frames(2);
         h.shell.launch(LaunchAction::OpenOverlay);
         for _ in 0..90 {
@@ -956,7 +960,9 @@ mod shade {
     ) -> fairing::Result<f32> {
         let mut config = config();
         config.overlay.two_step = true;
-        let mut h = Harness::from_builder(move |ctx| build(Shell::builder(config)).build(ctx))?;
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
+            build(Shell::builder(config)).build(ctx)
+        }))?;
         h.frames(3);
         let tall = h.screen_rect().height();
         // Open and close once, so the panel has drawn and the stop is known.
@@ -1310,13 +1316,13 @@ mod shade {
     fn a_curtain_painter_is_told_what_shows() -> fairing::Result<()> {
         let told = Rc::new(RefCell::new(None));
         let tell = Rc::clone(&told);
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             Shell::builder(config())
                 .shade_panel_painter(move |_: &egui::Painter, panel: &mut ShadePanelCx<'_>| {
                     tell.replace(Some((panel.rect, panel.content)));
                 })
                 .build(ctx)
-        })?;
+        }))?;
         h.frames(3);
         let x = h.screen_rect().width() * 0.5;
         h.press(egui::pos2(x, 2.0));
@@ -1393,9 +1399,9 @@ mod shade {
         "split".clone_into(&mut cfg.overlay.layout);
         let seen = Rc::new(RefCell::new(Vec::new()));
         let painter = recording_panel(&seen);
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             Shell::builder(cfg).shade_panel_painter(painter).build(ctx)
-        })?
+        }))?
         .with_size(1280.0, 800.0);
         h.frames(40);
         let status = need(h.shell.layout().status, "the status bar")?;

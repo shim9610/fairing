@@ -39,9 +39,9 @@ fn shell_with(
     let services = fairing::Services::builder()
         .clock(fairing::services::null::NullClock)
         .build();
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         build(Shell::builder(pins(reduce)).services(services)).build(ctx)
-    })?;
+    }))?;
     h.shell
         .add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
             ui.label("calibration");

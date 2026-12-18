@@ -463,7 +463,12 @@ pub fn power_body(ui: &mut Ui, cx: &mut Cx<'_>) {
     // The request awaiting confirmation. **It is kept in egui's memory** — the body has to be a plain
     // `fn` for `settings.home` to draw the same function into the right column on a wide screen —
     // and it goes when the screen does: a question left open is not there on the next visit.
-    held(ui, cx, "fairing.settings.power.pending", power_rows);
+    held(
+        ui,
+        cx,
+        "fairing.settings.power.pending",
+        crate::once(power_rows),
+    );
 }
 /// The one question `settings.power` asks before it acts: the request, its confirm row and Cancel.
 fn power_confirm(

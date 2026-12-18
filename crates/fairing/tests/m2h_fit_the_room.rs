@@ -13,7 +13,7 @@ struct Bench {
 }
 
 fn bench() -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("b", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let mut button = None;
@@ -43,7 +43,7 @@ fn bench() -> fairing::Result<Harness> {
         }));
         shell.launch(fairing::LaunchAction::open("b"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Bench::default());
     h.frames(10);
     Ok(h)

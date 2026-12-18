@@ -66,9 +66,12 @@ fn replacing_a_resident_screen_sends_destroyed_to_the_replaced_one() -> fairing:
         tag: "old".into(),
         log: Rc::clone(&log),
     };
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(screen_of("x", old));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen_of("x", old));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("x"));
     h.frames(3);
@@ -105,9 +108,12 @@ fn removing_an_open_resident_screen_delivers_destroyed() -> fairing::Result<()> 
         tag: "x".into(),
         log: Rc::clone(&log),
     };
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(screen_of("x", rec));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen_of("x", rec));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("x"));
     h.frames(3);
@@ -127,10 +133,13 @@ fn removing_an_open_resident_screen_delivers_destroyed() -> fairing::Result<()> 
 /// A back release whose gesture was already ended reports no still-open screen closed.
 #[test]
 fn an_interrupted_back_gesture_does_not_report_the_screen_under_it_closed() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(plain("a"));
-        sh.add(plain("b"));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(plain("a"));
+            sh.add(plain("b"));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("a"));
     h.frames(3);
@@ -168,13 +177,16 @@ fn an_interrupted_back_gesture_does_not_report_the_screen_under_it_closed() -> f
 fn a_background_task_does_not_pile_up_stale_resizes() -> fairing::Result<()> {
     let seen: Rc<RefCell<Vec<Option<Lifecycle>>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = Rc::clone(&seen);
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(screen("bg", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            sink.borrow_mut().push(cx.event);
-            ui.label("bg");
-        }));
-        sh.add(plain("fg"));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(screen("bg", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+                sink.borrow_mut().push(cx.event);
+                ui.label("bg");
+            }));
+            sh.add(plain("fg"));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("bg"));
     h.frames(3);
@@ -210,10 +222,13 @@ fn a_background_task_does_not_pile_up_stale_resizes() -> fairing::Result<()> {
 /// "Close all" in the overview reports `WentHome`.
 #[test]
 fn close_all_reports_went_home() -> fairing::Result<()> {
-    let mut h = test_shell(fairing::ShellConfig::default(), |sh| {
-        sh.add(plain("a"));
-        sh.add(plain("b"));
-    })?;
+    let mut h = test_shell(
+        fairing::ShellConfig::default(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(plain("a"));
+            sh.add(plain("b"));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("a"));
     h.frames(3);
@@ -258,20 +273,23 @@ fn back_swipe_left_pane(interrupt: bool) -> fairing::Result<()> {
     use std::cell::Cell;
     let go = Rc::new(Cell::new(false));
     let g = Rc::clone(&go);
-    let mut h = test_shell(fairing::ShellConfig::default(), move |sh| {
-        sh.add(plain("a"));
-        sh.add(plain("b"));
-        sh.add(plain("c"));
-        sh.add(screen(
-            "watch",
-            move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-                ui.label("watch");
-                if g.replace(false) {
-                    cx.open("c");
-                }
-            },
-        ));
-    })?;
+    let mut h = test_shell(
+        fairing::ShellConfig::default(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(plain("a"));
+            sh.add(plain("b"));
+            sh.add(plain("c"));
+            sh.add(screen(
+                "watch",
+                move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+                    ui.label("watch");
+                    if g.replace(false) {
+                        cx.open("c");
+                    }
+                },
+            ));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("a"));
     h.frames(3);
@@ -335,18 +353,21 @@ fn a_pop_under_the_open_shade_does_not_resume_the_screen_below() -> fairing::Res
     let a_log = Rc::clone(&log);
     let quit = Rc::new(Cell::new(false));
     let q = Rc::clone(&quit);
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(screen_with("a", move || Rec {
-            tag: "a".into(),
-            log: Rc::clone(&a_log),
-        }));
-        sh.add(screen("b", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            ui.label("b");
-            if q.replace(false) {
-                cx.finish();
-            }
-        }));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(screen_with("a", move || Rec {
+                tag: "a".into(),
+                log: Rc::clone(&a_log),
+            }));
+            sh.add(screen("b", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+                ui.label("b");
+                if q.replace(false) {
+                    cx.finish();
+                }
+            }));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("a"));
     h.frames(3);
@@ -401,9 +422,12 @@ fn osk_mode_survives_a_later_fullscreen() {
 /// Throwing the last card away in the overview reports `WentHome`.
 #[test]
 fn throwing_the_last_card_away_reports_went_home() -> fairing::Result<()> {
-    let mut h = test_shell(fairing::ShellConfig::default(), |sh| {
-        sh.add(plain("a"));
-    })?;
+    let mut h = test_shell(
+        fairing::ShellConfig::default(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(plain("a"));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("a"));
     h.run_for(0.6);

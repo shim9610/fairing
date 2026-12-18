@@ -32,7 +32,7 @@ fn field(h: &mut Harness) -> egui::Rect {
 
 /// A page with a text field in the lower half of a short screen, and rows past it to scroll to.
 fn harness() -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("p", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             layout::page(
@@ -41,14 +41,16 @@ fn harness() -> fairing::Result<Harness> {
                 "p",
                 fairing::layout::content(|ui, cx| {
                     ui.add_space(260.0);
-                    cx.with_app::<Page, _>(|p, cx| {
-                        p.field = fairing::widgets::show(
-                            TextField::new(&mut p.typed).id_salt("typed"),
-                            ui,
-                            &mut cx.widgets(),
-                        )
-                        .rect;
-                    });
+                    cx.with_app::<Page, _>(fairing::once(
+                        |p: &mut Page, cx: &mut fairing::Cx<'_>| {
+                            p.field = fairing::widgets::show(
+                                TextField::new(&mut p.typed).id_salt("typed"),
+                                ui,
+                                &mut cx.widgets(),
+                            )
+                            .rect;
+                        },
+                    ));
                     for i in 0..12 {
                         layout::note(ui, cx, &format!("row {i}"));
                     }
@@ -57,7 +59,7 @@ fn harness() -> fairing::Result<Harness> {
         }));
         shell.launch(fairing::LaunchAction::open("p"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Page {
         field: egui::Rect::NOTHING,
         typed: String::new(),

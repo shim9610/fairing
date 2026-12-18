@@ -27,9 +27,9 @@ fn shell_with(
     width: f32,
     build: impl FnOnce(fairing::ShellBuilder) -> fairing::ShellBuilder,
 ) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         build(Shell::builder(config()).services(fairing::services::mock::services())).build(ctx)
-    })?
+    }))?
     .with_size(width, 600.0);
     h.shell.add(
         screen("pumps", |ui: &mut egui::Ui, _: &mut Cx<'_>| {

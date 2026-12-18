@@ -94,12 +94,12 @@ fn shell_with(
     let services = fairing::Services::builder()
         .clock(fairing::services::null::NullClock)
         .build();
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .services(services)
             .widget_painters(painters)
             .build(ctx)
-    })?
+    }))?
     .with_size(1024.0, 2400.0);
     let state = Rc::new(RefCell::new(Inputs {
         hide_path,

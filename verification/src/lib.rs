@@ -241,19 +241,19 @@ mod schedules {
         let a = tx.clone();
         let f = Arc::clone(&factories);
         let first = thread::spawn(move || {
-            a.try_send_with(|| {
+            a.try_send_with(fairing_widgets::kernel::Callback::new(|()| {
                 f.fetch_add(1, Ordering::SeqCst);
                 0
-            })
+            }))
             .is_ok()
         });
         let b = tx.clone();
         let f = Arc::clone(&factories);
         let second = thread::spawn(move || {
-            b.try_send_with(|| {
+            b.try_send_with(fairing_widgets::kernel::Callback::new(|()| {
                 f.fetch_add(1, Ordering::SeqCst);
                 1
-            })
+            }))
             .is_ok()
         });
         if close {
@@ -266,7 +266,9 @@ mod schedules {
             assert!(!tx.stats().receiver_open);
             assert_eq!(tx.stats().outstanding, 0);
             assert_eq!(
-                tx.try_send_with(|| panic!("closed factory ran")),
+                tx.try_send_with(fairing_widgets::kernel::Callback::new(|()| panic!(
+                    "closed factory ran"
+                ))),
                 Err(super::inbox::QueueErrorKind::Disconnected)
             );
         } else {

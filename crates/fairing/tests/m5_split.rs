@@ -52,12 +52,15 @@ fn shell_with(
     config: ShellConfig,
     more: impl FnOnce(&mut fairing::Shell),
 ) -> fairing::Result<Harness> {
-    let mut h = test_shell(config, |sh| {
-        for id in ["a", "b", "c"] {
-            sh.add(noting(id, seen));
-        }
-        more(sh);
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            for id in ["a", "b", "c"] {
+                sh.add(noting(id, seen));
+            }
+            more(sh);
+        }),
+    )?;
     h.frames(2);
     Ok(h)
 }

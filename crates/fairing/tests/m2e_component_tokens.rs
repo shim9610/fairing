@@ -30,7 +30,7 @@ fn measure_with(
     let metrics = metrics.cloned();
     let seen = Rc::new(Cell::new(f32::NAN));
     let sink = Rc::clone(&seen);
-    let built = Harness::from_builder(move |ctx| {
+    let built = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut builder =
             Shell::builder(single_level_access()).services(fairing::services::Services::null());
         if let Some(spec) = spec {
@@ -48,7 +48,7 @@ fn measure_with(
         );
         shell.launch(fairing::LaunchAction::open("w"));
         Ok(shell)
-    });
+    }));
     let mut h = built.ok()?.with_size(900.0, 640.0);
     h.frames(3);
     let v = seen.get();
@@ -126,7 +126,7 @@ fn the_page_indicator_hit_band_is_a_token() -> fairing::Result<()> {
         let mut cfg = single_level_access();
         cfg.desktop.columns = 1;
         cfg.desktop.rows = 1;
-        let built = Harness::from_builder(move |ctx| {
+        let built = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             // Both sides inject a theme — injecting on one side alone changes whether `MetricsSpec` is resolved,
             // which changes `touch_target` itself, and then it is no longer a ratio being measured.
             let mut theme = Theme::dark();
@@ -144,7 +144,7 @@ fn the_page_indicator_hit_band_is_a_token() -> fairing::Result<()> {
                 );
             }
             Ok(shell)
-        });
+        }));
         let mut h = built.ok()?.with_size(640.0, 480.0);
         h.frames(3);
         h.shell.desktop().page_indicator_rect(0).map(|r| r.height())
@@ -226,11 +226,11 @@ fn shade_ratios_resolve_and_reject_invalid_values() -> fairing::Result<()> {
 /// answered on the machine, not at compile time.
 #[test]
 fn a_text_size_set_at_run_time_reaches_egui() -> fairing::Result<()> {
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         Shell::builder(single_level_access())
             .services(fairing::services::Services::null())
             .build(ctx)
-    })?;
+    }))?;
     h.frames(2);
 
     // `Theme::apply` writes the style **for the current egui theme**, so it is read back the same way.

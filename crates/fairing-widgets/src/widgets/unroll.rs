@@ -82,7 +82,7 @@ impl Unroll {
     pub fn show(
         self,
         ui: &mut egui::Ui,
-        add: impl FnOnce(&mut egui::Ui),
+        add: crate::kernel::Callback<impl FnOnce(&mut egui::Ui)>,
         security: crate::kernel::SecurityContext<'_>,
     ) -> Unrolled {
         crate::kernel::dispatch(security, self, |widget| {
@@ -101,8 +101,7 @@ impl Unroll {
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
             child.set_clip_rect(clip);
-            crate::kernel::dispatch(security, crate::kernel::Primitive, |_| add(&mut child))
-                .unwrap_or_default();
+            add.call1(security, &mut child).unwrap_or_default();
             let used = (child.min_rect().max.y - top_left.y).max(0.0);
             ui.data_mut(|d| d.insert_temp(widget.id.with("natural"), used));
             let moved = (used - widget.natural).abs() > 0.5;

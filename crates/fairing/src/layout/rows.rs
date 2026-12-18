@@ -300,9 +300,9 @@ pub fn advanced_rows(
             let security = cx.security();
             let _ = band.show(
                 ui,
-                |ui| {
+                crate::once(|ui: &mut egui::Ui| {
                     let _ = body.call2(cx.security(), ui, cx);
-                },
+                }),
                 security,
             );
         }

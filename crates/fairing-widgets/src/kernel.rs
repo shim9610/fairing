@@ -81,7 +81,11 @@ std::thread_local! { static CHECKING: Cell<bool> = const { Cell::new(false) }; }
 
 /// Narrow access for this synchronous invocation, including nested callbacks.
 #[doc(hidden)]
-pub fn restrict<T, R>(policy: &Policy<'_>, context: T, run: impl FnOnce(T) -> R) -> R {
+pub fn restrict<T, R>(
+    policy: &Policy<'_>,
+    context: T,
+    run: Callback<impl FnOnce(T) -> R>,
+) -> Option<R> {
     if POLICY.is_set() {
         POLICY.with(|parent| {
             POLICY.set(
@@ -89,7 +93,7 @@ pub fn restrict<T, R>(policy: &Policy<'_>, context: T, run: impl FnOnce(T) -> R)
                     policy,
                     parent: Some(parent),
                 },
-                || run(context),
+                || run.call1(policy.context().security(), context),
             )
         })
     } else {
@@ -98,7 +102,7 @@ pub fn restrict<T, R>(policy: &Policy<'_>, context: T, run: impl FnOnce(T) -> R)
                 policy,
                 parent: None,
             },
-            || run(context),
+            || run.call1(policy.context().security(), context),
         )
     }
 }
@@ -307,6 +311,16 @@ impl<F> Callback<F> {
     }
 }
 
+/// Run a synchronous host operation in the current policy chain. Outside
+/// protected code only the standalone policy applies. A reentrant check denies.
+pub fn scoped<A, R>(callback: Callback<impl FnOnce(A) -> R>, arg: A) -> Option<R> {
+    if POLICY.is_set() {
+        POLICY.with(|scope| callback.call1(scope.policy.context().security(), arg))
+    } else {
+        callback.call1(SecurityContext::public(), arg)
+    }
+}
+
 /// Arguments of one render call. Only the kernel binds them to the receiver.
 pub struct Frame<'ui, 'cx, 'resources> {
     ui: &'ui mut egui::Ui,
@@ -382,14 +396,18 @@ mod tests {
         let other = Policy::new(&check);
         let invoke = || dispatch(policy.context().security(), Primitive, |_| 1);
         assert_eq!(invoke(), None);
-        restrict(&other, (), |()| assert_eq!(invoke(), None));
-        restrict(&policy, (), |()| {
-            assert_eq!(invoke(), Some(1));
-            live.set(false);
-            assert_eq!(invoke(), None);
-            let public = SecurityContext::public();
-            assert_eq!(dispatch(public, Primitive, |_| 1), None);
-        });
+        restrict(&other, (), Callback::new(|()| assert_eq!(invoke(), None)));
+        restrict(
+            &policy,
+            (),
+            Callback::new(|()| {
+                assert_eq!(invoke(), Some(1));
+                live.set(false);
+                assert_eq!(invoke(), None);
+                let public = SecurityContext::public();
+                assert_eq!(dispatch(public, Primitive, |_| 1), None);
+            }),
+        );
         live.set(true);
         assert_eq!(invoke(), None);
     }
@@ -398,18 +416,22 @@ mod tests {
     fn nesting_cannot_replace_the_parent_or_reuse_a_previous_decision() {
         let live = Cell::new(true);
         let invoke = || dispatch(SecurityContext::public(), Primitive, |_| true);
-        restrict(&Policy::new(&|| live.get()), (), |()| {
-            assert_eq!(invoke(), Some(true));
-            restrict(
-                &Policy::new(&|| {
-                    live.set(false);
-                    true
-                }),
-                (),
-                |()| assert_eq!(invoke(), None),
-            );
-            assert_eq!(invoke(), None);
-        });
+        restrict(
+            &Policy::new(&|| live.get()),
+            (),
+            Callback::new(|()| {
+                assert_eq!(invoke(), Some(true));
+                restrict(
+                    &Policy::new(&|| {
+                        live.set(false);
+                        true
+                    }),
+                    (),
+                    Callback::new(|()| assert_eq!(invoke(), None)),
+                );
+                assert_eq!(invoke(), None);
+            }),
+        );
         assert_eq!(invoke(), Some(true));
     }
 
@@ -417,20 +439,26 @@ mod tests {
     #[expect(clippy::panic, reason = "exercise unwinding through both scope guards")]
     fn policy_reentry_is_denied_and_unwind_restores_the_previous_scope() {
         let invoke = || dispatch(SecurityContext::public(), Primitive, |_| 42);
-        restrict(&Policy::new(&|| false), (), |()| {
-            let panic = std::panic::catch_unwind(|| {
-                restrict(
-                    &Policy::new(&|| {
-                        assert_eq!(invoke(), None);
-                        panic!("unexpected observer failure")
-                    }),
-                    (),
-                    |()| invoke(),
-                )
-            });
-            assert!(panic.is_err());
-            assert_eq!(invoke(), None);
-        });
+        let live = Cell::new(true);
+        restrict(
+            &Policy::new(&|| live.get()),
+            (),
+            Callback::new(|()| {
+                live.set(false);
+                let panic = std::panic::catch_unwind(|| {
+                    restrict(
+                        &Policy::new(&|| {
+                            assert_eq!(invoke(), None);
+                            panic!("unexpected observer failure")
+                        }),
+                        (),
+                        Callback::new(|()| invoke()),
+                    )
+                });
+                assert!(panic.is_err());
+                assert_eq!(invoke(), None);
+            }),
+        );
         assert_eq!(invoke(), Some(42));
     }
 
@@ -442,19 +470,23 @@ mod tests {
         let now = Instant::now();
         fade.set(1, now);
         let calls = Cell::new(0);
-        restrict(&Policy::new(&|| calls.get() == 0), (), |()| {
-            fade.paint(
-                now + Duration::from_millis(60),
-                &ParamStyle {
-                    color: egui::Color32::WHITE,
-                    muted: egui::Color32::GRAY,
-                    danger: egui::Color32::RED,
-                    stroke_px: 1.0,
-                },
-                |_, _| calls.set(calls.get() + 1),
-                crate::kernel::SecurityContext::public(),
-            );
-        });
+        restrict(
+            &Policy::new(&|| calls.get() == 0),
+            (),
+            Callback::new(|()| {
+                fade.paint(
+                    now + Duration::from_millis(60),
+                    &ParamStyle {
+                        color: egui::Color32::WHITE,
+                        muted: egui::Color32::GRAY,
+                        danger: egui::Color32::RED,
+                        stroke_px: 1.0,
+                    },
+                    |_, _| calls.set(calls.get() + 1),
+                    crate::kernel::SecurityContext::public(),
+                );
+            }),
+        );
         assert_eq!(calls.get(), 1);
     }
 }

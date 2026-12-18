@@ -1635,7 +1635,7 @@ fn an_action_tile_lights_from_the_setting_it_names() -> fairing::Result<()> {
 
     let mut config = single_level_access();
     config.overlay.tiles = vec!["tile.conveyor".to_owned(), "tile.plain".to_owned()];
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = fairing::Shell::builder(config)
             .services(fairing::services::mock::services())
             .build(ctx)?;
@@ -1655,7 +1655,7 @@ fn an_action_tile_lights_from_the_setting_it_names() -> fairing::Result<()> {
             .label("Plain"),
         );
         Ok(shell)
-    })?
+    }))?
     .with_size(1024.0, 568.0);
     h.frames(2);
     open_shade(&mut h)?;

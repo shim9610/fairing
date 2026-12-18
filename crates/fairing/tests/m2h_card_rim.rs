@@ -7,7 +7,7 @@ use fairing::{layout, screen, Cx, Shell};
 
 #[test]
 fn the_rim_hugs_the_fill_on_every_side() -> fairing::Result<()> {
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("c", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             layout::page(
@@ -27,7 +27,7 @@ fn the_rim_hugs_the_fill_on_every_side() -> fairing::Result<()> {
         }));
         shell.launch(fairing::LaunchAction::open("c"));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(20);
     // The label, the smallest filled rect round it (the card), and the smallest stroked rect
     // round it (the rim).

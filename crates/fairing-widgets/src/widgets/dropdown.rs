@@ -557,7 +557,14 @@ struct ValueSlot {
 /// Create the panel area without egui's screen-position constraint. Its size is
 /// known, so the initial sizing pass does not lay out rows. Place the panel as the
 /// shield's sublayer so an outside press does not raise the shield over its rows.
-fn panel(ui: &egui::Ui, id: egui::Id, rect: Rect, clip: Rect, add: impl FnOnce(&mut egui::Ui)) {
+fn panel(
+    ui: &egui::Ui,
+    id: egui::Id,
+    rect: Rect,
+    clip: Rect,
+    security: crate::kernel::SecurityContext<'_>,
+    add: crate::kernel::Callback<impl FnOnce(&mut egui::Ui)>,
+) {
     ui.ctx().set_sublayer(
         egui::LayerId::new(LAYER, id.with("shield")),
         egui::LayerId::new(LAYER, id.with("list")),
@@ -571,7 +578,7 @@ fn panel(ui: &egui::Ui, id: egui::Id, rect: Rect, clip: Rect, add: impl FnOnce(&
             ui.set_min_size(rect.size());
             ui.set_max_size(rect.size());
             if !ui.is_sizing_pass() {
-                add(ui);
+                let _ = add.call1(security, ui);
             }
         });
 }
@@ -591,7 +598,8 @@ fn scroll_rows(
     id: egui::Id,
     rect: Rect,
     scrolls: bool,
-    add: impl FnOnce(&mut egui::Ui),
+    security: crate::kernel::SecurityContext<'_>,
+    add: crate::kernel::Callback<impl FnOnce(&mut egui::Ui)>,
 ) -> (f32, f32) {
     // Every source, as `layout::page` has it: egui's default drag-scrolls on touch
     // alone, and a panel driven by a trackball or a mouse could not scroll the list at all — the
@@ -609,7 +617,7 @@ fn scroll_rows(
                 // Rows abut: a gap between them is a gap in the list's own ground, and the
                 // pressed fill would leave it unfilled.
                 ui.spacing_mut().item_spacing.y = 0.0;
-                add(ui);
+                let _ = add.call1(security, ui);
             })
         })
         .inner;

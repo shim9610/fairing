@@ -28,7 +28,7 @@ struct AppState { completed: usize }
 
 fn main() -> fairing::Result<()> {
     let config = fairing::ShellConfig::load("/etc/myapp/fairing.toml")?; // defaults if absent
-    fairing::runner::run_app(fairing::runner::Options::default(), move |ctx| {
+    fairing::runner::run_app(fairing::runner::Options::default(), fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = fairing::Shell::builder(config)
             .services(fairing::Services::builder().build())
             .physical_mm(154.0, 86.0) // replace with the panel's visible dimensions
@@ -52,7 +52,7 @@ fn main() -> fairing::Result<()> {
             .desktop(),
         );
         Ok((shell, AppState::default()))
-    })
+    }))
 }
 ```
 

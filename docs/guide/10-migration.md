@@ -10,6 +10,21 @@ Execution consumes the pending action even when it returns `None`.
 Create a new action for a retry. `Protected::run` and `Protected::render`
 already bind a fresh invocation internally.
 
+For runner and harness builders, `test_shell`, `Cx::with_app`, recovery and
+queue factories, wrap the operation with `fairing::once`. Annotate closure
+parameters when inference needs help. A zero-argument factory now takes
+unit, for example `sender.try_send_with(fairing::once(|()| 42))`.
+A denied factory returns `QueueErrorKind::Denied` and releases its reservation.
+The host must still check the eventual command at delivery.
+
+For configuration, assign fields directly on a mutable default or pass
+`cx.security()` and a wrapped callback to `configure`. Denial returns `None`.
+`Unroll::show` and `kernel::restrict` take a `kernel::Callback`. The latter
+returns `None` when the supplied policy or any ancestor denies entry.
+`kernel::scoped` uses the active synchronous scope, including its ancestors.
+Only operations that can run standalone should use this API. A protected
+action with a specific permission needs `PermissionBinding`.
+
 Layout callbacks now require an opaque wrapper. For example, write
 `layout::group(ui, cx, layout::content(|ui, cx| layout::title(ui, cx, "Status")))`.
 Use `banner` for hero content, `screen_body` for reusable pages, `tile` for grid
@@ -275,7 +290,7 @@ crate version to upgrade from yet.
 
 | Before | Current migration |
 | --- | --- |
-| External literals for shell/widget configuration, including `..Default::default()` | `Type::default().configure(\|c\| { c.field = value; })` or direct field assignment on a default value; configuration structs in the product config modules are non-exhaustive |
+| External literals for shell/widget configuration, including `..Default::default()` | `let mut c = Type::default(); c.field = value;` or direct field assignment on a default value; configuration structs in the product config modules are non-exhaustive |
 | `SessionGrant { gate, base, temporary_until }` | `SessionGrant::new(gate, base, temporary_until)`; read through `gate()`, `is_base()`, `temporary_until()` |
 | Exhaustive matches on `SessionError`, `SessionReadError`, `Decl`, `DeclKind` | Handle known cases and retain a fallback; these enums are non-exhaustive |
 | `screen::Registry`, `Shell::registry()` or `ProtectedShell::shell()` | `observe()` queries: `screen_ids`, `has_screen`, `screen_is_resident`, `nav_item_rect`, `settings`, `session_token`, `allows`, layout/time/fault/prompt state |
@@ -295,10 +310,10 @@ Recovery callbacks receive the concrete shell mode and may use its
 
 ```rust
 use fairing::{Shell, ShellConfig, ProtectedShell, testing::Harness};
-let mut harness: Harness<ProtectedShell> = Harness::from_builder(|ctx| {
-    let config = ShellConfig::default().configure(|c| c.access.session_tokens = true);
+let mut harness: Harness<ProtectedShell> = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
+    let config = { let mut c = ShellConfig::default(); c.access.session_tokens = true; c };
     Shell::builder(config).build_protected(ctx)
-})?;
+}))?;
 harness.frame();
 assert!(harness.shell.observe().session_token().is_none());
 # Ok::<(), fairing::Error>(())

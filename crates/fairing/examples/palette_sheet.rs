@@ -159,14 +159,16 @@ fn main() -> fairing::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let size = common::arg_size(&args);
     let tour = common::arg_tour(&args);
-    let options = (Options::default()).configure(|config| {
+    let options = {
+        let mut config = Options::default();
         config.fullscreen = false;
         "fairing palette sheet".clone_into(&mut config.title);
         config.size = Some(size.unwrap_or(SIZE));
-    });
+        config
+    };
     match tour {
         Some(dir) => common::run_tour(options, dir, PLAN, |ctx| Ok((build(ctx)?, ()))),
-        None => runner::run_shell(options, build),
+        None => runner::run_shell(options, fairing::once(build)),
     }
 }
 

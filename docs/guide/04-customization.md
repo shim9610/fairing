@@ -228,9 +228,9 @@ use fairing::Theme;
 
 fn snappy() -> Theme {
     let mut theme = Theme::dark();
-    theme.motion = MotionTokens::from_config(&MotionConfig::default().configure(|config| {
+    theme.motion = MotionTokens::from_config(&{ let mut config = MotionConfig::default();
         config.snap_ratio = 0.25;
-    }));
+     config });
     theme
 }
 ```
@@ -533,9 +533,9 @@ fn nav_bar_painter(ui: &mut egui::Ui, bar: &mut BarCx<'_>) {
 }
 
 fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
-    let config = ShellConfig::default().configure(|c| {
+    let config = { let mut c = ShellConfig::default();
         c.nav_bar.items = vec!["back".into(), "home".into()];
-    });
+     c };
     Shell::builder(config)
         .nav_bar_painter(nav_bar_painter)
         .build(ctx)
@@ -800,10 +800,10 @@ use fairing::theme::MotionTokens;
 use fairing::ShellHandle;
 
 fn apply_snappy(handle: &ShellHandle) {
-    let tokens = MotionTokens::from_config(&MotionConfig::default().configure(|config| {
+    let tokens = MotionTokens::from_config(&{ let mut config = MotionConfig::default();
         config.snap_ratio = 0.25;
         config.fling_px_s = 600.0;
-    }));
+     config });
     handle.set_motion(tokens);
 }
 ```

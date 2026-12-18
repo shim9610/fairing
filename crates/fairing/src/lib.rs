@@ -160,6 +160,12 @@ pub use egui;
 /// had, so integrator code does not change: `fairing::unit::Dim` is `fairing_widgets::unit::Dim`.
 pub use fairing_widgets;
 
+/// Bind a callback for checked execution by the receiving API.
+/// This constructor never issues an approval.
+pub const fn once<F>(operation: F) -> fairing_widgets::kernel::Callback<F> {
+    fairing_widgets::kernel::Callback::new(operation)
+}
+
 /// Public shell infrastructure. A live callback scope always narrows it.
 pub(crate) const SHELL_UI: fairing_widgets::kernel::SecurityContext<'static> =
     fairing_widgets::kernel::SecurityContext::public();

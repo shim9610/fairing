@@ -543,7 +543,26 @@ def analyze(data):
         bypasses.append({'kind': sinks[node], 'path': list(reversed(path))})
     errors.extend(bridge_linearity(bodies, adjacency, call_targets, sinks, forwarding))
     from dispatch_effects import check as check_effects
-    errors.extend(check_effects(bodies, call_targets, sinks, guard_targets,
+    # Specialize the checked one-shot call at its caller. Expanding the generic
+    # FairingElement::execute here merges unrelated widget instantiations.
+    # Consume fresh authority even on denial. Keep the full graph for the
+    # independent reachability query and check every kernel closure as a root.
+    import widget_gate
+    widgets = next(inv['bodies'] for inv in data if inv['crate'] == 'fairing_widgets')
+    widget_gate.auxiliary_sites(widgets)
+    widget_gate.callback_sites(widgets)
+    widget_gate.check_issuance(widgets)
+    effects = dict(call_targets)
+    effect_sinks = dict(sinks)
+    for name, body in bodies.items():
+        for q in body['blocks']:
+            if (q.get('canonical_callee') in {f'fairing_widgets::kernel::Impl::call{i}' for i in (1,2,3)}
+                    and q['arguments'][0]['type'].removeprefix('fairing_widgets::').startswith('kernel::Callback<')
+                    and q.get('callee','').removeprefix('fairing_widgets::') in {f'kernel::Callback::<F>::call{i}' for i in (1,2,3)}):
+                site = (name, q['block'])
+                effects.pop(site, None)
+                effect_sinks[site] = 'checked-callback-consumes-admission'
+    errors.extend(check_effects(bodies, effects, effect_sinks, guard_targets,
                   {name for name, body in bodies.items() if kernel(body['canonical_id']) and body['closure']},
                   {(name, block['block']) for name, body in bodies.items() for block in body['blocks']
                    if block.get('canonical_trait') == 'fairing::access::AccessPolicy'}))
@@ -663,6 +682,7 @@ def check(profile):
         token_sites = {(name, 0, CALL_ONCE) for name, body in graph[0].items()
                        if body['impl_owner'] == TOKEN}
         require(len(token_sites) == 1, 'Missing unique token consumption')
+        result['direct_fn_once'] = widget_gate.direct_once_inventory(graph[0], widget_sites | token_sites)
         gaps, evidence = effect_gate.partition(gaps, set(result['guarded_sites']), commands, types,
                                               carriers, hooks, widget_sites, storage, once_sites | token_sites)
         # A verified dispatch covers its exact edge, never the effects in its body.

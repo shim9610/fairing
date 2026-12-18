@@ -324,7 +324,12 @@ def prove(profile, data):
     adapter = unique(HOST + "::Closure")
     require(host["impl_owner"] == "fairing::shell::Shell", "Host capability moved")
     closure(host, adapter, host["blocks"][1])
-    call(host["blocks"][1], "fairing::shell::Impl::contain_fault", ["copy _1", "move _7"], "_6")
+    bind, submit = host["blocks"][1:3]
+    call(bind, "fairing::once", ["move _8"], "_7")
+    require(bind["successors"][0] == 2 and not submit["statements"], "Detached host callback")
+    once(host["blocks"], 1)
+    once(host["blocks"], 2)
+    call(submit, "fairing::shell::Impl::contain_fault", ["copy _1", "move _7"], "_6")
     call(adapter["blocks"][0], SUBMIT + "host", ["move _4", "move _5"], "_3")
     require(adapter["blocks"][0]["statements"] == [
         "_4 = &mut ((*_2).6: services::Services)", "_6 = move (_1.1: services::request::ServiceRequest<'_>)", "_5 = shell::operations::HostCommand::<'_>(move _6)"],

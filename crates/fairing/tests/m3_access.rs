@@ -37,11 +37,14 @@ fn pins() -> ShellConfig {
 
 /// A shell with an `admin` screen behind the `admin` gate (the top level, by `default_gate`).
 fn shell(config: ShellConfig) -> fairing::Result<Harness> {
-    let mut h = test_shell(config, |sh| {
-        sh.add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-            ui.label("calibration");
-        }));
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                ui.label("calibration");
+            }));
+        }),
+    )?;
     h.frames(2);
     Ok(h)
 }
@@ -733,7 +736,7 @@ fn custom_with(
     let mut config = access_config(&["viewer", "operator", "maintainer"], Some("top"));
     config.motion.reduce = true;
     tweak(&mut config);
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         fairing::Shell::builder(config)
             .services(
                 fairing::Services::builder()
@@ -742,7 +745,7 @@ fn custom_with(
             )
             .authenticator(authenticator)
             .build(ctx)
-    })?;
+    }))?;
     h.shell
         .add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
             ui.label("calibration");
@@ -955,15 +958,18 @@ fn nothing_under_the_lock_screen_takes_a_tap() -> fairing::Result<()> {
         .access
         .gates
         .insert("open".to_owned(), "viewer".to_owned());
-    let mut h = test_shell(config, |sh| {
-        sh.add(
-            screen("open", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-                ui.label("x");
-            })
-            .icon(fairing::icon::GAUGE)
-            .desktop(),
-        );
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen("open", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                    ui.label("x");
+                })
+                .icon(fairing::icon::GAUGE)
+                .desktop(),
+            );
+        }),
+    )?;
     h.frames(2);
     let icon = h
         .shell
@@ -1111,12 +1117,12 @@ fn an_authenticator_that_manages_its_entries_gets_the_credentials_screen() -> fa
     // At the top: nothing here is above the session's own level.
     config.access.initial = Some("maintainer".to_owned());
     let authenticator = Roster(Rc::clone(&roster), Rc::default());
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         fairing::Shell::builder(config)
             .services(fairing::Services::null())
             .authenticator(authenticator)
             .build(ctx)
-    })?
+    }))?
     // Tall enough that the whole form sits above the on-screen keyboard, which comes up with the
     // first field and would otherwise take the taps meant for the fields below it.
     .with_size(1024.0, 2600.0);
@@ -1740,12 +1746,12 @@ fn credentials(
         .insert("settings.home".to_owned(), "viewer".to_owned());
     config.access.initial = Some(initial.to_owned());
     let authenticator = Roster(Rc::clone(&roster), Rc::clone(&actors));
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         fairing::Shell::builder(config)
             .services(fairing::Services::null())
             .authenticator(authenticator)
             .build(ctx)
-    })?
+    }))?
     .with_size(size.x, size.y);
     fairing::settings::add_all(&mut h.shell, &fairing::settings::SettingsConfig::default());
     h.frames(2);

@@ -16,13 +16,15 @@ const READ: Right = Right::new("render.read");
 const WRITE: Right = Right::new("render.write");
 
 fn host() -> Harness<ProtectedShell> {
-    Harness::from_builder(|ctx| {
-        let config = ShellConfig::default().configure(|c| {
+    Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
+        let config = {
+            let mut c = ShellConfig::default();
             c.access.session_tokens = true;
             c.motion.reduce = true;
-        });
+            c
+        };
         Shell::builder(config).build_protected(ctx)
-    })
+    }))
     .unwrap()
 }
 fn login(h: &mut Harness<ProtectedShell>, id: &str, expires: bool) -> SessionController {

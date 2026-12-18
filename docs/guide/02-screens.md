@@ -917,10 +917,10 @@ call and puts it back:
 ```rust
 # struct Order { total: u32 }
 # fn draw(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>) {
-cx.with_app::<Order, _>(|order, cx| {
+cx.with_app::<Order, _>(fairing::once(|order: &mut Order, cx: &mut fairing::Cx<'_>| {
     fairing::layout::title(ui, cx, "Cart");
     order.total += 1;
-});
+}));
 # }
 ```
 

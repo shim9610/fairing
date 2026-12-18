@@ -176,7 +176,7 @@ fn advanced(ui: &mut egui::Ui, cx: &mut Cx<'_>, b: &mut Bench) {
 }
 
 fn bench(filler: usize) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("x", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let Some(mut b) = cx.app_mut::<Bench>().map(std::mem::take) else {
@@ -189,7 +189,7 @@ fn bench(filler: usize) -> fairing::Result<Harness> {
         }));
         shell.launch(fairing::LaunchAction::open("x"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Bench {
         filler,
         ..Bench::default()

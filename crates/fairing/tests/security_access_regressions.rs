@@ -30,14 +30,14 @@ fn operator() -> Subject {
 }
 
 fn harness(cfg: ShellConfig, painters: WidgetPainters) -> fairing::Result<Harness> {
-    Harness::from_builder(move |ctx| {
+    Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(cfg)
             .services(fairing::services::mock::services())
             .widget_painters(painters)
             .build(ctx)?;
         fairing::settings::add_all(&mut shell, &fairing::settings::SettingsConfig::default());
         Ok(shell)
-    })
+    }))
 }
 
 fn unlock(h: &mut Harness) {
@@ -203,11 +203,11 @@ fn queued_actions_cannot_use_expired_grants() -> fairing::Result<()> {
         .insert("privileged".to_owned(), "operator".to_owned());
     let count = Rc::new(Cell::new(0));
     let ran = Rc::clone(&count);
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(cfg).build(ctx)?;
         shell.add(action("privileged", move |_| ran.set(ran.get() + 1)));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(3);
     h.shell.launch(LaunchAction::run("privileged"));
     h.frames(3);

@@ -97,12 +97,16 @@ impl egui::Plugin for InjectPlugin {
     }
 }
 
-fn enqueue(
-    ctx: &egui::Context,
-    target: Option<Id>,
-    panel: Option<Rect>,
-    write: impl FnOnce(&mut Vec<Event>),
-) {
+enum Edit {
+    Keys([Option<Event>; 2]),
+    Replace {
+        erase: usize,
+        text: String,
+        tail: usize,
+    },
+}
+
+fn enqueue(ctx: &egui::Context, target: Option<Id>, panel: Option<Rect>, edit: Edit) {
     let viewport = ctx.viewport_id();
     let handle = ctx.plugin_or_default::<InjectPlugin>();
     let mut plugin = handle.lock();
@@ -115,7 +119,26 @@ fn enqueue(
     edits.target = target;
     edits.issued = generation;
     edits.delete_panel = panel.or(edits.delete_panel);
-    write(&mut edits.events);
+    let queue = &mut edits.events;
+    match edit {
+        Edit::Keys(events) => queue.extend(events.into_iter().flatten()),
+        Edit::Replace { erase, text, tail } => {
+            let backspace = || {
+                key_pair(Key::Backspace, Modifiers::NONE)
+                    .into_iter()
+                    .flatten()
+            };
+            for _ in 0..erase {
+                queue.extend(backspace());
+            }
+            if !text.is_empty() {
+                queue.push(Event::Text(text));
+            }
+            for _ in 0..tail {
+                queue.extend(backspace());
+            }
+        }
+    }
 }
 
 pub(super) fn revoke(ctx: &egui::Context) {
@@ -143,11 +166,12 @@ pub fn inject(ctx: &egui::Context, action: &KeyAction) -> bool {
         KeyAction::Right => key_pair(Key::ArrowRight, Modifiers::NONE),
         KeyAction::Face(_) | KeyAction::Lang | KeyAction::Hide => return false,
     };
-    enqueue(ctx, ctx.memory(egui::Memory::focused), None, |queue| {
-        for event in events.into_iter().flatten() {
-            queue.push(event);
-        }
-    });
+    enqueue(
+        ctx,
+        ctx.memory(egui::Memory::focused),
+        None,
+        Edit::Keys(events),
+    );
     ctx.request_repaint();
     true
 }
@@ -163,19 +187,16 @@ pub fn inject_compose(ctx: &egui::Context, erase: usize, text: &str) -> bool {
     if erase == 0 && text.is_empty() {
         return false;
     }
-    enqueue(ctx, ctx.memory(egui::Memory::focused), None, |queue| {
-        for _ in 0..erase {
-            for event in key_pair(Key::Backspace, Modifiers::NONE)
-                .into_iter()
-                .flatten()
-            {
-                queue.push(event);
-            }
-        }
-        if !text.is_empty() {
-            queue.push(Event::Text(text.to_owned()));
-        }
-    });
+    enqueue(
+        ctx,
+        ctx.memory(egui::Memory::focused),
+        None,
+        Edit::Replace {
+            erase,
+            text: text.to_owned(),
+            tail: 0,
+        },
+    );
     ctx.request_repaint();
     true
 }
@@ -190,22 +211,12 @@ pub(super) fn delete(
     text: String,
     tail: usize,
 ) {
-    enqueue(ctx, Some(target), Some(panel), |queue| {
-        let backspace = || {
-            key_pair(Key::Backspace, Modifiers::NONE)
-                .into_iter()
-                .flatten()
-        };
-        for _ in 0..erase {
-            queue.extend(backspace());
-        }
-        if !text.is_empty() {
-            queue.push(Event::Text(text));
-        }
-        for _ in 0..tail {
-            queue.extend(backspace());
-        }
-    });
+    enqueue(
+        ctx,
+        Some(target),
+        Some(panel),
+        Edit::Replace { erase, text, tail },
+    );
     ctx.request_repaint();
 }
 

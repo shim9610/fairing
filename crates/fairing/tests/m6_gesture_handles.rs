@@ -27,15 +27,18 @@ fn stub(id: &'static str) -> fairing::screen::ScreenDecl {
 
 /// A shell on `config` with the screens these tests open, a frame or two in.
 fn shell(config: ShellConfig) -> fairing::Result<Harness> {
-    let mut h = test_shell(config, |sh| {
-        for id in ["batches", "service_menu", "a", "b", "up", "down"] {
-            sh.add(stub(id));
-        }
-        sh.add(stub("kiosk").chrome(ChromePolicy {
-            edge_guard: true,
-            ..ChromePolicy::default()
-        }));
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            for id in ["batches", "service_menu", "a", "b", "up", "down"] {
+                sh.add(stub(id));
+            }
+            sh.add(stub("kiosk").chrome(ChromePolicy {
+                edge_guard: true,
+                ..ChromePolicy::default()
+            }));
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events();
     Ok(h)
@@ -558,7 +561,7 @@ type Strips = Rc<RefCell<std::collections::BTreeMap<String, egui::Rect>>>;
 /// screen `full` that hides both bars.
 fn recording(config: ShellConfig, strips: &Strips) -> fairing::Result<Harness> {
     let record = Rc::clone(strips);
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut config = config;
         config.motion.reduce = true;
         let mut shell = fairing::Shell::builder(config)
@@ -569,7 +572,7 @@ fn recording(config: ShellConfig, strips: &Strips) -> fairing::Result<Harness> {
         shell.add(stub("a"));
         shell.add(stub("full").chrome(ChromePolicy::fullscreen()));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(2);
     Ok(h)
 }
@@ -852,7 +855,7 @@ fn form_on(
     let text = Rc::clone(typed);
     let mut theme = fairing::Theme::dark();
     theme.motion.reduce = true;
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = fairing::Shell::builder(config).theme(theme).build(ctx)?;
         shell.add(screen("form", move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
             ui.add_space(160.0);
@@ -870,7 +873,7 @@ fn form_on(
             shell.add_gesture_handle(handle)?;
         }
         Ok(shell)
-    })?;
+    }))?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("form"));
     h.frames(3);
@@ -1110,7 +1113,7 @@ struct Told {
 fn a_handle_painter_is_told_the_swipe() -> fairing::Result<()> {
     let told: Rc<RefCell<Vec<Told>>> = Rc::new(RefCell::new(Vec::new()));
     let record = Rc::clone(&told);
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut config = single_level_access();
         config.motion.reduce = true;
         let mut shell = fairing::Shell::builder(config)
@@ -1133,7 +1136,7 @@ fn a_handle_painter_is_told_the_swipe() -> fairing::Result<()> {
             LaunchAction::open("service_menu"),
         ))?;
         Ok(shell)
-    })?;
+    }))?;
     h.frames(3);
     let at_rest = told
         .borrow()
@@ -1269,7 +1272,7 @@ fn the_built_in_handle_shows_what_it_asked_for() -> fairing::Result<()> {
 fn a_swipe_the_prompt_takes_is_over() -> fairing::Result<()> {
     let told: Rc<RefCell<Vec<bool>>> = Rc::new(RefCell::new(Vec::new()));
     let record = Rc::clone(&told);
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut config = access_config(&["viewer", "operator"], Some("top"));
         config.access.pin_table.pins = [("operator".to_owned(), "1234".to_owned())]
             .into_iter()
@@ -1290,7 +1293,7 @@ fn a_swipe_the_prompt_takes_is_over() -> fairing::Result<()> {
             HandleAction::new(LaunchAction::open("service_menu")).gate("service"),
         ))?;
         Ok(shell)
-    })?;
+    }))?;
     h.frames(3);
     let reach = mm(&h, 10.0);
     let from = right_strip(&h, 0.5);
@@ -1331,12 +1334,15 @@ fn a_swipe_from_the_strip_leaves_the_desktop_page() -> fairing::Result<()> {
     let mut config = single_level_access();
     config.desktop.columns = 1;
     config.desktop.rows = 1;
-    let mut h = test_shell(config, |sh| {
-        for id in ["p0", "p1", "p2"] {
-            sh.add(stub(id).title(id).icon(fairing::icon::FOLDER).desktop());
-        }
-        sh.add(stub("batches"));
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            for id in ["p0", "p1", "p2"] {
+                sh.add(stub(id).title(id).icon(fairing::icon::FOLDER).desktop());
+            }
+            sh.add(stub("batches"));
+        }),
+    )?;
     h.frames(3);
     if h.shell.desktop().pages().len() != 3 {
         return Err(fail("the desktop is not three pages"));
@@ -1425,10 +1431,13 @@ fn nothing_under_a_strip_sees_its_presses() -> fairing::Result<()> {
     let scrolled = Rc::new(Cell::new(0.0_f32));
     let pressed = Rc::new(Cell::new(0_u32));
     let list = edge_to_edge(&scrolled, &pressed);
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(stub("up"));
-        sh.add(list);
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(stub("up"));
+            sh.add(list);
+        }),
+    )?;
     h.frames(2);
     h.shell
         .add_gesture_handle(GestureHandle::new("right", Edge::Right).gesture(
@@ -1496,28 +1505,31 @@ fn nothing_under_a_strip_sees_its_presses() -> fairing::Result<()> {
 fn a_popup_over_a_strip_leaves_it_to_the_handle() -> fairing::Result<()> {
     let pressed = Rc::new(Cell::new(0_u32));
     let counter = Rc::clone(&pressed);
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(stub("batches"));
-        sh.add(screen("menu", move |ui: &mut egui::Ui, _: &mut Cx| {
-            // A popup against the right edge, as a dropdown's list may open.
-            let glass = ui.ctx().content_rect();
-            let rect = egui::Rect::from_min_max(
-                egui::pos2(glass.max.x - 200.0, glass.center().y - 100.0),
-                egui::pos2(glass.max.x, glass.center().y + 100.0),
-            );
-            let _ = egui::Area::new(egui::Id::unique("menu.popup"))
-                .order(egui::Order::Foreground)
-                .fixed_pos(rect.min)
-                .show(ui.ctx(), |ui| {
-                    if ui
-                        .add_sized(rect.size(), egui::Button::new("item"))
-                        .clicked()
-                    {
-                        counter.set(counter.get() + 1);
-                    }
-                });
-        }));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(stub("batches"));
+            sh.add(screen("menu", move |ui: &mut egui::Ui, _: &mut Cx| {
+                // A popup against the right edge, as a dropdown's list may open.
+                let glass = ui.ctx().content_rect();
+                let rect = egui::Rect::from_min_max(
+                    egui::pos2(glass.max.x - 200.0, glass.center().y - 100.0),
+                    egui::pos2(glass.max.x, glass.center().y + 100.0),
+                );
+                let _ = egui::Area::new(egui::Id::unique("menu.popup"))
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(rect.min)
+                    .show(ui.ctx(), |ui| {
+                        if ui
+                            .add_sized(rect.size(), egui::Button::new("item"))
+                            .clicked()
+                        {
+                            counter.set(counter.get() + 1);
+                        }
+                    });
+            }));
+        }),
+    )?;
     h.frames(2);
     // The handle first, so its guard is the older layer.
     h.shell.add_gesture_handle(right())?;
@@ -1569,9 +1581,12 @@ fn where_the_handles_rest_the_edge_is_the_screens() -> fairing::Result<()> {
         let button = edge_button(guard, &pressed);
         let mut config = single_level_access();
         config.gesture.enabled = gestures;
-        let mut h = test_shell(config, move |sh| {
-            sh.add(button);
-        })?;
+        let mut h = test_shell(
+            config,
+            fairing::once(move |sh: &mut fairing::Shell| {
+                sh.add(button);
+            }),
+        )?;
         h.frames(2);
         h.shell.add_gesture_handle(right())?;
         h.shell.launch(LaunchAction::open("edge"));

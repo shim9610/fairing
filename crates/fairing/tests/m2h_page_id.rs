@@ -17,10 +17,10 @@ struct Tabs {
 
 /// A screen of two tabs, each a long page: under one id, or one id each.
 fn harness(one_id: bool) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("t", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            cx.with_app::<Tabs, _>(|t, cx| {
+            cx.with_app::<Tabs, _>(fairing::once(|t: &mut Tabs, cx: &mut fairing::Cx<'_>| {
                 let tab = if one_id { 0 } else { t.tab };
                 layout::page(
                     ui,
@@ -35,11 +35,11 @@ fn harness(one_id: bool) -> fairing::Result<Harness> {
                         }
                     }),
                 );
-            });
+            }));
         }));
         shell.launch(fairing::LaunchAction::open("t"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Tabs::default());
     h.set_size(800.0, 480.0);
     h.run_for(1.0);

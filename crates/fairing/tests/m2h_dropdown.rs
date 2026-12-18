@@ -52,7 +52,7 @@ struct Bench {
 }
 
 fn bench_with(spec: Spec) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("d", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let Some((mut selected, mut typed)) = cx
@@ -112,7 +112,7 @@ fn bench_with(spec: Spec) -> fairing::Result<Harness> {
         }));
         shell.launch(fairing::LaunchAction::open("d"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Bench {
         selected: 0,
         trigger: egui::Rect::NOTHING,

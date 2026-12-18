@@ -19,7 +19,7 @@ struct Bench {
 }
 
 fn bench(selected: usize, wrap: bool) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("w", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let Some((mut selected, wrap)) = cx.app_mut::<Bench>().map(|b| (b.selected, b.wrap))
@@ -43,7 +43,7 @@ fn bench(selected: usize, wrap: bool) -> fairing::Result<Harness> {
         }));
         shell.launch(fairing::LaunchAction::open("w"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Bench {
         selected,
         wrap,

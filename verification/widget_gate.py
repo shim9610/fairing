@@ -429,6 +429,48 @@ def auxiliary_sites(bodies):
     return {(DISPATCH,run['block'],execute),(execute,invoke['block'],once)}
 
 
+def direct_once_inventory(bodies, verified):
+    """Close the FnOnce inventory against actual consuming proofs.
+    TLS forwarding is audited separately and stays in the residual ledger.
+    """
+    from collections import Counter
+    from contract_types import Values
+    fn = 'core::ops::function::FnOnce::call_once'
+    tls = "kernel::_::<impl kernel::POLICY<'static>>::"
+    observed, forwarded, users = set(), set(), []
+    for name, b in bodies.items():
+        for q in b['blocks']:
+            target = q.get('callee', '')
+            if target in (tls+'with', tls+'set'):
+                require(name.startswith('fairing_widgets::kernel::') and q['local_callee']
+                        and len(q['closure_arguments']) == 1, 'Unbound scope caller')
+                users.append((name, target.split('::')[-1], q['closure_arguments'][0]))
+            if q.get('canonical_callee') != fn:
+                continue
+            edge = (name, q['block'], fn)
+            observed.add(edge)
+            if name in ('fairing_widgets::'+tls+'set', 'fairing_widgets::'+tls+'with'):
+                index = 3 if name.endswith('::set') else 2
+                require(Values(b).operand(q['argument_values'][0]) == ('parameter', index)
+                        and q['destination_value']['local'] == 0, 'Detached TLS callback')
+                pending, seen = list(q['successors']), set()
+                while pending:
+                    idx = pending.pop()
+                    require(idx != q['block'], 'Replayed TLS callback')
+                    if idx not in seen:
+                        seen.add(idx)
+                        pending.extend(b['blocks'][idx]['successors'])
+                forwarded.add(edge)
+    expected = [(KERNEL+parent, method, KERNEL+parent+'::{closure#'+str(n)+'}')
+                for parent, method, n in [('allowed','with',0), ('scoped','with',0),
+                    ('restrict','with',0), ('restrict','set',1), ('restrict::{closure#0}','set',0)]]
+    require(Counter(users) == Counter(expected) and len(forwarded) == 2, 'Unclassified TLS forwarding')
+    checked = {edge for edge in verified if edge[2] == fn}
+    require(observed == checked | forwarded,
+            'Unproved direct FnOnce or missing consumer: ' + str(observed ^ (checked | forwarded)))
+    return sorted(observed)
+
+
 def check(inventory, profile='all'):
     bodies = inventory['bodies']
     by_id = {'fairing_widgets::' + b['id']: b for b in bodies}

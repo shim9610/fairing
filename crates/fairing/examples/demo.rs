@@ -541,11 +541,13 @@ fn main() -> fairing::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let size = common::arg_size(&args);
     let tour = common::arg_tour(&args);
-    let options = (Options::default()).configure(|config| {
+    let options = {
+        let mut config = Options::default();
         config.fullscreen = tour.is_none() && size.is_none();
         "fairing demo".clone_into(&mut config.title);
         config.size = Some(size.unwrap_or(SIZE));
-    });
+        config
+    };
     // `--nav=gesture` tours the gesture navigation instead.
     let plan = if nav_arg().as_deref() == Some("gesture") {
         GESTURE_PLAN
@@ -554,7 +556,7 @@ fn main() -> fairing::Result<()> {
     };
     match tour {
         Some(dir) => common::run_tour(options, dir, plan, |ctx| Ok((build_tour(ctx)?, ()))),
-        None => runner::run_shell(options, build),
+        None => runner::run_shell(options, fairing::once(build)),
     }
 }
 

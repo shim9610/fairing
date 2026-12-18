@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut objects = FixedPool::<u64, 8>::new()?;
 
     for value in 0..10_000 {
-        tx.try_send_with(|| value)?;
+        tx.try_send_with(fairing::once(|()| value))?;
         let key = objects
             .try_insert(inbox.try_recv()?)
             .map_err(|_| "object pool full")?;
@@ -30,12 +30,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build(&ctx)?;
     let handle = shell.handle();
     for frame in 0..120_u32 {
-        handle.try_send_with(|| {
+        handle.try_send_with(fairing::once(|()| {
             fairing::shell::Command::Launch(LaunchAction::Set(
                 "device.frame".into(),
                 fairing::SettingValue::Int(i64::from(frame)),
             ))
-        })?;
+        }))?;
         let out = ctx.run_ui(
             fairing::egui::RawInput {
                 time: Some(f64::from(frame) / 60.0),

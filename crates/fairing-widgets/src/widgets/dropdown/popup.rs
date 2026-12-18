@@ -258,27 +258,41 @@ impl Dropdown<'_> {
             .intersect(skin.unrolled(place.trigger, place.unroll));
         let mut pick = Pick::None;
         let last = self.popup_options().len().saturating_sub(1);
-        panel(ui, id, skin.rect, shown, |ui| {
-            let ground = self.ground(ui, cx, &skin, shown, place.unroll);
-            if self.head(ui, cx, t, id, &open) {
-                pick = Pick::Dismissed;
-            }
-            let out = scroll_rows(ui, id, rows, scrolls, |ui| {
-                for index in 0..self.popup_options().len() {
-                    let slot = RowSlot {
-                        width: rows.width(),
-                        index,
-                        corners: row_corners(index, last, skin.tail),
-                    };
-                    if self.row(ui, cx, t, slot, ink) {
-                        pick = Pick::At(index);
-                    }
+        panel(
+            ui,
+            id,
+            skin.rect,
+            shown,
+            cx.security(),
+            crate::kernel::Callback::new(|ui: &mut egui::Ui| {
+                let ground = self.ground(ui, cx, &skin, shown, place.unroll);
+                if self.head(ui, cx, t, id, &open) {
+                    pick = Pick::Dismissed;
                 }
-            });
-            if scrolls {
-                edge_fades(ui.painter(), rows, ground, t.target * FADE_ROWS, out);
-            }
-        });
+                let out = scroll_rows(
+                    ui,
+                    id,
+                    rows,
+                    scrolls,
+                    cx.security(),
+                    crate::kernel::Callback::new(|ui: &mut egui::Ui| {
+                        for index in 0..self.popup_options().len() {
+                            let slot = RowSlot {
+                                width: rows.width(),
+                                index,
+                                corners: row_corners(index, last, skin.tail),
+                            };
+                            if self.row(ui, cx, t, slot, ink) {
+                                pick = Pick::At(index);
+                            }
+                        }
+                    }),
+                );
+                if scrolls {
+                    edge_fades(ui.painter(), rows, ground, t.target * FADE_ROWS, out);
+                }
+            }),
+        );
         dismissed(ui, pick, shield_tapped, &place, cx.security)
     }
     /// The grid: finger-sized cells in a near-square block, anchored like the list.
@@ -321,25 +335,41 @@ impl Dropdown<'_> {
             .bounds
             .intersect(skin.unrolled(place.trigger, place.unroll));
         let mut pick = Pick::None;
-        panel(ui, id, skin.rect, shown, |ui| {
-            let ground = self.ground(ui, cx, &skin, shown, place.unroll);
-            if self.head(ui, cx, t, id, &open) {
-                pick = Pick::Dismissed;
-            }
-            let out = scroll_rows(ui, id, rows, scrolls, |ui| {
-                let (block, _) =
-                    ui.allocate_exact_size(Vec2::new(rows.width(), shape.height()), Sense::hover());
-                for index in 0..self.popup_options().len() {
-                    let cell = shape.cell(block.min, index);
-                    if self.grid_cell(ui, cx, t, id, (cell, index), ink) {
-                        pick = Pick::At(index);
-                    }
+        panel(
+            ui,
+            id,
+            skin.rect,
+            shown,
+            cx.security(),
+            crate::kernel::Callback::new(|ui: &mut egui::Ui| {
+                let ground = self.ground(ui, cx, &skin, shown, place.unroll);
+                if self.head(ui, cx, t, id, &open) {
+                    pick = Pick::Dismissed;
                 }
-            });
-            if scrolls {
-                edge_fades(ui.painter(), rows, ground, t.target * FADE_ROWS, out);
-            }
-        });
+                let out = scroll_rows(
+                    ui,
+                    id,
+                    rows,
+                    scrolls,
+                    cx.security(),
+                    crate::kernel::Callback::new(|ui: &mut egui::Ui| {
+                        let (block, _) = ui.allocate_exact_size(
+                            Vec2::new(rows.width(), shape.height()),
+                            Sense::hover(),
+                        );
+                        for index in 0..self.popup_options().len() {
+                            let cell = shape.cell(block.min, index);
+                            if self.grid_cell(ui, cx, t, id, (cell, index), ink) {
+                                pick = Pick::At(index);
+                            }
+                        }
+                    }),
+                );
+                if scrolls {
+                    edge_fades(ui.painter(), rows, ground, t.target * FADE_ROWS, out);
+                }
+            }),
+        );
         dismissed(ui, pick, shield_tapped, &place, cx.security)
     }
     /// One cell: the chosen one wears the accent, the rest the control face. Returns whether it
@@ -421,38 +451,52 @@ impl Dropdown<'_> {
 
         let shield_tapped = shield(ui, id, bounds, Some(ink.scrim.gamma_multiply(k)));
         let mut pick = Pick::None;
-        panel(ui, id, shown, bounds, |ui| {
-            let mut ground = ink.list;
-            let part = DropdownPart::Panel {
-                shown,
-                unroll: k,
-                close: Some(sheet_close(shown, t)),
-            };
-            let painted = self.painted(ui.painter(), cx, part, shown, &mut ground);
-            if !painted {
-                paint_panel(ui.painter(), cx, shown, corners, ink.list);
-            }
-            if self.sheet_header(ui, cx, t, id, (shown, painted), ink) {
-                pick = Pick::Dismissed;
-            }
-            let body =
-                Rect::from_min_max(Pos2::new(shown.min.x, shown.min.y + t.target), shown.max);
-            let out = scroll_rows(ui, id, body, scrolls, |ui| {
-                for index in 0..self.popup_options().len() {
-                    let slot = RowSlot {
-                        width: body.width(),
-                        index,
-                        corners: CornerRadius::ZERO,
-                    };
-                    if self.row(ui, cx, t, slot, ink) {
-                        pick = Pick::At(index);
-                    }
+        panel(
+            ui,
+            id,
+            shown,
+            bounds,
+            cx.security(),
+            crate::kernel::Callback::new(|ui: &mut egui::Ui| {
+                let mut ground = ink.list;
+                let part = DropdownPart::Panel {
+                    shown,
+                    unroll: k,
+                    close: Some(sheet_close(shown, t)),
+                };
+                let painted = self.painted(ui.painter(), cx, part, shown, &mut ground);
+                if !painted {
+                    paint_panel(ui.painter(), cx, shown, corners, ink.list);
                 }
-            });
-            if scrolls {
-                edge_fades(ui.painter(), body, ground, t.target * FADE_ROWS, out);
-            }
-        });
+                if self.sheet_header(ui, cx, t, id, (shown, painted), ink) {
+                    pick = Pick::Dismissed;
+                }
+                let body =
+                    Rect::from_min_max(Pos2::new(shown.min.x, shown.min.y + t.target), shown.max);
+                let out = scroll_rows(
+                    ui,
+                    id,
+                    body,
+                    scrolls,
+                    cx.security(),
+                    crate::kernel::Callback::new(|ui: &mut egui::Ui| {
+                        for index in 0..self.popup_options().len() {
+                            let slot = RowSlot {
+                                width: body.width(),
+                                index,
+                                corners: CornerRadius::ZERO,
+                            };
+                            if self.row(ui, cx, t, slot, ink) {
+                                pick = Pick::At(index);
+                            }
+                        }
+                    }),
+                );
+                if scrolls {
+                    edge_fades(ui.painter(), body, ground, t.target * FADE_ROWS, out);
+                }
+            }),
+        );
         dismissed(ui, pick, shield_tapped, &place, cx.security)
     }
     /// The sheet's first row: its title at the left, a close button at the right — drawn here
@@ -542,28 +586,42 @@ impl Dropdown<'_> {
             .intersect(skin.unrolled(place.trigger, place.unroll));
         let mut pick = Pick::None;
         let last = matches.len().saturating_sub(1);
-        panel(ui, id, skin.rect, shown, |ui| {
-            let ground = self.ground(ui, cx, &skin, shown, place.unroll);
-            self.search_head(ui, cx, t, id, &open, &mut query);
-            let out = scroll_rows(ui, id, rows, scrolls, |ui| {
-                if matches.is_empty() {
-                    no_match_row(ui, t, rows.width(), ink, self.no_match);
+        panel(
+            ui,
+            id,
+            skin.rect,
+            shown,
+            cx.security(),
+            crate::kernel::Callback::new(|ui: &mut egui::Ui| {
+                let ground = self.ground(ui, cx, &skin, shown, place.unroll);
+                self.search_head(ui, cx, t, id, &open, &mut query);
+                let out = scroll_rows(
+                    ui,
+                    id,
+                    rows,
+                    scrolls,
+                    cx.security(),
+                    crate::kernel::Callback::new(|ui: &mut egui::Ui| {
+                        if matches.is_empty() {
+                            no_match_row(ui, t, rows.width(), ink, self.no_match);
+                        }
+                        for (n, index) in matches.iter().copied().enumerate() {
+                            let slot = RowSlot {
+                                width: rows.width(),
+                                index,
+                                corners: row_corners(n, last, skin.tail),
+                            };
+                            if self.row(ui, cx, t, slot, ink) {
+                                pick = Pick::At(index);
+                            }
+                        }
+                    }),
+                );
+                if scrolls {
+                    edge_fades(ui.painter(), rows, ground, t.target * FADE_ROWS, out);
                 }
-                for (n, index) in matches.iter().copied().enumerate() {
-                    let slot = RowSlot {
-                        width: rows.width(),
-                        index,
-                        corners: row_corners(n, last, skin.tail),
-                    };
-                    if self.row(ui, cx, t, slot, ink) {
-                        pick = Pick::At(index);
-                    }
-                }
-            });
-            if scrolls {
-                edge_fades(ui.painter(), rows, ground, t.target * FADE_ROWS, out);
-            }
-        });
+            }),
+        );
         crate::interaction::store(ui.ctx(), query_id, query);
         dismissed(ui, pick, shield_tapped, &place, cx.security)
     }

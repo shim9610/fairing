@@ -16,7 +16,7 @@ fn keyboard_up(
     height: f32,
     build: impl FnOnce(&egui::Context) -> fairing::Result<Shell>,
 ) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(build)?.with_size(width, height);
+    let mut h = Harness::from_builder(fairing::once(build))?.with_size(width, height);
     let mut text = String::new();
     let mut focused = false;
     h.shell.add(screen(

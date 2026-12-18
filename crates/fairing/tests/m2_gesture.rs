@@ -390,17 +390,20 @@ fn indicator_tap_springs_and_icon_rect_stays_on_the_settled_page() -> fairing::R
 #[test]
 fn edge_guard_emergency_hold_two_seconds() -> fairing::Result<()> {
     // One level — `chrome.emergency` passes → the shade opens.
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            screen("kiosk", |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("kiosk");
-            })
-            .chrome(ChromePolicy {
-                edge_guard: true,
-                ..ChromePolicy::default()
-            }),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen("kiosk", |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("kiosk");
+                })
+                .chrome(ChromePolicy {
+                    edge_guard: true,
+                    ..ChromePolicy::default()
+                }),
+            );
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("kiosk"));
     h.frames(3);
     let _ = h.shell.poll_events();
@@ -434,17 +437,20 @@ fn edge_guard_emergency_hold_two_seconds() -> fairing::Result<()> {
     assert!(h.shell.overlay().is_open(), "passing opens the shade");
 
     // Two levels — failing gives `UnlockRequested { chrome.emergency, then: OpenOverlay }`.
-    let mut h = test_shell(access_config(&["viewer", "admin"], Some("top")), |sh| {
-        sh.add(
-            screen("kiosk", |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("kiosk");
-            })
-            .chrome(ChromePolicy {
-                edge_guard: true,
-                ..ChromePolicy::default()
-            }),
-        );
-    })?;
+    let mut h = test_shell(
+        access_config(&["viewer", "admin"], Some("top")),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen("kiosk", |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("kiosk");
+                })
+                .chrome(ChromePolicy {
+                    edge_guard: true,
+                    ..ChromePolicy::default()
+                }),
+            );
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("kiosk"));
     h.frames(3);
     let _ = h.shell.poll_events();
@@ -468,18 +474,21 @@ fn edge_guard_emergency_hold_two_seconds() -> fairing::Result<()> {
 #[cfg(feature = "overlay")]
 #[test]
 fn allow_peek_false_blocks_the_hidden_bar_pull() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            screen("locked", |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("locked");
-            })
-            .chrome(ChromePolicy {
-                status_bar: fairing::screen::BarMode::Hide,
-                allow_peek: false,
-                ..ChromePolicy::default()
-            }),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen("locked", |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("locked");
+                })
+                .chrome(ChromePolicy {
+                    status_bar: fairing::screen::BarMode::Hide,
+                    allow_peek: false,
+                    ..ChromePolicy::default()
+                }),
+            );
+        }),
+    )?;
     h.shell.handle().launch(LaunchAction::open("locked"));
     h.frames(3);
     h.drag(egui::pos2(10.0, 4.0), egui::pos2(10.0, 300.0), 12);
@@ -528,7 +537,10 @@ fn keep_awake_screen_drives_idle_inhibit() -> fairing::Result<()> {
     h.shell.handle().home();
     h.frames(3);
     assert_eq!(h.shell.services().display.idle_inhibited(), Some(false));
-    let _ = test_shell(single_level_access(), |_| {})?;
+    let _ = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     Ok(())
 }
 

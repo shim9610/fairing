@@ -36,9 +36,9 @@ fn shell_with(
     let services = fairing::Services::builder()
         .clock(fairing::services::null::NullClock)
         .build();
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         build(Shell::builder(config).services(services)).build(ctx)
-    })?;
+    }))?;
     for id in ["a", "b", "c"] {
         h.shell.add(
             screen(id, move |ui: &mut egui::Ui, _: &mut Cx<'_>| {

@@ -730,12 +730,14 @@ impl Shell {
     /// Requires unwinding; aborts and double panics cannot be contained.
     pub fn restart_with(
         &mut self,
-        build: impl FnOnce() -> crate::Result<Self>,
+        build: fairing_widgets::kernel::Callback<impl FnOnce(()) -> crate::Result<Self>>,
     ) -> std::result::Result<(), crate::recovery::RestartError> {
         use crate::recovery::RestartError;
         self.quarantine();
         let result = crate::runtime::attempt(|| {
-            let replacement = build().map_err(RestartError::Build)?;
+            let replacement = fairing_widgets::kernel::scoped(build, ())
+                .ok_or_else(|| RestartError::Build(crate::Error::Config("restart denied".into())))?
+                .map_err(RestartError::Build)?;
             if replacement.is_faulted() {
                 return Err(RestartError::FaultedReplacement);
             }
@@ -783,18 +785,20 @@ impl Shell {
         }
     }
 
-    fn contain_fault(&mut self, work: impl FnOnce(&mut Self)) {
+    fn contain_fault(&mut self, work: fairing_widgets::kernel::Callback<impl FnOnce(&mut Self)>) {
         if self.faulted {
             return;
         }
         // Inner public APIs must unwind to the outer transaction boundary; swallowing here
         // would let the rest of an interrupted poll/frame continue.
         if self.boundary_active {
-            work(self);
+            let _ = fairing_widgets::kernel::scoped(work, &mut *self);
             return;
         }
         self.boundary_active = true;
-        let completed = crate::runtime::contain(|| work(self));
+        let completed = crate::runtime::contain(|| {
+            let _ = fairing_widgets::kernel::scoped(work, &mut *self);
+        });
         self.boundary_active = false;
         if !completed {
             self.quarantine();
@@ -879,13 +883,13 @@ impl Shell {
     /// a backend: [`crate::settings::keys::UI_CLOCK_12H`], which
     /// `settings.datetime` writes and the status bar reads.
     pub fn set_clock(&mut self, clock: impl crate::services::ClockSource + 'static) {
-        self.contain_fault(|shell| {
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
             let mut clock = Box::new(clock);
             // Attach before publication, just like the other backend replacements.
             clock.attach(shell.handle.waker().clone());
             shell.services.clock = clock;
             shell.handle.waker().wake();
-        });
+        }));
     }
 
     /// Access control.
@@ -1260,7 +1264,9 @@ impl Shell {
     ///
     /// An unknown id is ignored.
     pub fn knock(&mut self, id: &str) {
-        self.contain_fault(|shell| shell.knock_in(id, &mut None));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.knock_in(id, &mut None);
+        }));
     }
 
     /// [`Shell::knock`] **with the app's state in hand** — a hidden entry point whose action is a
@@ -1269,7 +1275,9 @@ impl Shell {
         if self.faulted {
             return;
         }
-        self.contain_fault(|shell| shell.knock_in(id, &mut Some(app)));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.knock_in(id, &mut Some(app));
+        }));
     }
 
     fn knock_in(&mut self, id: &str, app: &mut AppRef<'_>) {
@@ -1349,7 +1357,14 @@ impl Shell {
         // A touch backend emits PointerGone immediately after the release.
         // Consume the diverted button edges before that terminal event.
         #[cfg(feature = "osk")]
-        crate::osk::captured(ctx, |events, _, _| events.iter().for_each(&mut observe));
+        crate::osk::captured(
+            ctx,
+            crate::once(
+                |(events, _, _): (&[egui::Event], Option<egui::Pos2>, egui::Rect)| {
+                    events.iter().for_each(&mut observe);
+                },
+            ),
+        );
         ctx.input(|i| i.events.iter().for_each(&mut observe));
         let input = crate::access::KnockInput {
             now,
@@ -1407,17 +1422,28 @@ impl Shell {
     }
 
     fn flush_lifecycle(&mut self, app: &mut AppRef<'_>) {
-        self.with_parts(app, |workspace, registry, parts| {
-            workspace.flush_lifecycle(parts, registry);
-            Some(())
-        });
+        self.with_parts(
+            app,
+            crate::once(
+                |(workspace, registry, parts): (
+                    &mut Workspace,
+                    &mut Registry,
+                    &mut CxParts<'_>,
+                )| {
+                    workspace.flush_lifecycle(parts, registry);
+                    Some(())
+                },
+            ),
+        );
     }
 
     /// Borrow the workspace and the rest of the pieces at the same time.
     fn with_parts<R>(
         &mut self,
         app: &mut AppRef<'_>,
-        f: impl FnOnce(&mut Workspace, &mut Registry, &mut CxParts<'_>) -> Option<R>,
+        f: fairing_widgets::kernel::Callback<
+            impl FnOnce((&mut Workspace, &mut Registry, &mut CxParts<'_>)) -> Option<R>,
+        >,
     ) -> Option<R> {
         let now = self.mono;
         let frame = self.frame_no;
@@ -1453,7 +1479,7 @@ impl Shell {
             now,
             frame,
         };
-        f(workspace, registry, &mut parts)
+        fairing_widgets::kernel::scoped(f, (workspace, registry, &mut parts))?
     }
 }
 
