@@ -10,11 +10,20 @@ fn the_rim_hugs_the_fill_on_every_side() -> fairing::Result<()> {
     let mut h = Harness::from_builder(|ctx| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("c", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            layout::page(ui, cx, "c", |ui, cx| {
-                layout::group(ui, cx, |ui, _cx| {
-                    ui.label("inside the card");
-                });
-            });
+            layout::page(
+                ui,
+                cx,
+                "c",
+                fairing::layout::content(|ui, cx| {
+                    layout::group(
+                        ui,
+                        cx,
+                        fairing::layout::content(|ui, _cx| {
+                            ui.label("inside the card");
+                        }),
+                    );
+                }),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("c"));
         Ok(shell)

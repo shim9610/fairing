@@ -1,5 +1,7 @@
 //! Containers.
 
+use super::Callback;
+
 use super::{
     round_i8, screen, Cell, ColorRole, Container, Cx, Deco, Elevation, Grid, Rail, ScreenDecl, Ui,
     BAND_MIN_ROWS, BAND_TOP_MAX, BAND_TOP_MIN, CARD_GAP, HERO_SCRIM, LIST_FRACTION, LIST_MAX,
@@ -35,16 +37,16 @@ pub fn split_width(cx: &Cx<'_>) -> Option<f32> {
 /// # fn draw(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>) {
 /// # let mut open = 0usize;
 /// use fairing::{icon, layout};
-/// let (picked, ()) = layout::rail_split(
+/// let (picked, _) = layout::rail_split(
 ///     ui,
 ///     cx,
-///     |ui, cx| {
+///     fairing::layout::content(|ui, cx| {
 ///         let names = ["Home", "Run", "Results"];
 ///         (0..names.len()).find(|i| {
 ///             layout::list_item(ui, cx, icon::HOME, names[*i], open == *i).clicked()
 ///         })
-///     },
-///     |ui, cx| layout::note(ui, cx, "the page"),
+///     }),
+///     fairing::layout::content(|ui, cx| layout::note(ui, cx, "the page")),
 /// );
 /// if let Some(i) = picked.flatten() {
 ///     open = i;
@@ -54,9 +56,9 @@ pub fn split_width(cx: &Cx<'_>) -> Option<f32> {
 pub fn rail_split<A, B>(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
-    rail: impl FnOnce(&mut Ui, &mut Cx<'_>) -> A,
-    page: impl FnOnce(&mut Ui, &mut Cx<'_>) -> B,
-) -> (Option<A>, B) {
+    rail: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>) -> A>,
+    page: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>) -> B>,
+) -> (Option<A>, Option<B>) {
     let out = Rail::new().show(ui, cx, rail, page);
     (out.picked, out.page)
 }
@@ -68,9 +70,9 @@ pub fn rail_split_with<A, B>(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
     deco: Deco,
-    rail: impl FnOnce(&mut Ui, &mut Cx<'_>) -> A,
-    page: impl FnOnce(&mut Ui, &mut Cx<'_>) -> B,
-) -> (Option<A>, B) {
+    rail: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>) -> A>,
+    page: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>) -> B>,
+) -> (Option<A>, Option<B>) {
     let out = Rail::new().deco(deco).show(ui, cx, rail, page);
     (out.picked, out.page)
 }
@@ -163,7 +165,7 @@ pub fn page(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
     id: impl std::hash::Hash + std::fmt::Debug,
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>),
+    body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>)>,
 ) {
     let bottom = cx.pane.inset_bottom;
     let gap = cx.theme.metrics.row_height * CARD_GAP;
@@ -179,7 +181,7 @@ pub fn page(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.add_space(gap);
-            body(ui, cx);
+            let _ = body.call2(cx.security(), ui, cx);
             // The bottom is padded so the OSK and the nav bar do not eat the last card.
             ui.add_space(bottom + gap * 2.0);
             keep_focus_clear(ui, cx, &id);
@@ -272,7 +274,7 @@ pub(super) fn keep_focus_clear(
 /// use fairing::{layout, screen};
 ///
 /// shell.add(screen("app.heater", |ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>| {
-///     layout::page(ui, cx, "app.heater", |ui, cx| body(ui, cx));
+///     layout::page(ui, cx, "app.heater", fairing::layout::content(|ui, cx| body(ui, cx)));
 /// }).title("Heater"));
 /// # }
 /// ```
@@ -283,17 +285,17 @@ pub(super) fn keep_focus_clear(
 /// # fn body(_: &mut egui::Ui, _: &mut fairing::Cx<'_>) {}
 /// use fairing::layout;
 ///
-/// shell.add(layout::page_screen("app.heater", body).title("Heater"));
+/// shell.add(layout::page_screen("app.heater", fairing::layout::screen_body(body)).title("Heater"));
 /// # }
 /// ```
 pub fn page_screen(
     id: impl Into<String>,
-    mut body: impl FnMut(&mut Ui, &mut Cx<'_>) + 'static,
+    mut body: Callback<impl FnMut(&mut Ui, &mut Cx<'_>) + 'static>,
 ) -> ScreenDecl {
     let id = id.into();
     let salt = id.clone();
     screen(id, move |ui: &mut Ui, cx: &mut Cx<'_>| {
-        page(ui, cx, &salt, |ui, cx| body(ui, cx));
+        page(ui, cx, &salt, body.by_mut());
     })
 }
 /// A section heading paired with a card. Use [`group`] for a card alone or
@@ -303,17 +305,17 @@ pub fn page_screen(
 /// # fn draw(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>) {
 /// use fairing::layout::{info_row, section_card};
 ///
-/// section_card(ui, cx, "Hopper", |ui, cx| {
+/// section_card(ui, cx, "Hopper", fairing::layout::content(|ui, cx| {
 ///     let _ = info_row(ui, cx, "Resin A", "72 %");
 ///     let _ = info_row(ui, cx, "Resin B", "40 %");
-/// });
+/// }));
 /// # }
 /// ```
 pub fn section_card(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
     title: &str,
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>),
+    body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>)>,
 ) {
     section_card_with(ui, cx, title, Deco::new(), body);
 }
@@ -323,7 +325,7 @@ pub fn section_card_with(
     cx: &mut Cx<'_>,
     title: &str,
     deco: Deco,
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>),
+    body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>)>,
 ) {
     section(ui, cx, title);
     group_with(ui, cx, deco, body);
@@ -346,17 +348,17 @@ pub fn section_card_with(
 /// use fairing::layout::chip_row;
 /// use fairing::widgets::Chip;
 ///
-/// chip_row(ui, cx, "menu.filters", |ui, cx| {
+/// chip_row(ui, cx, "menu.filters", fairing::layout::content(|ui, cx| {
 ///     let _ = fairing::widgets::show(Chip::new("Hot", &mut hot), ui, &mut cx.widgets());
-/// });
+/// }));
 /// # }
 /// ```
 pub fn chip_row<R>(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
     id: &str,
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>) -> R,
-) -> R {
+    body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>) -> R>,
+) -> Option<R> {
     let inset = cx.theme.metrics.screen_inset;
     let gap = cx.theme.control.gap;
     let out = egui::ScrollArea::horizontal()
@@ -367,7 +369,7 @@ pub fn chip_row<R>(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 ui.add_space(inset);
-                let out = body(ui, cx);
+                let out = body.call2(cx.security(), ui, cx);
                 ui.add_space(inset);
                 out
             })
@@ -398,17 +400,17 @@ pub fn chip_row<R>(
 ///     ui,
 ///     cx,
 ///     1.8,
-///     |ui, cx| {
+///     fairing::layout::content(|ui, cx| {
 ///         // A body that may run long — it scrolls by itself.
 ///         for line in 0..40 {
 ///             layout::info_row(ui, cx, "Item", &line.to_string());
 ///         }
-///     },
-///     |ui, cx| {
+///     }),
+///     fairing::layout::content(|ui, cx| {
 ///         fairing::widgets::show(BigButton::new("Pay")
 ///             .kind(ButtonKind::Primary), ui, &mut cx.widgets())
 ///             .clicked()
-///     },
+///     }),
 /// );
 /// # let _ = pay;
 /// # }
@@ -417,9 +419,9 @@ pub fn action_bar<R>(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
     bar_rows: f32,
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>),
-    bar: impl FnOnce(&mut Ui, &mut Cx<'_>) -> R,
-) -> R {
+    body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>)>,
+    bar: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>) -> R>,
+) -> Option<R> {
     action_bar_with(ui, cx, bar_rows, Deco::new(), body, bar)
 }
 /// Inject colours and corners into [`action_bar`]. For painting a payment bar in the brand colour.
@@ -428,9 +430,9 @@ pub fn action_bar_with<R>(
     cx: &mut Cx<'_>,
     bar_rows: f32,
     deco: Deco,
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>),
-    bar: impl FnOnce(&mut Ui, &mut Cx<'_>) -> R,
-) -> R {
+    body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>)>,
+    bar: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>) -> R>,
+) -> Option<R> {
     let m = &cx.theme.metrics;
     let height = m.row_height * bar_rows.max(1.0);
     let radius = deco.radius_of(cx);
@@ -463,7 +465,7 @@ pub fn action_bar_with<R>(
         .scroll_source(egui::containers::scroll_area::ScrollSource::ALL)
         .auto_shrink([false, false])
         .show(&mut body_ui, |ui| {
-            body(ui, cx);
+            let _ = body.call2(cx.security(), ui, cx);
             ui.add_space(cx.theme.metrics.row_height * CARD_GAP);
         });
 
@@ -513,7 +515,7 @@ pub fn action_bar_with<R>(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     bar_ui.set_clip_rect(bar_rect);
-    let out = bar(&mut bar_ui, cx);
+    let out = bar.call2(cx.security(), &mut bar_ui, cx);
     ui.advance_cursor_after_rect(area);
     out
 }
@@ -524,7 +526,7 @@ pub fn grid<T>(
     min_cell_rows: f32,
     cell_rows: f32,
     items: &[T],
-    cell: impl FnMut(&mut Ui, &mut Cx<'_>, Cell<'_, T>),
+    cell: Callback<impl FnMut(&mut Ui, &mut Cx<'_>, Cell<'_, T>)>,
 ) {
     Grid::new(min_cell_rows, cell_rows).show(ui, cx, items, cell);
 }
@@ -550,7 +552,7 @@ pub(super) fn f32_from(value: usize) -> f32 {
 /// [`header`] with no subtitle and no actions, so the one that has them and the one that does not
 /// start their text at the same place.
 pub fn title(ui: &mut Ui, cx: &mut Cx<'_>, text: &str) {
-    header(ui, cx, text, None, |_, _| ());
+    header(ui, cx, text, None, crate::layout::content(|_, _| ()));
 }
 /// Page header with title, optional subtitle and a trailing action slot.
 ///
@@ -565,19 +567,26 @@ pub fn title(ui: &mut Ui, cx: &mut Cx<'_>, text: &str) {
 /// use fairing::layout;
 /// use fairing::widgets::{BigButton, ButtonKind};
 ///
-/// layout::header(ui, cx, "Appearance", Some("Display and interface"), |ui, cx| {
+/// layout::header(ui, cx, "Appearance", Some("Display and interface"), fairing::layout::content(|ui, cx| {
 ///     let _ = fairing::widgets::show(BigButton::new("Restore defaults")
 ///         .kind(ButtonKind::Normal), ui, &mut cx.widgets());
-/// });
+/// }));
 /// # }
+/// ```
+///
+/// ```compile_fail,E0308
+/// fn raw(ui: &mut fairing::egui::Ui, cx: &mut fairing::Cx<'_>) {
+///     let _ = fairing::layout::header(ui, cx, "title", None,
+///         |_: &mut fairing::egui::Ui, _: &mut fairing::Cx<'_>| ());
+/// }
 /// ```
 pub fn header<R>(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
     title: &str,
     subtitle: Option<&str>,
-    actions: impl FnOnce(&mut Ui, &mut Cx<'_>) -> R,
-) -> R {
+    actions: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>) -> R>,
+) -> Option<R> {
     let (inset, gap, line_gap) = (
         cx.theme.metrics.content_inset,
         cx.theme.metrics.row_height * CARD_GAP,
@@ -615,7 +624,7 @@ pub fn header<R>(
                 .max_rect(slot)
                 .layout(egui::Layout::right_to_left(egui::Align::Center)),
         );
-        let out = actions(&mut child, cx);
+        let out = actions.call2(cx.security(), &mut child, cx);
         (out, child.min_rect())
     };
     let has_actions = used.width() > 0.5;
@@ -737,7 +746,7 @@ pub(super) fn card_divider(ui: &mut Ui, cx: &Cx<'_>) {
 }
 /// Group related content into a rounded card, with spacing between groups.
 /// Row helpers determine any internal dividers.
-pub fn group(ui: &mut Ui, cx: &mut Cx<'_>, body: impl FnOnce(&mut Ui, &mut Cx<'_>)) {
+pub fn group(ui: &mut Ui, cx: &mut Cx<'_>, body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>)>) {
     group_with(ui, cx, Deco::new(), body);
 }
 /// Inject colours, corners and padding into [`group`].
@@ -752,9 +761,9 @@ pub fn group(ui: &mut Ui, cx: &mut Cx<'_>, body: impl FnOnce(&mut Ui, &mut Cx<'_
 ///     ui,
 ///     cx,
 ///     Deco::new().stroke(1.0, ColorRole::Warning).radius(8.0),
-///     |ui, cx| {
+///     fairing::layout::content(|ui, cx| {
 ///         info_row(ui, cx, "Pressure", "Critical");
-///     },
+///     }),
 /// );
 /// # }
 /// ```
@@ -762,7 +771,7 @@ pub fn group_with(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
     deco: Deco,
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>),
+    body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>)>,
 ) {
     let m = &cx.theme.metrics;
     let inset = m.screen_inset;
@@ -836,7 +845,7 @@ pub fn group_with(
             let bounds = ui.max_rect();
             let mut inner =
                 ui.new_child(egui::UiBuilder::new().max_rect(bounds).layout(*ui.layout()));
-            body(&mut inner, cx);
+            let _ = body.call2(cx.security(), &mut inner, cx);
             let used = inner.min_rect().max.y;
             ui.advance_cursor_after_rect(egui::Rect::from_min_max(
                 bounds.min,

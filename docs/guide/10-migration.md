@@ -2,6 +2,18 @@
 
 ## Updating to 0.3.0-beta.1
 
+Layout callbacks now require an opaque wrapper. For example, write
+`layout::group(ui, cx, layout::content(|ui, cx| layout::title(ui, cx, "Status")))`.
+Use `banner` for hero content, `screen_body` for reusable pages, `tile` for grid
+cells and `transition` for transitions. Wrap grid height and fill functions
+with `layout::Callback::new`. Pass `cx.security()` before the wrapped row
+in `accordion`. Capture it before constructing a closure that borrows `cx`.
+
+Handle `None` when the policy denies a result-bearing operation, including
+headers, hero content, chip rows and action bars. Rail and page results can
+both be absent. Permission can change between cells or between the two panes.
+A wrapper created while authorized cannot retain that approval.
+
 Replace `widget.show(ui, cx)` on built-in controls with
 `fairing::widgets::show(widget, ui, cx)`. Standalone users can import
 `fairing_widgets::widgets::show`. Pass the same builder and borrows and

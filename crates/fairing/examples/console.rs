@@ -463,11 +463,18 @@ fn console(ui: &mut egui::Ui, cx: &mut Cx<'_>, state: &mut Console) {
         .show(
             ui,
             cx,
-            |ui, cx| rail(ui, cx, open),
+            fairing::layout::content(|ui, cx| rail(ui, cx, open)),
             // Each page says how it comes and goes (`Transit for Page`, above). The body draws
             // the page it is handed — the one on its way out, for as long as its exit plays —
             // never the one the state names.
-            |ui, cx| layout::transit(ui, cx, open, |ui, cx, open| page(ui, cx, *open, state)),
+            fairing::layout::content(|ui, cx| {
+                layout::transit(
+                    ui,
+                    cx,
+                    open,
+                    fairing::layout::transition(|ui, cx, open| page(ui, cx, *open, state)),
+                );
+            }),
         );
     if let Some(Some(i)) = out.picked {
         state.page = i;
@@ -483,18 +490,23 @@ fn rail(ui: &mut egui::Ui, cx: &mut Cx<'_>, open: Page) -> Option<Page> {
         1.4,
         // Full-bleed: the foot holds a row, and a row insets itself.
         layout::Deco::new().container(layout::Container::Divided),
-        |ui, cx| {
-            layout::page(ui, cx, "console.rail", |ui, cx| {
-                for (page, (name, glyph)) in Page::ALL.iter().zip(RAIL) {
-                    if layout::list_item(ui, cx, glyph.clone(), name, open == *page).clicked() {
-                        picked = Some(*page);
+        fairing::layout::content(|ui, cx| {
+            layout::page(
+                ui,
+                cx,
+                "console.rail",
+                fairing::layout::content(|ui, cx| {
+                    for (page, (name, glyph)) in Page::ALL.iter().zip(RAIL) {
+                        if layout::list_item(ui, cx, glyph.clone(), name, open == *page).clicked() {
+                            picked = Some(*page);
+                        }
                     }
-                }
-            });
-        },
-        |ui, cx| {
+                }),
+            );
+        }),
+        fairing::layout::content(|ui, cx| {
             let _ = layout::list_item(ui, cx, icon::POWER, "Power off", false);
-        },
+        }),
     );
     picked
 }
@@ -600,21 +612,29 @@ fn overview(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         Tile::new("Export", icon::DOWNLOAD),
         Tile::new("Service", icon::WRENCH),
     ];
-    layout::page(ui, cx, "overview", |ui, cx| {
-        let inset = cx.theme.metrics.content_inset;
-        let band = ui
-            .available_rect_before_wrap()
-            .shrink2(egui::vec2(inset, 0.0));
-        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(band));
-        let ui = &mut ui;
-        run_block(ui, cx);
-        ui.add_space(cx.theme.metrics.screen_inset);
-        layout::Grid::new(3.4, 2.0)
-            .max_columns(3)
-            .show(ui, cx, &tiles, |ui, cx, cell| {
-                tile(ui, cx, &cell, cell.item.label == "Start run");
-            });
-    });
+    layout::page(
+        ui,
+        cx,
+        "overview",
+        fairing::layout::content(|ui, cx| {
+            let inset = cx.theme.metrics.content_inset;
+            let band = ui
+                .available_rect_before_wrap()
+                .shrink2(egui::vec2(inset, 0.0));
+            let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(band));
+            let ui = &mut ui;
+            run_block(ui, cx);
+            ui.add_space(cx.theme.metrics.screen_inset);
+            layout::Grid::new(3.4, 2.0).max_columns(3).show(
+                ui,
+                cx,
+                &tiles,
+                fairing::layout::tile(|ui, cx, cell| {
+                    tile(ui, cx, &cell, cell.item.label == "Start run");
+                }),
+            );
+        }),
+    );
 }
 
 /// The run in progress: the ring, and what it is doing beside it.
@@ -622,54 +642,58 @@ fn run_block(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
     use fairing::widgets::{LampState, Limit, Meter, ProgressBar, ProgressRing};
     let m = &cx.theme.metrics;
     let diameter = m.row_height * 3.6;
-    layout::group(ui, cx, |ui, cx| {
-        ui.horizontal(|ui| {
-            ui.add_space(cx.theme.metrics.content_inset);
-            let _ = fairing::widgets::show(
-                ProgressRing::determinate(0.63)
-                    .value_text("63%")
-                    .label("Running")
-                    .diameter(diameter),
-                ui,
-                &mut cx.widgets(),
-            );
-            ui.add_space(cx.theme.metrics.content_inset);
-            ui.vertical(|ui| {
-                let m = &cx.theme.metrics;
-                let small = m.type_scale.small;
-                let line_gap = cx.theme.control.line_gap;
-                let muted = cx.theme.color(ColorRole::Muted);
-                // The steps are counted, not measured: a cell each, so "3 of 4" is read at a
-                // glance across the bench and the fourth fills when it is reached.
-                ui.set_max_width(diameter * 1.8);
-                ui.label(egui::RichText::new("Step").size(small).color(muted));
+    layout::group(
+        ui,
+        cx,
+        fairing::layout::content(|ui, cx| {
+            ui.horizontal(|ui| {
+                ui.add_space(cx.theme.metrics.content_inset);
                 let _ = fairing::widgets::show(
-                    ProgressBar::determinate(3.0 / 4.0)
-                        .steps(4)
-                        .trailing("3 / 4"),
+                    ProgressRing::determinate(0.63)
+                        .value_text("63%")
+                        .label("Running")
+                        .diameter(diameter),
                     ui,
                     &mut cx.widgets(),
                 );
-                ui.add_space(line_gap);
-                reading(ui, cx, "Current step", "Annealing");
-                // The block temperature is a measurement, not a count: a meter, with the
-                // band it should sit in and the limit past which it is a fault.
-                ui.label(egui::RichText::new("Block").size(small).color(muted));
-                let limits = [Limit::high(70.0, LampState::Fault).label("70")];
-                let _ = fairing::widgets::show(
-                    Meter::new(60.0, 20.0..=90.0)
-                        .normal(55.0..=65.0)
-                        .setpoint(60.0)
-                        .limits(&limits)
-                        .readout("60.0 °C"),
-                    ui,
-                    &mut cx.widgets(),
-                );
-                ui.add_space(line_gap);
-                reading(ui, cx, "Elapsed", "00:12 / 00:30");
+                ui.add_space(cx.theme.metrics.content_inset);
+                ui.vertical(|ui| {
+                    let m = &cx.theme.metrics;
+                    let small = m.type_scale.small;
+                    let line_gap = cx.theme.control.line_gap;
+                    let muted = cx.theme.color(ColorRole::Muted);
+                    // The steps are counted, not measured: a cell each, so "3 of 4" is read at a
+                    // glance across the bench and the fourth fills when it is reached.
+                    ui.set_max_width(diameter * 1.8);
+                    ui.label(egui::RichText::new("Step").size(small).color(muted));
+                    let _ = fairing::widgets::show(
+                        ProgressBar::determinate(3.0 / 4.0)
+                            .steps(4)
+                            .trailing("3 / 4"),
+                        ui,
+                        &mut cx.widgets(),
+                    );
+                    ui.add_space(line_gap);
+                    reading(ui, cx, "Current step", "Annealing");
+                    // The block temperature is a measurement, not a count: a meter, with the
+                    // band it should sit in and the limit past which it is a fault.
+                    ui.label(egui::RichText::new("Block").size(small).color(muted));
+                    let limits = [Limit::high(70.0, LampState::Fault).label("70")];
+                    let _ = fairing::widgets::show(
+                        Meter::new(60.0, 20.0..=90.0)
+                            .normal(55.0..=65.0)
+                            .setpoint(60.0)
+                            .limits(&limits)
+                            .readout("60.0 °C"),
+                        ui,
+                        &mut cx.widgets(),
+                    );
+                    ui.add_space(line_gap);
+                    reading(ui, cx, "Elapsed", "00:12 / 00:30");
+                });
             });
-        });
-    });
+        }),
+    );
 }
 
 /// One caption-over-value reading in the run block.
@@ -700,47 +724,61 @@ fn controls(ui: &mut egui::Ui, cx: &mut Cx<'_>, state: &mut Console) {
         Tile::new("Bluetooth", icon::SIGNAL),
         Tile::new("Keyboard", icon::KEYBOARD),
     ];
-    layout::page(ui, cx, "controls", |ui, cx| {
-        let inset = cx.theme.metrics.content_inset;
-        let band = ui
-            .available_rect_before_wrap()
-            .shrink2(egui::vec2(inset, 0.0));
-        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(band));
-        let ui = &mut ui;
-        let (fan, verbose) = (state.fan, state.verbose);
-        let mut hit = None;
-        layout::Grid::new(2.6, 2.0)
-            .max_columns(4)
-            .fill_height(1.15)
-            .show(ui, cx, &toggles, |ui, cx, cell| {
-                let lit = match cell.item.label {
-                    "Cooling fan" => fan,
-                    "Verbose log" => verbose,
-                    _ => false,
-                };
-                if cell.response.clicked() {
-                    hit = Some(cell.item.label);
-                }
-                tile(ui, cx, &cell, lit);
-            });
-        match hit {
-            Some("Cooling fan") => state.fan = !state.fan,
-            Some("Verbose log") => state.verbose = !state.verbose,
-            _ => {}
-        }
-        ui.add_space(cx.theme.metrics.screen_inset);
-        layout::group(ui, cx, |ui, cx| {
-            let _ = layout::slider_row(
+    layout::page(
+        ui,
+        cx,
+        "controls",
+        fairing::layout::content(|ui, cx| {
+            let inset = cx.theme.metrics.content_inset;
+            let band = ui
+                .available_rect_before_wrap()
+                .shrink2(egui::vec2(inset, 0.0));
+            let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(band));
+            let ui = &mut ui;
+            let (fan, verbose) = (state.fan, state.verbose);
+            let mut hit = None;
+            layout::Grid::new(2.6, 2.0)
+                .max_columns(4)
+                .fill_height(1.15)
+                .show(
+                    ui,
+                    cx,
+                    &toggles,
+                    fairing::layout::tile::<Tile, _>(|ui, cx, cell| {
+                        let lit = match cell.item.label {
+                            "Cooling fan" => fan,
+                            "Verbose log" => verbose,
+                            _ => false,
+                        };
+                        if cell.response.clicked() {
+                            hit = Some(cell.item.label);
+                        }
+                        tile(ui, cx, &cell, lit);
+                    }),
+                );
+            match hit {
+                Some("Cooling fan") => state.fan = !state.fan,
+                Some("Verbose log") => state.verbose = !state.verbose,
+                _ => {}
+            }
+            ui.add_space(cx.theme.metrics.screen_inset);
+            layout::group(
                 ui,
                 cx,
-                "Lamp",
-                &mut state.brightness,
-                0.0..=100.0,
-                "%",
-                true,
+                fairing::layout::content(|ui, cx| {
+                    let _ = layout::slider_row(
+                        ui,
+                        cx,
+                        "Lamp",
+                        &mut state.brightness,
+                        0.0..=100.0,
+                        "%",
+                        true,
+                    );
+                }),
             );
-        });
-    });
+        }),
+    );
 }
 
 /// Alerts page: one status tile for each simulated condition.
@@ -833,22 +871,32 @@ fn board(
     lit: impl Fn(&Tile) -> bool,
 ) -> Option<&'static str> {
     let mut hit = None;
-    layout::page(ui, cx, ("board", id), |ui, cx| {
-        let inset = cx.theme.metrics.content_inset;
-        let band = ui
-            .available_rect_before_wrap()
-            .shrink2(egui::vec2(inset, 0.0));
-        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(band));
-        layout::Grid::new(5.4, 2.0)
-            .max_columns(3)
-            .fill_height(1.15)
-            .show(&mut ui, cx, items, |ui, cx, cell| {
-                if cell.response.clicked() {
-                    hit = Some(cell.item.label);
-                }
-                let on = lit(cell.item);
-                tile(ui, cx, &cell, on);
-            });
-    });
+    layout::page(
+        ui,
+        cx,
+        ("board", id),
+        fairing::layout::content(|ui, cx| {
+            let inset = cx.theme.metrics.content_inset;
+            let band = ui
+                .available_rect_before_wrap()
+                .shrink2(egui::vec2(inset, 0.0));
+            let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(band));
+            layout::Grid::new(5.4, 2.0)
+                .max_columns(3)
+                .fill_height(1.15)
+                .show(
+                    &mut ui,
+                    cx,
+                    items,
+                    fairing::layout::tile::<Tile, _>(|ui, cx, cell| {
+                        if cell.response.clicked() {
+                            hit = Some(cell.item.label);
+                        }
+                        let on = lit(cell.item);
+                        tile(ui, cx, &cell, on);
+                    }),
+                );
+        }),
+    );
     hit
 }

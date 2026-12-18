@@ -48,8 +48,8 @@ fn frame(size: egui::Vec2) -> fairing::Result<(Vec<egui::epaint::RectShape>, [eg
             let _ = layout::rail_split(
                 ui,
                 cx,
-                |ui, cx| layout::note(ui, cx, "rail"),
-                |ui, cx| layout::note(ui, cx, "page"),
+                fairing::layout::content(|ui, cx| layout::note(ui, cx, "rail")),
+                fairing::layout::content(|ui, cx| layout::note(ui, cx, "page")),
             );
         }));
         shell.launch(fairing::LaunchAction::open("c"));
@@ -179,8 +179,8 @@ fn folded_arm_width(collapsible: bool) -> fairing::Result<f32> {
             let _ = layout::Rail::new().collapsible(collapsible).show(
                 ui,
                 cx,
-                |ui, cx| layout::note(ui, cx, "rail"),
-                |ui, cx| layout::note(ui, cx, "page"),
+                fairing::layout::content(|ui, cx| layout::note(ui, cx, "rail")),
+                fairing::layout::content(|ui, cx| layout::note(ui, cx, "page")),
             );
         }));
         shell.launch(fairing::LaunchAction::open("c"));

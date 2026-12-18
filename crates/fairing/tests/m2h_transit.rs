@@ -34,19 +34,24 @@ fn harness<K: Transit + Copy>(first: K, reduce: bool) -> fairing::Result<Harness
             cx.with_app::<Tabs<K>, _>(|t, cx| {
                 t.area = ui.available_rect_before_wrap();
                 let tab = t.tab;
-                layout::transit(ui, cx, tab, |ui, cx, tab| {
-                    let rect = ui.available_rect_before_wrap();
-                    let ink = if *tab == first { FIRST } else { SECOND };
-                    ui.painter().rect_filled(rect, 0.0, ink);
-                    if *tab == first {
-                        let shown =
-                            fairing::widgets::show(BigButton::new("Go"), ui, &mut cx.widgets());
-                        t.button = shown.response.rect;
-                        if shown.response.clicked() {
-                            t.presses += 1;
+                layout::transit(
+                    ui,
+                    cx,
+                    tab,
+                    fairing::layout::transition(|ui, cx, tab| {
+                        let rect = ui.available_rect_before_wrap();
+                        let ink = if *tab == first { FIRST } else { SECOND };
+                        ui.painter().rect_filled(rect, 0.0, ink);
+                        if *tab == first {
+                            let shown =
+                                fairing::widgets::show(BigButton::new("Go"), ui, &mut cx.widgets());
+                            t.button = shown.response.rect;
+                            if shown.response.clicked() {
+                                t.presses += 1;
+                            }
                         }
-                    }
-                });
+                    }),
+                );
             });
         }));
         shell.launch(fairing::LaunchAction::open("t"));

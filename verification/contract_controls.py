@@ -17,6 +17,9 @@ pub(crate) trait ContractExtension { fn execute(&mut self, cx: &mut Cx<'_>); }
 protected_contract!(operation Callback<dyn ContractExtension>, extension(), |body,cx|body.execute(cx));
 '''
 CASES=[
+ ('raw-layout-invocation','crates/fairing/src/layout/containers.rs','let out = actions.call2(cx.security(), &mut child, cx);','let out = Some(actions(&mut child,cx));','compile:E0618'),
+ ('extract-layout-callback','crates/fairing/src/layout/rows.rs','let out = body.call3(cx.security(), ui, cx, rect);','let out=Some((body.0)(ui,cx,rect));','compile:E0616'),
+ ('unbound-layout-argument','crates/fairing/src/layout/containers.rs',None,"\nfn raw(ui:&mut Ui,cx:&mut Cx<'_>){let _=header(ui,cx,\"title\",None,|_:&mut Ui,_:&mut Cx<'_>|());}\n",'compile:E0308'),
  ('unclassified-protocol','crates/fairing/src/access/mediation/execution.rs',None,"\npub(crate)trait HiddenProtocol{fn execute(&mut self,cx:&mut Cx<'_>);}\npub(crate)fn bypass_unknown<T:HiddenProtocol>(body:&mut T,cx:&mut Cx<'_>){body.execute(cx)}\n",'unguarded-payload-entry'),
  ('unclassified-payload-shape','crates/fairing/src/access/mediation/execution.rs',None,"\ntrait Opaque{type Item;}\nprotected_contract!(carrier struct Hidden<T:Opaque>:T::Item {body:T::Item});\n",'unclassified-payload-contract'),
  ('false-dynamic-payload','crates/fairing/src/access/mediation/execution.rs',None,"\npub(crate)trait HiddenProtocol{fn execute(&mut self,cx:&mut Cx<'_>);}\nprotected_contract!(carrier struct Hidden: () {body:Box<dyn HiddenProtocol>});\nimpl Hidden{pub(crate)fn bypass(&mut self,cx:&mut Cx<'_>){self.body.execute(cx);}}\n",'carrier-payload-contract-mismatch'),

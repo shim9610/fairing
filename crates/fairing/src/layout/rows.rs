@@ -1,5 +1,7 @@
 //! Rows.
 
+use super::Callback;
+
 use super::{
     card_divider, card_radius, paint_dots, paint_scrim, round_u8, rounded, unroll, ColorRole, Cx,
     FoldFrame, IconRef, ListRow, MarkGeometry, Response, SelectMark, Tab, TouchSlider, Ui,
@@ -29,8 +31,8 @@ pub fn hero<R>(
     cx: &mut Cx<'_>,
     aspect: f32,
     pages: (usize, usize),
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>, egui::Rect) -> R,
-) -> R {
+    body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>, egui::Rect) -> R>,
+) -> Option<R> {
     let m = &cx.theme.metrics;
     let width = ui.available_width();
     let aspect = if aspect.is_finite() && aspect > 0.0 {
@@ -47,7 +49,7 @@ pub fn hero<R>(
     // The band's own ground, for the frames before a picture has arrived.
     ui.painter()
         .rect_filled(rect, radius, cx.theme.color(ColorRole::SurfaceVariant));
-    let out = body(ui, cx, rect);
+    let out = body.call3(cx.security(), ui, cx, rect);
     paint_scrim(ui, cx, rect);
     paint_dots(ui, cx, rect, pages);
     ui.add_space(m.row_height * CARD_GAP);
@@ -192,11 +194,11 @@ pub fn tab_bar(
 /// # fn draw(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>) {
 /// use fairing::layout::{group, info_row, total_row};
 ///
-/// group(ui, cx, |ui, cx| {
+/// group(ui, cx, fairing::layout::content(|ui, cx| {
 ///     info_row(ui, cx, "Subtotal", "€ 34,00");
 ///     info_row(ui, cx, "Service charge", "€ 1,70");
 ///     total_row(ui, cx, "Total", "€ 35,70");
-/// });
+/// }));
 /// # }
 /// ```
 pub fn total_row(ui: &mut Ui, cx: &mut Cx<'_>, title: &str, value: &str) -> Response {
@@ -276,7 +278,7 @@ pub fn advanced_rows(
     title: &str,
     hidden: &[&str],
     revealed: &mut bool,
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>),
+    body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>)>,
 ) -> bool {
     let id = ui.scope_id().with(id_salt);
     let mut tapped = false;
@@ -296,7 +298,13 @@ pub fn advanced_rows(
         // No indent: these are the group's own rows, not a body under a header.
         if let Some(band) = unroll(ui, &mut cx.widgets(), id, true, 0.0) {
             let security = cx.security();
-            let _ = band.show(ui, |ui| body(ui, cx), security);
+            let _ = band.show(
+                ui,
+                |ui| {
+                    let _ = body.call2(cx.security(), ui, cx);
+                },
+                security,
+            );
         }
     }
     tapped
@@ -310,21 +318,27 @@ pub fn advanced_rows(
 /// ```no_run
 /// # fn body(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>, which: &mut Option<usize>) {
 /// use fairing::layout::{self, ExpandableRow};
-/// layout::accordion(which, 0, |open| {
-///     ExpandableRow::new("net", "Network").show(ui, cx, open, |ui, cx| {
+/// layout::accordion(which, 0, cx.security(), fairing::layout::Callback::new(|open: &mut bool| {
+///     ExpandableRow::new("net", "Network").show(ui, cx, open, fairing::layout::content(|ui, cx| {
 ///         layout::info_row(ui, cx, "Wi-Fi", "fairing-lab");
-///     });
-/// });
+///     }));
+/// }));
 /// # }
 /// ```
-pub fn accordion(open: &mut Option<usize>, index: usize, row: impl FnOnce(&mut bool)) {
+pub fn accordion(
+    open: &mut Option<usize>,
+    index: usize,
+    security: fairing_widgets::kernel::SecurityContext<'_>,
+    row: Callback<impl FnOnce(&mut bool)>,
+) -> Option<()> {
     let mut this = *open == Some(index);
-    row(&mut this);
+    row.call1(security, &mut this)?;
     if this {
         *open = Some(index);
     } else if *open == Some(index) {
         *open = None;
     }
+    Some(())
 }
 /// A read-only row. Neither a tap nor a chevron.
 pub fn info_row(ui: &mut Ui, cx: &mut Cx<'_>, title: &str, value: &str) -> Response {
@@ -379,13 +393,7 @@ pub fn switch_row(
 /// advances the cursor only by the content's size, so content narrower than requested pulls the next
 /// column forward — where a layout is built out of column widths, that is a collapse of the
 /// alignment. This one consumes the place it asked for as it stands.
-pub(super) fn column(
-    ui: &mut Ui,
-    width: f32,
-    height: f32,
-    align: egui::Align,
-    add: impl FnOnce(&mut Ui),
-) {
+fn column(ui: &mut Ui, width: f32, height: f32, align: egui::Align) -> Ui {
     let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width.max(0.0), height));
     let layout = match align {
         egui::Align::Max => egui::Layout::right_to_left(egui::Align::Center),
@@ -393,8 +401,8 @@ pub(super) fn column(
     };
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
     child.set_clip_rect(child.clip_rect().intersect(rect));
-    add(&mut child);
     ui.advance_cursor_after_rect(rect);
+    child
 }
 /// A slider row. `true` if the value changed.
 ///
@@ -472,22 +480,25 @@ pub fn slider_row(
             // top, the three columns exceed the card's width and the value is pushed off to the right.
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.add_space(inset);
-            column(ui, label_w, touch, egui::Align::Min, |ui| {
+            {
+                let ui = &mut column(ui, label_w, touch, egui::Align::Min);
                 ui.add(egui::Label::new(label(cx)).truncate());
-            });
+            }
             ui.add_space(gap);
-            column(ui, track_w, touch, egui::Align::Min, |ui| {
+            {
+                let ui = &mut column(ui, track_w, touch, egui::Align::Min);
                 changed = crate::widgets::show(
                     TouchSlider::new(value, range).enabled(enabled),
                     ui,
                     &mut cx.widgets(),
                 )
                 .changed();
-            });
+            }
             ui.add_space(gap);
-            column(ui, value_w, touch, egui::Align::Max, |ui| {
+            {
+                let ui = &mut column(ui, value_w, touch, egui::Align::Max);
                 ui.label(reading(cx, *value));
-            });
+            }
             ui.add_space(inset);
         }
         return changed;

@@ -288,7 +288,13 @@ fn hero_dots(current: usize, count: usize) -> fairing::Result<(usize, usize)> {
     let mut h = Harness::from_builder(move |ctx| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("hero", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            layout::hero(ui, cx, 16.0 / 9.0, (current, count), |_, _, _| ());
+            layout::hero(
+                ui,
+                cx,
+                16.0 / 9.0,
+                (current, count),
+                fairing::layout::banner(|_, _, _| ()),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("hero"));
         Ok(shell)

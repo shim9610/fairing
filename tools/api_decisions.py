@@ -189,6 +189,14 @@ SECURITY_ARGUMENT = {
 def change_details(key, decision):
     """Concrete decisions for every intentional removal/signature change."""
     path = key.split('#')[0]
+    if path.startswith(('fairing::layout::', 'fairing_widgets::kernel::Callback',
+                        'fairing_widgets::kernel::BorrowCallback', 'fairing_widgets::kernel::ValueCallback')):
+        details = {'reason': 'Bind the layout operation to kernel dispatch and recheck authority on every invocation.',
+                   'current_usage': 'Use layout::content, banner, screen_body, tile, transition or Callback::new. Supply cx.security() to accordion and handle denied results.',
+                   'compatibility': 'New callback binding API.'}
+        if decision == 'change':
+            details.update(replacement=path, compatibility='Raw callbacks require wrapping. Result-bearing layouts can return None on denial.')
+        return details
     if decision == 'change' and path.removeprefix('fairing_widgets::') in SECURITY_ARGUMENT:
         return {'reason': 'Require an explicit policy binding at every primitive execution.',
                 'current_usage': 'Pass cx.security() as the last argument in shell callbacks. Standalone public UI supplies SecurityContext::public().',
@@ -421,7 +429,7 @@ def compact(ledger):
     for key, record in ledger['decisions'].items():
         stored = dict(record)
         specific = record['decision'] in {'change', 'remove'} or key.startswith((
-            'fairing_widgets::kernel', 'fairing_widgets::cx::WidgetResources',
+            'fairing::layout::', 'fairing_widgets::kernel', 'fairing_widgets::cx::WidgetResources',
             'fairing_widgets::cx::WidgetCx::protected#', 'fairing_widgets::cx::WidgetCx::standalone#',
             'fairing_widgets::cx::WidgetCx::security#')) or key == 'fairing::screen::cx::Cx::security#function'
         for field, reference in [('reason', key if specific else record['category']),

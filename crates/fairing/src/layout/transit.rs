@@ -26,6 +26,8 @@
 //! its way out or in can be pressed; the rest comes soon enough. Between transitions the page is
 //! the caller's `ui` itself, and takes input as it always did.
 
+use super::Callback;
+
 use crate::motion::{Easing, Tween};
 use crate::Cx;
 use egui::emath::TSTransform;
@@ -312,7 +314,7 @@ pub fn transit<K: Transit>(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
     key: K,
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>, &K),
+    body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>, &K)>,
 ) {
     let ctx = ui.ctx().clone();
     let id = ui.scope_id().with(TRANSIT_KEY);
@@ -383,7 +385,7 @@ pub fn transit<K: Transit>(
             ctx.set_sublayer(ui.layer_id(), layer);
             ctx.set_transform_layer(layer, TSTransform::IDENTITY);
             moving_area(layer, rest).show(&ctx, |_| {});
-            body(ui, cx, cue.page);
+            let _ = body.call3(cx.security(), ui, cx, cue.page);
         }
         Some((motion, far, entering)) => {
             // Both: the repaint for the next frame of it, and the word to the shell that this
@@ -492,7 +494,7 @@ fn draw_moved<K>(
     motion: Motion,
     far: f32,
     entering: bool,
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>, &K),
+    body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>, &K)>,
 ) {
     let ctx = ui.ctx().clone();
     let rest = ui.available_rect_before_wrap();
@@ -526,7 +528,7 @@ fn draw_moved<K>(
         let mut moved = ui.new_child(UiBuilder::new().max_rect(rest.translate(offset)));
         moved.set_clip_rect(clip);
         moved.set_opacity(opacity);
-        body(&mut moved, cx, page);
+        let _ = body.call3(cx.security(), &mut moved, cx, page);
     });
 }
 

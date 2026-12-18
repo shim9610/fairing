@@ -25,12 +25,12 @@ fn harness(rail: Rail) -> fairing::Result<Harness> {
             let _ = rail.show(
                 ui,
                 cx,
-                |ui, cx| {
+                fairing::layout::content(|ui, cx| {
                     for (i, name) in ENTRIES.iter().enumerate() {
                         let _ = layout::list_item(ui, cx, icon::HOME, name, i == 0);
                     }
-                },
-                |ui, cx| layout::note(ui, cx, "page"),
+                }),
+                fairing::layout::content(|ui, cx| layout::note(ui, cx, "page")),
             );
         }));
         shell.launch(fairing::LaunchAction::open("c"));
@@ -311,10 +311,10 @@ fn a_drag_a_slider_owns_never_folds_the_rail() -> fairing::Result<()> {
                 .show(
                     ui,
                     cx,
-                    |ui, cx| {
+                    fairing::layout::content(|ui, cx| {
                         let _ = layout::list_item(ui, cx, icon::HOME, "Home", true);
-                    },
-                    |ui, cx| {
+                    }),
+                    fairing::layout::content(|ui, cx| {
                         cx.with_app::<Page, _>(|p, cx| {
                             p.slider = fairing::widgets::show(
                                 TouchSlider::new(&mut p.value, 0.0..=100.0),
@@ -323,7 +323,7 @@ fn a_drag_a_slider_owns_never_folds_the_rail() -> fairing::Result<()> {
                             )
                             .rect;
                         });
-                    },
+                    }),
                 );
         }));
         shell.launch(fairing::LaunchAction::open("c"));
@@ -402,25 +402,30 @@ fn a_folded_disc_is_whole_in_a_rail_of_scrolling_rows() -> fairing::Result<()> {
             let _ = Rail::new().collapsible(true).show(
                 ui,
                 cx,
-                |ui, cx| {
+                fairing::layout::content(|ui, cx| {
                     layout::action_bar_with(
                         ui,
                         cx,
                         1.4,
                         layout::Deco::new().container(layout::Container::Divided),
-                        |ui, cx| {
-                            layout::page(ui, cx, "rail", |ui, cx| {
-                                for (i, name) in ENTRIES.iter().enumerate() {
-                                    let _ = layout::list_item(ui, cx, icon::HOME, name, i == 1);
-                                }
-                            });
-                        },
-                        |ui, cx| {
+                        fairing::layout::content(|ui, cx| {
+                            layout::page(
+                                ui,
+                                cx,
+                                "rail",
+                                fairing::layout::content(|ui, cx| {
+                                    for (i, name) in ENTRIES.iter().enumerate() {
+                                        let _ = layout::list_item(ui, cx, icon::HOME, name, i == 1);
+                                    }
+                                }),
+                            );
+                        }),
+                        fairing::layout::content(|ui, cx| {
                             let _ = layout::list_item(ui, cx, icon::HOME, "Power off", false);
-                        },
+                        }),
                     );
-                },
-                |ui, cx| layout::note(ui, cx, "page"),
+                }),
+                fairing::layout::content(|ui, cx| layout::note(ui, cx, "page")),
             );
         }));
         shell.launch(fairing::LaunchAction::open("c"));
@@ -501,10 +506,10 @@ fn a_swipe_that_begins_on_a_button_folds_the_rail() -> fairing::Result<()> {
                 .show(
                     ui,
                     cx,
-                    |ui, cx| {
+                    fairing::layout::content(|ui, cx| {
                         let _ = layout::list_item(ui, cx, icon::HOME, "Home", true);
-                    },
-                    |ui, cx| {
+                    }),
+                    fairing::layout::content(|ui, cx| {
                         cx.with_app::<Button, _>(|b, cx| {
                             let shown = fairing::widgets::show(
                                 BigButton::new("Start run"),
@@ -516,7 +521,7 @@ fn a_swipe_that_begins_on_a_button_folds_the_rail() -> fairing::Result<()> {
                                 b.clicks += 1;
                             }
                         });
-                    },
+                    }),
                 );
         }));
         shell.launch(fairing::LaunchAction::open("c"));
@@ -674,10 +679,10 @@ fn a_region_that_keeps_its_drags_is_left_alone_by_the_page_swipe() -> fairing::R
             let _ = Rail::new().collapsible(true).show(
                 ui,
                 cx,
-                |ui, cx| {
+                fairing::layout::content(|ui, cx| {
                     let _ = layout::list_item(ui, cx, icon::HOME, "Home", true);
-                },
-                |ui, cx| {
+                }),
+                fairing::layout::content(|ui, cx| {
                     cx.with_app::<Pad, _>(|p, cx| {
                         // A pad across the top of the page, a third of it tall.
                         let region = egui::Rect::from_min_size(
@@ -696,7 +701,7 @@ fn a_region_that_keeps_its_drags_is_left_alone_by_the_page_swipe() -> fairing::R
                         p.region = region;
                         layout::note(ui, cx, "page");
                     });
-                },
+                }),
             );
         }));
         shell.launch(fairing::LaunchAction::open("c"));
@@ -755,12 +760,12 @@ fn a_rail_the_app_hides_is_gone_until_the_app_shows_it() -> fairing::Result<()> 
             let _ = Rail::new().collapsible(true).hidden(hidden).show(
                 ui,
                 cx,
-                |ui, cx| {
+                fairing::layout::content(|ui, cx| {
                     for (i, name) in ENTRIES.iter().enumerate() {
                         let _ = layout::list_item(ui, cx, icon::HOME, name, i == 0);
                     }
-                },
-                |ui, cx| layout::note(ui, cx, "page"),
+                }),
+                fairing::layout::content(|ui, cx| layout::note(ui, cx, "page")),
             );
         }));
         shell.launch(fairing::LaunchAction::open("c"));

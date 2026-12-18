@@ -185,10 +185,32 @@ class WidgetControls(unittest.TestCase):
         for old, new in [('widgets', 'foreign'), ('show', 'raw'), ('FnOnce', 'FnMut'), ('mut ', '')]:
             self.assertNotEqual(normalize(bound), normalize(other.replace(old, new)))
 
+    def test_layout_callback_must_consume_the_bound_target_and_policy(self):
+        bodies = self.inventory['bodies']
+        for suffix in ('', '::{closure#0}'):
+            name = 'kernel::Callback::<F>::call3' + suffix
+            original = next(b for b in bodies if b['id'] == name)
+            raw = deepcopy(original)
+            if suffix:
+                raw['blocks'][0]['statements'][0] = '_3 = move (_1.0: F)'
+            else:
+                raw['blocks'][0]['arguments'][0]['value'] = 'copy _1'
+            with self.subTest(name=name), self.assertRaisesRegex(AssertionError,'Callback approval'):
+                self.gate.callback_sites([raw if b is original else b for b in bodies])
+
+    def test_layout_context_must_match_the_policy_source(self):
+        bodies = json.loads((mediation.OUT / 'all/fairing.json').read_text())['bodies']
+        self.gate.check_layout_bindings(bodies)
+        hero = next(b for b in bodies if b['id'] == 'layout::rows::hero')
+        call = next(q for q in hero['blocks'] if 'Callback::<F>::call3' in q.get('callee',''))
+        call['argument_values'][3] = call['argument_values'][2]
+        with self.assertRaisesRegex(AssertionError, 'Incorrect layout callback authority'):
+            self.gate.check_layout_bindings(bodies)
+
     def test_control_evidence_requires_all_exact_sites(self):
         hits = [dict(kind="unresolved-dispatch", body=b, block=n, callee=c)
                 for b, n, c in self.sites]
-        self.assertEqual(len(hits), 4)
+        self.assertEqual(len(hits), 7)
         extra = [dict(hits[0], block=99), dict(hits[0], body="foreign"),
                  dict(hits[0], callee="other"), dict(hits[0], kind="mutable-input")]
         def split(rows):

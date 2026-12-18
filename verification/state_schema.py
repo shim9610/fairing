@@ -109,6 +109,8 @@ def extract(path):
                       'fairing::screen::cx::ProtectedBinding', 'fairing_widgets::kernel::ProtectedContext',
                       'fairing_widgets::cx::WidgetResources',
                       'fairing_widgets::kernel::Scope', 'fairing_widgets::kernel::SecurityContext', 'fairing_widgets::kernel::Policy',
+                      'fairing::layout::Grid', 'fairing_widgets::kernel::Callback',
+                      'fairing_widgets::kernel::BorrowCallback', 'fairing_widgets::kernel::ValueCallback',
                       'fairing_widgets::kernel::Frame', 'fairing_widgets::kernel::Approved', 'fairing_widgets::kernel::Primitive',
                       'fairing_widgets::kernel::Reset', 'fairing_widgets::kernel::POLICY', 'fairing_widgets::widgets::painters::WidgetPainters',
                       'fairing_widgets::widgets::painters::PainterSlot'):

@@ -874,36 +874,41 @@ fn picks_strip(ui: &mut egui::Ui, cx: &mut Cx<'_>, reach: egui::Rect, art: &Art)
                 // keeps the alpha as it is — a place a role colour cannot reach.
                 .fill(egui::Color32::from_rgba_unmultiplied(28, 22, 17, 215)),
         )
-        .show(&mut top, cx, &picks, |ui, cx, cell| {
-            let v = cell.visual;
-            if let Some(tex) = art.item(cell.item.id) {
-                photo(
+        .show(
+            &mut top,
+            cx,
+            &picks,
+            fairing::layout::tile::<Item, _>(|ui, cx, cell| {
+                let v = cell.visual;
+                if let Some(tex) = art.item(cell.item.id) {
+                    photo(
+                        ui,
+                        tex,
+                        egui::Rect::from_min_max(
+                            egui::pos2(v.left(), v.top() + v.height() * 0.03),
+                            egui::pos2(v.right(), v.top() + v.height() * 0.66),
+                        ),
+                        egui::Color32::WHITE,
+                    );
+                }
+                centered_fit(
                     ui,
-                    tex,
-                    egui::Rect::from_min_max(
-                        egui::pos2(v.left(), v.top() + v.height() * 0.03),
-                        egui::pos2(v.right(), v.top() + v.height() * 0.66),
-                    ),
-                    egui::Color32::WHITE,
+                    egui::pos2(v.center().x, v.bottom() - v.height() * 0.22),
+                    cell.item.name(),
+                    v.width() * 0.9,
+                    band_text(v, 0.13),
+                    cx.theme.color(ColorRole::OnSurface),
                 );
-            }
-            centered_fit(
-                ui,
-                egui::pos2(v.center().x, v.bottom() - v.height() * 0.22),
-                cell.item.name(),
-                v.width() * 0.9,
-                band_text(v, 0.13),
-                cx.theme.color(ColorRole::OnSurface),
-            );
-            centered_fit(
-                ui,
-                egui::pos2(v.center().x, v.bottom() - v.height() * 0.08),
-                &won(cell.item.price),
-                v.width() * 0.9,
-                band_text(v, 0.12),
-                cx.theme.color(ColorRole::Primary),
-            );
-        });
+                centered_fit(
+                    ui,
+                    egui::pos2(v.center().x, v.bottom() - v.height() * 0.08),
+                    &won(cell.item.price),
+                    v.width() * 0.9,
+                    band_text(v, 0.12),
+                    cx.theme.color(ColorRole::Primary),
+                );
+            }),
+        );
 }
 
 /// **The attract screen.** A full-bleed background photograph plus a bottom scrim, with the brand and the CTA over it.
@@ -1052,46 +1057,51 @@ fn mode(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art) {
         .max_columns(2)
         .fill_height(1.45)
         .deco(layout::Deco::new().radius(24.0).visual_inset(4.0))
-        .fill_with(|dine_in: &bool| {
+        .fill_with(fairing::layout::Callback::new(|dine_in: &bool| {
             if *dine_in {
                 ColorRole::Primary.into()
             } else {
                 ColorRole::SurfaceVariant.into()
             }
-        })
-        .show(&mut child, cx, &[true, false], |ui, cx, cell| {
-            let dine_in = *cell.item;
-            if cell.response.clicked() {
-                order.dine_in = dine_in;
-                cx.open("pay.menu");
-            }
-            let v = cell.visual;
-            photo(
-                ui,
-                if dine_in { &art.dinein } else { &art.takeout },
-                egui::Rect::from_min_max(
-                    egui::pos2(v.left(), v.top() + v.height() * 0.08),
-                    egui::pos2(v.right(), v.top() + v.height() * 0.66),
-                ),
-                egui::Color32::WHITE,
-            );
-            let labels = [t("매장에서", "Dine in"), t("포장", "Take out")];
-            ui.painter().text(
-                egui::pos2(v.center().x, v.bottom() - v.height() * 0.16),
-                egui::Align2::CENTER_CENTER,
-                if dine_in {
-                    labels.first().copied().unwrap_or("")
-                } else {
-                    labels.get(1).copied().unwrap_or("")
-                },
-                layout::fit_size(ui.painter(), &labels, v.width() * 0.8, band_text(v, 0.15)),
-                cx.theme.color(if dine_in {
-                    ColorRole::OnPrimary
-                } else {
-                    ColorRole::OnSurface
-                }),
-            );
-        });
+        }))
+        .show(
+            &mut child,
+            cx,
+            &[true, false],
+            fairing::layout::tile(|ui, cx, cell| {
+                let dine_in = *cell.item;
+                if cell.response.clicked() {
+                    order.dine_in = dine_in;
+                    cx.open("pay.menu");
+                }
+                let v = cell.visual;
+                photo(
+                    ui,
+                    if dine_in { &art.dinein } else { &art.takeout },
+                    egui::Rect::from_min_max(
+                        egui::pos2(v.left(), v.top() + v.height() * 0.08),
+                        egui::pos2(v.right(), v.top() + v.height() * 0.66),
+                    ),
+                    egui::Color32::WHITE,
+                );
+                let labels = [t("매장에서", "Dine in"), t("포장", "Take out")];
+                ui.painter().text(
+                    egui::pos2(v.center().x, v.bottom() - v.height() * 0.16),
+                    egui::Align2::CENTER_CENTER,
+                    if dine_in {
+                        labels.first().copied().unwrap_or("")
+                    } else {
+                        labels.get(1).copied().unwrap_or("")
+                    },
+                    layout::fit_size(ui.painter(), &labels, v.width() * 0.8, band_text(v, 0.15)),
+                    cx.theme.color(if dine_in {
+                        ColorRole::OnPrimary
+                    } else {
+                        ColorRole::OnSurface
+                    }),
+                );
+            }),
+        );
     ui.advance_cursor_after_rect(full);
 }
 
@@ -1144,13 +1154,18 @@ fn menu(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art, with_b
             .height_for(0.0, ui, &cx.widgets());
         let cell_h = move |w: f32| w / ASPECT_SQUARE + text_h;
         layout::Grid::new(2.2, 2.1)
-            .cell_height(cell_h)
+            .cell_height(fairing::layout::Callback::new(cell_h))
             .max_columns(want as usize)
             .fill_height(1.1)
             .deco(layout::Deco::new().no_fill().visual_inset(3.0))
-            .show(ui, cx, &shown, |ui, cx, cell| {
-                menu_tile(ui, cx, cell, order, art);
-            });
+            .show(
+                ui,
+                cx,
+                &shown,
+                fairing::layout::tile(|ui, cx, cell| {
+                    menu_tile(ui, cx, cell, order, art);
+                }),
+            );
     };
 
     if !with_bar {
@@ -1170,10 +1185,10 @@ fn menu(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art, with_b
         cx,
         bar_rows(cx),
         layout::Deco::new().radius(22.0),
-        body,
-        |ui, cx| menu_bar(ui, cx, count, total),
+        fairing::layout::content(body),
+        fairing::layout::content(|ui, cx| menu_bar(ui, cx, count, total)),
     );
-    let (back, go) = go;
+    let (back, go) = go.unwrap_or_default();
     if back {
         cx.finish();
     } else if go {
@@ -1338,8 +1353,8 @@ fn cart(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art) {
         cx,
         bar_rows(cx),
         layout::Deco::new().radius(22.0),
-        |ui, cx| cart_body(ui, cx, order, art),
-        |ui, cx| {
+        fairing::layout::content(|ui, cx| cart_body(ui, cx, order, art)),
+        fairing::layout::content(|ui, cx| {
             let m = cx.theme.metrics;
             let ts = bar_text(cx);
             // Hide Clear in the narrow counter bar. Portrait shows the amount in its
@@ -1381,9 +1396,9 @@ fn cart(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art) {
                 })
                 .inner;
             (back, pay, wipe)
-        },
+        }),
     );
-    let (back, pay, wipe) = out;
+    let (back, pay, wipe) = out.unwrap_or_default();
     if back {
         cx.finish();
     }
@@ -1420,27 +1435,35 @@ fn cart_body(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art) {
     let n = lines.len() as f32;
     let line_h = ((ui.available_height() - vrow(cx) * 2.2) / n.max(1.0))
         .clamp(cx.theme.metrics.touch_target * 1.3, vrow(cx) * 2.4);
-    layout::group(ui, cx, |ui, cx| {
-        for line in &lines {
-            cart_line(ui, cx, *line, order, art, line_h);
-        }
-    });
-    layout::group(ui, cx, |ui, cx| {
-        if layout::switch_row(
-            ui,
-            cx,
-            t("매장에서 드시나요", "Dining in?"),
-            Some(if dine_in {
-                t("매장 이용", "Dine in")
-            } else {
-                t("포장", "Take out")
-            }),
-            &mut dine_in,
-            true,
-        ) {
-            order.dine_in = dine_in;
-        }
-    });
+    layout::group(
+        ui,
+        cx,
+        fairing::layout::content(|ui, cx| {
+            for line in &lines {
+                cart_line(ui, cx, *line, order, art, line_h);
+            }
+        }),
+    );
+    layout::group(
+        ui,
+        cx,
+        fairing::layout::content(|ui, cx| {
+            if layout::switch_row(
+                ui,
+                cx,
+                t("매장에서 드시나요", "Dining in?"),
+                Some(if dine_in {
+                    t("매장 이용", "Dine in")
+                } else {
+                    t("포장", "Take out")
+                }),
+                &mut dine_in,
+                true,
+            ) {
+                order.dine_in = dine_in;
+            }
+        }),
+    );
 }
 
 /// One cart line, including the item image, text and a quantity `Stepper`.
@@ -1576,12 +1599,17 @@ fn method(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art) {
         .max_columns(want as usize)
         .fill_height(0.55)
         .deco(layout::Deco::new().radius(22.0).visual_inset(4.0))
-        .show(&mut child, cx, &Method::ALL, |ui, cx, cell| {
-            if cell.response.clicked() {
-                picked.set(Some(*cell.item));
-            }
-            method_tile(ui, cx, cell.visual, *cell.item, art);
-        });
+        .show(
+            &mut child,
+            cx,
+            &Method::ALL,
+            fairing::layout::tile(|ui, cx, cell| {
+                if cell.response.clicked() {
+                    picked.set(Some(*cell.item));
+                }
+                method_tile(ui, cx, cell.visual, *cell.item, art);
+            }),
+        );
     // With no nav bar, the screen provides the way back.
     let m = cx.theme.metrics;
     let ts = bar_text(cx);
@@ -1781,46 +1809,51 @@ fn receipt_options(
         .max_columns(3)
         .fill_height(1.12)
         .deco(layout::Deco::new().radius(22.0).visual_inset(4.0))
-        .show(ui, cx, &[0_u8, 1, 2], |ui, cx, cell| {
-            if cell.response.clicked() {
-                choice.set(Some(*cell.item));
-            }
-            let v = cell.visual;
-            let at = egui::Rect::from_center_size(
-                egui::pos2(v.center().x, v.top() + v.height() * 0.36),
-                egui::Vec2::splat(v.height() * 0.32),
-            );
-            let tint = cx.theme.color(ColorRole::OnSurface);
-            match cell.item {
-                0 => art.pay.get("receipt").map(|t| photo(ui, t, at, tint)),
-                1 => art.pay.get("sms").map(|t| photo(ui, t, at, tint)),
-                _ => {
-                    let style =
-                        IconStyle::sized(at.width()).color(IconColor::Role(ColorRole::Muted));
-                    cx.icons.paint(
-                        ui.painter(),
-                        at,
-                        &IconRef::Builtin("close"),
-                        &style,
-                        cx.theme,
-                        cx.security(),
-                    );
-                    None
+        .show(
+            ui,
+            cx,
+            &[0_u8, 1, 2],
+            fairing::layout::tile(|ui, cx, cell| {
+                if cell.response.clicked() {
+                    choice.set(Some(*cell.item));
                 }
-            };
-            let labels = [
-                t("영수증 인쇄", "Print receipt"),
-                t("문자 전송", "Text it to me"),
-                t("안 받을게요", "No receipt"),
-            ];
-            ui.painter().text(
-                egui::pos2(v.center().x, v.bottom() - v.height() * 0.16),
-                egui::Align2::CENTER_CENTER,
-                labels.get(usize::from(*cell.item)).copied().unwrap_or(""),
-                layout::fit_size(ui.painter(), &labels, v.width() * 0.9, band_text(v, 0.13)),
-                cx.theme.color(ColorRole::OnSurface),
-            );
-        });
+                let v = cell.visual;
+                let at = egui::Rect::from_center_size(
+                    egui::pos2(v.center().x, v.top() + v.height() * 0.36),
+                    egui::Vec2::splat(v.height() * 0.32),
+                );
+                let tint = cx.theme.color(ColorRole::OnSurface);
+                match cell.item {
+                    0 => art.pay.get("receipt").map(|t| photo(ui, t, at, tint)),
+                    1 => art.pay.get("sms").map(|t| photo(ui, t, at, tint)),
+                    _ => {
+                        let style =
+                            IconStyle::sized(at.width()).color(IconColor::Role(ColorRole::Muted));
+                        cx.icons.paint(
+                            ui.painter(),
+                            at,
+                            &IconRef::Builtin("close"),
+                            &style,
+                            cx.theme,
+                            cx.security(),
+                        );
+                        None
+                    }
+                };
+                let labels = [
+                    t("영수증 인쇄", "Print receipt"),
+                    t("문자 전송", "Text it to me"),
+                    t("안 받을게요", "No receipt"),
+                ];
+                ui.painter().text(
+                    egui::pos2(v.center().x, v.bottom() - v.height() * 0.16),
+                    egui::Align2::CENTER_CENTER,
+                    labels.get(usize::from(*cell.item)).copied().unwrap_or(""),
+                    layout::fit_size(ui.painter(), &labels, v.width() * 0.9, band_text(v, 0.13)),
+                    cx.theme.color(ColorRole::OnSurface),
+                );
+            }),
+        );
 }
 
 /// Receipt view with the issued order number in the display band.
@@ -1883,8 +1916,8 @@ fn receipt(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art) {
         cx,
         bar_rows(cx),
         layout::Deco::new().radius(22.0),
-        |ui, cx| receipt_options(ui, cx, art, &choice),
-        |ui, cx| {
+        fairing::layout::content(|ui, cx| receipt_options(ui, cx, art, &choice)),
+        fairing::layout::content(|ui, cx| {
             let ts = bar_text(cx);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 fairing::widgets::show(
@@ -1898,8 +1931,9 @@ fn receipt(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art) {
                 .clicked()
             })
             .inner
-        },
+        }),
     )
+    .unwrap_or(false)
     .then(|| {
         cx.shell.notify(
             Notification::new(
@@ -1937,51 +1971,63 @@ fn receipt(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order, art: &Art) {
 /// Unlike the customer screens, information density comes first, so the reach bands are not divided —
 /// an assistant stands right in front of the screen.
 fn staff(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order) {
-    layout::page(ui, cx, "staff.orders", |ui, cx| {
-        layout::title(ui, cx, t("직원 화면", "Staff"));
-        layout::section(ui, cx, t("지금 주문", "Open order"));
-        let (lines, total, ticket) = {
-            let o = &*order;
-            (o.lines.clone(), o.total(), o.ticket())
-        };
-        layout::group(ui, cx, |ui, cx| {
-            if lines.is_empty() {
-                layout::info_row(
-                    ui,
-                    cx,
-                    t("진행 중인 주문", "Order in progress"),
-                    t("없음", "None"),
-                );
-            } else {
-                layout::info_row(ui, cx, t("주문번호", "Order no."), &ticket);
-                for line in &lines {
+    layout::page(
+        ui,
+        cx,
+        "staff.orders",
+        fairing::layout::content(|ui, cx| {
+            layout::title(ui, cx, t("직원 화면", "Staff"));
+            layout::section(ui, cx, t("지금 주문", "Open order"));
+            let (lines, total, ticket) = {
+                let o = &*order;
+                (o.lines.clone(), o.total(), o.ticket())
+            };
+            layout::group(
+                ui,
+                cx,
+                fairing::layout::content(|ui, cx| {
+                    if lines.is_empty() {
+                        layout::info_row(
+                            ui,
+                            cx,
+                            t("진행 중인 주문", "Order in progress"),
+                            t("없음", "None"),
+                        );
+                    } else {
+                        layout::info_row(ui, cx, t("주문번호", "Order no."), &ticket);
+                        for line in &lines {
+                            layout::info_row(
+                                ui,
+                                cx,
+                                line.item.name(),
+                                &format!("{} × {}", line.qty, won(line.item.price)),
+                            );
+                        }
+                        layout::info_row(ui, cx, t("합계", "Total"), &won(total));
+                    }
+                }),
+            );
+            layout::section(ui, cx, t("단말", "Terminal"));
+            layout::group(
+                ui,
+                cx,
+                fairing::layout::content(|ui, cx| {
                     layout::info_row(
                         ui,
                         cx,
-                        line.item.name(),
-                        &format!("{} × {}", line.qty, won(line.item.price)),
+                        t("단말 번호", "Terminal ID"),
+                        t("키오스크 1", "Kiosk 1"),
                     );
-                }
-                layout::info_row(ui, cx, t("합계", "Total"), &won(total));
-            }
-        });
-        layout::section(ui, cx, t("단말", "Terminal"));
-        layout::group(ui, cx, |ui, cx| {
-            layout::info_row(
-                ui,
-                cx,
-                t("단말 번호", "Terminal ID"),
-                t("키오스크 1", "Kiosk 1"),
+                    layout::info_row(ui, cx, t("카드 리더", "Card reader"), t("정상", "OK"));
+                    layout::info_row(
+                        ui,
+                        cx,
+                        t("영수증 용지", "Receipt paper"),
+                        t("충분", "Plenty"),
+                    );
+                }),
             );
-            layout::info_row(ui, cx, t("카드 리더", "Card reader"), t("정상", "OK"));
-            layout::info_row(
-                ui,
-                cx,
-                t("영수증 용지", "Receipt paper"),
-                t("충분", "Plenty"),
-            );
-        });
-        layout::note(
+            layout::note(
             ui,
             cx,
             t(
@@ -1989,25 +2035,26 @@ fn staff(ui: &mut egui::Ui, cx: &mut Cx<'_>, order: &mut Order) {
             "Tap the four corners in turn to open this screen. In a real store the gate is behind a staff card.",
         ),
         );
-        layout::group_with(
-            ui,
-            cx,
-            layout::Deco::new().stroke(1.0, ColorRole::Warning),
-            |ui, cx| {
-                if fairing::widgets::show(
-                    BigButton::new(t("대기 화면으로", "Back to idle"))
-                        .kind(ButtonKind::Primary)
-                        .text_size(cx.theme.metrics.row_height * 0.34),
-                    ui,
-                    &mut cx.widgets(),
-                )
-                .clicked()
-                {
-                    cx.launch(LaunchAction::open("pay.attract"));
-                }
-            },
-        );
-    });
+            layout::group_with(
+                ui,
+                cx,
+                layout::Deco::new().stroke(1.0, ColorRole::Warning),
+                fairing::layout::content(|ui, cx| {
+                    if fairing::widgets::show(
+                        BigButton::new(t("대기 화면으로", "Back to idle"))
+                            .kind(ButtonKind::Primary)
+                            .text_size(cx.theme.metrics.row_height * 0.34),
+                        ui,
+                        &mut cx.widgets(),
+                    )
+                    .clicked()
+                    {
+                        cx.launch(LaunchAction::open("pay.attract"));
+                    }
+                }),
+            );
+        }),
+    );
 }
 
 /// **The customer-facing display.** It only shows the same order.

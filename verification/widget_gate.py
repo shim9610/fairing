@@ -187,7 +187,79 @@ def check_issuance(bodies):
                 and blocks[0]['statements'] == expected[name], 'Invalid policy binding: ' + name)
 
 
+def callback_sites(bodies):
+    """Only the closure bound to the approved receiver may invoke F."""
+    prefix = 'kernel::Callback::<F>::'
+    by_id = {b['id']: b for b in bodies if b['id'].startswith(prefix)}
+    sites = set()
+    once = 'core::ops::function::FnOnce::call_once'
+    for n in range(1, 4):
+        name = prefix + f'call{n}'
+        closure = name + '::{closure#0}'
+        full = 'fairing_widgets::' + closure
+        fail = 'Callback approval or argument substitution: ' + name
+        for key, callee, args in (
+            (name, DISPATCH, ['copy _2', 'copy _1', f'move _{3+n}']),
+            (closure, once, ['move _3', 'move _4']),
+        ):
+            require(key in by_id and len(by_id[key]['blocks']) == 2, fail)
+            q, ret = by_id.pop(key)['blocks']
+            require(q.get('canonical_callee') == callee and q['successors'] == [1]
+                    and [a['value'] for a in q['arguments']] == args
+                    and q['destination_value']['local'] == 0
+                    and ret['kind'] == 'return' and not ret['statements'], fail)
+            if key == name:
+                fields = ', '.join(f'{c}: move _{3+i}' for i,c in enumerate('abc'[:n]))
+                require(q['closure_arguments'] == [full] and len(q['statements']) == 1
+                        and re.fullmatch(fr'_{3+n} = \{{closure@[^}}]+\}} ' +
+                                         re.escape('{ ' + fields + ' }'), q['statements'][0]), fail)
+            else:
+                values = ', '.join(f'move _{5+i}' for i in range(n)) + (',' if n == 1 else '')
+                require(q['statements'] == ['_3 = move (_2.0: F)',
+                        *[f'_{5+i} = move (_1.{i}: {c})' for i,c in enumerate('ABC'[:n])],
+                        f'_4 = ({values})'], fail)
+                sites.add((full, q['block'], once))
+    require(set(by_id) == {prefix + k for k in ('new','by_mut','by_ref','boxed','boxed_ref')}
+            and all(q.get('canonical_callee') in (None, 'alloc::boxed::Impl::new')
+                    and not q.get('callable_trait') for b in by_id.values() for q in b['blocks']),
+            'Unchecked callback operation')
+    return sites
+
+
+def check_layout_bindings(bodies):
+    from contract_types import Values, normalized_borrow
+    seen = []
+    for b in bodies:
+        if not b['id'].startswith('layout::'):
+            continue
+        for q in b['blocks']:
+            if q.get('callable_trait'):
+                require('{closure@' in q['arguments'][0]['type'], 'Raw layout callback: ' + b['id'])
+            if not q.get('callee','').startswith(KERNEL + 'Callback::<F>::call'):
+                continue
+            args = q['argument_values']
+            v = Values(b)
+            policy = v.operand(args[1])
+            fail = 'Incorrect layout callback authority: ' + b['id']
+            if b['id'] == 'layout::rows::accordion':
+                require(policy == ('parameter',3), fail)
+            else:
+                require(policy and policy[:2] == ('call','fairing::screen::cx::Impl::security')
+                        and len(policy[3]) == 1, fail)
+                source = normalized_borrow(policy[3][0])
+                require(source and source[0] in ('field','parameter'), fail)
+                if len(args) > 3:
+                    require(source == normalized_borrow(v.operand(args[3])), fail)
+                else:
+                    require(b['id'].startswith("layout::Grid::") and source in (
+                        ('parameter',3), ('field',('parameter',1),None,0)), fail)
+            seen.append(b['id'])
+    require(len(seen) == 18, 'Layout callback coverage changed: ' + str(seen))
+
+
 def check_surface(inventory, profile):
+    if inventory['crate'] == 'fairing':
+        check_layout_bindings(inventory['bodies'])
     check_binding(inventory)
     actual = signatures(inventory)
     expected = json.loads(BASELINE.read_text())[profile][inventory['crate']]
@@ -287,7 +359,7 @@ def check(inventory, profile='all'):
     check_surface(inventory, profile)
     check_issuance(bodies)
     entries = []
-    sites = auxiliary_sites(bodies)
+    sites = auxiliary_sites(bodies) | callback_sites(bodies)
     for b in bodies:
         if b['closure']:
             continue
@@ -314,5 +386,5 @@ def check(inventory, profile='all'):
                     if fact['owner'] == KERNEL + 'Approved']
     require(constructors == ['kernel::approve'], 'Unexpected widget approval construction')
     require(sorted(entries) == json.loads(BASELINE.read_text())['entries'], 'Widget admission coverage changed')
-    require(len(sites) == 4, "Missing compiled widget branches")
+    require(len(sites) == 7, "Missing compiled widget branches")
     return sorted(entries), sites

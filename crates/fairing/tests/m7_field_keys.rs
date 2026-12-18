@@ -29,38 +29,43 @@ fn harness(layout: &str) -> fairing::Result<Harness> {
     let mut h = Harness::from_builder(|ctx| {
         let mut shell = Shell::builder(config).build(ctx)?;
         shell.add(screen("p", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            layout::page(ui, cx, "p", |ui, cx| {
-                cx.with_app::<Form, _>(|f, cx| {
-                    fairing::widgets::show(
-                        TextField::new(&mut f.pin)
-                            .hint("PIN")
-                            .id_salt("pin")
-                            .keys(Keys::Digits),
-                        ui,
-                        &mut cx.widgets(),
-                    );
-                    fairing::widgets::show(
-                        TextField::new(&mut f.name).hint("Name").id_salt("name"),
-                        ui,
-                        &mut cx.widgets(),
-                    );
-                    fairing::widgets::show(
-                        TextField::new(&mut f.host)
-                            .hint("Host")
-                            .id_salt("host")
-                            .keys(Keys::Latin),
-                        ui,
-                        &mut cx.widgets(),
-                    );
-                    fairing::widgets::show(
-                        NumberField::new(&mut f.offset)
-                            .range(-10.0..=10.0)
-                            .decimals(1),
-                        ui,
-                        &mut cx.widgets(),
-                    );
-                });
-            });
+            layout::page(
+                ui,
+                cx,
+                "p",
+                fairing::layout::content(|ui, cx| {
+                    cx.with_app::<Form, _>(|f, cx| {
+                        fairing::widgets::show(
+                            TextField::new(&mut f.pin)
+                                .hint("PIN")
+                                .id_salt("pin")
+                                .keys(Keys::Digits),
+                            ui,
+                            &mut cx.widgets(),
+                        );
+                        fairing::widgets::show(
+                            TextField::new(&mut f.name).hint("Name").id_salt("name"),
+                            ui,
+                            &mut cx.widgets(),
+                        );
+                        fairing::widgets::show(
+                            TextField::new(&mut f.host)
+                                .hint("Host")
+                                .id_salt("host")
+                                .keys(Keys::Latin),
+                            ui,
+                            &mut cx.widgets(),
+                        );
+                        fairing::widgets::show(
+                            NumberField::new(&mut f.offset)
+                                .range(-10.0..=10.0)
+                                .decimals(1),
+                            ui,
+                            &mut cx.widgets(),
+                        );
+                    });
+                }),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("p"));
         Ok(shell)

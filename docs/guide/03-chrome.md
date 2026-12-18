@@ -1409,11 +1409,11 @@ fn add_form(shell: &mut Shell) {
     shell.add(
         screen("form", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             // `page` shrinks the scroll area by the covered amount — do not subtract it yourself.
-            layout::page(ui, cx, "form", |ui, cx| {
-                layout::group(ui, cx, |ui, cx| {
+            layout::page(ui, cx, "form", fairing::layout::content(|ui, cx| {
+                layout::group(ui, cx, fairing::layout::content(|ui, cx| {
                     fairing::widgets::show(TextField::new(&mut name).hint("Machine name"), ui, &mut cx.widgets());
-                });
-            });
+                }));
+            }));
         })
         .title("Form"),
     );

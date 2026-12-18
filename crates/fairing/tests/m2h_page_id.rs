@@ -22,14 +22,19 @@ fn harness(one_id: bool) -> fairing::Result<Harness> {
         shell.add(screen("t", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             cx.with_app::<Tabs, _>(|t, cx| {
                 let tab = if one_id { 0 } else { t.tab };
-                layout::page(ui, cx, ("tab", tab), |ui, _cx| {
-                    for i in 0..80 {
-                        let row = ui.label(format!("row {i}"));
-                        if i == 0 {
-                            t.first_row_top = row.rect.top();
+                layout::page(
+                    ui,
+                    cx,
+                    ("tab", tab),
+                    fairing::layout::content(|ui, _cx| {
+                        for i in 0..80 {
+                            let row = ui.label(format!("row {i}"));
+                            if i == 0 {
+                                t.first_row_top = row.rect.top();
+                            }
                         }
-                    }
-                });
+                    }),
+                );
             });
         }));
         shell.launch(fairing::LaunchAction::open("t"));

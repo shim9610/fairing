@@ -6,6 +6,22 @@ values and tree leaves do not require individual proofs or verifier registration
 The [security architecture](security-architecture.md) places this contract in the
 issuer, host and application trust boundaries.
 
+## Layout callbacks
+
+The public layout entry points accept an opaque `kernel::Callback<F>`.
+Only its consuming call methods can run the operation. Each method passes
+the receiver, security context and captured arguments through `dispatch`.
+Reusable grid callbacks borrow a fresh wrapper on each invocation. The
+compiler rejects direct calls, field extraction in Fairing and raw arguments.
+
+The MIR gate checks the dispatch and invocation blocks for all three arities
+and checks the policy source at layout call sites. The Kani client exercises
+the production wrapper against symbolic live and ancestor grants, then revokes
+the live grant. A shell regression revokes the session inside the first cell.
+This evidence covers callback entry. Host code inside an admitted callback
+and independent native egui calls remain outside this claim. Other unresolved
+effects continue to block the whole-library certificate.
+
 ## One declaration, runtime adapter and coverage
 
 `access/mediation/contract.rs` defines `protected_contract!`. Carrier declarations

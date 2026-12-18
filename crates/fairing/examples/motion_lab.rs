@@ -629,13 +629,18 @@ fn add_fillers(shell: &mut Shell) {
         shell.add(
             screen(id, move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
                 ui.heading("filler");
-                fairing::layout::page(ui, cx, id, |ui, cx| {
-                    fairing::widgets::show(
-                        TextField::new(&mut text).hint("type here"),
-                        ui,
-                        &mut cx.widgets(),
-                    );
-                });
+                fairing::layout::page(
+                    ui,
+                    cx,
+                    id,
+                    fairing::layout::content(|ui, cx| {
+                        fairing::widgets::show(
+                            TextField::new(&mut text).hint("type here"),
+                            ui,
+                            &mut cx.widgets(),
+                        );
+                    }),
+                );
             })
             .title(id)
             .icon(ic)

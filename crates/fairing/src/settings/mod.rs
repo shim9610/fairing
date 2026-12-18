@@ -59,11 +59,11 @@
 //!
 //! // Or its body alone, with rows of your own around it. `page` is yours to apply.
 //! shell.add(screen("app.panel", |ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>| {
-//!     fairing::layout::page(ui, cx, "app.panel", |ui, cx| {
+//!     fairing::layout::page(ui, cx, "app.panel", fairing::layout::content(|ui, cx| {
 //!         fairing::layout::section(ui, cx, "Ours");
 //!         let _ = fairing::layout::info_row(ui, cx, "Panel", "7 inch");
 //!         screens::display_body(ui, cx);
-//!     });
+//!     }));
 //! }));
 //! # }
 //! # }

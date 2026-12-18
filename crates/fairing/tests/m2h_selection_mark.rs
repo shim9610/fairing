@@ -25,10 +25,15 @@ fn marks(row_du: f32) -> fairing::Result<Vec<egui::epaint::RectShape>> {
             .metrics_spec(spec)
             .build(ctx)?;
         shell.add(screen("rail", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            layout::page(ui, cx, "rail", |ui, cx| {
-                layout::list_item(ui, cx, icon::HOME, "Home", true);
-                layout::list_item(ui, cx, icon::ACTIVITY, "Run", false);
-            });
+            layout::page(
+                ui,
+                cx,
+                "rail",
+                fairing::layout::content(|ui, cx| {
+                    layout::list_item(ui, cx, icon::HOME, "Home", true);
+                    layout::list_item(ui, cx, icon::ACTIVITY, "Run", false);
+                }),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("rail"));
         Ok(shell)
@@ -124,9 +129,14 @@ fn icon_box(row_du: f32) -> fairing::Result<(f32, f32)> {
             .metrics_spec(spec)
             .build(ctx)?;
         shell.add(screen("rail", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            layout::page(ui, cx, "rail", |ui, cx| {
-                layout::list_item(ui, cx, icon::HOME, "Home", false);
-            });
+            layout::page(
+                ui,
+                cx,
+                "rail",
+                fairing::layout::content(|ui, cx| {
+                    layout::list_item(ui, cx, icon::HOME, "Home", false);
+                }),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("rail"));
         Ok(shell)

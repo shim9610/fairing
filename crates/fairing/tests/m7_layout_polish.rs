@@ -68,9 +68,15 @@ fn a_title_reserves_a_controls_height_only_for_an_action() -> fairing::Result<()
         t.set(cx.theme.metrics.touch_target);
         height_of(&b, ui, |ui| layout::title(ui, cx, "Plain"));
         height_of(&a, ui, |ui| {
-            layout::header(ui, cx, "With a button", None, |ui, cx| {
-                let _ = fairing::widgets::show(BigButton::new("Go"), ui, &mut cx.widgets());
-            });
+            layout::header(
+                ui,
+                cx,
+                "With a button",
+                None,
+                fairing::layout::content(|ui, cx| {
+                    let _ = fairing::widgets::show(BigButton::new("Go"), ui, &mut cx.widgets());
+                }),
+            );
         });
     })?;
     let (bare, acted, touch) = (bare.get(), acted.get(), touch.get());

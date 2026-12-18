@@ -17,21 +17,26 @@ fn bench() -> fairing::Result<Harness> {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("b", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let mut button = None;
-            layout::page(ui, cx, "bench", |ui, cx| {
-                // A column narrower than the button's wish.
-                ui.scope(|ui| {
-                    ui.set_max_width(200.0);
-                    let room = ui.available_width();
-                    let rect = fairing::widgets::show(
-                        BigButton::new("Pay ₩0").min_size(egui::vec2(400.0, 48.0)),
-                        ui,
-                        &mut cx.widgets(),
-                    )
-                    .response
-                    .rect;
-                    button = Some((rect, room));
-                });
-            });
+            layout::page(
+                ui,
+                cx,
+                "bench",
+                fairing::layout::content(|ui, cx| {
+                    // A column narrower than the button's wish.
+                    ui.scope(|ui| {
+                        ui.set_max_width(200.0);
+                        let room = ui.available_width();
+                        let rect = fairing::widgets::show(
+                            BigButton::new("Pay ₩0").min_size(egui::vec2(400.0, 48.0)),
+                            ui,
+                            &mut cx.widgets(),
+                        )
+                        .response
+                        .rect;
+                        button = Some((rect, room));
+                    });
+                }),
+            );
             if let Some(b) = cx.app_mut::<Bench>() {
                 b.button = button;
             }

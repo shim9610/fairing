@@ -231,6 +231,82 @@ pub(crate) fn dispatch<T: FairingElement, R, F: FnOnce(T) -> R>(
     Some(T::execute(approval))
 }
 
+/// Opaque callback. Binding an operation does not grant permission to run it.
+///
+/// ```compile_fail,E0618
+/// let callback = fairing_widgets::kernel::Callback::new(|x: u8| x);
+/// callback(1);
+/// ```
+pub struct Callback<F>(F);
+impl<F> sealed::Sealed for Callback<F> {}
+
+/// Type-erased checked callback over a value.
+pub type ValueCallback<'a, A, R> = Callback<Box<dyn Fn(A) -> R + 'a>>;
+/// Type-erased checked callback over a short-lived borrow.
+pub type BorrowCallback<'a, A, R> = Callback<Box<dyn Fn(&A) -> R + 'a>>;
+
+impl<F> Callback<F> {
+    /// Keep the operation private until the kernel approves a call.
+    #[must_use]
+    pub const fn new(operation: F) -> Self {
+        Self(operation)
+    }
+
+    /// Borrow a reusable callback. Each borrow still needs its own approval.
+    #[must_use]
+    pub fn by_mut(&mut self) -> Callback<&mut F> {
+        Callback(&mut self.0)
+    }
+
+    /// Borrow a shared callback for a single checked operation.
+    #[must_use]
+    pub fn by_ref(&self) -> Callback<&F> {
+        Callback(&self.0)
+    }
+
+    /// Erase the concrete type of a stored value callback without releasing it.
+    #[must_use]
+    pub fn boxed<'a, A, R>(self) -> ValueCallback<'a, A, R>
+    where
+        F: Fn(A) -> R + 'a,
+    {
+        Callback(Box::new(self.0))
+    }
+
+    /// Erase a callback accepting short-lived borrows.
+    #[must_use]
+    pub fn boxed_ref<'a, A, R>(self) -> BorrowCallback<'a, A, R>
+    where
+        F: Fn(&A) -> R + 'a,
+    {
+        Callback(Box::new(self.0))
+    }
+
+    /// Consume the bound callback. Denial returns `None` without calling it.
+    pub fn call1<A, R>(self, security: SecurityContext<'_>, a: A) -> Option<R>
+    where
+        F: FnOnce(A) -> R,
+    {
+        dispatch(security, self, |op| (op.0)(a))
+    }
+
+    /// Check the live policy for this pair of arguments.
+    pub fn call2<A, B, R>(self, security: SecurityContext<'_>, a: A, b: B) -> Option<R>
+    where
+        F: FnOnce(A, B) -> R,
+    {
+        dispatch(security, self, |op| (op.0)(a, b))
+    }
+
+    /// Check the live policy for this triple of arguments.
+    pub fn call3<A, B, C, R>(self, security: SecurityContext<'_>, a: A, b: B, c: C) -> Option<R>
+    where
+        F: FnOnce(A, B, C) -> R,
+    {
+        dispatch(security, self, |op| (op.0)(a, b, c))
+    }
+}
+
 /// Arguments of one render call. Only the kernel binds them to the receiver.
 pub struct Frame<'ui, 'cx, 'resources> {
     ui: &'ui mut egui::Ui,

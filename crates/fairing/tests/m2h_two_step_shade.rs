@@ -23,9 +23,14 @@ fn shell(two_step: bool) -> fairing::Result<Harness> {
         config.overlay.two_step = two_step;
         let mut shell = Shell::builder(config).build(ctx)?;
         shell.add(screen("s", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            fairing::layout::page(ui, cx, "s", |ui, cx| {
-                fairing::layout::note(ui, cx, "body");
-            });
+            fairing::layout::page(
+                ui,
+                cx,
+                "s",
+                fairing::layout::content(|ui, cx| {
+                    fairing::layout::note(ui, cx, "body");
+                }),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("s"));
         Ok(shell)
@@ -275,17 +280,23 @@ fn a_press_on_the_page_closes_a_shade_resting_at_the_stop() -> fairing::Result<(
         config.overlay.two_step = true;
         let mut shell = Shell::builder(config).build(ctx)?;
         shell.add(screen("s", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            fairing::layout::page(ui, cx, "s", |ui, cx| {
-                // Low on the page: well under where the tiles stop.
-                ui.add_space(cx.pane.rect.height() * 0.6);
-                cx.with_app::<Page, _>(|p, cx| {
-                    let shown = fairing::widgets::show(BigButton::new("Go"), ui, &mut cx.widgets());
-                    p.button = shown.response.rect;
-                    if shown.response.clicked() {
-                        p.presses += 1;
-                    }
-                });
-            });
+            fairing::layout::page(
+                ui,
+                cx,
+                "s",
+                fairing::layout::content(|ui, cx| {
+                    // Low on the page: well under where the tiles stop.
+                    ui.add_space(cx.pane.rect.height() * 0.6);
+                    cx.with_app::<Page, _>(|p, cx| {
+                        let shown =
+                            fairing::widgets::show(BigButton::new("Go"), ui, &mut cx.widgets());
+                        p.button = shown.response.rect;
+                        if shown.response.clicked() {
+                            p.presses += 1;
+                        }
+                    });
+                }),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("s"));
         Ok(shell)

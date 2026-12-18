@@ -487,3 +487,61 @@ fn widget_rejects_key_drift_in_screen_measure_and_paint() {
     }
     assert_eq!(calls.get(), 7);
 }
+
+#[test]
+fn layout_callbacks_recheck_between_cells_and_after_revocation() {
+    use fairing::layout;
+    let mut h = host();
+    let owner = Rc::new(RefCell::new(None::<SessionController>));
+    let issuer = owner.clone();
+    let observed = Rc::new(Cell::new(false));
+    let seen = observed.clone();
+    h.shell.add(fairing::access::Protected::new(
+        READ,
+        fairing::screen("layout", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+            let mut guard = issuer.borrow_mut();
+            let Some(controller) = guard.take() else {
+                return;
+            };
+            let mut controller = controller;
+            let ok = layout::header(ui, cx, "live", None, layout::content(|_, _| 7));
+            assert_eq!(ok, Some(7));
+            let calls = Cell::new(0);
+            let pending = layout::banner(|_, _, _| calls.set(99));
+            layout::grid(
+                ui,
+                cx,
+                2.0,
+                1.0,
+                &[1, 2, 3],
+                layout::tile(|_, _, _| {
+                    calls.set(calls.get() + 1);
+                    controller.revoke();
+                }),
+            );
+            assert_eq!(calls.get(), 1);
+            assert_eq!(layout::hero(ui, cx, 2., (0, 1), pending), None);
+            assert_eq!(
+                layout::header(ui, cx, "dead", None, layout::content(|_, _| calls.set(98))),
+                None
+            );
+            let mut open = None;
+            assert_eq!(
+                layout::accordion(
+                    &mut open,
+                    0,
+                    cx.security(),
+                    layout::Callback::new(|v: &mut bool| *v = true)
+                ),
+                None
+            );
+            assert_eq!(open, None);
+            assert_eq!(calls.get(), 1);
+            seen.set(true);
+        }),
+    ));
+    h.frame();
+    *owner.borrow_mut() = Some(login(&mut h, "layout", false));
+    h.frame();
+    assert!(observed.get());
+}

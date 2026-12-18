@@ -66,11 +66,16 @@ fn a_builtin_body_can_be_reused_inside_your_own_screen() -> fairing::Result<()> 
     let mut h = Harness::new(config, fairing::services::Services::null())?.with_size(800.0, 600.0);
     h.shell.add(
         screen("app.display", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            fairing::layout::page(ui, cx, "app.display", |ui, cx| {
-                fairing::layout::section(ui, cx, "Ours");
-                let _ = fairing::layout::info_row(ui, cx, "Panel", "7 inch");
-                screens::display_body(ui, cx);
-            });
+            fairing::layout::page(
+                ui,
+                cx,
+                "app.display",
+                fairing::layout::content(|ui, cx| {
+                    fairing::layout::section(ui, cx, "Ours");
+                    let _ = fairing::layout::info_row(ui, cx, "Panel", "7 inch");
+                    screens::display_body(ui, cx);
+                }),
+            );
         })
         .title("Panel"),
     );
@@ -103,18 +108,37 @@ fn the_settings_layout_declares_for_any_screen() -> fairing::Result<()> {
 
     let mut purge = false;
     h.shell.add(
-        fairing::layout::page_screen("app.heater", move |ui, cx| {
-            fairing::layout::title(ui, cx, "Heater");
-            fairing::layout::section_card(ui, cx, "Hopper", |ui, cx| {
-                let _ = fairing::layout::info_row(ui, cx, "Resin A", "72 %");
-                let _ = fairing::layout::info_row(ui, cx, "Resin B", "40 %");
-            });
-            fairing::layout::section_card(ui, cx, "Maintenance", |ui, cx| {
-                let _ =
-                    fairing::layout::switch_row(ui, cx, "Purge on stop", None, &mut purge, true);
-            });
-            fairing::layout::note(ui, cx, "Purging takes about a minute.");
-        })
+        fairing::layout::page_screen(
+            "app.heater",
+            fairing::layout::screen_body(move |ui, cx| {
+                fairing::layout::title(ui, cx, "Heater");
+                fairing::layout::section_card(
+                    ui,
+                    cx,
+                    "Hopper",
+                    fairing::layout::content(|ui, cx| {
+                        let _ = fairing::layout::info_row(ui, cx, "Resin A", "72 %");
+                        let _ = fairing::layout::info_row(ui, cx, "Resin B", "40 %");
+                    }),
+                );
+                fairing::layout::section_card(
+                    ui,
+                    cx,
+                    "Maintenance",
+                    fairing::layout::content(|ui, cx| {
+                        let _ = fairing::layout::switch_row(
+                            ui,
+                            cx,
+                            "Purge on stop",
+                            None,
+                            &mut purge,
+                            true,
+                        );
+                    }),
+                );
+                fairing::layout::note(ui, cx, "Purging takes about a minute.");
+            }),
+        )
         .title("Heater")
         .icon(IconRef::Builtin("thermometer"))
         .desktop(),

@@ -30,9 +30,14 @@ fn shell_with(
         tune(&mut config);
         let mut shell = Shell::builder(config).build(ctx)?;
         shell.add(screen("s", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            fairing::layout::page(ui, cx, "s", |ui, cx| {
-                fairing::layout::note(ui, cx, "body");
-            });
+            fairing::layout::page(
+                ui,
+                cx,
+                "s",
+                fairing::layout::content(|ui, cx| {
+                    fairing::layout::note(ui, cx, "body");
+                }),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("s"));
         Ok(shell)

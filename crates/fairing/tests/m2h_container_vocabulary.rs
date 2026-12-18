@@ -14,11 +14,21 @@ fn shell_drawing(kind: Container) -> fairing::Result<Harness> {
     Harness::from_builder(move |ctx| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("box", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            layout::page(ui, cx, "box", |ui, cx| {
-                layout::group_with(ui, cx, Deco::new().container(kind), |ui, cx| {
-                    layout::note(ui, cx, "body");
-                });
-            });
+            layout::page(
+                ui,
+                cx,
+                "box",
+                fairing::layout::content(|ui, cx| {
+                    layout::group_with(
+                        ui,
+                        cx,
+                        Deco::new().container(kind),
+                        fairing::layout::content(|ui, cx| {
+                            layout::note(ui, cx, "body");
+                        }),
+                    );
+                }),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("box"));
         Ok(shell)

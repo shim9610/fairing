@@ -37,9 +37,14 @@ fn max_columns_caps_the_grid_and_widens_the_tiles() -> fairing::Result<()> {
                 if let Some(n) = cap {
                     grid = grid.max_columns(n);
                 }
-                grid.show(ui, cx, &[0_u8, 1, 2, 3, 4, 5], |_, _, cell| {
-                    sink.borrow_mut().push(cell.rect);
-                });
+                grid.show(
+                    ui,
+                    cx,
+                    &[0_u8, 1, 2, 3, 4, 5],
+                    fairing::layout::tile(|_, _, cell| {
+                        sink.borrow_mut().push(cell.rect);
+                    }),
+                );
             })
             .title("g"),
         );
@@ -85,9 +90,9 @@ fn max_columns_caps_the_grid_and_widens_the_tiles() -> fairing::Result<()> {
                 ui,
                 cx,
                 &[0_u8, 1, 2, 3, 4, 5],
-                |_, _, cell| {
+                fairing::layout::tile(|_, _, cell| {
                     sink.borrow_mut().push(cell.rect);
-                },
+                }),
             );
         })
         .title("g"),
@@ -184,13 +189,17 @@ fn a_normal_button_draws_an_outline_but_a_primary_one_does_not() -> fairing::Res
         let mut h = harness(600.0, 400.0)?;
         h.shell.add(
             screen("b", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-                layout::group(ui, cx, |ui, cx| {
-                    let _ = fairing::widgets::show(
-                        BigButton::new("Button").kind(kind),
-                        ui,
-                        &mut cx.widgets(),
-                    );
-                });
+                layout::group(
+                    ui,
+                    cx,
+                    fairing::layout::content(|ui, cx| {
+                        let _ = fairing::widgets::show(
+                            BigButton::new("Button").kind(kind),
+                            ui,
+                            &mut cx.widgets(),
+                        );
+                    }),
+                );
             })
             .title("b"),
         );
@@ -237,9 +246,14 @@ fn fill_height_grows_the_cell_but_stops_at_the_aspect_cap() -> fairing::Result<(
                 if let Some(a) = aspect {
                     grid = grid.fill_height(a);
                 }
-                grid.show(ui, cx, &[0_u8, 1], |_, _, cell| {
-                    sink.borrow_mut().push(cell.rect);
-                });
+                grid.show(
+                    ui,
+                    cx,
+                    &[0_u8, 1],
+                    fairing::layout::tile(|_, _, cell| {
+                        sink.borrow_mut().push(cell.rect);
+                    }),
+                );
             })
             .title("g"),
         );

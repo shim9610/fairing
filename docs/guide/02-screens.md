@@ -692,11 +692,11 @@ use fairing::{layout, screen, Cx};
 
 let mut on = true; // Owned by this resident screen, so the value survives UI passes.
 shell.add(screen("network", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-    layout::page(ui, cx, "network", |ui, cx| {
+    layout::page(ui, cx, "network", fairing::layout::content(|ui, cx| {
         layout::title(ui, cx, "Network");
 
         layout::section(ui, cx, "Wireless");
-        layout::group(ui, cx, |ui, cx| {
+        layout::group(ui, cx, fairing::layout::content(|ui, cx| {
             // (title, subtitle, value, enabled) — returns `true` on the frame it changed.
             if layout::switch_row(ui, cx, "Wi-Fi", Some("home-5g"), &mut on, true) {
                 // the value just changed
@@ -704,14 +704,14 @@ shell.add(screen("network", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             if layout::nav_row(ui, cx, "Known networks", Some("3")).clicked() {
                 cx.open("network.known");
             }
-        });
+        }));
 
-        layout::group(ui, cx, |ui, cx| {
+        layout::group(ui, cx, fairing::layout::content(|ui, cx| {
             layout::info_row(ui, cx, "IP", "192.168.0.42");
             layout::info_row(ui, cx, "MAC", "a4:5e:60:11:22:33");
-        });
+        }));
         layout::note(ui, cx, "A static IP is wired-only.");
-    });
+    }));
 }));
 # }
 ```
@@ -732,15 +732,15 @@ layout::action_bar(
     ui,
     cx,
     2.0, // bar height = row height × 2
-    |ui, cx| { /* the body — this is what scrolls */ },
-    |ui, cx| {
+    fairing::layout::content(|ui, cx| { /* the body — this is what scrolls */ }),
+    fairing::layout::content(|ui, cx| {
         if fairing::widgets::show(fairing::widgets::BigButton::new("Confirm")
             .kind(fairing::widgets::ButtonKind::Primary), ui, &mut cx.widgets())
             .clicked()
         {
             cx.finish();
         }
-    },
+    }),
 );
 # }
 ```
@@ -764,7 +764,7 @@ in absolute pixels but in multiples of the row height, so it follows the finger 
 layout::Grid::new(2.2, 2.1)     // min cell width 2.2 rows, floor height 2.1 rows
     .max_columns(3)
     .fill_height(1.1)           // take the spare height, but stop at 1.1 × the width
-    .show(ui, cx, &items, |ui, cx, cell| {
+    .show(ui, cx, &items, fairing::layout::tile::<&str, _>(|ui, cx, cell| {
         // cell.rect is the logical (hit) rect; cell.visual is where you draw
         layout::fit_text(
             ui.painter(),
@@ -775,7 +775,7 @@ layout::Grid::new(2.2, 2.1)     // min cell width 2.2 rows, floor height 2.1 row
             egui::FontId::proportional(20.0),
             cx.theme.color(fairing::ColorRole::OnSurface),
         );
-    });
+    }));
 # }
 ```
 
@@ -1010,25 +1010,25 @@ fn main() -> fairing::Result<()> {
     let mut shell = Shell::new(ShellConfig::default(), Services::null(), &ctx)?;
 
     shell.add(screen("devices", |ui: &mut egui::Ui, cx: &mut Cx| {
-        layout::page(ui, cx, "devices", |ui, cx| {
+        layout::page(ui, cx, "devices", fairing::layout::content(|ui, cx| {
             layout::title(ui, cx, "Devices");
-            layout::group(ui, cx, |ui, cx| {
+            layout::group(ui, cx, fairing::layout::content(|ui, cx| {
                 for name in ["sensor-1", "sensor-2", "pump"] {
                     if layout::nav_row(ui, cx, name, Some("OK")).clicked() {
                         cx.open("device.detail");
                     }
                 }
-            });
-        });
+            }));
+        }));
     }));
 
     shell.add(screen("device.detail", |ui: &mut egui::Ui, cx: &mut Cx| {
-        layout::page(ui, cx, "device.detail", |ui, cx| {
+        layout::page(ui, cx, "device.detail", fairing::layout::content(|ui, cx| {
             layout::title(ui, cx, "sensor-1");
-            layout::group(ui, cx, |ui, cx| {
+            layout::group(ui, cx, fairing::layout::content(|ui, cx| {
                 layout::info_row(ui, cx, "Slot", "0");
-            });
-        });
+            }));
+        }));
     }));
     Ok(())
 }

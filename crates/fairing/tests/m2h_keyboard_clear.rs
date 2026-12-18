@@ -35,20 +35,25 @@ fn harness() -> fairing::Result<Harness> {
     let mut h = Harness::from_builder(|ctx| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("p", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            layout::page(ui, cx, "p", |ui, cx| {
-                ui.add_space(260.0);
-                cx.with_app::<Page, _>(|p, cx| {
-                    p.field = fairing::widgets::show(
-                        TextField::new(&mut p.typed).id_salt("typed"),
-                        ui,
-                        &mut cx.widgets(),
-                    )
-                    .rect;
-                });
-                for i in 0..12 {
-                    layout::note(ui, cx, &format!("row {i}"));
-                }
-            });
+            layout::page(
+                ui,
+                cx,
+                "p",
+                fairing::layout::content(|ui, cx| {
+                    ui.add_space(260.0);
+                    cx.with_app::<Page, _>(|p, cx| {
+                        p.field = fairing::widgets::show(
+                            TextField::new(&mut p.typed).id_salt("typed"),
+                            ui,
+                            &mut cx.widgets(),
+                        )
+                        .rect;
+                    });
+                    for i in 0..12 {
+                        layout::note(ui, cx, &format!("row {i}"));
+                    }
+                }),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("p"));
         Ok(shell)

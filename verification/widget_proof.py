@@ -32,6 +32,26 @@ mod controls {
     @KERNEL@
     #[kani::proof]
     #[kani::unwind(4)]
+    fn layout_callback_rechecks_each_call() {
+        let allow: bool = kani::any();
+        let parent: bool = kani::any();
+        let mut hits = 0u8;
+        BOUND.with(|policy| {
+            let security = policy.context().security();
+            PARENT.set(parent);
+            LIVE.set(allow);
+            let mut op = Callback::new(|x:u8,y:u8,z:u8| { hits += 1; (x,y,z) });
+            let first = op.by_mut().call3(security,1,2,3);
+            LIVE.set(false);
+            assert!(op.by_mut().call3(security,4,5,6).is_none(), "revoked layout callback executed");
+            assert_eq!(first, (allow && parent).then_some((1,2,3)));
+            assert_eq!(hits,u8::from(allow && parent));
+            assert!(Callback::new(|_:u8| 1).call1(security,0).is_none());
+            assert!(Callback::new(|_:u8,_:u8| 1).call2(security,0,1).is_none());
+        });
+    }
+    #[kani::proof]
+    #[kani::unwind(4)]
     fn authority_requires_the_current_scope_and_both_decisions() {
         let inner: bool = kani::any();
         let parent: bool = kani::any();
@@ -136,6 +156,8 @@ def generate():
 def check(out, execute):
     source = generate()
     faults = {
+        'layout-revocation': ('dispatch(security, self, |op| (op.0)(a, b, c))',
+                              'Some((self.0)(a, b, c))', 'revoked layout callback executed'),
         'scope-reentry': ('if CHECKING.replace(true)', 'if false', 'reentry must deny'),
         'scope-absent': ('if !scope.is_some_and', 'if scope.is_some() && !scope.is_some_and', 'absent scope must deny'),
         'scope-swapped': ('std::ptr::eq(current.policy, required)', 'true', 'wrong policy must deny'),
@@ -148,7 +170,7 @@ def check(out, execute):
         result = execute(path)
         log = result.stdout + result.stderr
         if name == 'widget':
-            require(not result.returncode and log.count('VERIFICATION:- SUCCESSFUL') == 3, log[-2000:])
+            require(not result.returncode and log.count('VERIFICATION:- SUCCESSFUL') == 4, log[-2000:])
         elif name in faults:
             require(result.returncode and re.search(
                 r'Status: FAILURE\n\s*- Description: "*' + re.escape(faults[name][2]), log),
