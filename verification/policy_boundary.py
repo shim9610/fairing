@@ -14,13 +14,16 @@ OP = 'access::operation_admission::OperationAdmission::still_allows'
 def methods():
     source = (ACCESS / 'mod.rs').read_text()
     operation = (ACCESS / 'operation_admission.rs').read_text()
+    kernel = (ACCESS / 'credential_kernel.rs').read_text()
     result = {}
     for key, text, marker in [
         ('ALLOWS', source, 'pub fn allows(&self, gate: &Gate)'),
         ('NAME', source, 'pub(crate) fn allows_name(&self, name: &str)'),
-        ('CREDENTIAL', source, "fn allows(&self, name: &'static str)"),
+        ('CREDENTIAL', kernel, "fn allows(&self, name: &'static str)"),
         ('HINT', source, 'pub fn hint(&self, gate: &Gate)'),
         ('OP', operation, 'pub(super) fn still_allows('),
+        ('STILL', source, 'pub(crate) fn still_allows_operation('),
+        ('REDEEM', operation, 'pub(crate) fn redeem(self, access: &Access)'),
     ]:
         require(text.count(marker) == 1, 'Ambiguous policy consumer ' + key)
         result[key] = function(text, marker)
@@ -72,13 +75,14 @@ def prove(out, run):
     binding(parts)
     model = Path(__file__).with_name('policy_model.rs').read_text()
     model = model.replace('@RULES@', str(ACCESS / 'session_rules.rs'))
-    for key in ('ALLOWS', 'NAME', 'CREDENTIAL'):
+    for key in ('ALLOWS', 'NAME', 'CREDENTIAL', 'STILL', 'REDEEM'):
+        require(model.count('@' + key + '@') == 1, 'Policy model slot ' + key)
         model = model.replace('@' + key + '@', parts[key])
     path = out / 'policy.rs'
     path.write_text(model)
     checked = run(path)
     log = checked.stdout + checked.stderr
-    require(checked.returncode == 0 and 'decision_boundary' in log and 'VERIFICATION:- SUCCESSFUL' in log,
+    require(checked.returncode == 0 and '2 successfully verified harnesses, 0 failures, 2 total' in log,
             'Policy proof failed: ' + log[-1200:])
     controls = []
     for label, old, new in [
@@ -86,13 +90,24 @@ def prove(out, run):
          'let issued = first;'),
         ('ignore_check', '&& self.current()', '&& true'),
         ('ignore_policy', 'self.quarantined, issued, policy', 'self.quarantined, issued, first'),
+        ('release_without_admission', 'admission.as_ref().is_some_and(|admission| {',
+         'admission.as_ref().is_none_or(|admission| {'),
+        ('release_ignores_grant', 'T::GRANT.is_none_or(|name| access.allows_name(name))', 'true'),
+        ('release_ignores_currency', '&& access.still_allows_operation(admission)', ''),
+        ('release_ignores_mode', 'let live = !access.uses_session_tokens()', 'let live = true'),
+        ('release_drops_admission', 'live.then_some(Admitted { payload, admission })',
+         'live.then_some(Admitted { payload, admission: None })'),
+        ('release_ignores_quarantine', '!self.quarantined\n            && self.token_sessions\n            && admission.still_allows(',
+         'self.token_sessions\n            && admission.still_allows('),
     ]:
         mutant = out / (label + '.rs')
         require(old in model, label)
         mutant.write_text(model.replace(old, new))
         rejected = run(mutant)
         failures = re.findall(r'Status: FAILURE\n\s*- Description: ([^\n]*)', rejected.stdout + rejected.stderr)
-        require(rejected.returncode and any(f.strip('"') == 'policy decision mismatch' for f in failures),
+        wanted = {'policy decision mismatch'} if not label.startswith('release_') else {
+            'queued release disagrees with live authority', 'queued release dropped its admission'}
+        require(rejected.returncode and any(f.strip('"') in wanted for f in failures),
                 'Policy mutant escaped: ' + label)
         controls.append({'case': label, 'status': 'security-assertion-rejected'})
     return controls
@@ -108,11 +123,11 @@ def partition(profile, bodies, gaps):
         ('NAME', 'access::Access::allows_name'),
         ('HINT', 'access::Access::hint'),
         ('OP', OP + '::{closure#1}::{closure#0}'),
-        ('CREDENTIAL', "access::CredentialGuard::<'_>::allows::{closure#0}"),
+        ('CREDENTIAL', "access::credential_kernel::CredentialGuard::<'_>::allows::{closure#0}"),
     ]:
         if key == 'CREDENTIAL' and profile == 'minimal':
             continue
-        file = ACCESS / ('operation_admission.rs' if key == 'OP' else 'mod.rs')
+        file = ACCESS / {'OP': 'operation_admission.rs', 'CREDENTIAL': 'credential_kernel.rs'}.get(key, 'mod.rs')
         source = file.read_text()
         start = source.index(parts[key])
         method = 'hint' if key == 'HINT' else 'allows'

@@ -294,6 +294,9 @@ def main():
         raise SystemExit((result.stdout + result.stderr)[-12000:])
     import policy_boundary
     controls = policy_boundary.prove(OUT, lambda path: execute(path, env, kani))
+    # The credential kernel keeps its own receipt: it exists only in the settings build.
+    import credential_writes
+    credential_writes.prove(lambda path: execute(path, env, kani))
     for name, replacement, marker in [
         ('unchecked-once', 'Some((self.operation)(cx))', 'once invoked with a detached requirement'),
         ('disabled-once', 'None', 'once entry count disagrees with live policy'),

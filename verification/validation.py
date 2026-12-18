@@ -22,6 +22,8 @@ KERNEL_INPUTS = PATH_INPUTS + (
     'verification/central_proofs.py',
     'verification/policy_boundary.py', 'verification/policy_model.rs',
     'crates/fairing/src/access/mod.rs', 'crates/fairing/src/access/operation_admission.rs',
+    'crates/fairing/src/access/credential_kernel.rs',
+    'verification/credential_writes.py', 'verification/credential_model.rs',
     'crates/fairing/src/access/session_rules.rs',
 )
 LAYOUT_INPUTS = (

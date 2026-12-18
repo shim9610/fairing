@@ -43,32 +43,64 @@ of those operations and `Duration::from_millis`.
 
 ### Credential writes
 
-In the settings build, `credential_writes.py` checks the compiled
-`Access::apply_admin` loop. Each operation begins with a fresh set of
-symbolic values from the selected enum variant. The checker follows the
-successful branch of each required Boolean decision and rejects any second
-predecessor into that chain. A rejected operation cannot jump into a write
-or carry its approval to the next operation.
+In the settings build, credential administration lives in the leaf module
+`access::credential_kernel`. `AdminSession` holds the only administrator
+reference together with a private `CredentialGuard` and the current list.
+Its four methods are the only bodies that call a mutating `CredentialAdmin`
+method. `Access::apply_admin` receives an `Admitted<CredentialBatch>` and can
+reach the administrator only through those methods.
 
-| Call | Required true results on the same guard |
+| Method | Checked on the same guard before the call |
 | --- | --- |
-| `set_level` | Matching permission, current list scope for the ID, ceiling for the new level |
-| `set_secret` | Matching permission and list scope for the ID |
-| `add` | Matching permission and ceiling for the new level |
-| `remove` | Matching permission and list scope for the ID |
+| `set_level` | Live authority for `settings.credentials.set_level`, list scope for the ID, ceiling for the new level |
+| `set_secret` | Live authority for `settings.credentials.set_secret`, list scope for the ID |
+| `add` | Live authority for `settings.credentials.add`, ceiling for the new level, no listed entry above the ceiling under that ID |
+| `remove` | Live authority for `settings.credentials.remove`, list scope for the ID |
 
-The proof checks the gate string, the administrator that supplied the list,
-the operation arguments and the ID used for secret conversion. It relies on
-ordinary Rust borrowing, standard dereference semantics and the compiler's
-MIR representation. Unrecognized lowerings require review. The compiled
-mutation tests invoke this checker directly, before inventory comparison.
+Live authority reads the session token again for every operation. In token
+mode it also requires the retained admission to be current. A batch without
+a retained admission is refused in token mode. Under a legacy level ceiling
+an ID that is not in the current list is refused before the administrator
+is called. The list is read again after each accepted change.
 
-This is a call-site implication. Kani checks the separate `allows` decision
-under its stated observation assumptions. Outer admission, session freshness,
-the correctness of the list snapshot and implementation of the administrator
-remain separate obligations. In particular, `in_scope` delegates rejection of
-unknown IDs to the authenticator. A true result does not imply account existence.
-The minimal build omits this settings loop.
+`credential_writes.py` gives two kinds of evidence.
+
+1. Kani compiles the production kernel source and `session_rules`
+   unchanged into `credential_model.rs`. The model varies both token
+   observations, the retained admission between decisions, the policy, the
+   mode, the ceiling and the list. A write must occur exactly when the stated
+   authority holds, with the requested operands and the live actor, and the
+   next decision must see the previous change. Thirty-two injected faults
+   (deleted checks, ignored results, stale observations, swapped operands or
+   actors, a stale list) must each fail a named assertion before the receipt
+   is written.
+2. The MIR check requires that mutating administrator calls occur only in
+   the four kernel methods, once each, on the guarded path, and that no body
+   outside the listed holders has a local of the administrator type.
+   `test_credential_writes.py` compiles sixteen violations and requires the
+   check to reject each.
+
+`contract_controls.py` adds compile-failure controls for naming the guard,
+reading the administrator field, and reading the batch outside the kernel.
+
+The proof assumes the token, policy and administrator implementations answer
+as their traits state. The administrator's own account rules and the truth
+of its list remain the application's responsibility. The screen gate passed
+to `apply_admin` is chosen by its caller and is a separate obligation.
+The minimal build omits this module, and the check requires its absence.
+
+### Queued operations
+
+A protected request waits in the shell queue as `Queued<T>`. Its payload
+and admission are private to `access::operation_admission`. The only way to
+obtain the payload is `redeem(self, &Access)`, which consumes the request,
+checks the payload type's named grant and the retained admission against
+the live session, and returns `Admitted<T>` or nothing. `Admitted<T>` has no
+other constructor. Compile-failure controls cover forging `Admitted`,
+reading a queued payload and redeeming the same request twice. Queue
+entries that carry no protected payload (`Open`, `Finish`, `Launch`, `Knock`,
+`SetChrome`, `ListCredentials`) do not use this type and are not covered
+by this statement.
 
 ### Reviewing a change
 
@@ -112,7 +144,7 @@ or in a library implementation.
 
 The common kernel job runs `policy_boundary.py` with `policy_model.rs`.
 Kani checks the production bodies of `Access::allows`, `allows_name` and
-`CredentialGuard::allows` with the production `session_rules::authorize`.
+`CredentialGuard::allows` (in `credential_kernel`) with the production `session_rules::authorize`.
 The two token observations, host answer, credential currency, legacy
 open flag and mode flags vary independently. Token mode requires both
 observations, any installed policy's approval and, for credentials, a

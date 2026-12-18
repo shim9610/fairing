@@ -32,11 +32,36 @@ struct Access {
     quarantined: bool, token_sessions: bool, token_policy: bool, open: bool,
     session: Session, policy: Policy, token: Option<Token>, token_now: (),
 }
+impl Policy {
+    fn as_ref(&self) -> &Policy { self }
+}
+struct OperationAdmission { live: bool, checks: Cell<u8> }
+impl OperationAdmission {
+    // The stamp and gate walk of the production method is bound by source text.
+    fn still_allows(&self, token: Option<&Token>, _: (), _: Option<&Policy>, _: &()) -> bool {
+        assert!(token.is_some());
+        self.checks.set(self.checks.get() + 1);
+        self.live
+    }
+}
+mod operation_admission { pub(crate) use super::OperationAdmission; }
 impl Access {
     fn levels_open(&self) -> bool { self.open }
+    fn uses_session_tokens(&self) -> bool { self.token_sessions }
     @ALLOWS@
     @NAME@
+    @STILL@
 }
+trait QueuedOperation { const GRANT: Option<&'static str>; }
+struct Queued<T> { payload: T, admission: Option<OperationAdmission> }
+struct Admitted<T> { payload: T, admission: Option<OperationAdmission> }
+impl<T: QueuedOperation> Queued<T> {
+    @REDEEM@
+}
+struct Named(u8);
+impl QueuedOperation for Named { const GRANT: Option<&'static str> = Some("requested"); }
+struct Plain(u8);
+impl QueuedOperation for Plain { const GRANT: Option<&'static str> = None; }
 struct CredentialGuard<'a> {
     faulted: bool, token_mode: bool, token: Option<&'a Token>, now: (),
     policy: Option<&'a Policy>, actor: &'a (), valid: bool,
@@ -82,4 +107,44 @@ fn decision_boundary() {
     let calls = if mode { before && custom } else { !credential && !open };
     assert!(a.policy.called.get() == (!fault && calls), "unexpected policy dispatch");
     assert!(a.token.as_ref().unwrap().reads.get() == if !fault && mode {2} else {0});
+}
+
+#[kani::proof]
+fn queued_release() {
+    let fault: bool = kani::any();
+    let mode: bool = kani::any();
+    let custom: bool = kani::any();
+    let answer: bool = kani::any();
+    let before: bool = kani::any();
+    let after: bool = kani::any();
+    let retained: bool = kani::any();
+    let live: bool = kani::any();
+    let named: bool = kani::any();
+    let value: u8 = kani::any();
+    let a = Access {
+        quarantined: fault, token_sessions: mode, token_policy: custom, open: kani::any(),
+        session: Session { subject: () }, token_now: (),
+        policy: Policy { answer, called: Cell::new(false) },
+        token: Some(Token { before, after, reads: Cell::new(0) }),
+    };
+    let admission = || retained.then(|| OperationAdmission { live, checks: Cell::new(0) });
+    let (released, kept) = if named {
+        match (Queued { payload: Named(value), admission: admission() }).redeem(&a) {
+            Some(Admitted { payload, admission }) => (Some(payload.0), admission),
+            None => (None, None),
+        }
+    } else {
+        match (Queued { payload: Plain(value), admission: admission() }).redeem(&a) {
+            Some(Admitted { payload, admission }) => (Some(payload.0), admission),
+            None => (None, None),
+        }
+    };
+    let grant = !named || (!fault && before && after && (!custom || answer));
+    let expected = !mode || (retained && grant && !fault && live);
+    assert!(released.is_some() == expected, "queued release disagrees with live authority");
+    assert!(released.is_none() || released == Some(value), "queued release changed its payload");
+    assert!(released.is_none() || kept.is_some() == retained, "queued release dropped its admission");
+    let rechecked = mode && retained && grant && !fault;
+    assert!(kept.is_none_or(|k| k.checks.get() == u8::from(rechecked)),
+        "queued admission was not checked exactly once");
 }

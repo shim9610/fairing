@@ -1,4 +1,8 @@
-"""Compile isolated product mutations, then challenge the MIR proof directly."""
+"""Compile isolated product mutations, then challenge the MIR confinement check directly.
+
+Faults in the decisions themselves are rejected by Kani in credential_writes.prove.
+These cases change which compiled path reaches a mutation, or where one is made.
+"""
 import json
 import os
 from pathlib import Path
@@ -10,18 +14,45 @@ import credential_writes as proof
 import mediation as m
 from validation import require
 
-GATE = 'guard.allows("settings.credentials.set_level")'
-WRITE = 'admin.set_level(&id, level)'
-DENIAL = 'Err(admin_says::LEVEL_ABOVE.to_owned())'
-MUTANTS = {
-    'missing permission': ('!' + GATE + '\n                        || ', ''),
-    'ignored decision': (GATE, '{ let _ = ' + GATE + '; true }'),
-    'wrong permission': (GATE, GATE.replace('set_level', 'remove')),
-    'wrong account': (WRITE, 'admin.set_level("other", level)'),
-    'wrong level': (WRITE, 'admin.set_level(&id, Level(65535))'),
-    'execute on denial': (DENIAL, WRITE),
-    'inverted ceiling': ('!guard.fits(level)', 'guard.fits(level)'),
-    'wrong scope': ('guard.in_scope(&entries, &id)', 'guard.in_scope(&entries, "other")'),
+KERNEL = 'crates/fairing/src/access/credential_kernel.rs'
+ACCESS = 'crates/fairing/src/access/mod.rs'
+BYPASS = '''
+#[cfg(feature = "settings")]
+impl Access {
+    pub(crate) fn remove_unchecked(&mut self, id: &str) {
+        if let Some(admin) = self.authenticator.as_deref_mut().and_then(|a| a.admin()) {
+            let _ = admin.remove(id);
+        }
+    }
+}
+'''
+SECOND = '''
+    pub(super) fn remove_again(&mut self, id: &str) -> AdminResult {
+        self.admin.remove(id)
+    }
+}
+'''
+# label: (file, old text or None to append, new text)
+CASES = {label: (KERNEL, *proof.MUTANTS[label]) for label in (
+    'set_level: missing permission', 'set_level: ignored decision', 'set_level: wrong permission',
+    'set_level: wrong account', 'set_level: wrong level', 'set_level: execute on denial',
+    'set_level: inverted ceiling', 'set_level: wrong scope', 'set_secret: scope removed',
+    'remove: scope removed', 'remove: permission removed', 'add: ceiling removed',
+    'add: shadow check removed')} | {
+    'mutation outside the kernel': (ACCESS, None, BYPASS),
+    'second mutation inside the kernel': (KERNEL, '''        let result = self.admin.remove(id);
+        self.settle(result)
+    }
+}
+''', '''        let result = self.admin.remove(id);
+        self.settle(result)
+    }
+''' + SECOND),
+    'administrator lent out of the kernel': (KERNEL, '''    /// List again after a change''', '''    pub(super) fn lend(&mut self) -> &mut dyn CredentialAdmin {
+        self.admin
+    }
+
+    /// List again after a change'''),
 }
 
 
@@ -44,29 +75,31 @@ def main():
                    LD_LIBRARY_PATH=os.pathsep.join([str(sysroot / 'lib'),
                                                    str(sysroot / 'lib/rustlib/x86_64-unknown-linux-gnu/lib')]))
         env.pop('RUSTFLAGS', None)
-        source = root / 'crates/fairing/src/access/mod.rs'
-        original = source.read_text()
-        start = original.index('CredentialOp::SetLevel { id, level } => (')
-        end = original.index('CredentialOp::Add {', start)
-        arm = original[start:end]
 
-        def compile_arm(code):
-            source.write_text(original[:start] + code + original[end:])
+        def compiled():
             output.unlink(missing_ok=True)
+            # Copied sources keep their times. A fresh inventory needs a rebuild of the crate.
+            os.utime(root / KERNEL)
             subprocess.run(['cargo', '+' + channel, 'check', '--locked', '--all-features',
                             '-p', 'fairing', '-p', 'fairing-widgets'], env=env, cwd=root, check=True)
             data = json.loads(output.read_text())
-            return proof.unique((b for b in data['bodies'] if 'fairing::' + b['id'] == proof.OWNER),
-                                'compiled admin body')
+            return {'fairing::' + body['id']: body for body in data['bodies']}
 
-        require(len(proof.check(compile_arm(arm))) == 4, 'Missing baseline proof')
-        for label, (old, new) in MUTANTS.items():
-            require(arm.count(old) == 1, 'Mutation site changed: ' + label)
-            body = compile_arm(arm.replace(old, new))
+        require(len(proof.check(compiled())) == 4, 'Missing baseline proof')
+        for label, (file, old, new) in CASES.items():
+            path = root / file
+            original = path.read_text()
+            if old is not None:
+                require(original.count(old) == 1, 'Mutation site changed: ' + label)
+            path.write_text(original + new if old is None else original.replace(old, new))
             try:
-                proof.check(body)
+                bodies = compiled()
+            finally:
+                path.write_text(original)
+            try:
+                proof.check(bodies)
             except AssertionError as exc:
-                print(label, 'rejected', exc, flush=True)
+                print(label, 'rejected', str(exc)[:160], flush=True)
             else:
                 raise AssertionError('Accepted mutation: ' + label)
 

@@ -1,6 +1,6 @@
 {
   "all": {
-    "fairing::access::Impl::apply_admin::Closure::Closure -> fairing::access::auth::Authenticator::admin": 1,
+    "fairing::access::credential_kernel::Impl::open::Closure -> fairing::access::auth::Authenticator::admin": 1,
     "fairing::access::Impl::has_admin::Closure -> fairing::access::auth::Authenticator::admin": 1,
     "fairing::access::Impl::quarantine::Closure -> fairing::access::auth::Authenticator::session_ended_because": 1,
     "fairing::access::Impl::refresh_credentials -> fairing::access::auth::Authenticator::admin": 1,

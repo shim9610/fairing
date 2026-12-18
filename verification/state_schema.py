@@ -154,8 +154,12 @@ def extract(path):
             value['proof_input'] = 'protected-factory-dispatch'
         elif name == 'fairing::workspace::lifecycle::CloseRule':
             value['proof_input'] = 'widget-dispatch'
-        elif name == 'fairing::access::CredentialGuard':
-            value['proof_input'] = 'session-authority-kernel'
+        elif name.startswith('fairing::access::credential_kernel::'):
+            # credential_writes.py: Kani on the production module plus MIR confinement.
+            value['proof_input'] = 'credential-kernel'
+        elif name in {'fairing::access::operation_admission::' + t for t in ('Queued', 'Admitted')}:
+            # policy_boundary.py: Kani on the production redeem body; fields are module-private.
+            value['proof_input'] = 'queued-release'
         elif name in {'fairing::brand::manta::Projection', 'fairing_widgets::widgets::progress_ring::BandInk'}:
             # These concrete display-only values replace executable parameters.
             require(not unbound_capabilities({name: value}), 'Executable display geometry: ' + name)

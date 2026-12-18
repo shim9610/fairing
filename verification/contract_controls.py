@@ -64,6 +64,12 @@ CASES=[
  ('consumed-execution-token','crates/fairing/src/access/mediation.rs',None,"\nfn replay(token:super::protected_dispatch::ExecutionToken<impl FnOnce()>){token.execute();token.execute();}\n",'compile:E0382'),
  ('forged-execution-token','crates/fairing/src/access/mediation.rs',None,"\nfn forge(){let _=super::protected_dispatch::ExecutionToken{callback:||()};}\n",'compile:E0451'),
  ('borrowed-execution-token','crates/fairing/src/access/mediation.rs',None,"\nfn borrow_token(token:&super::protected_dispatch::ExecutionToken<impl FnOnce()>){token.execute();}\n",'compile:E0507'),
+ ('forged-queue-admission','crates/fairing/src/shell/navigation.rs',None,"\nfn forge()->crate::access::operation_admission::Admitted<u8>{crate::access::operation_admission::Admitted{payload:0,admission:None}}\n",'compile:E0451'),
+ ('queued-payload-read','crates/fairing/src/shell/navigation.rs',None,"\nfn peek(queued:&crate::access::operation_admission::Queued<crate::services::PowerRequest>)->&crate::services::PowerRequest{&queued.payload}\n",'compile:E0616'),
+ ('queued-request-replay','crates/fairing/src/shell/navigation.rs',None,"\nfn replay(queued:crate::access::operation_admission::Queued<crate::services::PowerRequest>,access:&crate::access::Access){let _=queued.redeem(access);let _=queued.redeem(access);}\n",'compile:E0382'),
+ ('forged-credential-guard','crates/fairing/src/access/mod.rs',None,"\n#[cfg(feature=\"settings\")]\nfn forge_guard(guard:credential_kernel::CredentialGuard<'_>)->bool{guard.allows(\"settings.credentials.remove\")}\n",'compile:E0603'),
+ ('credential-admin-field-read','crates/fairing/src/access/mod.rs',None,"\n#[cfg(feature=\"settings\")]\nfn take_admin(session:&mut credential_kernel::AdminSession<'_>)->AdminResult{session.admin.remove(\"id\")}\n",'compile:E0616'),
+ ('credential-batch-read','crates/fairing/src/access/mod.rs',None,"\n#[cfg(feature=\"settings\")]\nfn read_batch(batch:credential_kernel::CredentialBatch)->Vec<CredentialOp>{batch.0}\n",'compile:E0616'),
  ('layout-cannot-execute','crates/fairing/src/elements.rs',None,"\nfn escalate_layout<P:Permission>(token:LayoutToken<P>){token.execute();}\n",'compile:E0599'),
 
  ('layout-validate-bypass','crates/fairing/src/elements/dispatch.rs',
