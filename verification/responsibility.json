@@ -198,8 +198,6 @@
     ["require:trusted-host-entry", "command-authority-source", "fairing::shell::update::<impl shell::Shell>::commit_power", 3, "fairing::services::request::Impl::submit_power", null],
     ["execution", "mutable-input", "fairing::access::prompt::filter_credential_events", null, null, null],
     ["execution", "mutable-input", "fairing::access::prompt::password_body::{closure#0}", null, null, null],
-    ["execution", "resolved-call-effect", "fairing::access::operation_admission::OperationAdmission::still_allows", 2, "core::ops::function::Fn::call", "fairing::access::operation_admission::OperationAdmission::still_allows::{closure#0}"],
-    ["execution", "resolved-call-effect", "fairing::access::operation_admission::OperationAdmission::still_allows", 8, "core::ops::function::Fn::call", "fairing::access::operation_admission::OperationAdmission::still_allows::{closure#0}"],
     ["execution", "resolved-call-effect", "fairing::chrome::status_bar::StatusBar::from_config", 32, "core::ops::function::Fn::call", "fairing::chrome::status_bar::StatusBar::from_config::{closure#0}"],
     ["execution", "resolved-call-effect", "fairing::chrome::status_bar::StatusBar::from_config", 34, "core::ops::function::Fn::call", "fairing::chrome::status_bar::StatusBar::from_config::{closure#0}"],
     ["execution", "resolved-call-effect", "fairing::chrome::status_bar::StatusBar::from_config", 36, "core::ops::function::Fn::call", "fairing::chrome::status_bar::StatusBar::from_config::{closure#0}"],

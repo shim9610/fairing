@@ -136,6 +136,17 @@ entries that carry no protected payload (`Open`, `Finish`, `Launch`, `Knock`,
 `SetChrome`, `ListCredentials`) do not use this type and are not covered
 by this statement.
 
+The retained admission is rechecked by `OperationAdmission::still_allows`.
+`verification/admission_model.rs` runs that production body against a session
+that may change between any two reads. An accepted recheck implies the stamped
+session ID, a first and a final read at the stamped revision, a token grant for
+every retained gate and, where a host policy is installed, its consent for every
+gate. The host policy is asked only after the first read found the stamped
+session. Eight faults are rejected: either currency read removed, `all` replaced
+by `any`, the grant or the policy answer skipped, the revision or session ID
+comparison removed, and a missing token accepted. The proof bounds the path at
+two gates and treats the token reads and the policy answer as arbitrary values.
+
 ### Reviewing a change
 
 1. Inspect both feature profiles. The compiler inventories local trait members

@@ -20,7 +20,7 @@ KERNEL_INPUTS = PATH_INPUTS + (
     'crates/fairing/src/access/mediation/execution.rs',
     'crates/fairing/src/access/protected_dispatch.rs',
     'verification/central_proofs.py',
-    'verification/policy_boundary.py', 'verification/policy_model.rs',
+    'verification/policy_boundary.py', 'verification/policy_model.rs', 'verification/admission_model.rs',
     'crates/fairing/src/access/mod.rs', 'crates/fairing/src/access/operation_admission.rs',
     'crates/fairing/src/access/credential_kernel.rs',
     'verification/credential_writes.py', 'verification/credential_model.rs',

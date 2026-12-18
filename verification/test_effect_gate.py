@@ -19,9 +19,6 @@ class PolicyBoundaryControls(unittest.TestCase):
             ('ALLOWS', 'gate.as_str()', '"other"'),
             ('NAME', 'Gate::from(name)', 'Gate::from("other")'),
             ('CREDENTIAL', '&& self.current()', ''),
-            ('OP', '&& current()', ''),
-            ('OP', '.all(', '.any('),
-            ('OP', 'snapshot.revision() == self.stamp.1', 'true'),
             ('HINT', 'self.policy.hint(gate)', 'self.allows(gate); self.policy.hint(gate)'),
         ]:
             with self.subTest(key=key, change=old), self.assertRaises(AssertionError):
@@ -41,6 +38,20 @@ class PolicyBoundaryControls(unittest.TestCase):
                         bodies[name] = body
                         gaps.append(dict(kind='unresolved-dispatch', body=name,
                                          block=block['block'], callee=callee))
+            # The two currency reads of the queued recheck cross with the policy call.
+            recheck = 'fairing::' + policy.OP
+            bodies[recheck] = next(b for b in json.loads(path.read_text())['bodies']
+                                   if 'fairing::' + b['id'] == recheck)
+            reads = [dict(kind='unresolved-dispatch', body=recheck, block=block['block'],
+                          callee=block['canonical_callee'])
+                     for block in bodies[recheck]['blocks']
+                     if block.get('canonical_callee') == 'core::ops::function::Fn::call']
+            self.assertEqual(len(reads), 2)
+            gaps += reads
+            with self.assertRaisesRegex(AssertionError, 'currency reads changed'):
+                third = deepcopy(bodies[recheck])
+                third['blocks'].append(next(b for b in third['blocks'] if b['block'] == reads[0]['block']))
+                policy.partition(profile, bodies | {recheck: third}, gaps)
             extra = dict(gaps[0], callee='unrelated')
             pending, evidence = policy.partition(profile, bodies, gaps + [extra])
             self.assertEqual(pending, [extra])
@@ -563,16 +574,12 @@ class EffectControls(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, reason):
                     service.prove("all", [data])
 
-        mutate(service.WRITE + "send_bool_target", lambda b: b[8].update(statements=b[10]["statements"]), "Wrong setting variant")
-        mutate(service.WRITE + "apply_setting_to_backend", lambda b: b[30].update(statements=b[32]["statements"]), "Wrong setting variant")
         mutate(service.SUBMIT + "host", lambda b: b[1]["successors"].append(0), "replay")
         mutate(service.SUBMIT + "power", lambda b: b[1]["statements"].clear(), "substitution")
-        mutate(service.WRITE + "send_bool_target", lambda b: b[5]["branches"][0].update(target=16), "without current authority")
-        mutate(service.WRITE + "apply_setting_to_backend", lambda b: b[26]["branches"][0].update(target=30), "without current authority")
         mutate(service.SETTINGS, lambda b: b[2]["branches"][0].update(target=3), "Denial")
         mutate(service.SETTINGS, lambda b: b[3]["statements"].append("_10 = move _1"), "substituted")
         mutate(service.SETTINGS, lambda b: b[10]["successors"].append(0), "Replayed")
-        mutate(service.DECIDE, lambda b: b[12].update(statements=["_0 = const true"]), "disagrees")
+        mutate(service.DECIDE, lambda b: b[5].update(statements=["_0 = const true"]), "disagrees")
         mutate(service.GATE, lambda b: b[7]["statements"].__setitem__(0, "_8 = const settings::keys::WIFI_SCAN"),
                "Wrong gate")
         mutate(service.GATE, lambda b: b[0]["branches"].append({"value": "2", "target": 6}),

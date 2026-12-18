@@ -37,7 +37,7 @@ impl Policy {
 }
 struct OperationAdmission { live: bool, checks: Cell<u8> }
 impl OperationAdmission {
-    // The stamp and gate walk of the production method is bound by source text.
+    // The production method has its own model in admission_model.rs.
     fn still_allows(&self, token: Option<&Token>, _: (), _: Option<&Policy>, _: &()) -> bool {
         assert!(token.is_some());
         self.checks.set(self.checks.get() + 1);

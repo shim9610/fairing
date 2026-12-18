@@ -602,7 +602,12 @@ pub fn backend_contract(bytes: &[u8]) {
                 if let Some(target) = in_flight.take() {
                     assert_eq!(outstanding.take(), Some(target));
                     reported.set(target);
-                    if desired != target {
+                    // A target that waited behind this write is sent only while
+                    // authorized. Otherwise it is dropped and the intent returns
+                    // to the acknowledged state.
+                    if !authorized {
+                        desired = target;
+                    } else if desired != target {
                         in_flight = Some(desired);
                         expected_writes.push(desired);
                     }
