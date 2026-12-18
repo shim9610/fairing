@@ -147,6 +147,38 @@ by `any`, the grant or the policy answer skipped, the revision or session ID
 comparison removed, and a missing token accepted. The proof bounds the path at
 two gates and treats the token reads and the policy answer as arbitrary values.
 
+### Authentication flow
+
+`verification/auth_flow.py` reads the compiled bodies of both profiles and follows
+operands through MIR. It binds four calls.
+
+- **Session installation.** `Access::install_session` has one caller. The token it
+  receives is the `Session` outcome of a `CompletedAuthorization`, and the time is
+  the one held by `Ready`. `CompletedAuthorization` is built once, from the
+  `Completed` result of the response transition, and `Ready` is built once, after
+  the access deadlines are processed. The transition rule itself is covered by the
+  access proofs.
+- **Request identity.** A request identity is issued in one place and stored with
+  the retained request. The prompt is bound either to the identity just issued or
+  to the one read from the retained request.
+- **Authenticator replacement.** An authenticator is installed by the builder and
+  by `set_authenticator`, which only the host calls. Before the replacement the
+  retained request is cleared, edits are revoked, and a token session reaches the
+  install only through the session reset. The authenticator itself is supplied by
+  the host and is outside this statement.
+- **Edit revocation.** `Osk::revoke_edits` reaches no input delivery through the
+  product calls it makes, and each of the six functions that change who may type
+  starts with it. A composer supplied by the host is called and its return value
+  is discarded.
+
+`verification/test_auth_flow.py` compiles eleven faults and requires each to be
+rejected: a session installed at another time or by another caller, a response
+time prepared without expiring access, a completion built for a waiting request,
+a prompt bound to a previous identity, an issued identity that is not retained,
+a replacement that keeps the retained request or the token session, a
+replacement called by product code, a lock that does not revoke edits, and a
+revocation that delivers input.
+
 ### Reviewing a change
 
 1. Inspect both feature profiles. The compiler inventories local trait members

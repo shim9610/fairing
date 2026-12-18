@@ -99,8 +99,7 @@ def audit():
             'return session_rules::authorize(self.quarantined, issued, policy);',
         ]),
         'deferred-operation-keeps-original-authority': (
-            ordered(admission, ['\n        current()\n', 'self.gates.iter().all', '&& current()']) and admission.count('current()') == 2
-            and 'self.set_setting_from_callback(change.key, change.value, admission);' in navigation
+            'self.set_setting_from_callback(change.key, change.value, admission);' in navigation
             and 'pending.origin = origin.clone();' in settings
             and 'self.send_bool_target(&key, desired, &request.origin)' in settings
         ),
@@ -130,23 +129,8 @@ def audit():
             'pub(super) struct PendingAuthorization {' in auth
             and 'request: crate::access::AuthRequestId,' in auth
             and 'target: AuthorizationTarget,' in auth
-            and 'let active = slot.take().map(|pending| (pending.request(), pending));' in auth
-            and auth.count('response.request.transition(active, current, terminal)') == 1
-            and auth.count('CompletedAuthorization(pending.target, outcome)') == 1
-            and 'completed: authorization::CompletedAuthorization,' in auth
             and 'pending.target.references_declaration(id)' in auth
             and shell.count('self.cancel_authorization_for_decl(') == 2
-        ),
-        'response-deadline-order': (
-            'struct Ready(SessionTime);' in auth
-            and ordered(auth.split('impl Ready {', 1)[1].split('pub(super) fn into_session_time', 1)[0], [
-                'shell.observe_subject_change(app);',
-                'shell.expire_access(now);',
-                'Self(shell.session_time())',
-            ])
-            and 'ready: authorization::Ready,' in auth
-            and 'let time = ready.into_session_time();' in auth
-            and 'self.access.install_session(token, time)' in auth
         ),
         'session-clock-binding': (
             'pub struct SessionDeadline(SessionTime);' in reader

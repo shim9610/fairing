@@ -741,6 +741,9 @@ def check(profile):
             writes = writes + decided
         gaps, hosted = service_proof.host_entries(graph[0], gaps)
         writes = writes + hosted
+        import auth_flow
+        gaps, bound = auth_flow.partition(profile, data, gaps)
+        writes = writes + bound
         result['discharged_effects'] = evidence + calculations + host + writes
         result['read_only_calculations'] = len(calculations)
         # This review only annotates pending sites. It cannot grant an admission.
