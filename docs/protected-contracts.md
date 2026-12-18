@@ -6,6 +6,37 @@ values and tree leaves do not require individual proofs or verifier registration
 The [security architecture](security-architecture.md) places this contract in the
 issuer, host and application trust boundaries.
 
+## Host access policy boundary
+
+A host can supply an arbitrary `AccessPolicy`. Fairing trusts the host to
+implement its local policy and to control side effects in its own code.
+A policy answer alone carries no token authority. Protected operations
+requested from a policy still require their own admission. This boundary
+covers only the dispatch into the host, never other effects in the caller
+or in a library implementation.
+
+The common kernel job runs `policy_boundary.py` with `policy_model.rs`.
+Kani checks the production bodies of `Access::allows`, `allows_name` and
+`CredentialGuard::allows` with the production `session_rules::authorize`.
+The two token observations, host answer, credential currency, legacy
+open flag and mode flags vary independently. Token mode requires both
+observations, any installed policy's approval and, for credentials, a
+current admission. The standalone legacy path keeps its separate open
+and level-policy behavior. Mutants reuse the first observation, ignore
+the policy, or skip credential revalidation. Each must fail the decision
+assertion before the kernel receipt can be written.
+
+The model abstracts identity, time and snapshot internals. Separate
+source checks bind the gate and subject expressions and the order of
+observations. For queued operations the check requires an unchanged
+session stamp before and after checking every gate. For `hint` it requires
+only direct label forwarding. These last two checks are structural.
+They do not establish a theorem about arbitrary host code, real time,
+or concurrent publication. The compiler inventory must match each call
+to its enclosing method, expression location and trait method in each
+feature profile. Additional dispatches fail the check. The report records
+each matched edge under `host-access-policy` with its specific evidence.
+
 ## Single-use authorization
 
 `PermissionBinding::bind_once` pairs an operation with a borrowed, immutable

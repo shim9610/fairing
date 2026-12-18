@@ -44,7 +44,7 @@ class EvidenceValidation(unittest.TestCase):
 
     def test_acceptance_checks_cannot_be_removed_by_optimization(self):
         # Rust assertions inside source strings are proof obligations, not Python AST assertions.
-        for name in ('mediation.py', 'central_mediation.py', 'central_proofs.py',
+        for name in ('mediation.py', 'central_mediation.py', 'central_proofs.py', 'policy_boundary.py',
                      'protected_contracts.py', 'mediation_controls.py',
                      'contract_controls.py', 'layout_proofs.py', 'layout_bindings.py', 'dispatch_effects.py', 'metadata_controls.py', 'verus/mediation_path.py'):
             with self.subTest(module=name):

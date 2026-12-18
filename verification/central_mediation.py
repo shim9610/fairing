@@ -685,6 +685,12 @@ def check(profile):
         result['direct_fn_once'] = widget_gate.direct_once_inventory(graph[0], widget_sites | token_sites)
         gaps, evidence = effect_gate.partition(gaps, set(result['guarded_sites']), commands, types,
                                               carriers, hooks, widget_sites, storage, once_sites | token_sites)
+        import policy_boundary
+        from protected_contracts import receipt
+        receipt(m.ROOT / 'target/assurance/central-mediation/kernel-proof.json',
+                'shared-production-admission-kernel-verified')
+        gaps, policies = policy_boundary.partition(profile, graph[0], gaps)
+        evidence.extend(policies)
         # Regenerate the private declarations in this job too. A stale alias
         # or an unsealed metadata trait must not suffice for a routing receipt.
         state_schema.build(profile)

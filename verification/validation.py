@@ -20,6 +20,9 @@ KERNEL_INPUTS = PATH_INPUTS + (
     'crates/fairing/src/access/mediation/execution.rs',
     'crates/fairing/src/access/protected_dispatch.rs',
     'verification/central_proofs.py',
+    'verification/policy_boundary.py', 'verification/policy_model.rs',
+    'crates/fairing/src/access/mod.rs', 'crates/fairing/src/access/operation_admission.rs',
+    'crates/fairing/src/access/session_rules.rs',
 )
 LAYOUT_INPUTS = (
     'crates/fairing/src/elements/layout_token.rs',

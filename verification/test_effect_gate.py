@@ -10,6 +10,47 @@ import builder_proof as builder
 from state_schema import check_unmapped, unbound_capabilities
 
 
+class PolicyBoundaryControls(unittest.TestCase):
+    def test_binding_rejects_changed_gate_stamp_and_hint(self):
+        import policy_boundary as policy
+        parts = policy.methods()
+        policy.binding(parts)
+        for key, old, new in [
+            ('ALLOWS', 'gate.as_str()', '"other"'),
+            ('NAME', 'Gate::from(name)', 'Gate::from("other")'),
+            ('CREDENTIAL', '&& self.current()', ''),
+            ('OP', '&& current()', ''),
+            ('OP', '.all(', '.any('),
+            ('OP', 'snapshot.revision() == self.stamp.1', 'true'),
+            ('HINT', 'self.policy.hint(gate)', 'self.allows(gate); self.policy.hint(gate)'),
+        ]:
+            with self.subTest(key=key, change=old), self.assertRaises(AssertionError):
+                policy.binding(parts | {key: parts[key].replace(old, new)})
+
+    def test_only_matched_policy_edges_cross_boundary(self):
+        import policy_boundary as policy
+        for profile in ('all', 'minimal'):
+            path = mediation.OUT / profile / 'fairing.json'
+            bodies = {}
+            gaps = []
+            for body in json.loads(path.read_text())['bodies']:
+                name = 'fairing::' + body['id']
+                for block in body['blocks']:
+                    callee = block.get('canonical_callee', '')
+                    if callee.startswith(policy.TRAIT):
+                        bodies[name] = body
+                        gaps.append(dict(kind='unresolved-dispatch', body=name,
+                                         block=block['block'], callee=callee))
+            extra = dict(gaps[0], callee='unrelated')
+            pending, evidence = policy.partition(profile, bodies, gaps + [extra])
+            self.assertEqual(pending, [extra])
+            self.assertEqual(len(evidence), len(gaps))
+            with self.assertRaisesRegex(AssertionError, 'Unbound policy dispatch'):
+                policy.partition(profile, bodies | {'extra': bodies[gaps[0]['body']]}, gaps)
+            with self.assertRaisesRegex(AssertionError, 'Unaccounted policy'):
+                policy.partition(profile, bodies, gaps[1:])
+
+
 class AuthorizedOnceControls(unittest.TestCase):
     def test_direct_once_inventory_rejects_new_or_missing_edges(self):
         import widget_gate

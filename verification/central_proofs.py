@@ -292,7 +292,8 @@ def main():
     result = execute(generate(source, OUT / 'kernel.rs'), env, kani)
     if result.returncode or '4 successfully verified harnesses, 0 failures, 4 total' not in result.stdout + result.stderr:
         raise SystemExit((result.stdout + result.stderr)[-12000:])
-    controls = []
+    import policy_boundary
+    controls = policy_boundary.prove(OUT, lambda path: execute(path, env, kani))
     for name, replacement, marker in [
         ('unchecked-once', 'Some((self.operation)(cx))', 'once invoked with a detached requirement'),
         ('disabled-once', 'None', 'once entry count disagrees with live policy'),
@@ -328,7 +329,7 @@ def main():
         controls.append({'case': label, 'status': 'security-assertion-rejected'})
     require(before == hashes(), 'Proof inputs changed during checking')
     receipt.write_text(json.dumps({'status': 'shared-production-admission-kernel-verified', 'inputs': before, 'controls': controls,
-        'assumptions': 'Cx methods satisfy their observation and invocation-resource contracts. The ancestor walk uses separate Verus depth and Kani changing-observation contracts, the latter with up to two gates. Kernel source bodies and branch predicates are unchanged. Widget dispatch assumes a live Boolean policy observer. Concrete Cx resource storage, full atomic trace refinement and whole-library routing are separate obligations.',
+        'assumptions': 'Policy answers, token snapshots and credential currency are observations. Gate identity and queued all-gates checks use separate source bindings. Cx methods satisfy their observation and invocation-resource contracts. The ancestor walk uses separate Verus depth and Kani changing-observation contracts, the latter with up to two gates. Kernel source bodies and branch predicates are unchanged. Widget dispatch assumes a live Boolean policy observer. Concrete Cx resource storage, full atomic trace refinement and whole-library routing are separate obligations.',
         'role': 'kernel-contract'}, indent=2) + '\n')
     print('shared-production-admission-kernel-verified (semantic mutation controls rejected)')
 
