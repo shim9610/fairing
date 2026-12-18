@@ -554,6 +554,18 @@ pub(super) fn f32_from(value: usize) -> f32 {
 pub fn title(ui: &mut Ui, cx: &mut Cx<'_>, text: &str) {
     header(ui, cx, text, None, crate::layout::content(|_, _| ()));
 }
+fn header_line(
+    painter: &egui::Painter,
+    room: f32,
+    text: &str,
+    font: egui::FontId,
+    color: egui::Color32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+    painter.layout_job(job)
+}
+
 /// Page header with title, optional subtitle and a trailing action slot.
 ///
 /// The left edge follows `metrics.content_inset`. The subtitle uses
@@ -646,21 +658,20 @@ pub fn header<R>(
     // next. It showed up as a subtitle sliced in half by the first card below it.
     let mut y = band.min.y + (band_h - block_h).max(0.0) * 0.5;
     let painter = ui.painter();
-    let line = |text: &str, font: egui::FontId, color: egui::Color32| {
-        let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
-        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-        painter.layout_job(job)
-    };
     let title_color = cx.theme.color(ColorRole::OnSurface);
     painter.galley(
         egui::pos2(text.min.x, y),
-        line(title, title_font, title_color),
+        header_line(painter, room, title, title_font, title_color),
         title_color,
     );
     y += title_h + line_gap;
     if let Some(sub) = subtitle {
         let muted = cx.theme.color(ColorRole::Muted);
-        painter.galley(egui::pos2(text.min.x, y), line(sub, sub_font, muted), muted);
+        painter.galley(
+            egui::pos2(text.min.x, y),
+            header_line(painter, room, sub, sub_font, muted),
+            muted,
+        );
     }
     // **Put the cursor back below the whole band.** The actions live in a child whose rect stops at
     // the title's line, and a scope advances its parent by what the child used — so a header with

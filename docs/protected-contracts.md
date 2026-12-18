@@ -15,7 +15,10 @@ Reusable grid callbacks borrow a fresh wrapper on each invocation. The
 compiler rejects direct calls, field extraction in Fairing and raw arguments.
 
 The MIR gate checks the dispatch and invocation blocks for all three arities
-and checks the policy source at layout call sites. The Kani client exercises
+and checks the policy source at layout call sites.
+Transition entry and exit methods are wrapped as function items. The steering
+helper accepts only the wrapped exit operation and needs no Transit bound.
+The gate rejects direct layout trait calls and raw function calls. The Kani client exercises
 the production wrapper against symbolic live and ancestor grants, then revokes
 the live grant. A shell regression revokes the session inside the first cell.
 This evidence covers callback entry. Host code inside an admitted callback

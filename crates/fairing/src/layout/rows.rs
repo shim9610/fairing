@@ -404,6 +404,17 @@ fn column(ui: &mut Ui, width: f32, height: f32, align: egui::Align) -> Ui {
     ui.advance_cursor_after_rect(rect);
     child
 }
+fn slider_label(cx: &Cx<'_>, title: &str, text: ColorRole) -> egui::RichText {
+    egui::RichText::new(title)
+        .size(cx.theme.metrics.type_scale.body)
+        .color(cx.theme.color(text))
+}
+fn slider_reading(cx: &Cx<'_>, v: f32, suffix: &str) -> egui::RichText {
+    egui::RichText::new(format!("{}{suffix}", rounded(v)))
+        .size(cx.theme.metrics.type_scale.body)
+        .color(cx.theme.color(ColorRole::Primary))
+}
+
 /// A slider row. `true` if the value changed.
 ///
 /// **The layout divides by width.** With more than 240 du left for the track, the title, the track
@@ -436,17 +447,6 @@ pub fn slider_row(
     } else {
         ColorRole::Muted
     };
-    let label = |cx: &Cx<'_>| {
-        egui::RichText::new(title)
-            .size(cx.theme.metrics.type_scale.body)
-            .color(cx.theme.color(text))
-    };
-    let reading = |cx: &Cx<'_>, v: f32| {
-        egui::RichText::new(format!("{}{suffix}", rounded(v)))
-            .size(cx.theme.metrics.type_scale.body)
-            .color(cx.theme.color(ColorRole::Primary))
-    };
-
     let inner = (ui.available_width() - inset * 2.0).max(m);
     let gap = m * SLIDER_COL_GAP;
     let value_w = m * SLIDER_VALUE_WIDTH;
@@ -482,7 +482,7 @@ pub fn slider_row(
             ui.add_space(inset);
             {
                 let ui = &mut column(ui, label_w, touch, egui::Align::Min);
-                ui.add(egui::Label::new(label(cx)).truncate());
+                ui.add(egui::Label::new(slider_label(cx, title, text)).truncate());
             }
             ui.add_space(gap);
             {
@@ -497,7 +497,7 @@ pub fn slider_row(
             ui.add_space(gap);
             {
                 let ui = &mut column(ui, value_w, touch, egui::Align::Max);
-                ui.label(reading(cx, *value));
+                ui.label(slider_reading(cx, *value, suffix));
             }
             ui.add_space(inset);
         }
@@ -513,10 +513,10 @@ pub fn slider_row(
     ui.add_space(m * SLIDER_PAD);
     ui.horizontal(|ui| {
         ui.add_space(inset);
-        ui.label(label(cx));
+        ui.label(slider_label(cx, title, text));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(inset);
-            ui.label(reading(cx, *value));
+            ui.label(slider_reading(cx, *value, suffix));
         });
     });
     // The title and the track are **one lump**; with `item_spacing.y` zeroed above there is nothing

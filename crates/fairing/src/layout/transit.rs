@@ -330,7 +330,9 @@ pub fn transit<K: Transit>(
             shown: key.clone(),
             phase: Phase::Rest,
         });
-    steer(&mut stage, &key, clock);
+    if steer(&mut stage, &key, clock, cx, Callback::new(K::exit)).is_none() {
+        return;
+    }
 
     // Advance — at most twice, because an exit that has just finished starts the entry in the
     // same frame rather than leaving the page empty for one.
@@ -351,7 +353,10 @@ pub fn transit<K: Transit>(
                         moving: Some((motion, tween.easing.apply(gone), false)),
                     };
                 }
-                let motion = to.enter(&stage.shown);
+                let Some(motion) = Callback::new(K::enter).call2(cx.security(), &to, &stage.shown)
+                else {
+                    return;
+                };
                 let from = std::mem::replace(&mut stage.shown, to);
                 stage.phase = Phase::Arriving {
                     from,
@@ -431,16 +436,22 @@ impl Clock {
 /// already leaving turns towards it, keeping its progress; one arriving is sent back out —
 /// along the way it came, from where it is, if that is where it is sent. And a page called back
 /// before it had left returns along the same path, from where it is.
-fn steer<K: Transit>(stage: &mut Stage<K>, key: &K, clock: Clock) {
+fn steer<K: Clone + PartialEq>(
+    stage: &mut Stage<K>,
+    key: &K,
+    clock: Clock,
+    cx: &Cx<'_>,
+    exit: Callback<impl FnOnce(&K, &K) -> Motion>,
+) -> Option<()> {
     if *key != stage.shown {
         let already = matches!(&stage.phase, Phase::Leaving { to, .. } if to == key);
         if already {
-            return;
+            return Some(());
         }
         stage.phase = match stage.phase.clone() {
             Phase::Leaving { since, .. } => Phase::Leaving {
                 to: key.clone(),
-                motion: stage.shown.exit(key),
+                motion: exit.call2(cx.security(), &stage.shown, key)?,
                 since,
             },
             Phase::Arriving {
@@ -458,7 +469,7 @@ fn steer<K: Transit>(stage: &mut Stage<K>, key: &K, clock: Clock) {
             }
             Phase::Rest | Phase::Arriving { .. } => Phase::Leaving {
                 to: key.clone(),
-                motion: stage.shown.exit(key),
+                motion: exit.call2(cx.security(), &stage.shown, key)?,
                 since: clock.now,
             },
         };
@@ -471,6 +482,7 @@ fn steer<K: Transit>(stage: &mut Stage<K>, key: &K, clock: Clock) {
             since: clock.now - f64::from(1.0 - gone) * tween.duration.as_secs_f64(),
         };
     }
+    Some(())
 }
 
 /// The sublayer the moving page is drawn on: the caller's order, an id of this container's own.

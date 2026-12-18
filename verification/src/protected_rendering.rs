@@ -545,3 +545,51 @@ fn layout_callbacks_recheck_between_cells_and_after_revocation() {
     h.frame();
     assert!(observed.get());
 }
+
+#[test]
+fn revoked_page_cannot_select_transition_motion() {
+    use fairing::layout::{self, Motion, Transit};
+
+    #[derive(Clone, PartialEq)]
+    struct Page(bool);
+    impl Transit for Page {
+        fn exit(&self, _: &Self) -> Motion {
+            panic!("exit policy ran after revocation")
+        }
+        fn enter(&self, _: &Self) -> Motion {
+            panic!("entry policy ran after revocation")
+        }
+    }
+
+    let mut h = host();
+    let owner = Rc::new(RefCell::new(None::<SessionController>));
+    let issuer = owner.clone();
+    let frames = Rc::new(Cell::new(0));
+    let count = frames.clone();
+    let calls = Rc::new(Cell::new(0));
+    let drawn = calls.clone();
+    h.shell.add(fairing::access::Protected::new(
+        READ,
+        fairing::screen("motion", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+            let next = count.get() > 0;
+            if next {
+                if let Some(mut controller) = issuer.borrow_mut().take() {
+                    controller.revoke();
+                }
+            }
+            layout::transit(
+                ui,
+                cx,
+                Page(next),
+                layout::transition(|_, _, _| drawn.set(drawn.get() + 1)),
+            );
+            count.set(count.get() + 1);
+        }),
+    ));
+    h.frame();
+    *owner.borrow_mut() = Some(login(&mut h, "motion", false));
+    h.frame();
+    h.frame();
+    assert!(frames.get() >= 2);
+    assert_eq!(calls.get(), 1);
+}

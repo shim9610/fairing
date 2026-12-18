@@ -233,8 +233,17 @@ def check_layout_bindings(bodies):
         if not b['id'].startswith('layout::'):
             continue
         for q in b['blocks']:
-            if q.get('callable_trait'):
-                require('{closure@' in q['arguments'][0]['type'], 'Raw layout callback: ' + b['id'])
+            require(not q.get('callable_trait') and not q.get('indirect_function')
+                    and not q.get('local_protocol'), 'Raw layout callback: ' + b['id'])
+            if q.get('callee') == 'layout::transit::steer':
+                v = Values(b)
+                args = q['argument_values']
+                exit_op = v.operand(args[4])
+                require(b['id'] == 'layout::transit::transit'
+                        and normalized_borrow(v.operand(args[3])) == ('parameter',2)
+                        and exit_op[0] == 'constant'
+                        and exit_op[1].endswith('{<K as layout::transit::Transit>::exit}>'),
+                        'Unbound transition exit')
             if not q.get('callee','').startswith(KERNEL + 'Callback::<F>::call'):
                 continue
             args = q['argument_values']
@@ -248,13 +257,20 @@ def check_layout_bindings(bodies):
                         and len(policy[3]) == 1, fail)
                 source = normalized_borrow(policy[3][0])
                 require(source and source[0] in ('field','parameter'), fail)
-                if len(args) > 3:
+                if b['id'] == 'layout::transit::steer':
+                    require(source == ('parameter',4) and v.operand(args[0]) == ('parameter',5)
+                            and v.operand(args[3]) == ('parameter',2), fail)
+                elif b['id'] == 'layout::transit::transit' and len(args) == 4:
+                    enter = v.operand(args[0])
+                    require(source == ('parameter',2) and enter[0] == 'constant'
+                            and enter[1].endswith('{<K as layout::transit::Transit>::enter}>'), fail)
+                elif len(args) > 3:
                     require(source == normalized_borrow(v.operand(args[3])), fail)
                 else:
                     require(b['id'].startswith("layout::Grid::") and source in (
                         ('parameter',3), ('field',('parameter',1),None,0)), fail)
             seen.append(b['id'])
-    require(len(seen) == 18, 'Layout callback coverage changed: ' + str(seen))
+    require(len(seen) == 21, 'Layout callback coverage changed: ' + str(seen))
 
 
 def check_surface(inventory, profile):

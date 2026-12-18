@@ -207,6 +207,14 @@ class WidgetControls(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'Incorrect layout callback authority'):
             self.gate.check_layout_bindings(bodies)
 
+    def test_transition_dispatch_cannot_be_replaced_by_a_raw_hook(self):
+        bodies = json.loads((mediation.OUT / 'all/fairing.json').read_text())['bodies']
+        stage = next(b for b in bodies if b['id'] == 'layout::transit::steer')
+        exit_call = next(q for q in stage['blocks'] if 'Callback::<F>::call2' in q.get('callee',''))
+        exit_call.update(local_protocol=True, callee='layout::transit::Transit::exit')
+        with self.assertRaisesRegex(AssertionError, 'Raw layout callback'):
+            self.gate.check_layout_bindings(bodies)
+
     def test_control_evidence_requires_all_exact_sites(self):
         hits = [dict(kind="unresolved-dispatch", body=b, block=n, callee=c)
                 for b, n, c in self.sites]
