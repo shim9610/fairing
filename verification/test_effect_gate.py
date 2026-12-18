@@ -106,6 +106,63 @@ class WidgetControls(unittest.TestCase):
         cls.inventory = json.loads((mediation.OUT / 'all/fairing_widgets.json').read_text())
         cls.entries, cls.sites = widget_gate.check(cls.inventory)
 
+    def test_slot_opacity_and_consuming_dispatch(self):
+        gate = self.gate
+        inv = self.inventory
+        owner = next(t for t in inv['storage_schema'] if t['id'].endswith('::PainterSlot') and t['local'])
+        painters = next(t for t in inv['storage_schema'] if t['id'].endswith('::WidgetPainters') and t['local'])
+        slot = painters['fields'][0]
+        gaps = [dict(kind='callable-storage', field=slot['id'])]
+        def check():
+            return gate.opaque_callback_fields([{'storage_schema': []}, inv], gaps, {})
+        self.assertEqual(len(check()), 1)
+        field = owner['fields'][0]
+        visibility = field['visibility']
+        try:
+            field['visibility'] = 'public'
+            with self.assertRaisesRegex(AssertionError, 'Exposed callback'):
+                check()
+        finally:
+            field['visibility'] = visibility
+        old = slot['shape']
+        try:
+            slot['shape'] = {'kind': 'dynamic', 'protocols': ['core::ops::function::FnMut']}
+            self.assertEqual(check(), [])
+        finally:
+            slot['shape'] = old
+        body = next(b for b in inv['bodies'] if b['id'].endswith('PainterSlot::<F>::invoke::{closure#0}'))
+        call = body['blocks'][1]
+        callee = call['callee']
+        try:
+            call['callee'] = 'core::ops::function::FnMut::call_mut'
+            with self.assertRaisesRegex(AssertionError, 'Painter bypasses'):
+                check()
+        finally:
+            call['callee'] = callee
+
+    def test_permission_seal_rejects_reexport_and_missing_bound(self):
+        from state_schema import permission_seal
+        prefix = ['fairing','access','mediation','protected']
+        doc = {'paths': {str(i): {'path': prefix + path.split('::')} for i,path in enumerate(
+                ['key_seal','key_seal::Key','PermissionValue','PermissionKey'])},
+               'index': {
+                   '0': {'visibility': {'restricted': {}}, 'inner': {'module': {'items': [1]}}},
+                   '1': {'inner': {'trait': {'implementations': [4]}}},
+                   '2': {'inner': {'trait': {'implementations': [5], 'bounds': [
+                       {'trait_bound': {'trait': {'id': 1}}}]}}},
+                   '4': {'inner': {'impl': {'for': {'resolved_path': {'id': 3}}}}},
+                   '5': {'inner': {'impl': {'for': {'resolved_path': {'id': 3}}}}}}}
+        for item in doc['index'].values():
+            item['crate_id'] = 0
+        permission_seal(doc)
+        exposed = deepcopy(doc)
+        exposed['index']['6'] = {'crate_id': 0, 'inner': {'use': {'id': 1}}}
+        with self.assertRaisesRegex(AssertionError, 'Re-exported'):
+            permission_seal(exposed)
+        doc['index']['2']['inner']['trait']['bounds'].clear()
+        with self.assertRaisesRegex(AssertionError, 'lost its seal'):
+            permission_seal(doc)
+
     def test_read_only_calls_and_approved_ancestry_are_independent(self):
         bodies = {'fairing_widgets::'+b['id']:dict(b,crate='fairing_widgets')
                   for b in self.inventory['bodies']}

@@ -17,6 +17,16 @@ unit, for example `sender.try_send_with(fairing::once(|()| 42))`.
 A denied factory returns `QueueErrorKind::Denied` and releases its reservation.
 The host must still check the eventual command at delivery.
 
+For custom shell painters, layout hooks, wallpaper, image loaders, runner
+events, recovery and the raw runner UI, pass a boxed callback. For example,
+use `builder.nav_bar_layout(fairing::once(Box::new(|bar, cells| { /* ... */ })))`.
+The box erases the implementation type. The outer carrier keeps the body
+private. A registered reusable callback borrows a new carrier on each call.
+Element painters and `ParamFade::paint` accept a generic callback directly,
+so omit the box and annotate borrowed arguments as needed.
+Check `kernel::scoped2` and `kernel::scoped3` results for denial, as for
+`kernel::scoped`. These functions do not issue permissions for new actions.
+
 For configuration, assign fields directly on a mutable default or pass
 `cx.security()` and a wrapped callback to `configure`. Denial returns `None`.
 `Unroll::show` and `kernel::restrict` take a `kernel::Callback`. The latter

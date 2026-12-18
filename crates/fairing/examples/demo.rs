@@ -583,7 +583,7 @@ fn build(ctx: &egui::Context) -> fairing::Result<fairing::Shell> {
     let mut builder = panel_scale(fairing::Shell::builder(config))
         .services(services)
         .fonts(common::korean_fonts())
-        .image_loader(common::image_loader);
+        .image_loader(fairing::once(Box::new(common::image_loader)));
     if let Some(wallpaper) = default_wallpaper(ctx) {
         builder = builder.wallpaper(wallpaper);
     }
@@ -2855,7 +2855,7 @@ fn build_tour(ctx: &egui::Context) -> fairing::Result<fairing::Shell> {
     let mut builder = panel_scale(fairing::Shell::builder(config))
         .services(services)
         .fonts(common::korean_fonts())
-        .image_loader(common::image_loader);
+        .image_loader(fairing::once(Box::new(common::image_loader)));
     if let Some(wallpaper) = default_wallpaper(ctx) {
         builder = builder.wallpaper(wallpaper);
     }

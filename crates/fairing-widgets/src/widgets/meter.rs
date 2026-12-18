@@ -234,19 +234,19 @@ impl<'a> Meter<'a> {
         verdict(self.value, self.normal.as_ref(), self.limits)
     }
 
+    fn position(&self, track: Rect, value: f32) -> f32 {
+        track.min.x + fraction(value, &self.scale) * track.width()
+    }
+
     /// The track, the band on it, and the edge that says how far the scale goes.
-    fn paint_track(
-        &self,
-        painter: &egui::Painter,
-        cx: &Cx<'_>,
-        track: Rect,
-        ink: Ink,
-        at: &dyn Fn(f32) -> f32,
-    ) {
+    fn paint_track(&self, painter: &egui::Painter, cx: &Cx<'_>, track: Rect, ink: Ink) {
         let radius = CornerRadius::same(round_u8(track.height() * 0.25));
         painter.rect_filled(track, radius, ink.track);
         if let Some(band) = &self.normal {
-            let (a, b) = (at(*band.start()), at(*band.end()));
+            let (a, b) = (
+                self.position(track, *band.start()),
+                self.position(track, *band.end()),
+            );
             if b > a {
                 painter.rect_filled(
                     Rect::from_x_y_ranges(a..=b, track.y_range()),
@@ -264,10 +264,6 @@ impl<'a> Meter<'a> {
     }
 
     /// The setpoint and its deviation, the limits' ticks and captions, and the pointer.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one frame's geometry, handed over rather than recomputed"
-    )]
     fn paint_marks(
         &self,
         painter: &egui::Painter,
@@ -275,15 +271,17 @@ impl<'a> Meter<'a> {
         track: Rect,
         ink: Ink,
         small: &egui::FontId,
-        at: &dyn Fn(f32) -> f32,
         shown: Option<f32>,
     ) {
         let thickness = track.height();
         let mark = Stroke::new(cx.theme.control.stroke_mark, ink.tick);
         if let Some(sp) = self.setpoint.filter(|s| s.is_finite()) {
-            let x = at(sp);
+            let x = self.position(track, sp);
             if let Some(v) = shown {
-                let (a, b) = (x.min(at(v)), x.max(at(v)));
+                let (a, b) = (
+                    x.min(self.position(track, v)),
+                    x.max(self.position(track, v)),
+                );
                 if b > a {
                     painter.rect_filled(
                         Rect::from_x_y_ranges(a..=b, track.y_range()),
@@ -311,7 +309,7 @@ impl<'a> Meter<'a> {
             limit.label.map(|text| {
                 let galley = painter.layout_no_wrap(text.to_owned(), small.clone(), ink.tick);
                 let w = galley.rect.width();
-                let x = at(limit.at);
+                let x = self.position(track, limit.at);
                 let left = (x - w * 0.5).clamp(track.min.x, (track.max.x - w).max(track.min.x));
                 (
                     Caption {
@@ -325,7 +323,7 @@ impl<'a> Meter<'a> {
             })
         };
         for (i, limit) in self.limits.iter().enumerate() {
-            let x = at(limit.at);
+            let x = self.position(track, limit.at);
             painter.line_segment(
                 [
                     Pos2::new(x, track.min.y - TICK_REACH),
@@ -352,7 +350,7 @@ impl<'a> Meter<'a> {
             }
         }
         if let Some(v) = shown {
-            let x = at(v);
+            let x = self.position(track, v);
             let half = thickness * POINTER_BASE * 0.5;
             let rise = thickness * POINTER_RISE;
             painter.add(egui::Shape::convex_polygon(
@@ -461,10 +459,9 @@ impl crate::kernel::Control for Meter<'_> {
                 cx.security,
             );
         } else {
-            let at = |v: f32| track.min.x + fraction(v, &widget.scale) * track.width();
             let painter = ui.painter();
-            widget.paint_track(painter, cx, track, ink, &at);
-            widget.paint_marks(painter, cx, track, ink, &small, &at, shown);
+            widget.paint_track(painter, cx, track, ink);
+            widget.paint_marks(painter, cx, track, ink, &small, shown);
             if let (Some(galley), Some(pos)) = (readout, readout_at) {
                 painter.galley(pos.min, galley, ink.readout);
             }

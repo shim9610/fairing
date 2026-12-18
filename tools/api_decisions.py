@@ -191,6 +191,22 @@ SECURITY_ARGUMENT = {
 def change_details(key, decision):
     """Concrete decisions for every intentional removal/signature change."""
     path = key.split('#')[0]
+    if (path in {'fairing_widgets::kernel::scoped2', 'fairing_widgets::kernel::scoped3',
+                 'fairing::elements::element', 'fairing_widgets::icons::crossfade::ParamFade::paint',
+                 'fairing::runner::run'} or path.startswith(('fairing::runner::run_app_with',
+                 'fairing::runner::run_shell_with')) or (key.endswith('#type_alias') and path.endswith(
+                 ('Painter', 'Layout', 'ImageLoader'))) or (path.startswith('fairing::shell::builder::ShellBuilder::')
+                 and path.endswith(('_painter', '_layout', '::image_loader')))):
+        usage = 'Wrap the boxed callback with fairing::once(Box::new(...)). Borrow the carrier for each invocation.'
+        if path.endswith(('::element', '::paint')):
+            usage = 'Pass kernel::Callback::new(closure) with explicit parameter types. Each draw rechecks the current policy.'
+        if path.endswith(('::scoped2', '::scoped3')):
+            usage = 'Pass the callback and its arguments together. Handle None on denial by any active policy.'
+        details = dict(reason='Keep reusable operations opaque until live dispatch. A previous call does not authorize the next call.',
+                       current_usage=usage)
+        if decision == 'change':
+            details.update(compatibility='Breaking reusable callback signature. Migrate the registration and consumer together.', replacement=path)
+        return details
     if path in {'fairing::once', 'fairing_widgets::kernel::scoped', 'fairing_widgets::kernel::restrict',
                 'fairing_widgets::widgets::unroll::Unroll::show', 'fairing::screen::cx::Cx::with_app',
                 'fairing::testing::test_shell', 'fairing::testing::Harness::from_builder',

@@ -328,8 +328,13 @@ impl DesktopView {
                 // `texture.id()` is `#[inline]` and takes no lock — the only `TextureHandle` method
                 // that may be called from the paint loop.
             } => paint_fitted(painter, rect, theme, texture.id(), *source_size, *fit),
-            Wallpaper::Painter(cb) => cb(painter, rect),
-            Wallpaper::ThemedPainter(cb) => cb(painter, rect, theme),
+            Wallpaper::Painter(cb) => {
+                fairing_widgets::kernel::scoped2(cb.by_ref(), painter, rect).unwrap_or_default();
+            }
+            Wallpaper::ThemedPainter(cb) => {
+                fairing_widgets::kernel::scoped3(cb.by_ref(), painter, rect, theme)
+                    .unwrap_or_default();
+            }
         }
     }
 }

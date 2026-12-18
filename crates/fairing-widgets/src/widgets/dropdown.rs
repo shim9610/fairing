@@ -843,18 +843,11 @@ impl Ink {
 }
 
 /// The pressed tint laid over a face while it is held.
-trait PressedIf {
-    fn pressed_if(self, pressed: bool, ink: Ink) -> Self;
-}
-
-impl PressedIf for Color32 {
-    fn pressed_if(self, pressed: bool, ink: Ink) -> Self {
-        if pressed {
-            // `blend`'s receiver is the layer **behind**.
-            self.blend(ink.pressed)
-        } else {
-            self
-        }
+fn pressed_if(fill: Color32, pressed: bool, ink: Ink) -> Color32 {
+    if pressed {
+        fill.blend(ink.pressed)
+    } else {
+        fill
     }
 }
 

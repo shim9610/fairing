@@ -134,7 +134,7 @@ pub(super) type NavItemUi = crate::access::mediation::UiCallback;
 /// # fn main() -> fairing::Result<()> {
 /// # let (ctx, config): (egui::Context, fairing::ShellConfig) = todo!();
 /// let shell = fairing::Shell::builder(config)
-///     .nav_bar_layout(|bar: &fairing::NavLayoutCx<'_>, cells: &mut [egui::Rect]| {
+///     .nav_bar_layout(fairing::once(Box::new(|bar: &fairing::NavLayoutCx<'_>, cells: &mut [egui::Rect]| {
 ///         // Back hard against the left edge, recents against the right; home stays centred.
 ///         if let Some(cell) = bar.index_of("back").and_then(|i| cells.get_mut(i)) {
 ///             *cell = cell.translate(egui::vec2(bar.rect.left() - cell.left(), 0.0));
@@ -142,7 +142,7 @@ pub(super) type NavItemUi = crate::access::mediation::UiCallback;
 ///         if let Some(cell) = bar.index_of("recents").and_then(|i| cells.get_mut(i)) {
 ///             *cell = cell.translate(egui::vec2(bar.rect.right() - cell.right(), 0.0));
 ///         }
-///     })
+///     })))
 ///     .build(&ctx)?;
 /// # let _ = shell;
 /// # Ok(())
@@ -208,7 +208,8 @@ impl std::fmt::Debug for NavLayoutCx<'_> {
 
 /// The callback that places the nav bar's items. Given through
 /// [`crate::shell::ShellBuilder::nav_bar_layout`].
-pub type NavLayout = Box<dyn FnMut(&NavLayoutCx<'_>, &mut [Rect])>;
+pub type NavLayout =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&NavLayoutCx<'_>, &mut [Rect])>>;
 
 /// An integrator nav-item declaration (`nav_item(id, |ui, cx| ..)`, guide 03 §2.5).
 ///
@@ -452,7 +453,8 @@ impl NavBar {
                 items,
                 live: &self.live,
             };
-            layout(&bar, &mut self.cells);
+            fairing_widgets::kernel::scoped2(layout.by_mut(), &bar, &mut self.cells)
+                .unwrap_or_default();
         }
         let raw = raw_press(ui);
         let mut action = None;
@@ -536,7 +538,7 @@ impl NavBar {
             rows,
             parts.cx(pane, None),
         );
-        painter(ui, &mut bar);
+        fairing_widgets::kernel::scoped2(painter.by_mut(), ui, &mut bar).unwrap_or_default();
     }
 
     /// Fill a buffer with the item list to hand to the painter (gate decisions included).

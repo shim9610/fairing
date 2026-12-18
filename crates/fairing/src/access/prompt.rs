@@ -831,7 +831,8 @@ fn ground(
             },
         ) => {
             let (time, date) = &cx.clock;
-            paint(
+            fairing_widgets::kernel::scoped2(
+                paint.by_mut(),
                 ui.painter(),
                 &mut LockScreenCx {
                     screen,
@@ -844,7 +845,8 @@ fn ground(
                     theme,
                     icons: &mut *cx.widgets.icons,
                 },
-            );
+            )
+            .unwrap_or_default();
         }
         (true, _) => {
             let fill = with_alpha(theme.color(ColorRole::Background), look.backdrop);
@@ -858,7 +860,8 @@ fn ground(
                 unlock: Some(paint),
                 ..
             },
-        ) => paint(
+        ) => fairing_widgets::kernel::scoped2(
+            paint.by_mut(),
             ui.painter(),
             &mut UnlockPromptCx {
                 piece: PromptPiece::Backdrop,
@@ -868,7 +871,8 @@ fn ground(
                 leaving: !look.live,
                 theme,
             },
-        ),
+        )
+        .unwrap_or_default(),
         (false, _) => {
             let fill = with_alpha(theme.color(ColorRole::Scrim), look.backdrop);
             ui.painter().rect_filled(screen, 0.0, fill);
@@ -1042,7 +1046,8 @@ fn card(
     // painter does.
     let mut full = faded.clone();
     full.set_opacity(1.0);
-    paint(
+    fairing_widgets::kernel::scoped2(
+        paint.by_mut(),
         &full,
         &mut UnlockPromptCx {
             piece: PromptPiece::Card,
@@ -1052,7 +1057,8 @@ fn card(
             leaving: !look.live,
             theme,
         },
-    );
+    )
+    .unwrap_or_default();
 }
 
 /// A first guess at everything but the body, for the one frame before it has been measured.

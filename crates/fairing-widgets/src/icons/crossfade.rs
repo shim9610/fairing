@@ -101,7 +101,7 @@ impl<T: Copy + PartialEq> ParamFade<T> {
         &mut self,
         now: Instant,
         style: &ParamStyle,
-        mut draw: impl FnMut(T, &ParamStyle),
+        mut draw: crate::kernel::Callback<impl FnMut(T, &ParamStyle)>,
         security: crate::kernel::SecurityContext<'_>,
     ) {
         crate::kernel::dispatch(security, self, move |widget| {
@@ -109,23 +109,20 @@ impl<T: Copy + PartialEq> ParamFade<T> {
             if let Some(prev) = widget.prev {
                 if t < 1.0 {
                     let alpha = Easing::CubicOut.apply(t);
-                    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
-                        draw(prev, &style.with_alpha(1.0 - alpha));
-                    })
-                    .unwrap_or_default();
-                    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
-                        draw(widget.cur, &style.with_alpha(alpha));
-                    })
-                    .unwrap_or_default();
+                    draw.by_mut()
+                        .call2(security, prev, &style.with_alpha(1.0 - alpha))
+                        .unwrap_or_default();
+                    draw.by_mut()
+                        .call2(security, widget.cur, &style.with_alpha(alpha))
+                        .unwrap_or_default();
                     return;
                 }
                 widget.prev = None;
                 widget.since = None;
             }
-            crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
-                draw(widget.cur, style);
-            })
-            .unwrap_or_default();
+            draw.by_mut()
+                .call2(security, widget.cur, style)
+                .unwrap_or_default();
         })
         .unwrap_or_default();
     }
@@ -155,7 +152,7 @@ mod tests {
         fade.paint(
             now,
             &style(),
-            |value, s| out.push((value, s.color.a())),
+            crate::kernel::Callback::new(|value, s: &ParamStyle| out.push((value, s.color.a()))),
             crate::kernel::SecurityContext::public(),
         );
         out

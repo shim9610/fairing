@@ -643,7 +643,7 @@ use fairing::{ColorRole, Shell, Theme, Wallpaper};
 fn grid_wallpaper(theme: &Theme) -> Wallpaper {
     let background = theme.color(ColorRole::Background);
     let line = theme.color(ColorRole::SurfaceVariant);
-    Wallpaper::Painter(Box::new(move |painter: &egui::Painter, rect: egui::Rect| {
+    Wallpaper::Painter(fairing::once(Box::new(move |painter: &egui::Painter, rect: egui::Rect| {
         painter.rect_filled(rect, 0.0, background);
         let step = 44.0;
         let stroke = egui::Stroke::new(1.0, line);
@@ -657,7 +657,7 @@ fn grid_wallpaper(theme: &Theme) -> Wallpaper {
             painter.hline(rect.x_range(), y, stroke);
             y += step;
         }
-    }))
+    })))
 }
 
 fn install(shell: &mut Shell) {

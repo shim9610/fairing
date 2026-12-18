@@ -95,6 +95,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install pinned compiler development components and solver
         run: python3 verification/install.py proofs
+      - name: Install the compiler for the private type and seal check
+        run: |
+          nightly="$(python3 -c 'import json; print(json.load(open("verification/tools.json"))["nightly"])')"
+          rustup toolchain install "$nightly" --profile minimal
       - name: Check kernel proofs and compiled protected routing
         run: |
           python3 verification/test_validation.py

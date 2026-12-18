@@ -2,11 +2,11 @@
 
 use super::{
     bottom_corners, bounded_text, builtin, dismissed, divider, edge_fades, icon_at, no_match_row,
-    paint_panel, panel, place_list, round_u8, row_corners, scroll_rows, search_edit, sheet_close,
-    shield, text_width, top_corners, truncated, CornerRadius, Cx, Dropdown, DropdownPart, Face,
-    FieldLook, GridShape, Ink, Open, Pick, Placement, Pos2, PressedIf, Rect, RowSlot, Sense, Skin,
-    Stroke, StrokeKind, Tokens, Trigger, ValueSlot, Vec2, FADE_ROWS, GRID_FRACTION, HINT_FRACTION,
-    LIST_FRACTION, MAX_ROWS, SHEET_FRACTION,
+    paint_panel, panel, place_list, pressed_if, round_u8, row_corners, scroll_rows, search_edit,
+    sheet_close, shield, text_width, top_corners, truncated, CornerRadius, Cx, Dropdown,
+    DropdownPart, Face, FieldLook, GridShape, Ink, Open, Pick, Placement, Pos2, Rect, RowSlot,
+    Sense, Skin, Stroke, StrokeKind, Tokens, Trigger, ValueSlot, Vec2, FADE_ROWS, GRID_FRACTION,
+    HINT_FRACTION, LIST_FRACTION, MAX_ROWS, SHEET_FRACTION,
 };
 
 impl Dropdown<'_> {
@@ -400,7 +400,7 @@ impl Dropdown<'_> {
         painter.rect_filled(
             cell,
             radius,
-            fill.pressed_if(response.is_pointer_button_down_on(), ink),
+            pressed_if(fill, response.is_pointer_button_down_on(), ink),
         );
         if !on {
             painter.rect_stroke(

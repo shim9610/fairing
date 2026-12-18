@@ -205,8 +205,8 @@ fn build(ctx: &egui::Context) -> fairing::Result<fairing::Shell> {
         .theme(theme)
         .metrics_spec(metrics())
         .services(services())
-        .status_bar_painter(status_bar_painter())
-        .slot_painter(slot_painter)
+        .status_bar_painter(fairing::once(Box::new(status_bar_painter())))
+        .slot_painter(fairing::once(Box::new(slot_painter)))
         .build(ctx)?;
     shell.set_wallpaper(wallpaper);
     add_screens(&mut shell);
@@ -333,21 +333,23 @@ fn slot_painter(ui: &mut egui::Ui, slot: SlotCx<'_>) {
 fn grid_wallpaper(theme: &Theme) -> Wallpaper {
     let background = theme.color(ColorRole::Background);
     let line = theme.color(ColorRole::SurfaceVariant);
-    Wallpaper::Painter(Box::new(move |painter: &egui::Painter, rect: Rect| {
-        painter.rect_filled(rect, 0.0, background);
-        let step = 44.0;
-        let stroke = Stroke::new(1.0, line);
-        let mut x = rect.min.x;
-        while x <= rect.max.x {
-            painter.vline(x, rect.y_range(), stroke);
-            x += step;
-        }
-        let mut y = rect.min.y;
-        while y <= rect.max.y {
-            painter.hline(rect.x_range(), y, stroke);
-            y += step;
-        }
-    }))
+    Wallpaper::Painter(fairing::once(Box::new(
+        move |painter: &egui::Painter, rect: Rect| {
+            painter.rect_filled(rect, 0.0, background);
+            let step = 44.0;
+            let stroke = Stroke::new(1.0, line);
+            let mut x = rect.min.x;
+            while x <= rect.max.x {
+                painter.vline(x, rect.y_range(), stroke);
+                x += step;
+            }
+            let mut y = rect.min.y;
+            while y <= rect.max.y {
+                painter.hline(rect.x_range(), y, stroke);
+                y += step;
+            }
+        },
+    )))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

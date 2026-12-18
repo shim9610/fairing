@@ -933,7 +933,8 @@ impl Osk {
                                 theme,
                                 icons: set,
                             };
-                            paint(ui.painter(), &mut cx);
+                            fairing_widgets::kernel::scoped2(paint.by_mut(), ui.painter(), &mut cx)
+                                .unwrap_or_default();
                         } else {
                             let glyph = match special_icon(def.label.as_ref()) {
                                 Some(icon) => Glyph::Icon(icon),
@@ -1203,7 +1204,12 @@ fn place_keys(
         }
     }
     if let Some(layout) = layout {
-        layout(&OskKeyLayoutCx::new(panel, face_index, face, theme), places);
+        fairing_widgets::kernel::scoped2(
+            layout.by_mut(),
+            &OskKeyLayoutCx::new(panel, face_index, face, theme),
+            places,
+        )
+        .unwrap_or_default();
     }
 }
 

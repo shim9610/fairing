@@ -263,10 +263,6 @@ impl<'a> ProgressRing<'a> {
 
     fn build_fill(&self, geom: &Geometry, ink: Ink, from: f32, to: f32) -> egui::Mesh {
         let tail = ink.fill.gamma_multiply(SWEEP_TAIL_ALPHA);
-        let colour_at = |k: f32| match self.style {
-            RingStyle::Sweep => lerp_colour(tail, ink.fill, k),
-            RingStyle::Flat => ink.fill,
-        };
         // A ring that closes has no ends to round: at 100 % with no gap the head meets the tail.
         let ends = if geom.closes() && to - from >= 1.0 - 1e-4 {
             Ends::Flat
@@ -274,8 +270,15 @@ impl<'a> ProgressRing<'a> {
             Ends::Round
         };
         match self.style {
-            RingStyle::Sweep => band(geom, from, to, colour_at, Halo(ink.fill), ends),
-            RingStyle::Flat => band(geom, from, to, colour_at, HaloNone, ends),
+            RingStyle::Sweep => band(
+                geom,
+                from,
+                to,
+                BandInk::Sweep(tail, ink.fill),
+                Some(ink.fill),
+                ends,
+            ),
+            RingStyle::Flat => band(geom, from, to, BandInk::Flat(ink.fill), None, ends),
         }
     }
 
@@ -439,7 +442,7 @@ impl crate::kernel::Control for ProgressRing<'_> {
         } else {
             Ends::Round
         };
-        let track = band(&geom, 0.0, 1.0, |_| ink.track, HaloNone, ends);
+        let track = band(&geom, 0.0, 1.0, BandInk::Flat(ink.track), None, ends);
         ui.painter().add(egui::Shape::mesh(track));
         match fill {
             Fill::To(t) | Fill::Segment(0.0, t) if t <= 0.0 => {}
@@ -450,8 +453,8 @@ impl crate::kernel::Control for ProgressRing<'_> {
                     &geom,
                     0.0,
                     1.0,
-                    |_| ink.fill.gamma_multiply(alpha),
-                    HaloNone,
+                    BandInk::Flat(ink.fill.gamma_multiply(alpha)),
+                    None,
                     ends,
                 );
                 ui.painter().add(egui::Shape::mesh(mesh));
@@ -585,35 +588,29 @@ fn quantise(t: f32) -> f32 {
     (t * CACHE_STEPS).round() / CACHE_STEPS
 }
 
-/// Whether a band gets a halo, and in what colour.
-#[derive(Debug, Clone, Copy)]
-struct Halo(Color32);
-#[derive(Debug, Clone, Copy)]
-struct HaloNone;
-
-trait HaloSpec: Copy {
-    fn colour(self) -> Option<Color32>;
+#[derive(Clone, Copy)]
+enum BandInk {
+    Flat(Color32),
+    Sweep(Color32, Color32),
 }
-impl HaloSpec for Halo {
-    fn colour(self) -> Option<Color32> {
-        Some(self.0)
-    }
-}
-impl HaloSpec for HaloNone {
-    fn colour(self) -> Option<Color32> {
-        None
+impl BandInk {
+    fn at(self, k: f32) -> Color32 {
+        match self {
+            Self::Flat(fill) => fill,
+            Self::Sweep(tail, fill) => lerp_colour(tail, fill, k),
+        }
     }
 }
 
-/// A band of the arc from fraction `from` to `to`, as a mesh with `colour_at(k)` on each vertex,
+/// A band of the arc from fraction `from` to `to`, as a mesh with `ink.at(k)` on each vertex,
 /// `k` running 0 to 1 along it — and, where asked, a halo under it that fades to nothing at
 /// [`HALO_WIDTH`] times the band's width.
 fn band(
     geom: &Geometry,
     from: f32,
     to: f32,
-    colour_at: impl Fn(f32) -> Color32,
-    halo: impl HaloSpec,
+    ink: BandInk,
+    halo: Option<Color32>,
     ends: Ends,
 ) -> egui::Mesh {
     let mut mesh = egui::Mesh::default();
@@ -631,7 +628,7 @@ fn band(
     let steps = ((arc_len / 3.0).ceil() as usize).clamp(6, BAND_MAX);
     let half_w = geom.width * 0.5;
 
-    if let Some(glow) = halo.colour() {
+    if let Some(glow) = halo {
         // Three rings of vertices: clear at the inner edge, the halo at the centre-line, clear at
         // the outer edge. Under the band, so the band's own edge stays crisp.
         let reach = half_w * HALO_WIDTH;
@@ -683,7 +680,7 @@ fn band(
         #[expect(clippy::cast_precision_loss, reason = "a step index under 200")]
         let k = step as f32 / steps as f32;
         let t = from + (to - from) * k;
-        let colour = colour_at(k);
+        let colour = ink.at(k);
         let clear = colour.gamma_multiply(0.0);
         mesh.colored_vertex(geom.point(t, -skirt), clear);
         mesh.colored_vertex(geom.point(t, -half_w), colour);
@@ -704,7 +701,7 @@ fn band(
         }
     }
     if ends == Ends::Round {
-        let (tail, head) = (colour_at(0.0), colour_at(1.0));
+        let (tail, head) = (ink.at(0.0), ink.at(1.0));
         end_cap(&mut mesh, geom, from, half_w, false, tail, tail);
         end_cap(&mut mesh, geom, to, half_w, true, head, head);
     }
@@ -821,9 +818,7 @@ fn lerp_colour(a: Color32, b: Color32, k: f32) -> Color32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        band, lerp_colour, start_angle, Ends, Geometry, Halo, HaloNone, ProgressRing, RingStyle,
-    };
+    use super::{band, lerp_colour, start_angle, BandInk, Ends, Geometry, ProgressRing, RingStyle};
     use egui::{Color32, Pos2};
     use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -849,7 +844,14 @@ mod tests {
             sweep: TAU - gap,
             feather: 1.0,
         };
-        let mesh = band(&geom, 0.0, 1.0, |_| Color32::WHITE, HaloNone, Ends::Flat);
+        let mesh = band(
+            &geom,
+            0.0,
+            1.0,
+            BandInk::Flat(Color32::WHITE),
+            None,
+            Ends::Flat,
+        );
         assert_ne!(mesh.vertices.len(), 0, "the band draws something");
         let lowest = mesh
             .vertices
@@ -874,7 +876,14 @@ mod tests {
             sweep: TAU,
             feather: 1.0,
         };
-        let mesh = band(&geom, 0.2, 0.7, |_| Color32::WHITE, HaloNone, Ends::Flat);
+        let mesh = band(
+            &geom,
+            0.2,
+            0.7,
+            BandInk::Flat(Color32::WHITE),
+            None,
+            Ends::Flat,
+        );
         for v in &mesh.vertices {
             let r = v.pos.to_vec2().length();
             // The band, plus its one-du clear skirt on each side.
@@ -944,13 +953,20 @@ mod tests {
             sweep: TAU,
             feather: 1.0,
         };
-        let flat = band(&geom, 0.0, 0.63, |_| Color32::WHITE, HaloNone, Ends::Round);
+        let flat = band(
+            &geom,
+            0.0,
+            0.63,
+            BandInk::Flat(Color32::WHITE),
+            None,
+            Ends::Round,
+        );
         let glow = band(
             &geom,
             0.0,
             0.63,
-            |_| Color32::WHITE,
-            Halo(Color32::WHITE),
+            BandInk::Flat(Color32::WHITE),
+            Some(Color32::WHITE),
             Ends::Round,
         );
         // Just behind twelve o'clock, inside the tail's cap and outside the band proper — and

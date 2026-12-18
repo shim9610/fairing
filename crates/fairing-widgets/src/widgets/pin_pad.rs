@@ -208,17 +208,15 @@ impl<'a> PinPad<'a> {
     #[must_use]
     pub fn shuffled(seed: u64) -> [u8; 10] {
         let mut state = seed | 1;
-        let mut next = move || {
-            state ^= state >> 12;
-            state ^= state << 25;
-            state ^= state >> 27;
-            state.wrapping_mul(0x2545_F491_4F6C_DD1D)
-        };
         let mut order = PHONE_ORDER;
         for i in (1..order.len()).rev() {
             // `i + 1` is at most 10, so both conversions are lossless.
             let bound = u64::try_from(i + 1).unwrap_or(1);
-            let j = usize::try_from(next() % bound).unwrap_or(0);
+            state ^= state >> 12;
+            state ^= state << 25;
+            state ^= state >> 27;
+            let random = state.wrapping_mul(0x2545_F491_4F6C_DD1D);
+            let j = usize::try_from(random % bound).unwrap_or(0);
             order.swap(i, j);
         }
         order

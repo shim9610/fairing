@@ -685,6 +685,40 @@ def check(profile):
         result['direct_fn_once'] = widget_gate.direct_once_inventory(graph[0], widget_sites | token_sites)
         gaps, evidence = effect_gate.partition(gaps, set(result['guarded_sites']), commands, types,
                                               carriers, hooks, widget_sites, storage, once_sites | token_sites)
+        # Regenerate the private declarations in this job too. A stale alias
+        # or an unsealed metadata trait must not suffice for a routing receipt.
+        state_schema.build(profile)
+        current = {}
+        for package in state_schema.PACKAGES:
+            path = state_schema.OUT / profile / (package.replace('-', '_') + '.json')
+            current.update(state_schema.extract(path))
+        require(types == current, 'Stale compiler type evidence in ' + profile)
+        opaque = widget_gate.opaque_callback_fields(data, gaps, current)
+        covered = {g.get('type', g.get('field')) for g in opaque}
+        remaining = []
+        key = KERNEL + 'protected::PermissionKey'
+        domain = key + '::domain'
+        fields, = [o['fields'] for o in data[0]['storage_schema'] if o['id'] == key and o['local']]
+        require(len(fields) == 2 and fields[0]["type"] == "&'static str" and fields[1]['id'] == domain
+                and fields[1]['shape'] == {'kind':'adt', 'id':'core::marker::PhantomData',
+                     'arguments':[{'index':0,'value':{'kind':'callable'}}]}, 'Executable permission marker')
+        for g in gaps:
+            if g['kind'] in ('callable-storage','unbound-capability') and g.get('type',g.get('field')) in covered:
+                continue
+            if (g['kind'] == 'callable-storage' and g['field'] == domain
+                    or g['kind'] == 'unbound-capability' and g['type'] == key):
+                evidence.append(dict(g, proof='phantom-domain-no-runtime-payload'))
+            elif g['kind'] == 'unresolved-dispatch' and g['callee'] == KERNEL+'protected::PermissionValue::grant':
+                # permission_seal + check_keys: only a static name is copied.
+                # The separate access decision remains a distinct obligation.
+                evidence.append(dict(g, proof='sealed-static-grant-read'))
+            else:
+                remaining.append(g)
+        require(len(remaining) + len(opaque) + sum(g['proof'] in
+                ('phantom-domain-no-runtime-payload', 'sealed-static-grant-read') for g in evidence)
+                == len(gaps), 'Overlapping typed storage evidence')
+        gaps = remaining
+        evidence.extend(opaque)
         # A verified dispatch covers its exact edge, never the effects in its body.
         gaps, calculations = effect_gate.classify_calls(graph, gaps, widget_entries)
         result['discharged_effects'] = evidence + calculations

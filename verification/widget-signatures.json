@@ -6,11 +6,11 @@
       "fairing::<T as services": "05b2da8023626a5f5bc70ed9381164b523e4af9b315f2e0ff6cac22700b34b58",
       "fairing::<usize as layout": "69b25c11b562c57d19e281289e282df57cecfcc7d42cd8c9d78f42f460d085e2",
       "fairing::access": "b2d360f4095e1c9a718a2115eda58778e1cf67bd1980e7ea07f2c112e864c0ac",
-      "fairing::brand": "a2e8981a683f3b4cea4cfd412a105e500fbf018d198191f87aa0d65f01a23bd4",
+      "fairing::brand": "4e6f0228f60133418d8c6020fd290830b950a22426e96755d997e26f368938f7",
       "fairing::chrome": "4204f40e607a9864cac808b72cbb0d9b79ba2ba2922fae343f25cc506a4be572",
       "fairing::config": "e0c995cac13bc211d7cb685e48f3a695518faf066dc4c861bf7184c4595deb43",
-      "fairing::desktop": "2403ad1dfc8de9365be4742eb4b4edb8c24c95d41c120b79ce37ccbdd1394e44",
-      "fairing::elements": "ecd8cd8928766748befd2e22a790b0444ac178b4a217538132eaa42e75651405",
+      "fairing::desktop": "913c50e6cf54ff96d3b14f0c311f85987f9836983905abed9fbab5966bf5e9a3",
+      "fairing::elements": "8b6085f04e3a74d541c8fdc88334ed2b3165f439d49583788fff11d4fe9e8ff2",
       "fairing::gesture": "e70f397e7bc1abfab42cda23199b869bd37310d3cb90d35ed4e23e5a61247ef8",
       "fairing::i18n": "8c1ea3725ffc7a71e2b7aaf0016c2a86644f9ab3dfe35561bfac6a103c17fec7",
       "fairing::inbox": "abf8eef94fb4121693823ee7892a36587473f390960e537a1b597631533c2b9f",
@@ -20,18 +20,17 @@
       "fairing::osk": "96047b7ff548d3c3ff7b4cb3296e6912e07915380c3a0d7c34311e6f53aa54c6",
       "fairing::overlay": "c2141305048e19362654e4f531357e9e3c7f33ebc208f1686002228bc6e9084c",
       "fairing::recovery": "07832101f6f8324308b4386dde8d094676386cfeca04af3e454c8b32c73388f9",
-      "fairing::runner": "e7c53c3453b8daa712d6a1beefbf36b623d0c5edc0f224aa5528a2b224338d4d",
+      "fairing::runner": "bbc760a213c1f0fea9e8d89de1f7f148fcd4714e31038325bb28d54ba9a4c9e2",
       "fairing::screen": "7bc3805037b7ddda53487c5c9141853412ebea5493e85420c96fdbf727ca416c",
       "fairing::services": "1d6dc0a0d38f5a86187c2a87d1da79aed5d833cc7507a594df6b24632e87e815",
       "fairing::settings": "4dd86ca27da89abfe299fa00544f63d43436a48b80dfad5de52099df610c1eb4",
-      "fairing::shell": "46334775f719952a679af049e1414c1154bd0fea2299f5cf4c624e38ba27ec7c",
+      "fairing::shell": "82a394211969abae57e3d22c7309ff03279bec3c7b57dc4c74a069b6e7aa1ebb",
       "fairing::testing": "d93832109aadae1a50f7d6bd85bdd01ea4574aad52b482c76f95d819a224dc5d",
       "fairing::time": "54fda802c021b289dec9d62780b597f84093f57dca8c8d67efcee1e41ec59f8c",
       "fairing::workspace": "8f4c232eb50d47acba909a703fe9370bd63e5953d8d332ca9f1654e2f138fd8b"
     },
     "fairing_widgets": {
       "core::option": "ad9f52688b62f89d5b9199b4a6f3bff01b5cc4b9d1d51efceefc010898abbd43",
-      "ecolor::color32": "11dc8a073262d8c6b39b2b636259f93bcedd3ae357d3b624d48627f8b14ac5ce",
       "egui::response": "315849304cd28e39557f001117acc678cebf0d41496a160a0e7161910745ddda",
       "emath::vec2": "fe31c375fa537f5940100305a6535e5331e7649094785cf8def4cbfdc79c1adb",
       "fairing_widgets::<f32 as motion": "0242a975ff069cc3e0ac103af32c66efdd3e9d952d053b1812080eb6a57f73a3",
@@ -41,14 +40,14 @@
       "fairing_widgets::error": "98909d32a4fdd6b2f0c18afe02c35ce235708e2f662205154ca2fa6b41db9dc7",
       "fairing_widgets::fit": "843a3f9e94cfc81f85f78b4fc399f53f0c11bd9e530a400fe7528c726ca17d7c",
       "fairing_widgets::fonts": "a727a231f0eae33a6bbe0403d88bcbbc90ac962de2bfb39d921ae177101f0750",
-      "fairing_widgets::icons": "0a54ce84b86440fe9b14c3afcb87b45a09ad97e68d18826a9855f945dc37d27d",
+      "fairing_widgets::icons": "faf11f78be742f56d30dcaf6a101d0311911122ede4d276bbfcc18ae4d98933e",
       "fairing_widgets::interaction": "07b55ad275f0bcd0c3abfbd61739f6f4d3a55856a7571e6d7a3e594e99a12c3b",
-      "fairing_widgets::kernel": "a3b910e6f618aa204b0d89e10ed1ce49eecbcb13209c302b87af3f0542c0e6c6",
+      "fairing_widgets::kernel": "8d98afef849b0d5147e8ab6623b4fa0420cca7a9093a9127eaca96d3f173d9f2",
       "fairing_widgets::memory": "eeb6e28a9533ea5da8d62144517eff725404573718e35b8fa799f70e70aa0a23",
       "fairing_widgets::motion": "76dec0aefd66e78f7951a7f7b9c452d44d7ef444c6e5ef7536708a3fe206722f",
       "fairing_widgets::theme": "9aa9bed9845dc4a1c2bcf8d46a8981e5436831d6ddcc414e6ef1e8048906a322",
       "fairing_widgets::unit": "394a4516368d27edf70abe66bf81a4eee6da7f8c1570679ffc7a4934e6a6a181",
-      "fairing_widgets::widgets": "12d02d3e7268a734dde694459e770287e295257a86c6a72abd7b507d6d190324"
+      "fairing_widgets::widgets": "be2ba8177d80aa1b0c9af431e27c18914eb43df17de474d085534caa22365179"
     }
   },
   "entries": [
@@ -132,8 +131,8 @@
       "fairing::access": "3190f82729e1ce0b73a9f6c5a0b5d276220c0d5848ab07c6c7a514ca8545ae05",
       "fairing::chrome": "4204f40e607a9864cac808b72cbb0d9b79ba2ba2922fae343f25cc506a4be572",
       "fairing::config": "e0c995cac13bc211d7cb685e48f3a695518faf066dc4c861bf7184c4595deb43",
-      "fairing::desktop": "2403ad1dfc8de9365be4742eb4b4edb8c24c95d41c120b79ce37ccbdd1394e44",
-      "fairing::elements": "ecd8cd8928766748befd2e22a790b0444ac178b4a217538132eaa42e75651405",
+      "fairing::desktop": "913c50e6cf54ff96d3b14f0c311f85987f9836983905abed9fbab5966bf5e9a3",
+      "fairing::elements": "8b6085f04e3a74d541c8fdc88334ed2b3165f439d49583788fff11d4fe9e8ff2",
       "fairing::gesture": "e70f397e7bc1abfab42cda23199b869bd37310d3cb90d35ed4e23e5a61247ef8",
       "fairing::i18n": "8c1ea3725ffc7a71e2b7aaf0016c2a86644f9ab3dfe35561bfac6a103c17fec7",
       "fairing::inbox": "abf8eef94fb4121693823ee7892a36587473f390960e537a1b597631533c2b9f",
@@ -144,14 +143,13 @@
       "fairing::screen": "8350a259cd883a06a64d73461bc904c20414a0b60157a68dadfee36f56724975",
       "fairing::services": "24934dc1ff14000c4f67491109e3c5f654c942678d132994fff52cec5283c200",
       "fairing::settings": "b9920acb92817face7fb0b0d618596704ed73d19ffc0b622570bb969405cb7bc",
-      "fairing::shell": "8bfce026143531b7522504d3220abbc76ec63c6ddd08ae8c638a692b2ec16292",
+      "fairing::shell": "6e9830a430bd6b97cf0c29ab13bad11b290e2109ac4b4185198655f49224953c",
       "fairing::testing": "d93832109aadae1a50f7d6bd85bdd01ea4574aad52b482c76f95d819a224dc5d",
       "fairing::time": "54fda802c021b289dec9d62780b597f84093f57dca8c8d67efcee1e41ec59f8c",
       "fairing::workspace": "8f4c232eb50d47acba909a703fe9370bd63e5953d8d332ca9f1654e2f138fd8b"
     },
     "fairing_widgets": {
       "core::option": "ad9f52688b62f89d5b9199b4a6f3bff01b5cc4b9d1d51efceefc010898abbd43",
-      "ecolor::color32": "11dc8a073262d8c6b39b2b636259f93bcedd3ae357d3b624d48627f8b14ac5ce",
       "egui::response": "315849304cd28e39557f001117acc678cebf0d41496a160a0e7161910745ddda",
       "emath::vec2": "fe31c375fa537f5940100305a6535e5331e7649094785cf8def4cbfdc79c1adb",
       "fairing_widgets::<f32 as motion": "0242a975ff069cc3e0ac103af32c66efdd3e9d952d053b1812080eb6a57f73a3",
@@ -161,14 +159,14 @@
       "fairing_widgets::error": "98909d32a4fdd6b2f0c18afe02c35ce235708e2f662205154ca2fa6b41db9dc7",
       "fairing_widgets::fit": "843a3f9e94cfc81f85f78b4fc399f53f0c11bd9e530a400fe7528c726ca17d7c",
       "fairing_widgets::fonts": "a727a231f0eae33a6bbe0403d88bcbbc90ac962de2bfb39d921ae177101f0750",
-      "fairing_widgets::icons": "0a54ce84b86440fe9b14c3afcb87b45a09ad97e68d18826a9855f945dc37d27d",
+      "fairing_widgets::icons": "faf11f78be742f56d30dcaf6a101d0311911122ede4d276bbfcc18ae4d98933e",
       "fairing_widgets::interaction": "07b55ad275f0bcd0c3abfbd61739f6f4d3a55856a7571e6d7a3e594e99a12c3b",
-      "fairing_widgets::kernel": "a3b910e6f618aa204b0d89e10ed1ce49eecbcb13209c302b87af3f0542c0e6c6",
+      "fairing_widgets::kernel": "8d98afef849b0d5147e8ab6623b4fa0420cca7a9093a9127eaca96d3f173d9f2",
       "fairing_widgets::memory": "eeb6e28a9533ea5da8d62144517eff725404573718e35b8fa799f70e70aa0a23",
       "fairing_widgets::motion": "76dec0aefd66e78f7951a7f7b9c452d44d7ef444c6e5ef7536708a3fe206722f",
       "fairing_widgets::theme": "9aa9bed9845dc4a1c2bcf8d46a8981e5436831d6ddcc414e6ef1e8048906a322",
       "fairing_widgets::unit": "394a4516368d27edf70abe66bf81a4eee6da7f8c1570679ffc7a4934e6a6a181",
-      "fairing_widgets::widgets": "12d02d3e7268a734dde694459e770287e295257a86c6a72abd7b507d6d190324"
+      "fairing_widgets::widgets": "be2ba8177d80aa1b0c9af431e27c18914eb43df17de474d085534caa22365179"
     }
   }
 }

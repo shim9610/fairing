@@ -72,7 +72,9 @@ fn back_to_the_left(bar: &NavLayoutCx<'_>, cells: &mut [egui::Rect]) {
 fn a_layout_moves_an_item_and_its_tap() -> fairing::Result<()> {
     let plain = shell_with(config(), |b| b)?;
     let before = need(plain.shell.nav_bar().item_rect(&NavItem::Back), "back")?;
-    let mut h = shell_with(config(), |b| b.nav_bar_layout(back_to_the_left))?;
+    let mut h = shell_with(config(), |b| {
+        b.nav_bar_layout(fairing::once(Box::new(back_to_the_left)))
+    })?;
     let bar = need(h.shell.layout().nav, "the nav bar")?;
     let back = need(h.shell.nav_bar().item_rect(&NavItem::Back), "back")?;
     assert!(
@@ -112,9 +114,11 @@ fn the_cells_come_laid_out_the_built_in_way() -> fairing::Result<()> {
     let seen: Rc<RefCell<Vec<egui::Rect>>> = Rc::new(RefCell::new(Vec::new()));
     let record = Rc::clone(&seen);
     let _h = shell_with(config(), move |b| {
-        b.nav_bar_layout(move |_: &NavLayoutCx<'_>, cells: &mut [egui::Rect]| {
-            record.replace(cells.to_vec());
-        })
+        b.nav_bar_layout(fairing::once(Box::new(
+            move |_: &NavLayoutCx<'_>, cells: &mut [egui::Rect]| {
+                record.replace(cells.to_vec());
+            },
+        )))
     })?;
     let seen = seen.borrow();
     assert_eq!(seen.len(), 3, "one cell an item: {seen:?}");
@@ -140,11 +144,13 @@ fn an_emptied_cell_leaves_its_item_out() -> fairing::Result<()> {
         "recents",
     )?;
     let mut h = shell_with(config(), |b| {
-        b.nav_bar_layout(|bar: &NavLayoutCx<'_>, cells: &mut [egui::Rect]| {
-            if let Some(cell) = bar.index_of("recents").and_then(|i| cells.get_mut(i)) {
-                *cell = egui::Rect::NOTHING;
-            }
-        })
+        b.nav_bar_layout(fairing::once(Box::new(
+            |bar: &NavLayoutCx<'_>, cells: &mut [egui::Rect]| {
+                if let Some(cell) = bar.index_of("recents").and_then(|i| cells.get_mut(i)) {
+                    *cell = egui::Rect::NOTHING;
+                }
+            },
+        )))
     })?;
     assert_eq!(h.shell.nav_bar().item_rect(&NavItem::Recents), None);
     let _ = h.shell.poll_events();
@@ -169,13 +175,15 @@ fn the_layout_sees_the_ids_and_what_is_live() -> fairing::Result<()> {
     let seen: Rc<RefCell<Vec<(String, bool)>>> = Rc::new(RefCell::new(Vec::new()));
     let record = Rc::clone(&seen);
     let mut h = shell_with(config, move |b| {
-        b.nav_bar_layout(move |bar: &NavLayoutCx<'_>, _: &mut [egui::Rect]| {
-            let mut out = Vec::new();
-            for i in 0..bar.len() {
-                out.push((bar.id(i).unwrap_or("?").to_owned(), bar.is_live(i)));
-            }
-            record.replace(out);
-        })
+        b.nav_bar_layout(fairing::once(Box::new(
+            move |bar: &NavLayoutCx<'_>, _: &mut [egui::Rect]| {
+                let mut out = Vec::new();
+                for i in 0..bar.len() {
+                    out.push((bar.id(i).unwrap_or("?").to_owned(), bar.is_live(i)));
+                }
+                record.replace(out);
+            },
+        )))
     })?;
     h.shell.add(fairing::nav_item(
         "kbd",
@@ -203,12 +211,16 @@ fn a_painter_wins_over_a_layout() -> fairing::Result<()> {
     let painted = Rc::new(Cell::new(0_u32));
     let (l, p) = (Rc::clone(&laid), Rc::clone(&painted));
     let _h = shell_with(config(), move |b| {
-        b.nav_bar_layout(move |_: &NavLayoutCx<'_>, _: &mut [egui::Rect]| {
-            l.set(l.get() + 1);
-        })
-        .nav_bar_painter(move |_: &mut egui::Ui, _: &mut fairing::BarCx<'_>| {
-            p.set(p.get() + 1);
-        })
+        b.nav_bar_layout(fairing::once(Box::new(
+            move |_: &NavLayoutCx<'_>, _: &mut [egui::Rect]| {
+                l.set(l.get() + 1);
+            },
+        )))
+        .nav_bar_painter(fairing::once(Box::new(
+            move |_: &mut egui::Ui, _: &mut fairing::BarCx<'_>| {
+                p.set(p.get() + 1);
+            },
+        )))
     })?;
     assert!(painted.get() > 0, "the painter draws");
     assert_eq!(laid.get(), 0, "the layout is never called");
@@ -223,9 +235,11 @@ fn the_gesture_bar_has_nothing_to_place() -> fairing::Result<()> {
     let laid = Rc::new(Cell::new(0_u32));
     let l = Rc::clone(&laid);
     let _h = shell_with(config, move |b| {
-        b.nav_bar_layout(move |_: &NavLayoutCx<'_>, _: &mut [egui::Rect]| {
-            l.set(l.get() + 1);
-        })
+        b.nav_bar_layout(fairing::once(Box::new(
+            move |_: &NavLayoutCx<'_>, _: &mut [egui::Rect]| {
+                l.set(l.get() + 1);
+            },
+        )))
     })?;
     assert_eq!(laid.get(), 0);
     Ok(())
@@ -235,11 +249,13 @@ fn the_gesture_bar_has_nothing_to_place() -> fairing::Result<()> {
 #[test]
 fn a_cell_past_the_bar_is_cut_by_it() -> fairing::Result<()> {
     let h = shell_with(config(), |b| {
-        b.nav_bar_layout(|bar: &NavLayoutCx<'_>, cells: &mut [egui::Rect]| {
-            if let Some(cell) = bar.index_of("home").and_then(|i| cells.get_mut(i)) {
-                *cell = cell.expand2(egui::vec2(0.0, 40.0));
-            }
-        })
+        b.nav_bar_layout(fairing::once(Box::new(
+            |bar: &NavLayoutCx<'_>, cells: &mut [egui::Rect]| {
+                if let Some(cell) = bar.index_of("home").and_then(|i| cells.get_mut(i)) {
+                    *cell = cell.expand2(egui::vec2(0.0, 40.0));
+                }
+            },
+        )))
     })?;
     let bar = need(h.shell.layout().nav, "the nav bar")?;
     let home = need(h.shell.nav_bar().item_rect(&NavItem::Home), "home")?;
@@ -278,7 +294,9 @@ fn toasts_top_right(area: &ToastLayoutCx<'_>, rects: &mut [egui::Rect]) {
 /// **A toast layout moves the stack** — the toast is drawn and reported where the layout put it.
 #[test]
 fn a_toast_layout_moves_the_stack() -> fairing::Result<()> {
-    let mut h = shell_with(config(), |b| b.toast_layout(toasts_top_right))?;
+    let mut h = shell_with(config(), |b| {
+        b.toast_layout(fairing::once(Box::new(toasts_top_right)))
+    })?;
     h.shell.toast("Saved");
     h.frames(3);
     let area = h.shell.layout().content;
@@ -310,9 +328,11 @@ fn the_toast_layout_gets_the_built_in_stack() -> fairing::Result<()> {
     let seen: Rc<RefCell<Vec<egui::Rect>>> = Rc::new(RefCell::new(Vec::new()));
     let record = Rc::clone(&seen);
     let mut h = shell_with(config(), move |b| {
-        b.toast_layout(move |_: &ToastLayoutCx<'_>, rects: &mut [egui::Rect]| {
-            record.replace(rects.to_vec());
-        })
+        b.toast_layout(fairing::once(Box::new(
+            move |_: &ToastLayoutCx<'_>, rects: &mut [egui::Rect]| {
+                record.replace(rects.to_vec());
+            },
+        )))
     })?;
     h.shell.toast("Saved");
     h.frames(3);
@@ -329,9 +349,11 @@ fn the_toast_layout_gets_the_built_in_stack() -> fairing::Result<()> {
 #[test]
 fn an_emptied_toast_rect_keeps_it_off_the_screen() -> fairing::Result<()> {
     let mut h = shell_with(config(), |b| {
-        b.toast_layout(|_: &ToastLayoutCx<'_>, rects: &mut [egui::Rect]| {
-            rects.fill(egui::Rect::NOTHING);
-        })
+        b.toast_layout(fairing::once(Box::new(
+            |_: &ToastLayoutCx<'_>, rects: &mut [egui::Rect]| {
+                rects.fill(egui::Rect::NOTHING);
+            },
+        )))
     })?;
     h.shell
         .toast(fairing::Toast::new("Saved").duration(std::time::Duration::from_millis(500)));
@@ -362,7 +384,9 @@ fn marked_toast(ui: &mut egui::Ui, toast: &mut ToastCx<'_>) {
 /// that puts it away.
 #[test]
 fn a_toast_painter_draws_the_card_and_the_shell_takes_its_tap() -> fairing::Result<()> {
-    let mut h = shell_with(config(), |b| b.toast_painter(marked_toast))?;
+    let mut h = shell_with(config(), |b| {
+        b.toast_painter(fairing::once(Box::new(marked_toast)))
+    })?;
     h.shell.toast("Saved");
     h.frames(3);
     let drawn = texts(&mut h);
@@ -407,7 +431,9 @@ fn post(h: &mut Harness) {
 /// **A heads-up layout places the banner** — its width included; its height stays its own.
 #[test]
 fn a_heads_up_layout_places_the_banner() -> fairing::Result<()> {
-    let mut h = shell_with(config(), |b| b.heads_up_layout(banner_bottom_left))?;
+    let mut h = shell_with(config(), |b| {
+        b.heads_up_layout(fairing::once(Box::new(banner_bottom_left)))
+    })?;
     post(&mut h);
     h.frames(3);
     let screen = h.screen_rect();
@@ -430,9 +456,11 @@ fn a_heads_up_layout_places_the_banner() -> fairing::Result<()> {
 #[test]
 fn an_emptied_banner_rect_keeps_it_off_the_screen() -> fairing::Result<()> {
     let mut h = shell_with(config(), |b| {
-        b.heads_up_layout(|_: &HeadsUpLayoutCx<'_>, rect: &mut egui::Rect| {
-            *rect = egui::Rect::NOTHING;
-        })
+        b.heads_up_layout(fairing::once(Box::new(
+            |_: &HeadsUpLayoutCx<'_>, rect: &mut egui::Rect| {
+                *rect = egui::Rect::NOTHING;
+            },
+        )))
     })?;
     post(&mut h);
     h.frames(3);
@@ -469,7 +497,9 @@ fn marked_banner(ui: &mut egui::Ui, banner: &mut HeadsUpCx<'_>) {
 /// notification.
 #[test]
 fn a_heads_up_painter_draws_the_banner_and_its_tap_opens_it() -> fairing::Result<()> {
-    let mut h = shell_with(config(), |b| b.heads_up_painter(marked_banner))?;
+    let mut h = shell_with(config(), |b| {
+        b.heads_up_painter(fairing::once(Box::new(marked_banner)))
+    })?;
     post(&mut h);
     h.frames(3);
     let drawn = texts(&mut h);
@@ -554,7 +584,7 @@ mod keyboard {
         let (plain, _) = typing(|b| b)?;
         let p_place = need(plain.shell.osk().key_rect("p"), "p")?;
         let q_place = need(plain.shell.osk().key_rect("q"), "q")?;
-        let (mut h, text) = typing(|b| b.osk_key_layout(swap_q_and_p))?;
+        let (mut h, text) = typing(|b| b.osk_key_layout(fairing::once(Box::new(swap_q_and_p))))?;
         assert_eq!(h.shell.osk().key_rect("q"), Some(p_place));
         assert_eq!(h.shell.osk().key_rect("p"), Some(q_place));
         h.tap(p_place.center());
@@ -572,16 +602,18 @@ mod keyboard {
         let seen: Rc<RefCell<Seen>> = Rc::new(RefCell::new(Vec::new()));
         let record = Rc::clone(&seen);
         let (mut h, _) = typing(move |b| {
-            b.osk_key_layout(move |keys: &OskKeyLayoutCx<'_>, rects: &mut [egui::Rect]| {
-                let mut out = Vec::new();
-                for (i, rect) in rects.iter().enumerate() {
-                    if let Some((_, _, key)) = keys.key(i) {
-                        out.push((keys.face_index, key.label.to_string(), *rect));
+            b.osk_key_layout(fairing::once(Box::new(
+                move |keys: &OskKeyLayoutCx<'_>, rects: &mut [egui::Rect]| {
+                    let mut out = Vec::new();
+                    for (i, rect) in rects.iter().enumerate() {
+                        if let Some((_, _, key)) = keys.key(i) {
+                            out.push((keys.face_index, key.label.to_string(), *rect));
+                        }
                     }
-                }
-                assert_eq!(keys.len(), rects.len(), "one rect a key");
-                record.replace(out);
-            })
+                    assert_eq!(keys.len(), rects.len(), "one rect a key");
+                    record.replace(out);
+                },
+            )))
         })?;
         {
             let seen = seen.borrow();
@@ -614,11 +646,13 @@ mod keyboard {
         let (plain, _) = typing(|b| b)?;
         let q_place = need(plain.shell.osk().key_rect("q"), "q")?;
         let (mut h, text) = typing(|b| {
-            b.osk_key_layout(|keys: &OskKeyLayoutCx<'_>, rects: &mut [egui::Rect]| {
-                if let Some(rect) = keys.index_of("q").and_then(|i| rects.get_mut(i)) {
-                    *rect = egui::Rect::NOTHING;
-                }
-            })
+            b.osk_key_layout(fairing::once(Box::new(
+                |keys: &OskKeyLayoutCx<'_>, rects: &mut [egui::Rect]| {
+                    if let Some(rect) = keys.index_of("q").and_then(|i| rects.get_mut(i)) {
+                        *rect = egui::Rect::NOTHING;
+                    }
+                },
+            )))
         })?;
         assert_eq!(h.shell.osk().key_rect("q"), None);
         h.tap(q_place.center());
@@ -669,7 +703,7 @@ mod keyboard {
         let q_place = need(plain.shell.osk().key_rect("q"), "q")?;
         let seen = Rc::new(RefCell::new(Vec::new()));
         let painter = marking(&seen);
-        let (mut h, text) = typing(move |b| b.osk_key_painter(painter))?;
+        let (mut h, text) = typing(move |b| b.osk_key_painter(fairing::once(Box::new(painter))))?;
         seen.borrow_mut().clear();
         let drawn = texts(&mut h);
         assert!(drawn.iter().any(|t| t == "<q>"), "{drawn:?}");
@@ -696,7 +730,7 @@ mod keyboard {
     fn a_key_painter_is_told_what_is_held_and_what_is_locked() -> fairing::Result<()> {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let painter = marking(&seen);
-        let (mut h, _) = typing(move |b| b.osk_key_painter(painter))?;
+        let (mut h, _) = typing(move |b| b.osk_key_painter(fairing::once(Box::new(painter))))?;
         let q_place = need(h.shell.osk().key_rect("q"), "q")?;
         h.press(q_place.center());
         h.frames(8);
@@ -796,7 +830,9 @@ mod shade {
         let plain = shade_with(config(), |b| b)?;
         let theme_place = tile(&plain, "tile.theme")?;
         let wifi_place = tile(&plain, "tile.wifi")?;
-        let mut h = shade_with(config(), |b| b.shade_tile_layout(swap_wifi_and_theme))?;
+        let mut h = shade_with(config(), |b| {
+            b.shade_tile_layout(fairing::once(Box::new(swap_wifi_and_theme)))
+        })?;
         let (wifi, theme) = (tile(&h, "tile.wifi")?, tile(&h, "tile.theme")?);
         assert!(same(wifi, theme_place), "{wifi:?} vs {theme_place:?}");
         assert!(same(theme, wifi_place), "{theme:?} vs {wifi_place:?}");
@@ -826,7 +862,7 @@ mod shade {
         let told: Rc<RefCell<Told>> = Rc::new(RefCell::new(None));
         let (record, tell) = (Rc::clone(&seen), Rc::clone(&told));
         let _h = shade_with(config(), move |b| {
-            b.shade_tile_layout(
+            b.shade_tile_layout(fairing::once(Box::new(
                 move |tiles: &ShadeTileLayoutCx<'_>, rects: &mut [egui::Rect]| {
                     let mut out = Vec::new();
                     for (i, rect) in rects.iter().enumerate() {
@@ -837,7 +873,7 @@ mod shade {
                     record.replace(out);
                     tell.replace(Some((tiles.columns, tiles.expanded, tiles.area)));
                 },
-            )
+            )))
         })?;
         let seen = seen.borrow();
         assert_eq!(seen.len(), 6, "{seen:?}");
@@ -863,12 +899,14 @@ mod shade {
         let seen: Rc<RefCell<Vec<(String, bool)>>> = Rc::new(RefCell::new(Vec::new()));
         let record = Rc::clone(&seen);
         let _h = shade_with(cfg, move |b| {
-            b.shade_tile_layout(move |tiles: &ShadeTileLayoutCx<'_>, _: &mut [egui::Rect]| {
-                let out = (0..tiles.len())
-                    .map(|i| (tiles.id(i).unwrap_or("?").to_owned(), tiles.is_allowed(i)))
-                    .collect();
-                record.replace(out);
-            })
+            b.shade_tile_layout(fairing::once(Box::new(
+                move |tiles: &ShadeTileLayoutCx<'_>, _: &mut [egui::Rect]| {
+                    let out = (0..tiles.len())
+                        .map(|i| (tiles.id(i).unwrap_or("?").to_owned(), tiles.is_allowed(i)))
+                        .collect();
+                    record.replace(out);
+                },
+            )))
         })?;
         let seen = seen.borrow();
         let wifi = need(seen.iter().find(|(id, _)| id == "tile.wifi"), "tile.wifi")?;
@@ -882,11 +920,13 @@ mod shade {
         let plain = shade_with(config(), |b| b)?;
         let wifi_place = tile(&plain, "tile.wifi")?;
         let mut h = shade_with(config(), |b| {
-            b.shade_tile_layout(|tiles: &ShadeTileLayoutCx<'_>, rects: &mut [egui::Rect]| {
-                if let Some(rect) = tiles.index_of("tile.wifi").and_then(|i| rects.get_mut(i)) {
-                    *rect = egui::Rect::NOTHING;
-                }
-            })
+            b.shade_tile_layout(fairing::once(Box::new(
+                |tiles: &ShadeTileLayoutCx<'_>, rects: &mut [egui::Rect]| {
+                    if let Some(rect) = tiles.index_of("tile.wifi").and_then(|i| rects.get_mut(i)) {
+                        *rect = egui::Rect::NOTHING;
+                    }
+                },
+            )))
         })?;
         assert_eq!(h.shell.overlay().tile_rect("tile.wifi"), None);
         assert!(
@@ -915,7 +955,9 @@ mod shade {
     fn the_rows_below_follow_the_lowest_tile() -> fairing::Result<()> {
         let plain = shade_with(config(), |b| b)?;
         let plain_list = need(plain.shell.overlay().list_rect(), "the list")?;
-        let mut h = shade_with(config(), |b| b.shade_tile_layout(wifi_lower))?;
+        let mut h = shade_with(config(), |b| {
+            b.shade_tile_layout(fairing::once(Box::new(wifi_lower)))
+        })?;
         let wifi = tile(&h, "tile.wifi")?;
         let list = need(h.shell.overlay().list_rect(), "the list")?;
         assert!(
@@ -975,7 +1017,7 @@ mod shade {
     #[test]
     fn the_two_step_stop_follows_the_lowest_tile() -> fairing::Result<()> {
         let plain = the_stop(|b| b)?;
-        let lower = the_stop(|b| b.shade_tile_layout(wifi_lower))?;
+        let lower = the_stop(|b| b.shade_tile_layout(fairing::once(Box::new(wifi_lower))))?;
         let probe = shade_with(config(), |b| b)?;
         let row = tile(&probe, "tile.wifi")?.height() + 12.0;
         assert!(plain > 1.0, "the plain shade stops: {plain}");
@@ -993,9 +1035,11 @@ mod shade {
         let told = Rc::new(RefCell::new(None));
         let tell = Rc::clone(&told);
         let mut h = shade_with(config(), move |b| {
-            b.shade_tile_layout(move |tiles: &ShadeTileLayoutCx<'_>, _: &mut [egui::Rect]| {
-                tell.replace(tiles.expanded);
-            })
+            b.shade_tile_layout(fairing::once(Box::new(
+                move |tiles: &ShadeTileLayoutCx<'_>, _: &mut [egui::Rect]| {
+                    tell.replace(tiles.expanded);
+                },
+            )))
         })?;
         let wifi = tile(&h, "tile.wifi")?;
         let brightness = tile(&h, "tile.brightness")?;
@@ -1107,7 +1151,9 @@ mod shade {
     fn a_tile_painter_draws_the_tiles_and_the_shell_takes_their_taps() -> fairing::Result<()> {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let painter = recording_tiles(&seen);
-        let mut h = shade_with(config(), move |b| b.shade_tile_painter(painter))?;
+        let mut h = shade_with(config(), move |b| {
+            b.shade_tile_painter(fairing::once(Box::new(painter)))
+        })?;
         h.frames(1);
         assert_eq!(seen.borrow().len(), 6, "{:?}", seen.borrow());
         for told in seen.borrow().iter() {
@@ -1148,7 +1194,9 @@ mod shade {
     fn a_tile_painter_is_told_what_is_held_and_what_is_locked() -> fairing::Result<()> {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let painter = recording_tiles(&seen);
-        let mut h = shade_with(config(), move |b| b.shade_tile_painter(painter))?;
+        let mut h = shade_with(config(), move |b| {
+            b.shade_tile_painter(fairing::once(Box::new(painter)))
+        })?;
         let place = tile(&h, "tile.bluetooth")?;
         h.press(place.center());
         h.frames(2);
@@ -1168,7 +1216,9 @@ mod shade {
             .insert("overlay.open".to_owned(), "viewer".to_owned());
         let locked = Rc::new(RefCell::new(Vec::new()));
         let painter = recording_tiles(&locked);
-        let _h = shade_with(cfg, move |b| b.shade_tile_painter(painter))?;
+        let _h = shade_with(cfg, move |b| {
+            b.shade_tile_painter(fairing::once(Box::new(painter)))
+        })?;
         assert!(
             !told(&locked, "tile.wifi")?.allowed,
             "Wi-Fi is past the session"
@@ -1184,11 +1234,13 @@ mod shade {
         let fades = Rc::new(RefCell::new(Vec::new()));
         let seen = Rc::clone(&fades);
         let mut h = shade_with(fairing::testing::single_level_access(), move |b| {
-            b.shade_tile_painter(move |_: &egui::Painter, tile: &mut ShadeTileCx<'_>| {
-                if tile.id == "tile.brightness" {
-                    seen.borrow_mut().push(tile.fade);
-                }
-            })
+            b.shade_tile_painter(fairing::once(Box::new(
+                move |_: &egui::Painter, tile: &mut ShadeTileCx<'_>| {
+                    if tile.id == "tile.brightness" {
+                        seen.borrow_mut().push(tile.fade);
+                    }
+                },
+            )))
         })?;
         let brightness = tile(&h, "tile.brightness")?;
         fades.borrow_mut().clear();
@@ -1232,7 +1284,9 @@ mod shade {
     fn a_panel_painter_draws_the_ground_and_the_content_stays() -> fairing::Result<()> {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let painter = recording_panel(&seen);
-        let mut h = shade_with(config(), move |b| b.shade_panel_painter(painter))?;
+        let mut h = shade_with(config(), move |b| {
+            b.shade_panel_painter(fairing::once(Box::new(painter)))
+        })?;
         seen.borrow_mut().clear();
         h.frames(1);
         let panel = need(h.shell.overlay().frame().panel, "the panel")?;
@@ -1274,7 +1328,9 @@ mod shade {
         "card".clone_into(&mut cfg.overlay.reveal);
         let seen = Rc::new(RefCell::new(Vec::new()));
         let painter = recording_panel(&seen);
-        let mut h = shade_with(cfg, move |b| b.shade_panel_painter(painter))?;
+        let mut h = shade_with(cfg, move |b| {
+            b.shade_panel_painter(fairing::once(Box::new(painter)))
+        })?;
         // Open means the pull is done; the card goes on resolving for a few frames after it.
         h.frames(60);
         let seen = seen.borrow();
@@ -1299,7 +1355,9 @@ mod shade {
         "card".clone_into(&mut cfg.overlay.reveal);
         let seen = Rc::new(RefCell::new(Vec::new()));
         let painter = recording_panel(&seen);
-        let mut h = shade_with(cfg, move |b| b.shade_panel_painter(painter))?;
+        let mut h = shade_with(cfg, move |b| {
+            b.shade_panel_painter(fairing::once(Box::new(painter)))
+        })?;
         h.frames(10);
         assert!(!seen.borrow().is_empty(), "the painter was not called");
         assert_eq!(
@@ -1318,9 +1376,11 @@ mod shade {
         let tell = Rc::clone(&told);
         let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             Shell::builder(config())
-                .shade_panel_painter(move |_: &egui::Painter, panel: &mut ShadePanelCx<'_>| {
-                    tell.replace(Some((panel.rect, panel.content)));
-                })
+                .shade_panel_painter(fairing::once(Box::new(
+                    move |_: &egui::Painter, panel: &mut ShadePanelCx<'_>| {
+                        tell.replace(Some((panel.rect, panel.content)));
+                    },
+                )))
                 .build(ctx)
         }))?;
         h.frames(3);
@@ -1347,7 +1407,9 @@ mod shade {
     fn the_list_fades_into_the_painters_ground() -> fairing::Result<()> {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let painter = recording_panel(&seen);
-        let mut h = shade_with(config(), move |b| b.shade_panel_painter(painter))?;
+        let mut h = shade_with(config(), move |b| {
+            b.shade_panel_painter(fairing::once(Box::new(painter)))
+        })?;
         for i in 0..30 {
             let title = format!("Notice {i}");
             h.shell.notify(fairing::Notification::new(
@@ -1378,7 +1440,9 @@ mod shade {
             .insert("overlay.open".to_owned(), "viewer".to_owned());
         let seen = Rc::new(RefCell::new(Vec::new()));
         let painter = recording_panel(&seen);
-        let mut h = shade_with(cfg, move |b| b.shade_panel_painter(painter))?;
+        let mut h = shade_with(cfg, move |b| {
+            b.shade_panel_painter(fairing::once(Box::new(painter)))
+        })?;
         let wifi = tile(&h, "tile.wifi")?;
         let drawn = flat_shapes(&mut h);
         assert!(
@@ -1400,7 +1464,9 @@ mod shade {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let painter = recording_panel(&seen);
         let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
-            Shell::builder(cfg).shade_panel_painter(painter).build(ctx)
+            Shell::builder(cfg)
+                .shade_panel_painter(fairing::once(Box::new(painter)))
+                .build(ctx)
         }))?
         .with_size(1280.0, 800.0);
         h.frames(40);

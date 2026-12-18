@@ -30,10 +30,10 @@
 
 use super::{Shell, ShellHandle};
 use crate::access::{Access, Authenticator};
-use crate::chrome::{BarCx, BarPainter, NavLayout};
+use crate::chrome::{BarPainter, NavLayout};
 use crate::chrome::{NavBar, PolicyDriver, StatusBar};
 use crate::config::ShellConfig;
-use crate::desktop::{DesktopView, SlotCx, SlotPainter};
+use crate::desktop::{DesktopView, SlotPainter};
 use crate::error::Result;
 use crate::fonts::{FontSet, FontSource};
 use crate::gesture::{GestureEngine, GestureTuning};
@@ -483,11 +483,8 @@ impl ShellBuilder {
     /// answer, the lockout, the shake and the motion. See
     /// [`LockScreenCx`](crate::access::LockScreenCx).
     #[must_use]
-    pub fn lock_screen_painter(
-        mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::access::LockScreenCx<'_>) + 'static,
-    ) -> Self {
-        self.lock_screen_painter = Some(Box::new(painter));
+    pub fn lock_screen_painter(mut self, painter: crate::access::LockScreenPainter) -> Self {
+        self.lock_screen_painter = Some(painter);
         self
     }
 
@@ -497,11 +494,8 @@ impl ShellBuilder {
     /// the card as before, and keeps what is typed, the answer, the lockout, the shake and the
     /// motion. See [`UnlockPromptCx`](crate::access::UnlockPromptCx).
     #[must_use]
-    pub fn unlock_prompt_painter(
-        mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::access::UnlockPromptCx<'_>) + 'static,
-    ) -> Self {
-        self.unlock_prompt_painter = Some(Box::new(painter));
+    pub fn unlock_prompt_painter(mut self, painter: crate::access::UnlockPromptPainter) -> Self {
+        self.unlock_prompt_painter = Some(painter);
         self
     }
 
@@ -512,11 +506,8 @@ impl ShellBuilder {
     /// screen shrinking into its card, and draws a card's split button and "Close all" over them.
     /// See [`RecentCardCx`](crate::workspace::RecentCardCx).
     #[must_use]
-    pub fn recents_card_painter(
-        mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::workspace::RecentCardCx<'_>) + 'static,
-    ) -> Self {
-        self.recents.card = Some(Box::new(painter));
+    pub fn recents_card_painter(mut self, painter: crate::workspace::RecentCardPainter) -> Self {
+        self.recents.card = Some(painter);
         self
     }
 
@@ -527,9 +518,9 @@ impl ShellBuilder {
     #[must_use]
     pub fn recents_ground_painter(
         mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::workspace::RecentsGroundCx<'_>) + 'static,
+        painter: crate::workspace::RecentsGroundPainter,
     ) -> Self {
-        self.recents.ground = Some(Box::new(painter));
+        self.recents.ground = Some(painter);
         self
     }
 
@@ -548,11 +539,8 @@ impl ShellBuilder {
     /// swipe from it while there is one. The shell keeps the strips, the recognition, the gestures
     /// and what they run. See [`HandleLook`](crate::gesture::HandleLook).
     #[must_use]
-    pub fn gesture_handle_painter(
-        mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::gesture::HandleLook<'_>) + 'static,
-    ) -> Self {
-        self.gesture_handle_painter = Some(Box::new(painter));
+    pub fn gesture_handle_painter(mut self, painter: crate::gesture::HandlePainter) -> Self {
+        self.gesture_handle_painter = Some(painter);
         self
     }
 
@@ -762,11 +750,8 @@ impl ShellBuilder {
     /// the item list and taps on the bar itself, and does not call the built-in rendering — the
     /// background is the painter's too.
     #[must_use]
-    pub fn status_bar_painter(
-        mut self,
-        painter: impl FnMut(&mut egui::Ui, &mut BarCx<'_>) + 'static,
-    ) -> Self {
-        self.status_bar_painter = Some(Box::new(painter));
+    pub fn status_bar_painter(mut self, painter: crate::chrome::BarPainter) -> Self {
+        self.status_bar_painter = Some(painter);
         self
     }
 
@@ -781,22 +766,16 @@ impl ShellBuilder {
     /// with one there is nothing for a layout to place: the layout is never called, and `build`
     /// says so once in the log.
     #[must_use]
-    pub fn status_bar_layout(
-        mut self,
-        layout: impl FnMut(&crate::StatusLayoutCx<'_>, &mut [egui::Rect]) + 'static,
-    ) -> Self {
-        self.status_bar_layout = Some(Box::new(layout));
+    pub fn status_bar_layout(mut self, layout: crate::chrome::StatusLayout) -> Self {
+        self.status_bar_layout = Some(layout);
         self
     }
 
     /// Draw the nav bar whole. Back and home are asked for by the painter through
     /// `cx.shell.back()` and `cx.shell.home()`.
     #[must_use]
-    pub fn nav_bar_painter(
-        mut self,
-        painter: impl FnMut(&mut egui::Ui, &mut BarCx<'_>) + 'static,
-    ) -> Self {
-        self.nav_bar_painter = Some(Box::new(painter));
+    pub fn nav_bar_painter(mut self, painter: crate::chrome::BarPainter) -> Self {
+        self.nav_bar_painter = Some(painter);
         self
     }
 
@@ -810,11 +789,8 @@ impl ShellBuilder {
     /// one there is nothing for a layout to place: the layout is never called, and `build` says so
     /// once in the log.
     #[must_use]
-    pub fn nav_bar_layout(
-        mut self,
-        layout: impl FnMut(&crate::NavLayoutCx<'_>, &mut [egui::Rect]) + 'static,
-    ) -> Self {
-        self.nav_bar_layout = Some(Box::new(layout));
+    pub fn nav_bar_layout(mut self, layout: crate::chrome::NavLayout) -> Self {
+        self.nav_bar_layout = Some(layout);
         self
     }
 
@@ -823,11 +799,8 @@ impl ShellBuilder {
     /// rise, and the tap that puts a toast away. See [`ToastCx`](crate::notify::ToastCx) — a card
     /// that needs more height than the floor says so with `set_height`.
     #[must_use]
-    pub fn toast_painter(
-        mut self,
-        painter: impl FnMut(&mut egui::Ui, &mut crate::notify::ToastCx<'_>) + 'static,
-    ) -> Self {
-        self.notify_hooks.toast_painter = Some(Box::new(painter));
+    pub fn toast_painter(mut self, painter: crate::notify::ToastPainter) -> Self {
+        self.notify_hooks.toast_painter = Some(painter);
         self
     }
 
@@ -835,11 +808,8 @@ impl ShellBuilder {
     /// built-in way — at rest, the oldest first — and moves what it wants; the shell adds the
     /// entry's rise on top and draws there. See [`ToastLayoutCx`](crate::notify::ToastLayoutCx).
     #[must_use]
-    pub fn toast_layout(
-        mut self,
-        layout: impl FnMut(&crate::notify::ToastLayoutCx<'_>, &mut [egui::Rect]) + 'static,
-    ) -> Self {
-        self.notify_hooks.toast_layout = Some(Box::new(layout));
+    pub fn toast_layout(mut self, layout: crate::notify::ToastLayout) -> Self {
+        self.notify_hooks.toast_layout = Some(layout);
         self
     }
 
@@ -847,11 +817,8 @@ impl ShellBuilder {
     /// the shell keeps its slide in and out, its hold, its tap (which opens the notification) and
     /// its swipe up. See [`HeadsUpCx`](crate::notify::HeadsUpCx).
     #[must_use]
-    pub fn heads_up_painter(
-        mut self,
-        painter: impl FnMut(&mut egui::Ui, &mut crate::notify::HeadsUpCx<'_>) + 'static,
-    ) -> Self {
-        self.notify_hooks.heads_up_painter = Some(Box::new(painter));
+    pub fn heads_up_painter(mut self, painter: crate::notify::HeadsUpPainter) -> Self {
+        self.notify_hooks.heads_up_painter = Some(painter);
         self
     }
 
@@ -859,11 +826,8 @@ impl ShellBuilder {
     /// placed the built-in way, at rest, and moves or widens it; the height stays the banner's own.
     /// See [`HeadsUpLayoutCx`](crate::notify::HeadsUpLayoutCx).
     #[must_use]
-    pub fn heads_up_layout(
-        mut self,
-        layout: impl FnMut(&crate::notify::HeadsUpLayoutCx<'_>, &mut egui::Rect) + 'static,
-    ) -> Self {
-        self.notify_hooks.heads_up_layout = Some(Box::new(layout));
+    pub fn heads_up_layout(mut self, layout: crate::notify::HeadsUpLayout) -> Self {
+        self.notify_hooks.heads_up_layout = Some(layout);
         self
     }
 
@@ -874,11 +838,8 @@ impl ShellBuilder {
     /// [`OskKeyLayoutCx`](crate::osk::OskKeyLayoutCx).
     #[cfg(feature = "osk")]
     #[must_use]
-    pub fn osk_key_layout(
-        mut self,
-        layout: impl FnMut(&crate::osk::OskKeyLayoutCx<'_>, &mut [egui::Rect]) + 'static,
-    ) -> Self {
-        self.osk_hooks.key_layout = Some(Box::new(layout));
+    pub fn osk_key_layout(mut self, layout: crate::osk::OskKeyLayout) -> Self {
+        self.osk_hooks.key_layout = Some(layout);
         self
     }
 
@@ -887,11 +848,8 @@ impl ShellBuilder {
     /// key types stay the shell's. See [`OskKeyCx`](crate::osk::OskKeyCx).
     #[cfg(feature = "osk")]
     #[must_use]
-    pub fn osk_key_painter(
-        mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::osk::OskKeyCx<'_>) + 'static,
-    ) -> Self {
-        self.osk_hooks.key_painter = Some(Box::new(painter));
+    pub fn osk_key_painter(mut self, painter: crate::osk::OskKeyPainter) -> Self {
+        self.osk_hooks.key_painter = Some(painter);
         self
     }
 
@@ -903,11 +861,8 @@ impl ShellBuilder {
     /// [`ShadeTileLayoutCx`](crate::overlay::ShadeTileLayoutCx).
     #[cfg(feature = "overlay")]
     #[must_use]
-    pub fn shade_tile_layout(
-        mut self,
-        layout: impl FnMut(&crate::overlay::ShadeTileLayoutCx<'_>, &mut [egui::Rect]) + 'static,
-    ) -> Self {
-        self.shade_hooks.tile_layout = Some(Box::new(layout));
+    pub fn shade_tile_layout(mut self, layout: crate::overlay::ShadeTileLayout) -> Self {
+        self.shade_hooks.tile_layout = Some(layout);
         self
     }
 
@@ -920,11 +875,8 @@ impl ShellBuilder {
     /// [`ShadeTileCx`](crate::overlay::ShadeTileCx).
     #[cfg(feature = "overlay")]
     #[must_use]
-    pub fn shade_tile_painter(
-        mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::overlay::ShadeTileCx<'_>) + 'static,
-    ) -> Self {
-        self.shade_hooks.tile_painter = Some(Box::new(painter));
+    pub fn shade_tile_painter(mut self, painter: crate::overlay::ShadeTilePainter) -> Self {
+        self.shade_hooks.tile_painter = Some(painter);
         self
     }
 
@@ -936,23 +888,17 @@ impl ShellBuilder {
     /// [`ShadePanelCx`](crate::overlay::ShadePanelCx).
     #[cfg(feature = "overlay")]
     #[must_use]
-    pub fn shade_panel_painter(
-        mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::overlay::ShadePanelCx<'_>) + 'static,
-    ) -> Self {
-        self.shade_hooks.panel_painter = Some(Box::new(painter));
+    pub fn shade_panel_painter(mut self, painter: crate::overlay::ShadePanelPainter) -> Self {
+        self.shade_hooks.panel_painter = Some(painter);
         self
     }
 
     /// Draw one desktop cell. The hit testing, the press decision and the gate
-    /// filtering stay the shell's, and [`SlotCx`] hands over the cell Rect, the
+    /// filtering stay the shell's, and [`crate::desktop::SlotCx`] hands over the cell Rect, the
     /// [`IconSlot`](crate::desktop::IconSlot), the press scale and whether the gate passed.
     #[must_use]
-    pub fn slot_painter(
-        mut self,
-        painter: impl FnMut(&mut egui::Ui, SlotCx<'_>) + 'static,
-    ) -> Self {
-        self.slot_painter = Some(Box::new(painter));
+    pub fn slot_painter(mut self, painter: crate::desktop::SlotPainter) -> Self {
+        self.slot_painter = Some(painter);
         self
     }
 
@@ -968,7 +914,7 @@ impl ShellBuilder {
     /// # fn main() -> fairing::Result<()> {
     /// # let (ctx, config): (egui::Context, fairing::config::ShellConfig) = todo!();
     /// let shell = fairing::Shell::builder(config)
-    ///     .image_loader(|ctx: &egui::Context, path: &std::path::Path| {
+    ///     .image_loader(fairing::once(Box::new(|ctx: &egui::Context, path: &std::path::Path| {
     ///         // `image` is an **integrator** dependency. Any decoder will do.
     ///         let bytes = std::fs::read(path).map_err(|e| fairing::Error::Io {
     ///             path: path.display().to_string(),
@@ -980,18 +926,15 @@ impl ShellBuilder {
     ///         let size = [rgba.width() as usize, rgba.height() as usize];
     ///         let image = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
     ///         Ok(ctx.load_texture(path.to_string_lossy(), image, egui::TextureOptions::LINEAR))
-    ///     })
+    ///     })))
     ///     .build(&ctx)?;
     /// # let _ = shell;
     /// # Ok(())
     /// # }
     /// ```
     #[must_use]
-    pub fn image_loader(
-        mut self,
-        loader: impl Fn(&egui::Context, &std::path::Path) -> Result<egui::TextureHandle> + 'static,
-    ) -> Self {
-        self.image_loader = Some(Box::new(loader));
+    pub fn image_loader(mut self, loader: crate::desktop::ImageLoader) -> Self {
+        self.image_loader = Some(loader);
         self
     }
 
@@ -1192,7 +1135,7 @@ impl ShellBuilder {
         let (handle, rx) = ShellHandle::pair(waker, command_capacity)
             .map_err(|error| crate::Error::Config(error.to_string()))?;
         let mut desktop = DesktopView::from_config(&config.desktop);
-        load_file_wallpaper(ctx, &config.desktop, &mut desktop, image_loader.as_deref());
+        load_file_wallpaper(ctx, &config.desktop, &mut desktop, image_loader.as_ref());
         // A wallpaper given in code is stronger than the config — `[desktop] wallpaper` is the default for
         // when the integrator did not decide.
         if let Some(wallpaper) = wallpaper {
@@ -1560,7 +1503,7 @@ fn load_file_wallpaper(
     ctx: &egui::Context,
     cfg: &crate::config::DesktopConfig,
     view: &mut DesktopView,
-    loader: Option<&crate::desktop::ImageLoaderFn>,
+    loader: Option<&crate::desktop::ImageLoader>,
 ) {
     let Some(path) = cfg.wallpaper.strip_prefix("file:") else {
         return;
@@ -1580,7 +1523,12 @@ fn load_file_wallpaper(
         );
         crate::desktop::Fit::Cover
     });
-    match loader(ctx, std::path::Path::new(path)) {
+    let Some(result) =
+        fairing_widgets::kernel::scoped2(loader.by_ref(), ctx, std::path::Path::new(path))
+    else {
+        return;
+    };
+    match result {
         Ok(texture) => view.set_wallpaper(crate::desktop::Wallpaper::owned(texture, fit)),
         Err(e) => log::error!(
             "[desktop] wallpaper = \"file:{path}\" could not be read: {e} - falling back to background"

@@ -74,29 +74,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         read_error_kind(fairing::access::SessionReadError::Updating),
         "updating"
     );
-    let mut protected_host = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
-        let protected_config =
-            { let mut c = fairing::ShellConfig::default(); c.access.session_tokens = true; c };
-        let mut protected = fairing::Shell::builder(protected_config).build_protected(ctx)?;
-        protected.add_elements(
-            "consumer-tree",
-            fairing::elements::ElementTree::row(
-                VIEW,
-                4.0,
-                vec![
-                    fairing::elements::ElementTree::leaf(VIEW, ConsumerElement(VIEW)),
-                    fairing::elements::ElementTree::leaf(EDIT, ConsumerElement(EDIT)),
-                ],
-            )?,
-        );
-        Ok(protected)
-    }))?;
+    let mut protected_host =
+        Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
+            let protected_config = {
+                let mut c = fairing::ShellConfig::default();
+                c.access.session_tokens = true;
+                c
+            };
+            let mut protected = fairing::Shell::builder(protected_config).build_protected(ctx)?;
+            protected.add_elements(
+                "consumer-tree",
+                fairing::elements::ElementTree::row(
+                    VIEW,
+                    4.0,
+                    vec![
+                        fairing::elements::ElementTree::leaf(VIEW, ConsumerElement(VIEW)),
+                        fairing::elements::ElementTree::leaf(EDIT, ConsumerElement(EDIT)),
+                    ],
+                )?,
+            );
+            Ok(protected)
+        }))?;
     protected_host.frame();
     assert!(protected_host.shell.observe().has_screen("consumer-tree"));
     assert!(protected_host.shell.observe().session_token().is_none());
     let old = protected_host.shell.handle();
     protected_host.shell.restart_with(fairing::once(|()| {
-        let config = { let mut c = fairing::ShellConfig::default(); c.access.session_tokens = true; c };
+        let config = {
+            let mut c = fairing::ShellConfig::default();
+            c.access.session_tokens = true;
+            c
+        };
         fairing::Shell::builder(config).build_protected(&protected_host.ctx)
     }))?;
     assert!(old.try_send(fairing::shell::Command::Home).is_err());

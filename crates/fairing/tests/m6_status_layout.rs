@@ -62,7 +62,9 @@ fn a_status_layout_moves_an_item_and_its_tap() -> fairing::Result<()> {
         plain.shell.status_bar().item_rect("status.clock"),
         "the clock",
     )?;
-    let mut h = shell_with(1024.0, |b| b.status_bar_layout(clock_to_the_middle))?;
+    let mut h = shell_with(1024.0, |b| {
+        b.status_bar_layout(fairing::once(Box::new(clock_to_the_middle)))
+    })?;
     let bar = need(h.shell.layout().status, "the status bar")?;
     let clock = need(h.shell.status_bar().item_rect("status.clock"), "the clock")?;
     assert!(
@@ -100,13 +102,15 @@ fn the_status_rects_come_laid_out_the_built_in_way() -> fairing::Result<()> {
     let seen: Rc<RefCell<Vec<Told>>> = Rc::new(RefCell::new(Vec::new()));
     let record = Rc::clone(&seen);
     let _h = shell_with(1024.0, move |b| {
-        b.status_bar_layout(move |bar: &StatusLayoutCx<'_>, rects: &mut [egui::Rect]| {
-            let mut out = Vec::new();
-            for (i, rect) in rects.iter().enumerate() {
-                out.push((bar.id(i).unwrap_or("?").to_owned(), bar.slot(i), *rect));
-            }
-            record.replace(out);
-        })
+        b.status_bar_layout(fairing::once(Box::new(
+            move |bar: &StatusLayoutCx<'_>, rects: &mut [egui::Rect]| {
+                let mut out = Vec::new();
+                for (i, rect) in rects.iter().enumerate() {
+                    out.push((bar.id(i).unwrap_or("?").to_owned(), bar.slot(i), *rect));
+                }
+                record.replace(out);
+            },
+        )))
     })?;
     let seen = seen.borrow();
     let ids: Vec<&str> = seen.iter().map(|(id, ..)| id.as_str()).collect();
@@ -144,11 +148,13 @@ fn an_emptied_status_rect_leaves_its_item_out() -> fairing::Result<()> {
         "the clock",
     )?;
     let mut h = shell_with(1024.0, |b| {
-        b.status_bar_layout(|bar: &StatusLayoutCx<'_>, rects: &mut [egui::Rect]| {
-            if let Some(rect) = bar.index_of("status.clock").and_then(|i| rects.get_mut(i)) {
-                *rect = egui::Rect::NOTHING;
-            }
-        })
+        b.status_bar_layout(fairing::once(Box::new(
+            |bar: &StatusLayoutCx<'_>, rects: &mut [egui::Rect]| {
+                if let Some(rect) = bar.index_of("status.clock").and_then(|i| rects.get_mut(i)) {
+                    *rect = egui::Rect::NOTHING;
+                }
+            },
+        )))
     })?;
     assert_eq!(h.shell.status_bar().item_rect("status.clock"), None);
     if let Some(mut spec) = h.shell.status_item_spec("status.clock") {
@@ -184,21 +190,25 @@ fn a_collapsed_item_comes_empty_and_a_layout_can_bring_it_back() -> fairing::Res
     let record = Rc::clone(&told);
     let back = first.to_owned();
     let h = shell_with(150.0, move |b| {
-        b.status_bar_layout(move |bar: &StatusLayoutCx<'_>, rects: &mut [egui::Rect]| {
-            let mut out = Vec::new();
-            for (i, rect) in rects.iter().enumerate() {
-                out.push((
-                    bar.id(i).unwrap_or("?").to_owned(),
-                    bar.is_collapsed(i),
-                    rect.is_positive(),
-                ));
-            }
-            record.replace(out);
-            if let Some(rect) = bar.index_of(&back).and_then(|i| rects.get_mut(i)) {
-                *rect =
-                    egui::Rect::from_min_size(bar.inner.min, egui::vec2(24.0, bar.inner.height()));
-            }
-        })
+        b.status_bar_layout(fairing::once(Box::new(
+            move |bar: &StatusLayoutCx<'_>, rects: &mut [egui::Rect]| {
+                let mut out = Vec::new();
+                for (i, rect) in rects.iter().enumerate() {
+                    out.push((
+                        bar.id(i).unwrap_or("?").to_owned(),
+                        bar.is_collapsed(i),
+                        rect.is_positive(),
+                    ));
+                }
+                record.replace(out);
+                if let Some(rect) = bar.index_of(&back).and_then(|i| rects.get_mut(i)) {
+                    *rect = egui::Rect::from_min_size(
+                        bar.inner.min,
+                        egui::vec2(24.0, bar.inner.height()),
+                    );
+                }
+            },
+        )))
     })?;
     let told = told.borrow();
     let entry = need(told.iter().find(|(id, ..)| id == first), first)?;
@@ -226,12 +236,16 @@ fn a_status_bar_painter_wins_over_a_status_layout() -> fairing::Result<()> {
     let painted = Rc::new(Cell::new(0_u32));
     let (l, p) = (Rc::clone(&laid), Rc::clone(&painted));
     let _h = shell_with(1024.0, move |b| {
-        b.status_bar_layout(move |_: &StatusLayoutCx<'_>, _: &mut [egui::Rect]| {
-            l.set(l.get() + 1);
-        })
-        .status_bar_painter(move |_: &mut egui::Ui, _: &mut fairing::BarCx<'_>| {
-            p.set(p.get() + 1);
-        })
+        b.status_bar_layout(fairing::once(Box::new(
+            move |_: &StatusLayoutCx<'_>, _: &mut [egui::Rect]| {
+                l.set(l.get() + 1);
+            },
+        )))
+        .status_bar_painter(fairing::once(Box::new(
+            move |_: &mut egui::Ui, _: &mut fairing::BarCx<'_>| {
+                p.set(p.get() + 1);
+            },
+        )))
     })?;
     assert!(painted.get() > 0, "the painter draws");
     assert_eq!(laid.get(), 0, "the layout is never called");
@@ -242,11 +256,13 @@ fn a_status_bar_painter_wins_over_a_status_layout() -> fairing::Result<()> {
 #[test]
 fn a_status_rect_past_the_bar_is_cut_by_it() -> fairing::Result<()> {
     let h = shell_with(1024.0, |b| {
-        b.status_bar_layout(|bar: &StatusLayoutCx<'_>, rects: &mut [egui::Rect]| {
-            if let Some(rect) = bar.index_of("status.wifi").and_then(|i| rects.get_mut(i)) {
-                *rect = rect.expand2(egui::vec2(0.0, 40.0));
-            }
-        })
+        b.status_bar_layout(fairing::once(Box::new(
+            |bar: &StatusLayoutCx<'_>, rects: &mut [egui::Rect]| {
+                if let Some(rect) = bar.index_of("status.wifi").and_then(|i| rects.get_mut(i)) {
+                    *rect = rect.expand2(egui::vec2(0.0, 40.0));
+                }
+            },
+        )))
     })?;
     let bar = need(h.shell.layout().status, "the status bar")?;
     let wifi = need(h.shell.status_bar().item_rect("status.wifi"), "Wi-Fi")?;

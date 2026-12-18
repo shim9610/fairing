@@ -42,7 +42,7 @@ fn shell_with(wallpaper: &str, fit: &str, loader: bool) -> fairing::Result<Harne
     Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut builder = Shell::builder(config);
         if loader {
-            builder = builder.image_loader(stub_loader);
+            builder = builder.image_loader(fairing::once(Box::new(stub_loader)));
         }
         builder.build(ctx)
     }))
@@ -206,7 +206,9 @@ fn the_documented_loader_decodes_a_real_png() -> fairing::Result<()> {
     config.motion.reduce = true;
     config.desktop.wallpaper = format!("file:{}", path.display());
     let h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
-        Shell::builder(config).image_loader(loader).build(ctx)
+        Shell::builder(config)
+            .image_loader(fairing::once(Box::new(loader)))
+            .build(ctx)
     }))?;
     assert!(
         matches!(

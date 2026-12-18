@@ -433,7 +433,8 @@ pub struct HandleSwipe {
 }
 
 /// The callback that draws a gesture handle.
-pub type HandlePainter = Box<dyn FnMut(&egui::Painter, &mut HandleLook<'_>)>;
+pub type HandlePainter =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&egui::Painter, &mut HandleLook<'_>)>>;
 
 /// The unit vector a gesture's arrow points along, from a handle on `edge`.
 pub(crate) fn arrow_of(direction: HandleDirection, edge: Edge) -> Vec2 {
@@ -735,7 +736,10 @@ impl GestureRegion for HandleRegion {
             icons: &mut *look.icons,
         };
         match look.handle_painter.as_deref_mut() {
-            Some(custom) => custom(painter, &mut handle_look),
+            Some(custom) => {
+                fairing_widgets::kernel::scoped2(custom.by_mut(), painter, &mut handle_look)
+                    .unwrap_or_default();
+            }
             None => paint_handle(painter, &handle_look),
         }
     }

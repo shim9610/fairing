@@ -72,7 +72,7 @@ config file takes it from there.
 // Add the chosen decoder to your application's dependencies.
 
 let shell = fairing::Shell::builder(config)
-    .image_loader(|ctx: &egui::Context, path: &std::path::Path| {
+    .image_loader(fairing::once(Box::new(|ctx: &egui::Context, path: &std::path::Path| {
         let bytes = std::fs::read(path).map_err(|e| fairing::Error::Io {
             path: path.display().to_string(),
             message: e.to_string(),
@@ -83,7 +83,7 @@ let shell = fairing::Shell::builder(config)
         let size = [rgba.width() as usize, rgba.height() as usize];
         let img = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
         Ok(ctx.load_texture(path.to_string_lossy(), img, egui::TextureOptions::LINEAR))
-    })
+    })))
     .build(&ctx)?;
 ```
 
@@ -598,12 +598,12 @@ that is how the instrument-panel look (a caption under each icon) comes out.
 # const MY_BRAND_BAR: egui::Color32 = egui::Color32::BLACK;
 # fn f(config: fairing::config::ShellConfig, ctx: &egui::Context) -> fairing::Result<()> {
 let shell = fairing::Shell::builder(config)
-    .status_bar_painter(|ui, cx| {
+    .status_bar_painter(fairing::once(Box::new(|ui, cx| {
         // `cx` brings the item list, the gate results and the theme. The built-in render is
         // not called.
         ui.painter().rect_filled(cx.rect, 0.0, MY_BRAND_BAR);
         // … draw it our way
-    })
+    })))
     .build(ctx)?;
 # let _ = shell;
 # Ok(()) }

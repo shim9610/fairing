@@ -248,12 +248,12 @@ fn build(ctx: &fairing::egui::Context) -> fairing::Result<ProtectedShell> {
         let _ = cx.app::<usize>();
     })));
     shell.add_elements("results", ElementTree::column(VIEW, 8.0, vec![
-        element(VIEW, fairing::egui::vec2(200.0, 32.0), |ui, _| {
+        element(VIEW, fairing::egui::vec2(200.0, 32.0), fairing::once(|ui: &mut fairing::egui::Ui, _: &mut fairing::Cx<'_>| {
             ui.heading("Results");
-        }),
-        element(EXPORT, fairing::egui::vec2(200.0, 48.0), |ui, cx| {
+        })),
+        element(EXPORT, fairing::egui::vec2(200.0, 48.0), fairing::once(|ui: &mut fairing::egui::Ui, cx: &mut fairing::Cx<'_>| {
             if ui.button("Export").clicked() { cx.launch(LaunchAction::run("export")); }
-        }),
+        })),
     ])?);
     // The issuer supplies these values after credential verification.
     let _grants = [SessionGrant::base_for(VIEW),

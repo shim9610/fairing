@@ -585,7 +585,8 @@ impl Overview {
                 let when = ago(card.last_active, now, strings);
                 let level = card.badge.as_deref().map(|level| strings.get(level));
                 if let Some(paint) = painters.card.as_mut() {
-                    paint(
+                    fairing_widgets::kernel::scoped2(
+                        paint.by_mut(),
                         &painter,
                         &mut RecentCardCx {
                             rect,
@@ -600,7 +601,8 @@ impl Overview {
                             theme,
                             icons: &mut *parts.icons,
                         },
-                    );
+                    )
+                    .unwrap_or_default();
                 } else {
                     let when_line = level.map_or_else(|| when.clone(), |l| format!("{when} · {l}"));
                     let text = (title, when_line.as_str());

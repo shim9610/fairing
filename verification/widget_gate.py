@@ -462,7 +462,7 @@ def direct_once_inventory(bodies, verified):
                         pending.extend(b['blocks'][idx]['successors'])
                 forwarded.add(edge)
     expected = [(KERNEL+parent, method, KERNEL+parent+'::{closure#'+str(n)+'}')
-                for parent, method, n in [('allowed','with',0), ('scoped','with',0),
+                for parent, method, n in [('allowed','with',0), ('scoped','with',0), ('scoped2','with',0), ('scoped3','with',0),
                     ('restrict','with',0), ('restrict','set',1), ('restrict::{closure#0}','set',0)]]
     require(Counter(users) == Counter(expected) and len(forwarded) == 2, 'Unclassified TLS forwarding')
     checked = {edge for edge in verified if edge[2] == fn}
@@ -506,3 +506,53 @@ def check(inventory, profile='all'):
     require(sorted(entries) == json.loads(BASELINE.read_text())['entries'], 'Widget admission coverage changed')
     require(len(sites) == 7, "Missing compiled widget branches")
     return sorted(entries), sites
+
+
+def opaque_callback_fields(inventory, gaps, types):
+    """Prove storage opacity only. Never infer execution approval from a field."""
+    slot = 'fairing_widgets::widgets::painters::PainterSlot'
+    callback = KERNEL + 'Callback'
+    local = {owner['id']: owner['fields'] for crate in inventory
+             for owner in crate['storage_schema'] if owner['local']}
+    parameter = {'kind': 'parameter', 'index': 0}
+    for name, shape in [(callback, parameter), (slot, {'kind': 'adt', 'id': callback,
+                             'arguments': [{'index': 0, 'value': parameter}]})]:
+        field, = local[name]
+        require(field['shape'] == shape and field['visibility'] == name.rsplit('::', 1)[0],
+                'Exposed callback payload: ' + name)
+    # Rust privacy confines projections to the defining module. Reject new
+    # method or free-function extraction there, including borrowed payloads.
+    bodies = inventory[1]['bodies']
+    callback_sites(bodies)
+    for b in bodies:
+        name = b['id']
+        if name.startswith('kernel::') and not name.startswith('kernel::Callback::<F>::'):
+            for q in b['blocks']:
+                for statement in q['statements']:
+                    for idx in re.findall(r'\(\(?\*?_(\d+)\)?\.0:', statement):
+                        require(not re.match(r'^(?:&(?:mut )?)?kernel::Callback<', b['locals'][int(idx)]['type']),
+                                'Unchecked kernel callback projection: ' + name)
+    invoke, = [b for b in bodies if b['impl_owner'] == slot and not b['closure']]
+    wrapper(invoke, {b['id']: b for b in bodies})
+    inner, = [b for b in bodies if b['id'] == invoke['id'] + '::{closure#0}']
+    borrow, execute, unwrap, ret = inner['blocks']
+    require(borrow.get('callee') == 'kernel::Callback::<F>::by_mut'
+            and borrow['statements'] == ['_6 = &mut ((*_2).0: kernel::Callback<F>)']
+            and execute.get('callee') == 'kernel::Callback::<F>::call2'
+            and execute['argument_values'][0] == borrow['destination_value']
+            and unwrap.get('canonical_callee') == 'core::option::Impl::unwrap_or_default'
+            and ret['kind'] == 'return' and [q['successors'] for q in inner['blocks']] == [[1], [2], [3], []],
+            'Painter bypasses checked carrier')
+    def sealed(shape):
+        while shape.get('kind') == 'reference' or shape.get('id') == 'core::option::Option':
+            if shape['kind'] == 'reference':
+                shape = shape['value']
+            else:
+                arg, = shape['arguments']
+                shape = arg['value']
+        return shape.get('kind') == 'adt' and shape.get('id') in {slot, callback}
+    fields = {field['id'] for owner in local.values() for field in owner if sealed(field['shape'])}
+    return [dict(g, proof='private-checked-carrier-storage') for g in gaps
+            if (g['kind'] == 'callable-storage' and g['field'] in fields)
+            or (g['kind'] == 'unbound-capability' and types[g['type']]['kind'] == 'type_alias'
+                and types[g['type']]['type'].get('resolved_path', {}).get('symbol') == callback)]

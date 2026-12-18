@@ -165,13 +165,15 @@ fn status_bar_painter_replaces_the_builtin_render() -> fairing::Result<()> {
     let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .services(Services::null())
-            .status_bar_painter(move |ui: &mut egui::Ui, bar: &mut fairing::BarCx<'_>| {
-                rect_in.set(bar.rect);
-                let mut list = items_in.borrow_mut();
-                list.clear();
-                list.extend(bar.items().map(|item| (item.id.to_owned(), item.live())));
-                ui.painter().rect_filled(bar.rect, 0.0, MARK);
-            })
+            .status_bar_painter(fairing::once(Box::new(
+                move |ui: &mut egui::Ui, bar: &mut fairing::BarCx<'_>| {
+                    rect_in.set(bar.rect);
+                    let mut list = items_in.borrow_mut();
+                    list.clear();
+                    list.extend(bar.items().map(|item| (item.id.to_owned(), item.live())));
+                    ui.painter().rect_filled(bar.rect, 0.0, MARK);
+                },
+            )))
             .build(ctx)
     }))?;
     h.frames(2);
@@ -225,13 +227,15 @@ fn nav_bar_painter_replaces_the_builtin_render() -> fairing::Result<()> {
     let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .services(Services::null())
-            .nav_bar_painter(move |ui: &mut egui::Ui, bar: &mut fairing::BarCx<'_>| {
-                back_in.set(bar.back_enabled);
-                let mut list = items_in.borrow_mut();
-                list.clear();
-                list.extend(bar.items().map(|item| (item.id.to_owned(), item.live())));
-                ui.painter().rect_filled(bar.rect, 0.0, MARK);
-            })
+            .nav_bar_painter(fairing::once(Box::new(
+                move |ui: &mut egui::Ui, bar: &mut fairing::BarCx<'_>| {
+                    back_in.set(bar.back_enabled);
+                    let mut list = items_in.borrow_mut();
+                    list.clear();
+                    list.extend(bar.items().map(|item| (item.id.to_owned(), item.live())));
+                    ui.painter().rect_filled(bar.rect, 0.0, MARK);
+                },
+            )))
             .build(ctx)
     }))?;
     h.frames(2);
@@ -287,20 +291,22 @@ fn slot_painter_gets_the_cell_gate_and_press_state() -> fairing::Result<()> {
     let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(config)
             .services(Services::null())
-            .slot_painter(move |ui: &mut egui::Ui, slot: SlotCx<'_>| {
-                seen_in.borrow_mut().push((
-                    slot.slot.id.clone(),
-                    Seen {
-                        cell: slot.cell,
-                        icon: slot.icon,
-                        scale: slot.scale,
-                        pressed: slot.pressed,
-                        allowed: slot.allowed,
-                        in_dock: slot.in_dock,
-                    },
-                ));
-                ui.painter().rect_filled(slot.cell, 0.0, MARK);
-            })
+            .slot_painter(fairing::once(Box::new(
+                move |ui: &mut egui::Ui, slot: SlotCx<'_>| {
+                    seen_in.borrow_mut().push((
+                        slot.slot.id.clone(),
+                        Seen {
+                            cell: slot.cell,
+                            icon: slot.icon,
+                            scale: slot.scale,
+                            pressed: slot.pressed,
+                            allowed: slot.allowed,
+                            in_dock: slot.in_dock,
+                        },
+                    ));
+                    ui.painter().rect_filled(slot.cell, 0.0, MARK);
+                },
+            )))
             .build(ctx)?;
         shell.add(icon_screen("open"));
         shell.add(icon_screen("locked"));

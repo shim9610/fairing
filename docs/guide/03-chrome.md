@@ -561,7 +561,7 @@ There are nine `Wallpaper` variants.
 | `Wallpaper::Texture { id }` | An `egui::TextureId` — **stretches** | not available (code only) |
 | `Wallpaper::TextureFit { id, source_size, fit }` | Uses the source size and `Fit` (`Cover` / `Contain` preserve aspect; `Stretch` does not); **does not hold the handle** | not available (code only) |
 | **`Wallpaper::owned(texture, fit)`** | **Holds** the handle. Normally the one you want | `wallpaper = "file:…"` (needs a loader) |
-| `Wallpaper::Painter(Box<dyn Fn(&Painter, Rect)>)` | Procedural drawing | not available (code only) |
+| `Wallpaper::Painter(WallpaperPainter)` | Procedural drawing | not available (code only) |
 | `Wallpaper::ThemedPainter(..)` | Procedural drawing that receives the theme | `wallpaper = "abyss"` (the one built-in) |
 | `Wallpaper::themed(dark, light)` | Two wallpapers, one for each palette; the shell picks by `theme.dark` as the theme switches | not available (code only) |
 

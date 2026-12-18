@@ -273,9 +273,11 @@ fn every_dock_placement_keeps_the_grid_clear() -> fairing::Result<()> {
         let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             let mut shell = fairing::Shell::builder(config)
                 .services(fairing::Services::null())
-                .slot_painter(move |_ui: &mut egui::Ui, slot: SlotCx<'_>| {
-                    seen_in.borrow_mut().push((slot.in_dock, slot.cell));
-                })
+                .slot_painter(fairing::once(Box::new(
+                    move |_ui: &mut egui::Ui, slot: SlotCx<'_>| {
+                        seen_in.borrow_mut().push((slot.in_dock, slot.cell));
+                    },
+                )))
                 .build(ctx)?;
             for id in ["d1", "d2"] {
                 shell.add(stub(id).icon(icon::GAUGE).dock());

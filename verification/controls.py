@@ -152,7 +152,9 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
          False, "element widget identities collided"),
         ("screen-requirement", "product/permission_values/external_screens_need_no_manual_guard_and_requirement_drift_fails_closed",
          "crates/fairing/src/access/mediation/declared.rs",
-         [("key.get().grant() != *binding.gate()", "key.get().grant() != key.get().grant()")],
+         [("key.get().grant() != *binding.gate()", "key.get().grant() != key.get().grant()"),
+          ("crate::access::tracked::watch(source.as_ref(), binding.gate())",
+           "crate::access::tracked::watch::<P>(None, binding.gate())")],
          False, "changed screen declaration retained an earlier permission"),
         ("screen-metadata-recheck", "unit/access::mediation::declared::tests::screen_dispatch_never_runs_application_metadata",
          "crates/fairing/src/access/mediation/declared.rs",
@@ -389,6 +391,19 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
                 raise SystemExit(f"Review mutation boundary in {relative}")
             match = matches[0]
             changed = changed[:match.start()] + new + changed[match.end():]
+        if name == "screen-requirement":
+            # Initial binding and the live watcher independently reject a changed key.
+            # Require both single failures to remain safe before testing loss of both.
+            for index, (old, new) in enumerate(changes):
+                pattern = re.compile(r"\s+".join(re.escape(token) for token in old.split()))
+                isolated, count = pattern.subn(lambda _: new, original)
+                if count != 1:
+                    raise SystemExit(f"Review independent guard in {relative}")
+                path.write_text(isolated)
+                try:
+                    run(f"{name}-single-fault-{index}", test, loom=loom)
+                finally:
+                    path.write_text(original)
         path.write_text(changed)
         (OUT / (name + ".mutation.json")).write_text(json.dumps({"path": relative, "changes": changes}, indent=2) + "\n")
         try:

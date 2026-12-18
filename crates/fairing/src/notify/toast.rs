@@ -531,13 +531,15 @@ impl ToastQueue {
             ..
         } = self;
         if let Some(layout) = layout.as_mut() {
-            layout(
+            fairing_widgets::kernel::scoped2(
+                layout.by_mut(),
                 &ToastLayoutCx {
                     area: anchor,
                     theme,
                 },
                 rests,
-            );
+            )
+            .unwrap_or_default();
         }
         for (index, item) in visible.iter_mut().enumerate() {
             // A rect the layout emptied keeps its toast off the screen, still timed.
@@ -558,10 +560,12 @@ impl ToastQueue {
                     match painter.as_mut() {
                         Some(painter) => {
                             let ActiveToast { toast, height, .. } = item;
-                            painter(
+                            fairing_widgets::kernel::scoped2(
+                                painter.by_mut(),
                                 ui,
                                 &mut ToastCx::new(rect, toast, theme, icons, strings, height),
-                            );
+                            )
+                            .unwrap_or_default();
                         }
                         None => paint_toast(ui, rect, item, theme, cache, icon_size, wrap),
                     }

@@ -178,7 +178,7 @@ pub(super) fn paint_tile_with(
         theme: parts.theme,
         icons: &mut *parts.icons,
     };
-    painter(ui.painter(), &mut tile);
+    fairing_widgets::kernel::scoped2(painter.by_mut(), ui.painter(), &mut tile).unwrap_or_default();
 }
 /// Draw a built-in quick tile as an icon disc with its label below on the panel ground.
 pub(super) fn draw_builtin_tile(
@@ -335,10 +335,12 @@ pub(super) fn place_tiles(
         ),
     );
     let expanded = row.expanded.filter(|i| *i < count);
-    layout(
+    fairing_widgets::kernel::scoped2(
+        layout.by_mut(),
         &ShadeTileLayoutCx::new(rect, area, cols, expanded, theme, row.tiles),
         homes,
-    );
+    )
+    .unwrap_or_default();
     Some(
         homes
             .iter()

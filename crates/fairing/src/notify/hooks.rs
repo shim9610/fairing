@@ -13,7 +13,7 @@
 //!
 //! let shell = fairing::Shell::builder(config)
 //!     // The stack in the top right corner rather than at the bottom centre.
-//!     .toast_layout(|area: &ToastLayoutCx<'_>, rects: &mut [egui::Rect]| {
+//!     .toast_layout(fairing::once(Box::new(|area: &ToastLayoutCx<'_>, rects: &mut [egui::Rect]| {
 //!         let mut top = area.area.top() + 16.0;
 //!         for rect in rects.iter_mut() {
 //!             *rect = egui::Rect::from_min_size(
@@ -22,9 +22,9 @@
 //!             );
 //!             top += rect.height() + 8.0;
 //!         }
-//!     })
+//!     })))
 //!     // A plain card in the panel's own colours.
-//!     .toast_painter(|ui: &mut egui::Ui, toast: &mut ToastCx<'_>| {
+//!     .toast_painter(fairing::once(Box::new(|ui: &mut egui::Ui, toast: &mut ToastCx<'_>| {
 //!         let theme = toast.theme;
 //!         ui.painter().rect_filled(toast.rect, 4.0, theme.color(fairing::ColorRole::Primary));
 //!         ui.painter().text(
@@ -34,7 +34,7 @@
 //!             egui::FontId::proportional(theme.metrics.type_scale.body),
 //!             theme.color(fairing::ColorRole::OnPrimary),
 //!         );
-//!     })
+//!     })))
 //!     .build(&ctx)?;
 //! # let _ = shell;
 //! # Ok(())
@@ -104,7 +104,8 @@ impl std::fmt::Debug for ToastCx<'_> {
 
 /// The callback that draws one toast. Given through
 /// [`crate::shell::ShellBuilder::toast_painter`].
-pub type ToastPainter = Box<dyn FnMut(&mut egui::Ui, &mut ToastCx<'_>)>;
+pub type ToastPainter =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&mut egui::Ui, &mut ToastCx<'_>)>>;
 
 /// What a toast layout places the stack with (rung 4).
 ///
@@ -131,7 +132,8 @@ impl std::fmt::Debug for ToastLayoutCx<'_> {
 
 /// The callback that places the toasts. Given through
 /// [`crate::shell::ShellBuilder::toast_layout`].
-pub type ToastLayout = Box<dyn FnMut(&ToastLayoutCx<'_>, &mut [Rect])>;
+pub type ToastLayout =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&ToastLayoutCx<'_>, &mut [Rect])>>;
 
 /// What a heads-up painter draws the banner with (rung 5).
 ///
@@ -224,7 +226,8 @@ impl std::fmt::Debug for HeadsUpCx<'_> {
 
 /// The callback that draws the heads-up banner. Given through
 /// [`crate::shell::ShellBuilder::heads_up_painter`].
-pub type HeadsUpPainter = Box<dyn FnMut(&mut egui::Ui, &mut HeadsUpCx<'_>)>;
+pub type HeadsUpPainter =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&mut egui::Ui, &mut HeadsUpCx<'_>)>>;
 
 /// What a heads-up layout places the banner with (rung 4).
 ///
@@ -254,7 +257,8 @@ impl std::fmt::Debug for HeadsUpLayoutCx<'_> {
 
 /// The callback that places the heads-up banner. Given through
 /// [`crate::shell::ShellBuilder::heads_up_layout`].
-pub type HeadsUpLayout = Box<dyn FnMut(&HeadsUpLayoutCx<'_>, &mut Rect)>;
+pub type HeadsUpLayout =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&HeadsUpLayoutCx<'_>, &mut Rect)>>;
 
 /// A rect a layout gave back, where it has an area to draw in — `None` leaves the card out.
 pub(crate) fn kept(rect: Rect) -> Option<Rect> {

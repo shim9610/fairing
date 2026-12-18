@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Compiler-derived inventory of product types; never equates field coverage with a behavioral proof."""
+from validation import require
 import argparse
 import hashlib
 import json
@@ -34,10 +35,36 @@ def normalize(value, doc):
     return value
 
 
+def permission_seal(doc):
+    """Require one private seal and one static key implementor in rustdoc."""
+    index = doc['index']
+    prefix = 'fairing::access::mediation::protected::'
+    def find(path):
+        ids = [k for k,v in doc['paths'].items() if '::'.join(v['path']) == prefix + path]
+        require(len(ids) == 1, 'Missing or ambiguous key declaration: ' + path)
+        return int(ids[0])
+    module, seal, protocol, key = map(find, ['key_seal', 'key_seal::Key', 'PermissionValue', 'PermissionKey'])
+    require('restricted' in index[str(module)]['visibility']
+            and seal in index[str(module)]['inner']['module']['items'], 'Exported key seal')
+    for item in index.values():
+        if item['crate_id'] == 0 and 'use' in item['inner']:
+            require(item['inner']['use']['id'] not in (module, seal), 'Re-exported key seal')
+    for identity in [seal, protocol]:
+        contract = index[str(identity)]['inner']['trait']
+        if identity == protocol:
+            require(any(bound.get('trait_bound', {}).get('trait', {}).get('id') == seal
+                        for bound in contract['bounds']), 'PermissionValue lost its seal')
+        impl, = contract['implementations']
+        target = index[str(impl)]['inner']['impl']['for']
+        require(target.get('resolved_path', {}).get('id') == key, 'Foreign key implementation')
+
+
 def extract(path):
     doc = json.loads(path.read_text())
     if doc['format_version'] != 61:
         raise SystemExit('Review the pinned rustdoc JSON schema version')
+    if path.name == 'fairing.json':
+        permission_seal(doc)
     index = doc['index']
 
     def field(key):
@@ -118,6 +145,16 @@ def extract(path):
                       'fairing_widgets::kernel::Reset', 'fairing_widgets::kernel::POLICY', 'fairing_widgets::widgets::painters::WidgetPainters',
                       'fairing_widgets::widgets::painters::PainterSlot'):
             value['proof_input'] = 'widget-dispatch'
+        elif (kind == 'type_alias' and value['type'].get('resolved_path', {}).get('symbol')
+              == 'fairing_widgets::kernel::Callback') or name in {
+                'fairing::runner::ClosureApp', 'fairing::runner::ShellApp', 'fairing::runner::StateApp'}:
+            value['proof_input'] = 'widget-dispatch'
+        elif name == 'fairing::access::CredentialGuard':
+            value['proof_input'] = 'session-authority-kernel'
+        elif name in {'fairing::brand::manta::Projection', 'fairing_widgets::widgets::progress_ring::BandInk'}:
+            # These concrete display-only values replace executable parameters.
+            require(not unbound_capabilities({name: value}), 'Executable display geometry: ' + name)
+            value['proof_input'] = 'non-callable-geometry'
         elif name.startswith('fairing_widgets::interaction::concrete::'):
             value['proof_input'] = 'concrete-carriers'
         elif name.startswith('fairing_widgets::interaction::rules::'):

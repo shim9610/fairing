@@ -74,7 +74,8 @@ pub(super) fn draw_slot(
     let drawn_icon = scale_about(icon_rect, cell.center(), scale);
     if let Some(painter) = paint.slot_painter.as_deref_mut() {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(cell));
-        painter(
+        fairing_widgets::kernel::scoped2(
+            painter.by_mut(),
             &mut child,
             SlotCx {
                 cell,
@@ -90,7 +91,8 @@ pub(super) fn draw_slot(
                 now: cx.now,
                 strings: cx.strings,
             },
-        );
+        )
+        .unwrap_or_default();
     } else {
         draw_slot_content(
             ui, cell, drawn_icon, icon_rect, slot, allowed, down, scale, cx, paint,

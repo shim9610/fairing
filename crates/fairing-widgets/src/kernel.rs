@@ -321,6 +321,31 @@ pub fn scoped<A, R>(callback: Callback<impl FnOnce(A) -> R>, arg: A) -> Option<R
     }
 }
 
+/// Run a synchronous host operation in the current policy chain. Outside
+/// protected code only the standalone policy applies. A reentrant check denies.
+pub fn scoped2<A, B, R>(callback: Callback<impl FnOnce(A, B) -> R>, arg: A, b: B) -> Option<R> {
+    if POLICY.is_set() {
+        POLICY.with(|scope| callback.call2(scope.policy.context().security(), arg, b))
+    } else {
+        callback.call2(SecurityContext::public(), arg, b)
+    }
+}
+
+/// Run a synchronous host operation in the current policy chain. Outside
+/// protected code only the standalone policy applies. A reentrant check denies.
+pub fn scoped3<A, B, C, R>(
+    callback: Callback<impl FnOnce(A, B, C) -> R>,
+    arg: A,
+    b: B,
+    c: C,
+) -> Option<R> {
+    if POLICY.is_set() {
+        POLICY.with(|scope| callback.call3(scope.policy.context().security(), arg, b, c))
+    } else {
+        callback.call3(SecurityContext::public(), arg, b, c)
+    }
+}
+
 /// Arguments of one render call. Only the kernel binds them to the receiver.
 pub struct Frame<'ui, 'cx, 'resources> {
     ui: &'ui mut egui::Ui,
@@ -482,11 +507,43 @@ mod tests {
                         danger: egui::Color32::RED,
                         stroke_px: 1.0,
                     },
-                    |_, _| calls.set(calls.get() + 1),
+                    Callback::new(|_, _: &ParamStyle| calls.set(calls.get() + 1)),
                     crate::kernel::SecurityContext::public(),
                 );
             }),
         );
         assert_eq!(calls.get(), 1);
+    }
+    #[test]
+    fn scoped_callbacks_check_each_call_and_reject_revoked_ancestors() {
+        let live = Cell::new(true);
+        let calls = Cell::new(0);
+        let mut pair = Callback::new(|a: usize, b: usize| {
+            calls.set(calls.get() + 1);
+            a + b
+        });
+        let triple = Callback::new(|a: usize, b: usize, c: usize| {
+            calls.set(calls.get() + 1);
+            a + b + c
+        });
+        let result = restrict(
+            &Policy::new(&|| live.get()),
+            (),
+            Callback::new(|()| {
+                restrict(
+                    &Policy::new(&|| true),
+                    (),
+                    Callback::new(|()| {
+                        assert_eq!(super::scoped2(pair.by_mut(), 1, 2), Some(3));
+                        assert_eq!(super::scoped3(triple.by_ref(), 1, 2, 3), Some(6));
+                        live.set(false);
+                        assert_eq!(super::scoped2(pair.by_mut(), 1, 2), None);
+                        assert_eq!(super::scoped3(triple.by_ref(), 1, 2, 3), None);
+                    }),
+                )
+            }),
+        );
+        assert_eq!(result, Some(Some(())));
+        assert_eq!(calls.get(), 2);
     }
 }

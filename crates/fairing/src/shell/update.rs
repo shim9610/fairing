@@ -195,14 +195,15 @@ impl Shell {
         path: impl AsRef<std::path::Path>,
         fit: crate::desktop::Fit,
     ) -> crate::Result<()> {
-        let Some(loader) = self.image_loader.as_deref() else {
+        let Some(loader) = self.image_loader.as_ref() else {
             return Err(crate::Error::Config(
                 "no `ShellBuilder::image_loader` - the crate does not decode images \
                  (guide 09 §1)"
                     .to_owned(),
             ));
         };
-        let texture = loader(ctx, path.as_ref())?;
+        let texture = fairing_widgets::kernel::scoped2(loader.by_ref(), ctx, path.as_ref())
+            .ok_or_else(|| crate::Error::Config("image loader denied".to_owned()))??;
         self.desktop
             .set_wallpaper(crate::desktop::Wallpaper::owned(texture, fit));
         Ok(())

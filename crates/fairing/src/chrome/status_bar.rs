@@ -332,12 +332,12 @@ struct Placed {
 /// # fn main() -> fairing::Result<()> {
 /// # let (ctx, config): (egui::Context, fairing::ShellConfig) = todo!();
 /// let shell = fairing::Shell::builder(config)
-///     .status_bar_layout(|bar: &fairing::StatusLayoutCx<'_>, rects: &mut [egui::Rect]| {
+///     .status_bar_layout(fairing::once(Box::new(|bar: &fairing::StatusLayoutCx<'_>, rects: &mut [egui::Rect]| {
 ///         // The clock in the middle of the bar, whatever slot it is in.
 ///         if let Some(clock) = bar.index_of("status.clock").and_then(|i| rects.get_mut(i)) {
 ///             *clock = clock.translate(egui::vec2(bar.rect.center().x - clock.center().x, 0.0));
 ///         }
-///     })
+///     })))
 ///     .build(&ctx)?;
 /// # let _ = shell;
 /// # Ok(())
@@ -417,7 +417,8 @@ impl std::fmt::Debug for StatusLayoutCx<'_> {
 
 /// The callback that places the status bar's items. Given through
 /// [`crate::shell::ShellBuilder::status_bar_layout`].
-pub type StatusLayout = Box<dyn FnMut(&StatusLayoutCx<'_>, &mut [Rect])>;
+pub type StatusLayout =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&StatusLayoutCx<'_>, &mut [Rect])>>;
 
 /// The integrator's layout, where there is one — a box of its own so the bar stays `Debug`.
 #[derive(Default)]
@@ -825,7 +826,7 @@ impl StatusBar {
         };
         {
             let mut cx = BarCx::new(BarKind::Status, rect, false, rows, parts.cx(pane, None));
-            painter(ui, &mut cx);
+            fairing_widgets::kernel::scoped2(painter.by_mut(), ui, &mut cx).unwrap_or_default();
         }
         bar.clicked().then_some(StatusBarAction::Tapped)
     }
@@ -1040,7 +1041,7 @@ impl StatusBar {
             slots: [left, center, right],
             custom,
         };
-        hook(&bar, cells);
+        fairing_widgets::kernel::scoped2(hook.by_mut(), &bar, cells).unwrap_or_default();
         for (placed, cell) in layout.iter_mut().zip(cells.iter()) {
             let cell = Some(*cell)
                 .filter(Rect::is_positive)
@@ -1696,9 +1697,9 @@ fn draw_builtin(
             fades.wifi.paint(
                 now,
                 &pstyle,
-                |(level, off), s| {
+                crate::once(|(level, off), s: &parametric::ParamStyle| {
                     parametric::wifi(painter, icon_rect, level, off, s, crate::SHELL_UI);
-                },
+                }),
                 crate::SHELL_UI,
             );
         }
@@ -1715,9 +1716,9 @@ fn draw_builtin(
             fades.bluetooth.paint(
                 now,
                 &pstyle,
-                |state, s| {
+                crate::once(|state, s: &parametric::ParamStyle| {
                     parametric::bluetooth(painter, icon_rect, state, s, crate::SHELL_UI);
-                },
+                }),
                 crate::SHELL_UI,
             );
         }
@@ -1727,7 +1728,7 @@ fn draw_builtin(
                 fades.battery.paint(
                     now,
                     &pstyle,
-                    |(percent, charging), s| {
+                    crate::once(|(percent, charging), s: &parametric::ParamStyle| {
                         parametric::battery(
                             painter,
                             icon_rect,
@@ -1736,7 +1737,7 @@ fn draw_builtin(
                             s,
                             crate::SHELL_UI,
                         );
-                    },
+                    }),
                     crate::SHELL_UI,
                 );
             }
@@ -1749,9 +1750,9 @@ fn draw_builtin(
                 fades.volume.paint(
                     now,
                     &pstyle,
-                    |(step, muted), s| {
+                    crate::once(|(step, muted), s: &parametric::ParamStyle| {
                         parametric::volume(painter, icon_rect, step, muted, s, crate::SHELL_UI);
-                    },
+                    }),
                     crate::SHELL_UI,
                 );
             }

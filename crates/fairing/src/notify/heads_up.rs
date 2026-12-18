@@ -447,14 +447,16 @@ impl HeadsUp {
         let Some(layout) = self.layout.as_mut() else {
             return place;
         };
-        layout(
+        fairing_widgets::kernel::scoped2(
+            layout.by_mut(),
             &HeadsUpLayoutCx {
                 screen,
                 height: h,
                 theme,
             },
             &mut place,
-        );
+        )
+        .unwrap_or_default();
         if place.width() > 0.0 {
             Rect::from_min_size(place.min, egui::vec2(place.width(), h))
         } else {
@@ -600,10 +602,12 @@ fn paint_with(
             pressed: *pressed,
         }
     };
-    painter(
+    fairing_widgets::kernel::scoped2(
+        painter.by_mut(),
         ui,
         &mut HeadsUpCx::new(rect, view, theme, icons, strings, needed),
-    );
+    )
+    .unwrap_or_default();
 }
 
 /// One banner. Failed owned-text copies omit this optional display.

@@ -14,7 +14,7 @@
 //!
 //! let shell = fairing::Shell::builder(config)
 //!     // Flat cards with a coloured top edge, the title under it.
-//!     .recents_card_painter(|painter: &egui::Painter, card: &mut RecentCardCx<'_>| {
+//!     .recents_card_painter(fairing::once(Box::new(|painter: &egui::Painter, card: &mut RecentCardCx<'_>| {
 //!         let theme = card.theme;
 //!         let fade = |role| theme.color(role).gamma_multiply(card.alpha);
 //!         painter.rect_filled(card.rect, 0.0, fade(ColorRole::SurfaceVariant));
@@ -27,12 +27,12 @@
 //!             egui::FontId::proportional(theme.metrics.type_scale.body),
 //!             fade(ColorRole::OnSurface),
 //!         );
-//!     })
+//!     })))
 //!     // A dark ground.
-//!     .recents_ground_painter(|painter: &egui::Painter, ground: &mut RecentsGroundCx<'_>| {
+//!     .recents_ground_painter(fairing::once(Box::new(|painter: &egui::Painter, ground: &mut RecentsGroundCx<'_>| {
 //!         let dark = egui::Color32::from_gray(12).gamma_multiply(ground.alpha);
 //!         painter.rect_filled(ground.rect, 0.0, dark);
-//!     })
+//!     })))
 //!     .build(&ctx)?;
 //! # let _ = shell;
 //! # Ok(())
@@ -95,7 +95,8 @@ impl std::fmt::Debug for RecentCardCx<'_> {
 
 /// The callback that draws one recent screen's card. Given through
 /// [`crate::shell::ShellBuilder::recents_card_painter`].
-pub type RecentCardPainter = Box<dyn FnMut(&egui::Painter, &mut RecentCardCx<'_>)>;
+pub type RecentCardPainter =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&egui::Painter, &mut RecentCardCx<'_>)>>;
 
 /// What the recent screens stand on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,7 +139,8 @@ impl std::fmt::Debug for RecentsGroundCx<'_> {
 
 /// The callback that draws the ground under the recent screens. Given through
 /// [`crate::shell::ShellBuilder::recents_ground_painter`].
-pub type RecentsGroundPainter = Box<dyn FnMut(&egui::Painter, &mut RecentsGroundCx<'_>)>;
+pub type RecentsGroundPainter =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&egui::Painter, &mut RecentsGroundCx<'_>)>>;
 
 /// The recent screens' painters, held by the shell and lent to the workspace each frame.
 #[derive(Default)]
@@ -167,7 +169,8 @@ pub(crate) fn paint_ground(
     alpha: f32,
 ) {
     if let Some(paint) = ground {
-        paint(
+        fairing_widgets::kernel::scoped2(
+            paint.by_mut(),
             painter,
             &mut RecentsGroundCx {
                 rect,
@@ -175,7 +178,8 @@ pub(crate) fn paint_ground(
                 alpha,
                 theme,
             },
-        );
+        )
+        .unwrap_or_default();
     } else {
         let fill = theme.color(ColorRole::Background).gamma_multiply(alpha);
         painter.rect_filled(rect, 0.0, fill);

@@ -878,7 +878,7 @@ pub fn run_tour<S: std::any::Any>(
         state: None,
         film,
     };
-    runner::run(options, move |ui| tour.frame(ui))?;
+    runner::run(options, fairing::once(Box::new(move |ui| tour.frame(ui))))?;
     if failed.get() {
         return Err(fairing::Error::Runner(
             "the tour had failures - see the errors above".to_owned(),

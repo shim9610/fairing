@@ -598,12 +598,12 @@ fn main() -> fairing::Result<()> {
             config.size = size;
             config
         },
-        move |ui| {
+        fairing::once(Box::new(move |ui| {
             lab.frame(ui);
             if let Some(shot) = shot.as_mut() {
                 shot.tick(ui.ctx());
             }
-        },
+        })),
     )
 }
 

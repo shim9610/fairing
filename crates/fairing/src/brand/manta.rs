@@ -460,11 +460,10 @@ pub(super) fn append_manta(
     if fit <= 0.0 {
         return;
     }
-    let center = rect.center();
-    let map = move |q: Pos2| {
-        let x = (q.x - GRID_W * 0.5) * fit;
-        let y = (q.y - GRID_H * 0.5) * fit;
-        pos2(center.x + if flip_x { -x } else { x }, center.y + y)
+    let map = Projection {
+        center: rect.center(),
+        flip_x,
+        fit,
     };
     let feather_pt = ribbon::FEATHER_PX / ppp.max(0.1);
     let n = sample_count(rect, ppp);
@@ -521,18 +520,35 @@ fn sample_count(rect: Rect, ppp: f32) -> usize {
     n
 }
 
+#[derive(Clone, Copy)]
+struct Projection {
+    center: Pos2,
+    flip_x: bool,
+    fit: f32,
+}
+impl Projection {
+    fn project(self, q: Pos2) -> Pos2 {
+        let x = (q.x - GRID_W * 0.5) * self.fit;
+        let y = (q.y - GRID_H * 0.5) * self.fit;
+        pos2(
+            self.center.x + if self.flip_x { -x } else { x },
+            self.center.y + y,
+        )
+    }
+}
+
 /// Sample an authored-coordinate chain at **exactly `n` points** and move it into pixels. Only by
 /// separating the point count from the segment count do the leading edge (3 segments) and the
 /// centre line (2 segments) go into the same strip.
-fn chain_px(chain: &[Cubic], n: usize, out: &mut Vec<Pos2>, map: impl Fn(Pos2) -> Pos2) {
+fn chain_px(chain: &[Cubic], n: usize, out: &mut Vec<Pos2>, map: Projection) {
     ribbon::sample_chain_n(chain, n, out);
     for q in out.iter_mut() {
-        *q = map(*q);
+        *q = map.project(*q);
     }
 }
 
 /// The tail — thick at the root, thin at the tip. The widths are the original art's measurements ([`TAIL_HALF`]).
-fn tail(mesh: &mut Mesh, n: usize, map: impl Fn(Pos2) -> Pos2, color: Color32, fit: f32) {
+fn tail(mesh: &mut Mesh, n: usize, map: Projection, color: Color32, fit: f32) {
     let mut pts = Vec::new();
     chain_px(&TAIL, n, &mut pts, map);
     taper(mesh, &pts, color, TAIL_HALF.0 * fit, TAIL_HALF.1 * fit);

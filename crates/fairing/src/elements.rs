@@ -6,7 +6,7 @@
 //! const READ: PermissionKey<App> = PermissionKey::new("results.read");
 //! const EDIT: PermissionKey<App> = PermissionKey::new("results.edit");
 //! let tree = ElementTree::row(READ, 0.0, vec![
-//!     element(EDIT, egui::vec2(20.0, 20.0), |_, _| {})
+//!     element(EDIT, egui::vec2(20.0, 20.0), fairing::once(|_: &mut fairing::egui::Ui, _: &mut fairing::Cx<'_>| {}))
 //! ]).unwrap();
 //! ```
 //! Leaf registration requires a key.
@@ -26,7 +26,7 @@
 //! use fairing::{egui, access::PermissionKey, elements::{element, ElementTree}};
 //! struct A;
 //! struct B;
-//! let other = element(PermissionKey::<B>::new("b"), egui::vec2(20.0,20.0), |_, _| {});
+//! let other = element(PermissionKey::<B>::new("b"), egui::vec2(20.0,20.0), fairing::once(|_: &mut fairing::egui::Ui, _: &mut fairing::Cx<'_>| {}));
 //! let _ = ElementTree::row(PermissionKey::<A>::new("a"), 0.0, vec![other]);
 //! ```
 //! Executable tree storage cannot be extracted.
@@ -187,7 +187,7 @@ struct ChildPlan<'tree, P: Permission> {
 
 struct PainterElement<F> {
     size: Vec2,
-    paint: F,
+    paint: fairing_widgets::kernel::Callback<F>,
 }
 impl<F: FnMut(&mut egui::Ui, &mut Cx<'_>)> Element for PainterElement<F> {
     fn measure(&mut self, available: Vec2, _: &mut Cx<'_>) -> Vec2 {
@@ -198,7 +198,10 @@ impl<F: FnMut(&mut egui::Ui, &mut Cx<'_>)> Element for PainterElement<F> {
         }
     }
     fn paint(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
-        (self.paint)(ui, cx);
+        self.paint
+            .by_mut()
+            .call2(cx.security(), ui, cx)
+            .unwrap_or_default();
     }
 }
 
@@ -207,7 +210,7 @@ impl<F: FnMut(&mut egui::Ui, &mut Cx<'_>)> Element for PainterElement<F> {
 pub fn element<P: Permission, F: FnMut(&mut egui::Ui, &mut Cx<'_>) + 'static>(
     required: P,
     size: Vec2,
-    paint: F,
+    paint: fairing_widgets::kernel::Callback<F>,
 ) -> ElementTree<P> {
     ElementTree::leaf(required, PainterElement { size, paint })
 }

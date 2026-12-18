@@ -565,9 +565,11 @@ fn recording(config: ShellConfig, strips: &Strips) -> fairing::Result<Harness> {
         let mut config = config;
         config.motion.reduce = true;
         let mut shell = fairing::Shell::builder(config)
-            .gesture_handle_painter(move |_: &egui::Painter, look: &mut HandleLook<'_>| {
-                record.borrow_mut().insert(look.id.to_owned(), look.rect);
-            })
+            .gesture_handle_painter(fairing::once(Box::new(
+                move |_: &egui::Painter, look: &mut HandleLook<'_>| {
+                    record.borrow_mut().insert(look.id.to_owned(), look.rect);
+                },
+            )))
             .build(ctx)?;
         shell.add(stub("a"));
         shell.add(stub("full").chrome(ChromePolicy::fullscreen()));
@@ -1117,17 +1119,19 @@ fn a_handle_painter_is_told_the_swipe() -> fairing::Result<()> {
         let mut config = single_level_access();
         config.motion.reduce = true;
         let mut shell = fairing::Shell::builder(config)
-            .gesture_handle_painter(move |_: &egui::Painter, look: &mut HandleLook<'_>| {
-                let swipe = look.swipe;
-                record.borrow_mut().push(Told {
-                    rect: look.rect,
-                    gesture: swipe.and_then(|s| s.gesture),
-                    reach: swipe.map_or(0.0, |s| s.reach),
-                    rest: swipe.map_or(0.0, |s| s.rest),
-                    done: swipe.is_some_and(|s| s.done),
-                    swiping: swipe.is_some(),
-                });
-            })
+            .gesture_handle_painter(fairing::once(Box::new(
+                move |_: &egui::Painter, look: &mut HandleLook<'_>| {
+                    let swipe = look.swipe;
+                    record.borrow_mut().push(Told {
+                        rect: look.rect,
+                        gesture: swipe.and_then(|s| s.gesture),
+                        reach: swipe.map_or(0.0, |s| s.reach),
+                        rest: swipe.map_or(0.0, |s| s.rest),
+                        done: swipe.is_some_and(|s| s.done),
+                        swiping: swipe.is_some(),
+                    });
+                },
+            )))
             .build(ctx)?;
         shell.add(stub("service_menu"));
         shell.add(stub("batches"));
@@ -1283,9 +1287,11 @@ fn a_swipe_the_prompt_takes_is_over() -> fairing::Result<()> {
             .insert("service".to_owned(), "operator".to_owned());
         config.motion.reduce = true;
         let mut shell = fairing::Shell::builder(config)
-            .gesture_handle_painter(move |_: &egui::Painter, look: &mut HandleLook<'_>| {
-                record.borrow_mut().push(look.swipe.is_some());
-            })
+            .gesture_handle_painter(fairing::once(Box::new(
+                move |_: &egui::Painter, look: &mut HandleLook<'_>| {
+                    record.borrow_mut().push(look.swipe.is_some());
+                },
+            )))
             .build(ctx)?;
         shell.add(stub("service_menu"));
         shell.add_gesture_handle(GestureHandle::new("right", Edge::Right).gesture(

@@ -1229,6 +1229,12 @@ impl Shell {
     }
     /// Stage 15: the repaint policy.
     pub(super) fn schedule_repaint(&mut self, ctx: &egui::Context, wake: FrameWake) {
+        fn include(after: &mut Option<Duration>, at: Option<Duration>) {
+            if let Some(d) = at {
+                let d = d.max(MIN_WAKE);
+                *after = Some(after.map_or(d, |a| a.min(d)));
+            }
+        }
         // Request an immediate update for active animation, pending commands/requests
         // or continuous mode. Otherwise choose the next clock, backend or UI deadline.
         // The host may also schedule updates independently of this shell decision.
@@ -1252,38 +1258,38 @@ impl Shell {
         } else {
             self.stale_wake_frames = 0;
         }
-        let mut deadline = |at: Option<Duration>| {
-            if let Some(d) = at {
-                let d = d.max(MIN_WAKE);
-                after = Some(after.map_or(d, |a| a.min(d)));
-            }
-        };
-        deadline(
+
+        include(
+            &mut after,
             self.toasts
                 .next_deadline()
                 .map(|t| t.saturating_duration_since(wake.now)),
         );
-        deadline(
+        include(
+            &mut after,
             self.heads_up
                 .next_deadline()
                 .map(|t| t.saturating_duration_since(wake.now)),
         );
-        deadline(self.overlay.peek_remaining(wake.now));
+        include(&mut after, self.overlay.peek_remaining(wake.now));
         // A session timer running out on a panel nobody touches — a temporary unlock, the
         // timeout, the idle lock — and the lockout's countdown.
         let at = |t: Option<Instant>| t.map(|t| t.saturating_duration_since(wake.now));
-        deadline(at(self.access.next_deadline()));
-        deadline(at(self.prompt.next_deadline(wake.now)));
+        include(&mut after, at(self.access.next_deadline()));
+        include(&mut after, at(self.prompt.next_deadline(wake.now)));
         // A stopped screen's `evict_after` running out (checked at stage 5).
-        deadline(at(self.workspace.next_eviction()));
+        include(&mut after, at(self.workspace.next_eviction()));
         if self.prompt.is_lock_screen() {
             // The lock screen's clock, at the next minute.
-            deadline(Some(Duration::from_secs(
-                self.services.clock.now().secs_to_next_minute(),
-            )));
+            include(
+                &mut after,
+                Some(Duration::from_secs(
+                    self.services.clock.now().secs_to_next_minute(),
+                )),
+            );
         }
         // An automatic keyboard counting down to hide after the focus left.
-        deadline(at(self.osk.hide_deadline(&self.theme.motion)));
+        include(&mut after, at(self.osk.hide_deadline(&self.theme.motion)));
         if self.gestures.hold().is_some()
             || self.gestures.is_active()
             || self.toasts.has_room_for_next()
@@ -1294,7 +1300,7 @@ impl Shell {
             // screens in the gesture navigation, a gesture handle's long gesture,
             // a region's own) is only seen by frames that keep coming. A waiting toast with a free
             // slot comes in on the next frame.
-            deadline(Some(Duration::from_millis(16)));
+            include(&mut after, Some(Duration::from_millis(16)));
         }
         if let Some(after) = after {
             ctx.request_repaint_after(after);
@@ -1347,11 +1353,6 @@ impl Shell {
         if !self.stale_wake_frames.is_multiple_of(STALE_WAKE_FRAMES) {
             return;
         }
-        let frames = self.stale_wake_frames;
-        self.services.for_each_stale(now, |name| {
-            log::warn!(
-                "backend `{name}` has had next_wake in the past for {frames} frames - the shell cannot go idle (guide 06 §1)"
-            );
-        });
+        self.services.for_each_stale(now, self.stale_wake_frames);
     }
 }

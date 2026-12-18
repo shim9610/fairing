@@ -45,7 +45,11 @@ mod controls {
             let value:u64=kani::any();
             let result=scoped(Callback::new(|v:u64|{calls.set(calls.get()+1); v}),value);
             let expected=!active || (child && parent);
-            entered+=u8::from(expected);
+            let pair=scoped2(Callback::new(|a:u64,b:u8| {calls.set(calls.get()+1); (a,b)}),value,2);
+            let triple=scoped3(Callback::new(|a:u64,b:u8,c:u8| {calls.set(calls.get()+1); (a,b,c)}),value,2,3);
+            assert_eq!(pair,expected.then_some((value,2)),"pair scope decision diverged");
+            assert_eq!(triple,expected.then_some((value,2,3)),"triple scope decision diverged");
+            entered+=3*u8::from(expected);
             assert_eq!(result,expected.then_some(value),"scope decision diverged");
             assert_eq!(calls.get(),entered,"scope entry count diverged");
         }
@@ -178,6 +182,10 @@ def check(out, execute):
     faults = {
         'layout-revocation': ('dispatch(security, self, |op| (op.0)(a, b, c))',
                               'Some((self.0)(a, b, c))', 'revoked layout callback executed'),
+        'scope-pair-bypass': ('callback.call2(scope.policy.context().security(), arg, b)',
+                              'Some((callback.0)(arg,b))', 'pair scope decision diverged'),
+        'scope-triple-bypass': ('callback.call3(scope.policy.context().security(), arg, b, c)',
+                              'Some((callback.0)(arg,b,c))', 'triple scope decision diverged'),
         'scope-reentry': ('if CHECKING.replace(true)', 'if false', 'reentry must deny'),
         'scope-absent': ('if !scope.is_some_and', 'if scope.is_some() && !scope.is_some_and', 'absent scope must deny'),
         'scope-swapped': ('std::ptr::eq(current.policy, required)', 'true', 'wrong policy must deny'),

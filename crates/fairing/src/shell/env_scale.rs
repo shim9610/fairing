@@ -73,7 +73,7 @@ impl EnvScale {
         if !policy.allow_env {
             return Self::default();
         }
-        Self::from_lookup(|name| std::env::var(name).ok())
+        Self::from_lookup(&crate::once(|name: &str| std::env::var(name).ok()))
     }
 
     /// **The whole of the parsing**, against any lookup — see the module docs on why.
@@ -81,13 +81,20 @@ impl EnvScale {
     /// A variable that is set but does not parse, or parses to something that is not finite and
     /// positive, is skipped. The next valid value or the ordinary scale fallback
     /// is used instead.
-    pub(crate) fn from_lookup(look: impl Fn(&str) -> Option<String>) -> Self {
-        let num = |name: &str| look(name).and_then(|v| positive(v.trim()));
+    pub(crate) fn from_lookup(
+        look: &fairing_widgets::kernel::Callback<impl Fn(&str) -> Option<String>>,
+    ) -> Self {
+        let num = |name: &str| {
+            fairing_widgets::kernel::scoped(look.by_ref(), name)
+                .flatten()
+                .and_then(|v| positive(v.trim()))
+        };
         let win = num("FAIRING_PPP")
             .map(EnvWin::Ppp)
             .or_else(|| num("FAIRING_PPI").map(|ppi| EnvWin::PxPerMm(ppi / MM_PER_INCH)))
             .or_else(|| {
-                look("FAIRING_PHYSICAL_MM")
+                fairing_widgets::kernel::scoped(look.by_ref(), "FAIRING_PHYSICAL_MM")
+                    .flatten()
                     .and_then(|v| parse_mm(v.trim()))
                     .map(|(w, h)| EnvWin::PhysicalMm(w, h))
             })
@@ -151,18 +158,20 @@ mod tests {
     use crate::unit::ScalePolicy;
 
     /// A lookup over a fixed table, standing in for the process environment.
-    fn table<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
-        move |name| {
+    fn table<'a>(
+        pairs: &'a [(&'a str, &'a str)],
+    ) -> fairing_widgets::kernel::Callback<impl Fn(&str) -> Option<String> + 'a> {
+        crate::once(move |name: &str| {
             pairs
                 .iter()
                 .find(|(k, _)| *k == name)
                 .map(|(_, v)| (*v).to_owned())
-        }
+        })
     }
 
     #[test]
     fn the_chain_takes_the_first_one_that_parses() {
-        let all = EnvScale::from_lookup(table(&[
+        let all = EnvScale::from_lookup(&table(&[
             ("FAIRING_PPP", "2.5"),
             ("FAIRING_PPI", "254"),
             ("FAIRING_PHYSICAL_MM", "152.4x91.4"),
@@ -171,7 +180,7 @@ mod tests {
         assert_eq!(all.win, Some(EnvWin::Ppp(2.5)), "FAIRING_PPP is first");
 
         let ppi =
-            EnvScale::from_lookup(table(&[("FAIRING_PPI", "254"), ("FAIRING_UI_SCALE", "9")]));
+            EnvScale::from_lookup(&table(&[("FAIRING_PPI", "254"), ("FAIRING_UI_SCALE", "9")]));
         assert_eq!(
             ppi.win,
             Some(EnvWin::PxPerMm(10.0)),
@@ -182,7 +191,7 @@ mod tests {
     /// An invalid value falls through to the next valid environment override.
     #[test]
     fn a_typo_falls_through_to_the_next_step() {
-        let e = EnvScale::from_lookup(table(&[
+        let e = EnvScale::from_lookup(&table(&[
             ("FAIRING_PPP", "twelve"),
             ("FAIRING_PPI", "-3"),
             ("FAIRING_PHYSICAL_MM", "152.4"),
@@ -193,14 +202,14 @@ mod tests {
             Some(EnvWin::UiScale(1.25)),
             "a word, a negative and a size with no height are all skipped"
         );
-        assert_eq!(EnvScale::from_lookup(table(&[])).win, None);
+        assert_eq!(EnvScale::from_lookup(&table(&[])).win, None);
     }
 
     #[test]
     fn the_panel_size_is_read_in_either_spelling() {
         for text in ["152.4x91.4", "152.4X91.4", " 152.4 x 91.4 "] {
             assert_eq!(
-                EnvScale::from_lookup(table(&[("FAIRING_PHYSICAL_MM", text)])).win,
+                EnvScale::from_lookup(&table(&[("FAIRING_PHYSICAL_MM", text)])).win,
                 Some(EnvWin::PhysicalMm(152.4, 91.4)),
                 "{text}"
             );
@@ -210,7 +219,10 @@ mod tests {
     /// The finger is not in the chain: it answers a different question and applies beside a winner.
     #[test]
     fn the_finger_applies_beside_the_chain() {
-        let e = EnvScale::from_lookup(table(&[("FAIRING_PPP", "3"), ("FAIRING_FINGER_MM", "9.0")]));
+        let e = EnvScale::from_lookup(&table(&[
+            ("FAIRING_PPP", "3"),
+            ("FAIRING_FINGER_MM", "9.0"),
+        ]));
         assert_eq!(e.win, Some(EnvWin::Ppp(3.0)));
         let p = e.apply(ScalePolicy::default());
         assert!(

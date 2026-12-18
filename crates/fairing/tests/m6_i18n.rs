@@ -273,15 +273,17 @@ fn a_slot_painter_draws_its_labels_in_the_language() -> fairing::Result<()> {
     config.motion.reduce = true;
     let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(config)
-            .slot_painter(|ui: &mut egui::Ui, slot: fairing::SlotCx<'_>| {
-                ui.painter().text(
-                    slot.cell.center(),
-                    egui::Align2::CENTER_CENTER,
-                    slot.strings.get(&slot.slot.label),
-                    egui::FontId::proportional(14.0),
-                    egui::Color32::WHITE,
-                );
-            })
+            .slot_painter(fairing::once(Box::new(
+                |ui: &mut egui::Ui, slot: fairing::SlotCx<'_>| {
+                    ui.painter().text(
+                        slot.cell.center(),
+                        egui::Align2::CENTER_CENTER,
+                        slot.strings.get(&slot.slot.label),
+                        egui::FontId::proportional(14.0),
+                        egui::Color32::WHITE,
+                    );
+                },
+            )))
             .build(ctx)?;
         add_all(&mut shell, &SettingsConfig::default());
         Ok(shell)

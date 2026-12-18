@@ -774,6 +774,55 @@ fn reference_authenticator(
     Ok(Some(Box::new(pins)))
 }
 
+/// Live authority and the entry ceiling for a credential batch. Never cache
+/// the result of a policy call across operations.
+#[cfg(feature = "settings")]
+struct CredentialGuard<'a> {
+    ceiling: Option<Level>,
+    token: Option<&'a SessionToken>,
+    now: Instant,
+    policy: Option<&'a dyn AccessPolicy>,
+    actor: &'a Subject,
+    token_mode: bool,
+    faulted: bool,
+    admission: Option<&'a operation_admission::OperationAdmission>,
+}
+#[cfg(feature = "settings")]
+impl CredentialGuard<'_> {
+    fn current(&self) -> bool {
+        self.admission
+            .is_none_or(|a| a.still_allows(self.token, self.now, self.policy, self.actor))
+    }
+    fn allows(&self, name: &'static str) -> bool {
+        if self.faulted {
+            return false;
+        }
+        if !self.token_mode {
+            return true;
+        }
+        let first = token_permission(self.token, self.now, name);
+        let policy = first
+            && self
+                .policy
+                .is_none_or(|p| p.allows(self.actor, &Gate::borrowed(name)));
+        session_rules::authorize(
+            self.faulted,
+            token_permission(self.token, self.now, name),
+            policy,
+        ) && self.current()
+    }
+    fn fits(&self, level: Level) -> bool {
+        self.ceiling.is_none_or(|top| level <= top)
+    }
+    fn in_scope(&self, entries: &[CredentialEntry], id: &str) -> bool {
+        // Unknown IDs are rejected by the authenticator.
+        entries
+            .iter()
+            .find(|e| e.id == id)
+            .is_none_or(|e| self.fits(e.level))
+    }
+}
+
 fn token_permission(token: Option<&SessionToken>, now: Instant, name: &str) -> bool {
     token
         .and_then(|token| token.snapshot_at(now).ok())
@@ -1306,32 +1355,17 @@ impl Access {
         self.credentials_dirty = true;
         let ceiling =
             (!(self.token_sessions || self.levels_open())).then_some(self.session.subject.level);
-        let fits = |level: Level| ceiling.is_none_or(|top| level <= top);
-        let token = self.token.as_ref();
-        let now = self.token_now;
-        let policy = &self.policy;
-        let actor = &self.session.subject;
-        let token_mode = self.token_sessions;
-        let custom_policy = self.token_policy;
-        let faulted = self.quarantined;
-        let authority = || {
-            admission.is_none_or(|admission| {
-                admission.still_allows(token, now, custom_policy.then_some(policy.as_ref()), actor)
-            })
+        let guard = CredentialGuard {
+            ceiling,
+            token: self.token.as_ref(),
+            now: self.token_now,
+            policy: self.token_policy.then_some(self.policy.as_ref()),
+            actor: &self.session.subject,
+            token_mode: self.token_sessions,
+            faulted: self.quarantined,
+            admission,
         };
-        let op_allowed = |name: &'static str| {
-            if faulted {
-                return false;
-            }
-            if !token_mode {
-                return true;
-            }
-            let first = token_permission(token, now, name);
-            let policy = first && (!custom_policy || policy.allows(actor, &Gate::borrowed(name)));
-            session_rules::authorize(faulted, token_permission(token, now, name), policy)
-                && authority()
-        };
-        let admin = (allowed && authority())
+        let admin = (allowed && guard.current())
             .then(|| self.authenticator.as_deref_mut().and_then(|a| a.admin()))
             .flatten();
         let Some(admin) = admin else {
@@ -1347,19 +1381,14 @@ impl Access {
         };
         admin.set_actor(&self.session.subject);
         let entries = admin.list();
-        // An entry the list does not have goes to the authenticator, which says so.
-        let mine = |id: &str| {
-            entries
-                .iter()
-                .find(|e| e.id == id)
-                .is_none_or(|e| fits(e.level))
-        };
         for op in ops {
             let (done, not, result) = match op {
                 CredentialOp::SetSecret { id, secret } => (
                     NoteLine::new(tr_key!("New secret saved for {id}"), &id),
                     NoteLine::new(tr_key!("Secret for {id} not saved"), &id),
-                    if op_allowed("settings.credentials.set_secret") && mine(&id) {
+                    if guard.allows("settings.credentials.set_secret")
+                        && guard.in_scope(&entries, &id)
+                    {
                         admin.set_secret(&id, secret.into_credential(&id))
                     } else {
                         Err(admin_says::ENTRY_ABOVE.to_owned())
@@ -1368,9 +1397,11 @@ impl Access {
                 CredentialOp::SetLevel { id, level } => (
                     NoteLine::new(tr_key!("Level changed for {id}"), &id),
                     NoteLine::new(tr_key!("Level for {id} not changed"), &id),
-                    if !op_allowed("settings.credentials.set_level") || !mine(&id) {
+                    if !guard.allows("settings.credentials.set_level")
+                        || !guard.in_scope(&entries, &id)
+                    {
                         Err(admin_says::ENTRY_ABOVE.to_owned())
-                    } else if !fits(level) {
+                    } else if !guard.fits(level) {
                         Err(admin_says::LEVEL_ABOVE.to_owned())
                     } else {
                         admin.set_level(&id, level)
@@ -1379,7 +1410,7 @@ impl Access {
                 CredentialOp::Add { id, level, secret } => (
                     NoteLine::new(tr_key!("Added {id}"), &id),
                     NoteLine::new(tr_key!("{id} not added"), &id),
-                    if op_allowed("settings.credentials.add") && fits(level) {
+                    if guard.allows("settings.credentials.add") && guard.fits(level) {
                         admin.add(&id, level, secret.into_credential(&id))
                     } else {
                         Err(admin_says::LEVEL_ABOVE.to_owned())
@@ -1388,7 +1419,8 @@ impl Access {
                 CredentialOp::Remove { id } => (
                     NoteLine::new(tr_key!("Removed {id}"), &id),
                     NoteLine::new(tr_key!("{id} not removed"), &id),
-                    if op_allowed("settings.credentials.remove") && mine(&id) {
+                    if guard.allows("settings.credentials.remove") && guard.in_scope(&entries, &id)
+                    {
                         admin.remove(&id)
                     } else {
                         Err(admin_says::ENTRY_ABOVE.to_owned())
@@ -1576,24 +1608,27 @@ impl Access {
     /// The next access deadline, used to request a host update.
     /// Expiry is enforced when the host supplies a logic or UI update.
     pub(crate) fn next_deadline(&self) -> Option<Instant> {
+        fn include(next: &mut Option<Instant>, at: Instant) {
+            *next = Some(next.map_or(at, |n| n.min(at)));
+        }
         let mut next: Option<Instant> = self
             .token
             .as_ref()
             .and_then(|token| token.next_deadline(self.token_now));
-        let mut take = |at: Instant| next = Some(next.map_or(at, |n| n.min(at)));
+
         if self.session_matters() {
             if let Some(elevation) = &self.session.elevation {
-                take(elevation.until);
+                include(&mut next, elevation.until);
             }
             if let Some(timeout) = self.session_timeout {
                 if self.away_from_start() {
-                    take(self.session.last_activity + timeout);
+                    include(&mut next, self.session.last_activity + timeout);
                 }
             }
         }
         if let Some(after) = self.idle_lock {
             if !self.idle_locked {
-                take(self.session.last_activity + after);
+                include(&mut next, self.session.last_activity + after);
             }
         }
         next

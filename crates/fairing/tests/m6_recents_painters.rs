@@ -191,7 +191,7 @@ fn a_card_painter_draws_each_card() -> fairing::Result<()> {
 
     let told = Rc::new(RefCell::new(Vec::new()));
     let mut h = shell_with(config(true), |b| {
-        b.recents_card_painter(card_painter(&told))
+        b.recents_card_painter(fairing::once(Box::new(card_painter(&told))))
     })?;
     two_tasks(&mut h);
     recents(&mut h);
@@ -245,7 +245,9 @@ fn a_card_painter_is_told_the_level_its_screen_needs() -> fairing::Result<()> {
         .insert("a".to_owned(), "maintainer".to_owned());
     gated.motion.reduce = true;
     let told = Rc::new(RefCell::new(Vec::new()));
-    let mut h = shell_with(gated, |b| b.recents_card_painter(card_painter(&told)))?;
+    let mut h = shell_with(gated, |b| {
+        b.recents_card_painter(fairing::once(Box::new(card_painter(&told))))
+    })?;
     h.shell.handle().set_subject(Subject {
         level: Level(1),
         ..Subject::default()
@@ -268,7 +270,7 @@ fn a_card_painter_is_told_the_level_its_screen_needs() -> fairing::Result<()> {
 fn the_split_button_is_drawn_over_a_painted_card() -> fairing::Result<()> {
     let told = Rc::new(RefCell::new(Vec::new()));
     let mut h = shell_with(config(true), |b| {
-        b.recents_card_painter(card_painter(&told))
+        b.recents_card_painter(fairing::once(Box::new(card_painter(&told))))
     })?;
     two_tasks(&mut h);
     recents(&mut h);
@@ -303,7 +305,7 @@ fn the_split_button_is_drawn_over_a_painted_card() -> fairing::Result<()> {
 fn a_thrown_card_is_painted_where_the_finger_has_it() -> fairing::Result<()> {
     let told = Rc::new(RefCell::new(Vec::new()));
     let mut h = shell_with(config(true), |b| {
-        b.recents_card_painter(card_painter(&told))
+        b.recents_card_painter(fairing::once(Box::new(card_painter(&told))))
     })?;
     two_tasks(&mut h);
     recents(&mut h);
@@ -352,7 +354,7 @@ fn a_thrown_card_is_painted_where_the_finger_has_it() -> fairing::Result<()> {
 fn a_card_painter_is_told_the_fade_and_draws_at_it() -> fairing::Result<()> {
     let told = Rc::new(RefCell::new(Vec::new()));
     let mut h = shell_with(config(false), |b| {
-        b.recents_card_painter(card_painter(&told))
+        b.recents_card_painter(fairing::once(Box::new(card_painter(&told))))
     })?;
     two_tasks(&mut h);
     h.frames(30);
@@ -396,7 +398,7 @@ fn a_ground_painter_draws_under_the_cards_over_a_task() -> fairing::Result<()> {
 
     let told = Rc::new(RefCell::new(Vec::new()));
     let mut h = shell_with(config(true), |b| {
-        b.recents_ground_painter(ground_painter(&told))
+        b.recents_ground_painter(fairing::once(Box::new(ground_painter(&told))))
     })?;
     two_tasks(&mut h);
     assert!(told.borrow().is_empty(), "drawn with no recent screens up");
@@ -431,7 +433,7 @@ fn a_ground_painter_draws_under_the_cards_over_a_task() -> fairing::Result<()> {
 fn a_ground_painter_fades_in_over_the_desktop() -> fairing::Result<()> {
     let told = Rc::new(RefCell::new(Vec::new()));
     let mut h = shell_with(config(false), |b| {
-        b.recents_ground_painter(ground_painter(&told))
+        b.recents_ground_painter(fairing::once(Box::new(ground_painter(&told))))
     })?;
     two_tasks(&mut h);
     h.shell.home();
@@ -469,7 +471,7 @@ fn a_lifted_screen_stands_on_the_ground() -> fairing::Result<()> {
     "gesture".clone_into(&mut gestures.nav_bar.style);
     let told = Rc::new(RefCell::new(Vec::new()));
     let mut h = shell_with(gestures, |b| {
-        b.recents_ground_painter(ground_painter(&told))
+        b.recents_ground_painter(fairing::once(Box::new(ground_painter(&told))))
     })?;
     h.shell.launch(LaunchAction::open("a"));
     h.frames(3);

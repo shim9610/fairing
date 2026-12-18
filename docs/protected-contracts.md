@@ -50,6 +50,32 @@ the compiler-derived receiver, arguments, issuance and unique execution edge.
 A new direct call fails inventory comparison. Ordinary code inside a callback
 is still responsible for using a fresh binding for a different permission.
 
+## Reusable callbacks and static keys
+
+Custom painter and layout hooks store the opaque callback at registration.
+The runner uses the same carrier for UI, event and recovery handlers.
+The protected builder still refuses standalone hooks. Within a synchronous
+scope a denial by any ancestor suppresses the callback. The runner can also
+run without an active policy. A standalone call grants no new protected
+operation. Element painters and crossfade draws take the caller's security
+context. A second draw must pass its own check.
+
+Kani checks the production one-, two- and three-argument scope adapters
+against independent child and parent decisions under a simulated TLS scope.
+It compares returned arguments and entry counts on successive calls.
+Fault controls bypass the pair and triple checks. The compiler inventory
+checks the private callback field, the painter slot's nested carrier and
+its dispatch. Storage evidence only establishes that a raw callable is
+inaccessible through that field. The gate keeps effects inside the body
+as separate obligations.
+
+The gate regenerates private rustdoc declarations for each build and
+checks that the static key trait retains its private supertrait and unique
+implementor. The compiled grant reader must return the original name.
+The phantom domain stores no runtime function pointer. Reading a name
+never authorizes its use. Credential updates keep the operation grant,
+session, policy and entry ceiling checks in a dedicated guard.
+
 ## Layout callbacks
 
 The public layout entry points accept an opaque `kernel::Callback<F>`.
