@@ -123,11 +123,11 @@ fn enqueue(ctx: &egui::Context, target: Option<Id>, panel: Option<Rect>, edit: E
     match edit {
         Edit::Keys(events) => queue.extend(events.into_iter().flatten()),
         Edit::Replace { erase, text, tail } => {
-            let backspace = || {
+            fn backspace() -> impl Iterator<Item = Event> {
                 key_pair(Key::Backspace, Modifiers::NONE)
                     .into_iter()
                     .flatten()
-            };
+            }
             for _ in 0..erase {
                 queue.extend(backspace());
             }
@@ -233,14 +233,19 @@ pub(super) fn cancel_delete(ctx: &egui::Context) {
 
 /// A press and release pair (widgets respond to `pressed: true`).
 fn key_pair(key: Key, modifiers: Modifiers) -> [Option<Event>; 2] {
-    let make = |pressed: bool| Event::Key {
-        key,
-        physical_key: None,
-        pressed,
-        repeat: false,
-        modifiers,
-    };
-    [Some(make(true)), Some(make(false))]
+    fn make(key: Key, modifiers: Modifiers, pressed: bool) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        }
+    }
+    [
+        Some(make(key, modifiers, true)),
+        Some(make(key, modifiers, false)),
+    ]
 }
 
 #[cfg(test)]

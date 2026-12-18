@@ -555,6 +555,18 @@ impl StatusBar {
     /// is built on the render path.
     #[must_use]
     pub fn from_config(cfg: &StatusBarConfig) -> Self {
+        fn specs(ids: &[String], clock: ClockFormat) -> Vec<StatusItemSpec> {
+            ids.iter()
+                .map(|id| StatusItemSpec {
+                    id: id.clone(),
+                    item: StatusItem::from_id(id, clock)
+                        .unwrap_or_else(|| StatusItem::Text(String::new())),
+                    gate: Some(Gate::from(id)),
+                    tap_action: builtin_tap_action(id),
+                    ..StatusItemSpec::default()
+                })
+                .collect()
+        }
         let clock = match cfg.clock_format.as_str() {
             "hms" => ClockFormat::Hms,
             "hm12" => ClockFormat::Hm12,
@@ -570,27 +582,15 @@ impl StatusBar {
                 ClockFormat::Hm
             }
         };
-        let specs = |ids: &[String]| -> Vec<StatusItemSpec> {
-            ids.iter()
-                .map(|id| StatusItemSpec {
-                    id: id.clone(),
-                    item: StatusItem::from_id(id, clock)
-                        .unwrap_or_else(|| StatusItem::Text(String::new())),
-                    gate: Some(Gate::from(id)),
-                    tap_action: builtin_tap_action(id),
-                    ..StatusItemSpec::default()
-                })
-                .collect()
-        };
         Self {
             enabled: cfg.enabled,
             // `build` sets the resolved sizes straight after; these are only the start.
             height: cfg
                 .height
                 .unwrap_or(crate::theme::Metrics::default().status_bar_height),
-            left: specs(&cfg.left),
-            center: specs(&cfg.center),
-            right: specs(&cfg.right),
+            left: specs(&cfg.left, clock),
+            center: specs(&cfg.center, clock),
+            right: specs(&cfg.right, clock),
             icon: IconStyle::sized(
                 cfg.icon_size
                     .unwrap_or(crate::theme::Metrics::default().status_icon_size),
