@@ -41,6 +41,35 @@ data types of their operands and permits only specific standard numeric
 operations with checked signatures. It relies on the standard value semantics
 of those operations and `Duration::from_millis`.
 
+### Credential writes
+
+In the settings build, `credential_writes.py` checks the compiled
+`Access::apply_admin` loop. Each operation begins with a fresh set of
+symbolic values from the selected enum variant. The checker follows the
+successful branch of each required Boolean decision and rejects any second
+predecessor into that chain. A rejected operation cannot jump into a write
+or carry its approval to the next operation.
+
+| Call | Required true results on the same guard |
+| --- | --- |
+| `set_level` | Matching permission, current list scope for the ID, ceiling for the new level |
+| `set_secret` | Matching permission and list scope for the ID |
+| `add` | Matching permission and ceiling for the new level |
+| `remove` | Matching permission and list scope for the ID |
+
+The proof checks the gate string, the administrator that supplied the list,
+the operation arguments and the ID used for secret conversion. It relies on
+ordinary Rust borrowing, standard dereference semantics and the compiler's
+MIR representation. Unrecognized lowerings require review. The compiled
+mutation tests invoke this checker directly, before inventory comparison.
+
+This is a call-site implication. Kani checks the separate `allows` decision
+under its stated observation assumptions. Outer admission, session freshness,
+the correctness of the list snapshot and implementation of the administrator
+remain separate obligations. In particular, `in_scope` delegates rejection of
+unknown IDs to the authenticator. A true result does not imply account existence.
+The minimal build omits this settings loop.
+
 ### Reviewing a change
 
 1. Inspect both feature profiles. The compiler inventories local trait members

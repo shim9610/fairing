@@ -139,13 +139,13 @@ def account(calls, pending, discharged, entries):
                 'Duplicate responsibility: ' + identifier)
         if role.startswith('require:'):
             proof = role.removeprefix('require:')
-            require(proof in HOST_PROOFS | {'read-only-mir'} and evidence[identifier, proof] == 1,
+            require(proof in HOST_PROOFS | {'read-only-mir', 'credential-guarded-write'} and evidence[identifier, proof] == 1,
                     'Missing exact proof: ' + identifier)
             required.add(identifier)
             continue
         require(role in ROLES, 'Invalid responsibility: ' + identifier)
         roles[identifier] = role
-    require(all(key(g) in required for g in discharged if g['proof'] in HOST_PROOFS),
+    require(all(key(g) in required for g in discharged if g['proof'] in HOST_PROOFS | {'credential-guarded-write'}),
             'Unexpected host contract credit')
     counts = Counter()
     for gap in pending:

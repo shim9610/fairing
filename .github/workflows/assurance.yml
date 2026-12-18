@@ -119,6 +119,9 @@ jobs:
         run: |
           python3 -O verification/test_host_contracts.py
           python3 -O verification/test_effect_gate.py
+      - name: Reject compiled credential administration bypasses
+        if: always()
+        run: python3 -O verification/test_credential_writes.py
       - name: Require SAT and UNSAT compiler-fixture controls
         if: always()
         run: |

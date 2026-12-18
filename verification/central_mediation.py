@@ -731,7 +731,9 @@ def check(profile):
         from contract_types import Types
         definitions = Types(data, trusted_host=False).definitions
         gaps, host = host_contracts.partition(graph[0], definitions, gaps)
-        result['discharged_effects'] = evidence + calculations + host
+        import credential_writes
+        gaps, writes = credential_writes.partition(profile, graph[0], gaps)
+        result['discharged_effects'] = evidence + calculations + host + writes
         result['read_only_calculations'] = len(calculations)
         # This review only annotates pending sites. It cannot grant an admission.
         import responsibility

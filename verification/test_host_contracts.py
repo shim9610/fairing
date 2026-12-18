@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 import unittest
 
+import credential_writes as writes
 import host_contracts as host
 import mediation
 import protected_contracts
@@ -10,6 +11,33 @@ import responsibility
 
 
 class ContractControls(unittest.TestCase):
+    def test_each_write_needs_its_own_decisions(self):
+        data = json.loads((mediation.OUT / 'all/fairing.json').read_text())
+        body = next(b for b in data['bodies'] if 'fairing::' + b['id'] == writes.OWNER)
+        sites = writes.check(body)
+        self.assertEqual(len(sites), 4)
+        for (sink, method), record in sites.items():
+            checks = [body['blocks'][i] for i in record['path']
+                      if body['blocks'][i]['callee'].startswith(writes.GUARD)]
+            self.assertEqual(len(checks), len(record['checks']))
+            for call in checks:
+                with self.subTest(method=method, check=call['callee']):
+                    # A new incoming edge from the rejection path must be fatal,
+                    # even when the original successful path remains unchanged.
+                    mutant = deepcopy(body)
+                    blocks = mutant['blocks']
+                    branch = blocks[call['successors'][0]]
+                    blocks[branch['successors'][0]]['successors'].append(sink)
+                    with self.assertRaisesRegex(AssertionError, 'Alternative entry'):
+                        writes.check(mutant)
+            with self.subTest(method=method):
+                mutant = deepcopy(body)
+                call = mutant['blocks'][sink]
+                call['arguments'][1] = deepcopy(call['arguments'][0])
+                call['argument_values'][1] = deepcopy(call['argument_values'][0])
+                with self.assertRaisesRegex(AssertionError, 'Unbound credential mutation'):
+                    writes.check(mutant)
+
     def test_actual_product_calls(self):
         policy = json.loads(responsibility.REVIEW.read_text())
         for profile in ('all', 'minimal'):
