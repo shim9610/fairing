@@ -435,7 +435,7 @@ fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
     // Reuse the clock string buffer's capacity between frames.
     let mut clock = String::new();
     Shell::builder(ShellConfig::default())
-        .status_bar_painter(move |ui: &mut egui::Ui, bar: &mut BarCx<'_>| {
+        .status_bar_painter(fairing::once(Box::new(move |ui: &mut egui::Ui, bar: &mut BarCx<'_>| {
             let theme = bar.cx.theme;
             let painter = ui.painter().clone();
             painter.rect_filled(bar.rect, 0.0, theme.color(ColorRole::Surface));
@@ -469,7 +469,7 @@ fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
                     theme.color(ColorRole::Primary),
                 );
             }
-        })
+        })))
         .build(ctx)
 }
 ```
@@ -537,7 +537,7 @@ fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
         c.nav_bar.items = vec!["back".into(), "home".into()];
      c };
     Shell::builder(config)
-        .nav_bar_painter(nav_bar_painter)
+        .nav_bar_painter(fairing::once(Box::new(nav_bar_painter)))
         .build(ctx)
 }
 ```
@@ -619,7 +619,7 @@ fn slot_painter(ui: &mut egui::Ui, slot: SlotCx<'_>) {
 
 fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
     Shell::builder(ShellConfig::default())
-        .slot_painter(slot_painter)
+        .slot_painter(fairing::once(Box::new(slot_painter)))
         .build(ctx)
 }
 ```
@@ -1051,7 +1051,7 @@ fn back_left(bar: &NavLayoutCx<'_>, cells: &mut [egui::Rect]) {
 
 fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
     Shell::builder(ShellConfig::default())
-        .nav_bar_layout(back_left)
+        .nav_bar_layout(fairing::once(Box::new(back_left)))
         .build(ctx)
 }
 ```
@@ -1092,8 +1092,8 @@ fn banner_top_left(cx: &HeadsUpLayoutCx<'_>, rect: &mut egui::Rect) {
 
 fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
     Shell::builder(ShellConfig::default())
-        .toast_painter(accent_toast)
-        .heads_up_layout(banner_top_left)
+        .toast_painter(fairing::once(Box::new(accent_toast)))
+        .heads_up_layout(fairing::once(Box::new(banner_top_left)))
         .build(ctx)
 }
 ```
@@ -1169,8 +1169,8 @@ fn hairline_key(painter: &egui::Painter, key: &mut OskKeyCx<'_>) {
 
 fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
     Shell::builder(ShellConfig::default())
-        .osk_key_layout(no_focus_keys)
-        .osk_key_painter(hairline_key)
+        .osk_key_layout(fairing::once(Box::new(no_focus_keys)))
+        .osk_key_painter(fairing::once(Box::new(hairline_key)))
         .build(ctx)
 }
 ```
@@ -1210,7 +1210,7 @@ fn allowed_only(tiles: &ShadeTileLayoutCx<'_>, rects: &mut [egui::Rect]) {
 
 fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
     Shell::builder(ShellConfig::default())
-        .shade_tile_layout(allowed_only)
+        .shade_tile_layout(fairing::once(Box::new(allowed_only)))
         .build(ctx)
 }
 ```
@@ -1275,8 +1275,8 @@ fn flat_panel(painter: &egui::Painter, panel: &mut ShadePanelCx<'_>) {
 
 fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
     Shell::builder(ShellConfig::default())
-        .shade_tile_painter(square_tile)
-        .shade_panel_painter(flat_panel)
+        .shade_tile_painter(fairing::once(Box::new(square_tile)))
+        .shade_panel_painter(fairing::once(Box::new(flat_panel)))
         .build(ctx)
 }
 ```
@@ -1318,7 +1318,7 @@ fn clock_in_the_middle(bar: &StatusLayoutCx<'_>, rects: &mut [egui::Rect]) {
 
 fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
     Shell::builder(ShellConfig::default())
-        .status_bar_layout(clock_in_the_middle)
+        .status_bar_layout(fairing::once(Box::new(clock_in_the_middle)))
         .build(ctx)
 }
 ```
@@ -1376,8 +1376,8 @@ fn unlock_prompt(painter: &egui::Painter, prompt: &mut UnlockPromptCx<'_>) {
 
 fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
     Shell::builder(ShellConfig::default())
-        .lock_screen_painter(lock_screen)
-        .unlock_prompt_painter(unlock_prompt)
+        .lock_screen_painter(fairing::once(Box::new(lock_screen)))
+        .unlock_prompt_painter(fairing::once(Box::new(unlock_prompt)))
         .build(ctx)
 }
 ```
@@ -1434,8 +1434,8 @@ fn dark_ground(painter: &egui::Painter, ground: &mut RecentsGroundCx<'_>) {
 
 fn build(ctx: &egui::Context) -> fairing::Result<Shell> {
     Shell::builder(ShellConfig::default())
-        .recents_card_painter(flat_card)
-        .recents_ground_painter(dark_ground)
+        .recents_card_painter(fairing::once(Box::new(flat_card)))
+        .recents_ground_painter(fairing::once(Box::new(dark_ground)))
         .build(ctx)
 }
 ```

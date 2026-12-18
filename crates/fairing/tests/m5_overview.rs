@@ -590,7 +590,10 @@ fn a_screen_under_the_cards_stays_paused_when_the_prompt_goes() -> fairing::Resu
     let mut h = test_shell(
         config,
         fairing::once(move |sh: &mut fairing::Shell| {
-            sh.add(fairing::screen_with("watch", move || Watch(Rc::clone(&t))));
+            sh.add(fairing::screen_with(
+                "watch",
+                fairing::once(move |()| Watch(Rc::clone(&t))),
+            ));
         }),
     )?;
     h.frames(2);

@@ -356,10 +356,13 @@ fn a_pop_under_the_open_shade_does_not_resume_the_screen_below() -> fairing::Res
     let mut h = test_shell(
         single_level_access(),
         fairing::once(move |sh: &mut fairing::Shell| {
-            sh.add(screen_with("a", move || Rec {
-                tag: "a".into(),
-                log: Rc::clone(&a_log),
-            }));
+            sh.add(screen_with(
+                "a",
+                fairing::once(move |()| Rec {
+                    tag: "a".into(),
+                    log: Rc::clone(&a_log),
+                }),
+            ));
             sh.add(screen("b", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
                 ui.label("b");
                 if q.replace(false) {
@@ -543,10 +546,13 @@ fn an_eviction_under_the_top_does_not_snap_the_push() -> fairing::Result<()> {
     let log: Log = Rc::new(RefCell::new(Vec::new()));
     let l = Rc::clone(&log);
     h.shell.add(
-        screen_with("a", move || Rec {
-            tag: "a".into(),
-            log: Rc::clone(&l),
-        })
+        screen_with(
+            "a",
+            fairing::once(move |()| Rec {
+                tag: "a".into(),
+                log: Rc::clone(&l),
+            }),
+        )
         .evict_after(std::time::Duration::from_secs(1)),
     );
     h.shell.add(plain("b"));

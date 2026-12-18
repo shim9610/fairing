@@ -523,10 +523,13 @@ fn back_priority_is_overlay_then_osk_then_on_back_then_pop() -> fairing::Result<
             shell.add(screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
                 ui.label("a");
             }));
-            shell.add(screen_with("b", || Consumer {
-                left: 1,
-                text: String::new(),
-            }));
+            shell.add(screen_with(
+                "b",
+                fairing::once(|()| Consumer {
+                    left: 1,
+                    text: String::new(),
+                }),
+            ));
         }),
     )?;
     h.shell.launch(LaunchAction::open("a"));

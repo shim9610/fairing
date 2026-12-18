@@ -342,15 +342,18 @@ fn a_resident_screen_keeps_its_state_and_a_factory_one_starts_over() -> fairing:
                 .desktop(),
             );
             sh.add(
-                screen_with("factory", move || {
-                    let log = Rc::clone(&factory_in);
-                    let mut drawn = 0u32;
-                    move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-                        drawn += 1;
-                        log.borrow_mut().push(drawn);
-                        ui.label("x");
-                    }
-                })
+                screen_with(
+                    "factory",
+                    fairing::once(move |()| {
+                        let log = Rc::clone(&factory_in);
+                        let mut drawn = 0u32;
+                        fairing::once(move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                            drawn += 1;
+                            log.borrow_mut().push(drawn);
+                            ui.label("x");
+                        })
+                    }),
+                )
                 .icon(icon::GAUGE)
                 .desktop(),
             );
@@ -427,11 +430,14 @@ fn draw_screen_embeds_a_registered_screen_and_a_cycle_stops() -> fairing::Result
                 guest_log.borrow_mut().push("guest drew");
                 ui.label("guest");
             }));
-            sh.add(screen_with("factory", || {
-                |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-                    ui.label("factory");
-                }
-            }));
+            sh.add(screen_with(
+                "factory",
+                fairing::once(|()| {
+                    fairing::once(|ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                        ui.label("factory");
+                    })
+                }),
+            ));
             sh.add(
                 screen("host", move |ui: &mut egui::Ui, cx: &mut Cx| {
                     host_answers.borrow_mut().clear();
@@ -919,7 +925,7 @@ fn evict_after_drops_stopped_owned_instance() -> fairing::Result<()> {
         single_level_access(),
         fairing::once(|sh: &mut fairing::Shell| {
             sh.add(
-                fairing::screen_with("e", || Blank)
+                fairing::screen_with("e", fairing::once(|()| Blank))
                     .icon(icon::GAUGE)
                     .desktop()
                     .evict_after(std::time::Duration::from_millis(100)),
@@ -1052,9 +1058,12 @@ impl fairing::Screen for Recorder {
 
 fn recorder(id: &str, log: &Rc<RefCell<Vec<fairing::Lifecycle>>>) -> fairing::screen::ScreenDecl {
     let log = Rc::clone(log);
-    fairing::screen_with(id, move || Recorder {
-        log: Rc::clone(&log),
-    })
+    fairing::screen_with(
+        id,
+        fairing::once(move |()| Recorder {
+            log: Rc::clone(&log),
+        }),
+    )
     .icon(icon::GAUGE)
     .desktop()
 }
@@ -1182,7 +1191,7 @@ fn multi_launch_pushes_new_instances() -> fairing::Result<()> {
         single_level_access(),
         fairing::once(|sh: &mut fairing::Shell| {
             sh.add(
-                fairing::screen_with("m", || Blank)
+                fairing::screen_with("m", fairing::once(|()| Blank))
                     .icon(icon::GAUGE)
                     .desktop()
                     .launch(LaunchMode::Multi),

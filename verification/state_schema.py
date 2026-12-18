@@ -149,6 +149,11 @@ def extract(path):
               == 'fairing_widgets::kernel::Callback') or name in {
                 'fairing::runner::ClosureApp', 'fairing::runner::ShellApp', 'fairing::runner::StateApp'}:
             value['proof_input'] = 'widget-dispatch'
+        elif name in {'fairing::access::mediation::execution::'+t
+                      for t in ('FactoryCallback', 'ScreenFactory', 'ScreenStorage')}:
+            value['proof_input'] = 'protected-factory-dispatch'
+        elif name == 'fairing::workspace::lifecycle::CloseRule':
+            value['proof_input'] = 'widget-dispatch'
         elif name == 'fairing::access::CredentialGuard':
             value['proof_input'] = 'session-authority-kernel'
         elif name in {'fairing::brand::manta::Projection', 'fairing_widgets::widgets::progress_ring::BandInk'}:

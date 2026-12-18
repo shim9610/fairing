@@ -76,6 +76,14 @@ The phantom domain stores no runtime function pointer. Reading a name
 never authorizes its use. Credential updates keep the operation grant,
 session, policy and entry ceiling checks in a dedicated guard.
 
+Resident closure screens run through a borrowed carrier and their current
+`Cx`. A denied lazy factory returns no screen. Construction and the first
+hook retain separate shell admissions. Custom icons take the supplied
+security context for each draw. Public workspace predicates recheck their
+scope on each observation. Session revocation, expiry, instance matching
+and task cleanup use closed data variants so an external predicate cannot
+veto mandatory cleanup.
+
 ## Layout callbacks
 
 The public layout entry points accept an opaque `kernel::Callback<F>`.

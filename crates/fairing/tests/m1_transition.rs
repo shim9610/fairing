@@ -49,10 +49,13 @@ impl Screen for Recorder {
 
 fn recorder(id: &str, log: &Log, clock: &Clock) -> fairing::screen::ScreenDecl {
     let (log, clock) = (Rc::clone(log), Rc::clone(clock));
-    screen_with(id, move || Recorder {
-        log: Rc::clone(&log),
-        clock: Rc::clone(&clock),
-    })
+    screen_with(
+        id,
+        fairing::once(move |()| Recorder {
+            log: Rc::clone(&log),
+            clock: Rc::clone(&clock),
+        }),
+    )
 }
 
 fn new_log() -> Log {
@@ -919,7 +922,7 @@ fn background_evict_does_not_cut_a_running_home_transition() -> fairing::Result<
     let log = new_log();
     let mut h = animated(|sh| {
         sh.add(
-            screen_with("e", || Blank)
+            screen_with("e", fairing::once(|()| Blank))
                 .icon(icon::ACTIVITY)
                 .desktop()
                 .evict_after(std::time::Duration::from_millis(300)),

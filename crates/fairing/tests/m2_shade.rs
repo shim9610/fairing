@@ -676,8 +676,10 @@ fn overlay_pauses_and_resumes_focused_screen() -> fairing::Result<()> {
     let mut h = Harness::new(single_level_access(), Services::null())?;
     let log = Rc::new(RefCell::new(Vec::new()));
     let l = Rc::clone(&log);
-    h.shell
-        .add(screen_with("r", move || Recorder { log: Rc::clone(&l) }));
+    h.shell.add(screen_with(
+        "r",
+        fairing::once(move |()| Recorder { log: Rc::clone(&l) }),
+    ));
     h.frames(2);
     h.shell.launch(LaunchAction::open("r"));
     // `Resumed` only once the push tween (220 ms) is over (the A3 lifecycle).

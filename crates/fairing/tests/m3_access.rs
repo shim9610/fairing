@@ -633,8 +633,10 @@ fn the_prompt_pauses_the_screen_under_it() -> fairing::Result<()> {
     let log = Rc::new(RefCell::new(Vec::new()));
     let l = Rc::clone(&log);
     let mut h = shell(config)?;
-    h.shell
-        .add(screen_with("r", move || Recorder { log: Rc::clone(&l) }));
+    h.shell.add(screen_with(
+        "r",
+        fairing::once(move |()| Recorder { log: Rc::clone(&l) }),
+    ));
     h.frames(1);
     h.shell.launch(LaunchAction::open("r"));
     h.frames(3);

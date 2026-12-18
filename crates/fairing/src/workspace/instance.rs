@@ -499,7 +499,10 @@ mod tests {
     }
 
     fn generated_decl(id: &str) -> ScreenDecl {
-        screen_with(id, || Recorder(Rc::new(RefCell::new(Vec::new()))))
+        screen_with(
+            id,
+            crate::once(|()| Recorder(Rc::new(RefCell::new(Vec::new())))),
+        )
     }
 
     fn resident_decl(id: &str) -> ScreenDecl {

@@ -389,9 +389,10 @@ fn each_pane_hears_its_size_once_when_the_split_is_in() -> fairing::Result<()> {
         .build();
     let mut h = Harness::new(config, services)?;
     let recorder = Rc::clone(&log);
-    h.shell.add(fairing::screen_with("r", move || {
-        Recorder(Rc::clone(&recorder))
-    }));
+    h.shell.add(fairing::screen_with(
+        "r",
+        fairing::once(move |()| Recorder(Rc::clone(&recorder))),
+    ));
     h.shell
         .add(screen("b", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
             ui.label("b");
@@ -621,14 +622,20 @@ fn a_result_goes_to_the_parent_in_its_own_pane() -> fairing::Result<()> {
     let go = Rc::new(Cell::new(false));
     let (g1, g2, done) = (Rc::clone(&got), Rc::clone(&got), Rc::clone(&go));
     let mut h = shell_with(&seen, ShellConfig::default(), move |sh| {
-        sh.add(screen_with("left", move || Parent {
-            name: "left",
-            got: Rc::clone(&g1),
-        }));
-        sh.add(screen_with("right", move || Parent {
-            name: "right",
-            got: Rc::clone(&g2),
-        }));
+        sh.add(screen_with(
+            "left",
+            fairing::once(move |()| Parent {
+                name: "left",
+                got: Rc::clone(&g1),
+            }),
+        ));
+        sh.add(screen_with(
+            "right",
+            fairing::once(move |()| Parent {
+                name: "right",
+                got: Rc::clone(&g2),
+            }),
+        ));
         sh.add(screen("pick", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             ui.label("pick");
             if done.replace(false) {

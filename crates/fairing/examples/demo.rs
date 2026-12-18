@@ -943,7 +943,7 @@ fn add_screens(shell: &mut fairing::Shell) {
         .dock(),
     );
     shell.add(
-        screen_with("progress", ProgressDemo::new)
+        screen_with("progress", fairing::once(|()| ProgressDemo::new()))
             .title("Progress")
             .icon(icon::ACTIVITY)
             .desktop()
@@ -1033,15 +1033,16 @@ fn add_screens(shell: &mut fairing::Shell) {
         .fullscreen(),
     );
     // The integrator icon extension: an arbitrary drawing-callback icon (it really walks the `register_icon_painter` path).
-    let ring = shell.register_icon_painter(Box::new(|painter, rect, style, color| {
-        let r = rect.width() / 2.0 - 2.0;
-        painter.circle_stroke(
-            rect.center(),
-            r,
-            egui::Stroke::new(style.stroke_px(), color),
-        );
-        painter.circle_filled(rect.center(), r * 0.35, color);
-    }));
+    let ring =
+        shell.register_icon_painter(fairing::once(Box::new(|painter, rect, (style, color)| {
+            let r = rect.width() / 2.0 - 2.0;
+            painter.circle_stroke(
+                rect.center(),
+                r,
+                egui::Stroke::new(style.stroke_px(), color),
+            );
+            painter.circle_filled(rect.center(), r * 0.35, color);
+        })));
     shell.add(
         screen("painter", move |ui: &mut egui::Ui, cx: &mut Cx| {
             layout::page(

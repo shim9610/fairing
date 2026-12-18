@@ -191,6 +191,16 @@ SECURITY_ARGUMENT = {
 def change_details(key, decision):
     """Concrete decisions for every intentional removal/signature change."""
     path = key.split('#')[0]
+    if path.endswith(('::screen_with','::ClosePredicate','::close_where','::manta_painter','::IconPainter')):
+        usage = 'Bind a boxed close predicate with fairing::once. On denial no user predicate is run.'
+        if path.endswith('::screen_with'):
+            usage = 'Bind the lazy factory with fairing::once(|()| build_screen()). Return a Screen or a bound UI closure.'
+        if path.endswith(('::manta_painter', '::IconPainter')):
+            usage = 'Use manta_painter directly or wrap the boxed icon renderer accepting painter, rect and a (style, color) tuple.'
+        details = dict(reason='Use an opaque carrier at each reusable entry and recheck its live scope.', current_usage=usage)
+        if decision == 'change':
+            details.update(compatibility='Breaking change to reusable callback types and signatures.', replacement=path)
+        return details
     if (path in {'fairing_widgets::kernel::scoped2', 'fairing_widgets::kernel::scoped3',
                  'fairing::elements::element', 'fairing_widgets::icons::crossfade::ParamFade::paint',
                  'fairing::runner::run'} or path.startswith(('fairing::runner::run_app_with',
@@ -475,7 +485,7 @@ def compact(ledger):
     for key, record in ledger['decisions'].items():
         stored = dict(record)
         specific = record['decision'] in {'change', 'remove'} or key.startswith((
-            'fairing::once#', 'fairing::inbox::bounded::QueueErrorKind::Denied#',
+            'fairing::workspace::lifecycle::ClosePredicate#', 'fairing::once#', 'fairing::inbox::bounded::QueueErrorKind::Denied#',
             'fairing::inbox::bounded::BoundedSender::try_send', 'fairing::shell::handle::ShellHandle::try_send',
             'fairing::runner::run_', 'fairing::testing::test_shell#', 'fairing::testing::Harness::from_builder#',
             'fairing::shell::protected::ProtectedShell::restart_with#', 'fairing::shell::Shell::restart_with#',

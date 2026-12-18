@@ -1644,8 +1644,8 @@ fn register_icons(shell: &mut Shell) -> (IconRef, IconRef) {
     let diamond = IconRef::Custom(shell.register_icon(DIAMOND));
 
     // (2) An arbitrary drawing callback. The shell resolves the colour from the style for you.
-    let ring = IconRef::Custom(shell.register_icon_painter(Box::new(
-        |painter, rect, style, color| {
+    let ring = IconRef::Custom(shell.register_icon_painter(fairing::once(Box::new(
+        |painter, rect, (style, color)| {
             let radius = rect.width() / 2.0 - 2.0;
             painter.circle_stroke(
                 rect.center(),
@@ -1654,7 +1654,7 @@ fn register_icons(shell: &mut Shell) -> (IconRef, IconRef) {
             );
             painter.circle_filled(rect.center(), radius * 0.35, color);
         },
-    )));
+    ))));
 
     (diamond, ring)
 }
@@ -1662,7 +1662,7 @@ fn register_icons(shell: &mut Shell) -> (IconRef, IconRef) {
 
 | | `register_icon` | `register_icon_painter` |
 |---|---|---|
-| Argument | `IconDef { name, segs, fill }` | `Box<dyn Fn(&Painter, Rect, &IconStyle, Color32)>` |
+| Argument | `IconDef { name, segs, fill }` | `IconPainter` |
 | Coordinates | A 24×24 grid, scaled uniformly into the target rect by the painter | The rect the callback receives, as-is |
 | Polyline cache | Used | Not used |
 | Constraint | Subpaths with `fill: true` must be **convex** | None |

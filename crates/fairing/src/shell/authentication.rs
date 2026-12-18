@@ -250,8 +250,7 @@ impl Shell {
             events,
             ..
         } = self;
-        let closed =
-            workspace.close_where(|instance| !access.allows(instance.gate()), &theme.motion);
+        let closed = workspace.close_revoked(access, &theme.motion);
         for (id, instance) in closed {
             events.push(ShellEvent::ScreenClosed { id, instance });
         }

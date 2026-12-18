@@ -120,7 +120,10 @@ fn gesture_back_confirms_by_velocity_and_cancels_by_distance() -> fairing::Resul
         sh.add(screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
             ui.label("a");
         }));
-        sh.add(screen_with("b", move || Recorder::new("b", &sink)));
+        sh.add(screen_with(
+            "b",
+            fairing::once(move |()| Recorder::new("b", &sink)),
+        ));
     })?;
     h.shell.handle().launch(LaunchAction::open("a"));
     run_until_idle(&mut h)?;
@@ -556,7 +559,8 @@ fn clear_top_reuse_crossfades_160ms() -> fairing::Result<()> {
         for id in ["a", "b", "c"] {
             let (name, sink) = (id.to_owned(), Rc::clone(log));
             h.shell.add(
-                screen_with(id, move || Recorder::new(&name, &sink)).launch(LaunchMode::Single),
+                screen_with(id, fairing::once(move |()| Recorder::new(&name, &sink)))
+                    .launch(LaunchMode::Single),
             );
         }
     };

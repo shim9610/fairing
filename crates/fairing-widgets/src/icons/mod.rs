@@ -250,7 +250,7 @@ impl Default for IconStyle {
 }
 
 /// A custom painter callback (`register_icon_painter`).
-pub type IconPainter = Box<dyn Fn(&Painter, Rect, &IconStyle, Color32)>;
+pub type IconPainter = crate::kernel::Callback<Box<dyn Fn(&Painter, Rect, (&IconStyle, Color32))>>;
 
 /// The icon set the shell owns: the built-in table, the integrator's registrations, and the polyline cache.
 #[derive(Default)]
@@ -323,10 +323,10 @@ impl IconSet {
                     if id.0 & PAINTER_BIT != 0 {
                         let index = (id.0 & !PAINTER_BIT) as usize;
                         match widget.painters.get(index) {
-                            Some(callback) => {
-                                callback(painter, rect, style, color);
-                                true
-                            }
+                            Some(callback) => callback
+                                .by_ref()
+                                .call3(security, painter, rect, (style, color))
+                                .is_some(),
                             None => false,
                         }
                     } else {
@@ -503,7 +503,8 @@ mod tests {
     fn custom_ids_do_not_collide_with_painter_ids() {
         let mut set = IconSet::new();
         let vector = set.register(BOX);
-        let painter = set.register_painter(Box::new(|_, _, _, _| {}));
+        let painter =
+            set.register_painter(crate::kernel::Callback::new(Box::new(|_, _, (_, _)| {})));
         assert_ne!(vector, painter);
         assert_eq!(vector.0 & super::PAINTER_BIT, 0);
         assert_ne!(painter.0 & super::PAINTER_BIT, 0);

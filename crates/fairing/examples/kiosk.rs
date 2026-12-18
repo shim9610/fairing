@@ -2515,13 +2515,16 @@ fn add_payment_screens(
     );
     let progress_art = Rc::clone(art);
     shell.add(
-        screen_with("pay.progress", move || Progress {
-            art: Rc::clone(&progress_art),
-            dwell: Duration::from_millis(opts.dwell_ms),
-            fail: opts.fail,
-            started: None,
-            settled: false,
-        })
+        screen_with(
+            "pay.progress",
+            fairing::once(move |()| Progress {
+                art: Rc::clone(&progress_art),
+                dwell: Duration::from_millis(opts.dwell_ms),
+                fail: opts.fail,
+                started: None,
+                settled: false,
+            }),
+        )
         .title(t("결제 중", "Processing"))
         // **There is no back during payment.** Leaving the screen mid-approval puts the card terminal
         // and the screen out of step.

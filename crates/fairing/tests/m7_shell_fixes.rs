@@ -349,7 +349,7 @@ fn evict_after_fires_on_an_idle_panel() -> fairing::Result<()> {
     let mut h = test_shell(
         config,
         fairing::once(|sh: &mut fairing::Shell| {
-            sh.add(screen_with("big", || Big).evict_after(Duration::from_secs(2)));
+            sh.add(screen_with("big", fairing::once(|()| Big)).evict_after(Duration::from_secs(2)));
         }),
     )?;
     h.shell.launch(LaunchAction::open("big"));
@@ -388,7 +388,9 @@ fn request_from_destroyed_on_eviction_is_not_stranded() -> fairing::Result<()> {
     let mut h = test_shell(
         config,
         fairing::once(|sh: &mut fairing::Shell| {
-            sh.add(screen_with("saver", || Saver).evict_after(Duration::from_secs(1)));
+            sh.add(
+                screen_with("saver", fairing::once(|()| Saver)).evict_after(Duration::from_secs(1)),
+            );
         }),
     )?;
     h.shell.launch(LaunchAction::open("saver"));

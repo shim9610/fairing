@@ -294,17 +294,20 @@ fn public_factory_is_lazy_and_rechecks_authority_before_screen_hooks() {
         );
         h.shell.add(fairing::access::Protected::new(
             READ,
-            fairing::screen_with("factory", move || {
-                built.set(built.get() + 1);
-                if revoke_in_factory {
-                    issuer.borrow_mut().as_mut().unwrap().revoke();
-                }
-                DeclaredScreen {
-                    right: Rc::new(Cell::new(READ)),
-                    entries: Rc::clone(&painted),
-                    hooks: Rc::clone(&called),
-                }
-            }),
+            fairing::screen_with(
+                "factory",
+                fairing::once(move |()| {
+                    built.set(built.get() + 1);
+                    if revoke_in_factory {
+                        issuer.borrow_mut().as_mut().unwrap().revoke();
+                    }
+                    DeclaredScreen {
+                        right: Rc::new(Cell::new(READ)),
+                        entries: Rc::clone(&painted),
+                        hooks: Rc::clone(&called),
+                    }
+                }),
+            ),
         ));
         h.frame();
         assert_eq!(constructors.get(), 0, "registration eagerly ran a factory");

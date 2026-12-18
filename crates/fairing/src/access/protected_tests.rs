@@ -186,11 +186,14 @@ fn factory_is_guarded_and_revocation_during_construction_blocks_all_hooks() -> c
         Rc::clone(&constructors),
         Rc::clone(&calls),
     );
-    let decl = crate::screen::screen_with("factory", move || {
-        built.set(built.get() + 1);
-        issuer.borrow_mut().revoke();
-        Recorder(Rc::clone(&hooks))
-    });
+    let decl = crate::screen::screen_with(
+        "factory",
+        crate::once(move |()| {
+            built.set(built.get() + 1);
+            issuer.borrow_mut().revoke();
+            Recorder(Rc::clone(&hooks))
+        }),
+    );
     let Decl::Screen(mut decl) = Protected::new(VIEW, decl).into_decl() else {
         return Err(crate::Error::Config("not screen".into()));
     };
@@ -354,9 +357,10 @@ fn admitted_callbacks_cannot_install_persistent_icon_or_widget_callbacks() -> cr
                     widget_calls.set(widget_calls.get() + 100);
                 });
             }
-            cx.icons.register_painter(Box::new(move |_, _, _, _| {
-                icon_calls.set(icon_calls.get() + 1);
-            }))
+            cx.icons
+                .register_painter(crate::once(Box::new(move |_, _, (_, _)| {
+                    icon_calls.set(icon_calls.get() + 1);
+                })))
         })
         .execute(&mut cx)
         .ok_or_else(|| crate::Error::Config("not admitted".into()))?;
@@ -399,10 +403,9 @@ fn panicking_admitted_callback_cannot_leave_painters_in_the_shell() -> crate::Re
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         binding
             .bind_once(|cx| {
-                written.set(Some(
-                    cx.icons
-                        .register_painter(Box::new(|_, _, _, _| panic!("escaped"))),
-                ));
+                written.set(Some(cx.icons.register_painter(crate::once(Box::new(
+                    |_, _, (_, _)| panic!("escaped"),
+                )))));
                 panic!("user callback failed");
             })
             .execute(&mut cx);

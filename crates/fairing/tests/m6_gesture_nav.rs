@@ -48,8 +48,20 @@ fn shell(config: ShellConfig) -> fairing::Result<(Harness, Log, Log)> {
     let mut h = test_shell(
         config,
         fairing::once(move |sh: &mut fairing::Shell| {
-            sh.add(screen_with("a", move || Recorder { log: Rc::clone(&a) }).title("A"));
-            sh.add(screen_with("b", move || Recorder { log: Rc::clone(&b) }).title("B"));
+            sh.add(
+                screen_with(
+                    "a",
+                    fairing::once(move |()| Recorder { log: Rc::clone(&a) }),
+                )
+                .title("A"),
+            );
+            sh.add(
+                screen_with(
+                    "b",
+                    fairing::once(move |()| Recorder { log: Rc::clone(&b) }),
+                )
+                .title("B"),
+            );
             sh.add(
                 screen("c", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
                     ui.label("c");

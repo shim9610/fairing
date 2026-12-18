@@ -50,7 +50,7 @@ protected_contract!(operation UiCallback, paint(ui: &mut egui::Ui), |body, cx| b
     ui, cx
 ));
 
-type ScreenFactory = dyn FnMut() -> Box<dyn Screen>;
+type ScreenFactory = dyn FnMut() -> Option<Box<dyn Screen>>;
 protected_contract! { carrier
 /// Shared factory storage stays inside the mediation module.
 pub(crate) struct FactoryCallback : ScreenFactory {
@@ -103,7 +103,9 @@ impl ScreenStorage {
         let Self { body, factory } = self;
         invoke(requirement.admission(), cx, |cx| {
             if body.is_none() {
-                *body = factory.as_ref().map(|factory| (factory.borrow_mut())());
+                *body = factory
+                    .as_ref()
+                    .and_then(|factory| (factory.borrow_mut())());
             }
             body.as_mut().and_then(|body| {
                 invoke(requirement.admission(), cx, |cx| {

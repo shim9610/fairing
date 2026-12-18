@@ -360,13 +360,13 @@ theme values, including `[theme.palette]` overrides.
 use fairing::{ColorRole, Theme};
 use fairing::desktop::Wallpaper;
 
-shell.set_wallpaper(Wallpaper::ThemedPainter(Box::new(
+shell.set_wallpaper(Wallpaper::ThemedPainter(fairing::once(Box::new(
     |painter: &egui::Painter, rect: egui::Rect, theme: &Theme| {
         // Do not capture colours — **read them from `theme` every frame** so they follow.
         painter.rect_filled(rect, 0.0, theme.color(ColorRole::Background));
         my_art(painter, rect, &theme.palette);
     },
-)));
+))));
 # }
 ```
 
@@ -470,14 +470,14 @@ Register a drawing closure and use its returned `CustomIconId`. The crate is unt
 
 ```rust
 # fn f(shell: &mut fairing::Shell, ctx: &egui::Context) -> fairing::Result<()> {
-let id = shell.register_icon_painter(Box::new(
-    |painter: &egui::Painter, rect: egui::Rect, style: &fairing::icons::IconStyle, color: egui::Color32| {
+let id = shell.register_icon_painter(fairing::once(Box::new(
+    |painter, rect, (style, color)| {
         // `color` is **already resolved** — the role tint, the theme crossfade and the
         // disabled alpha are all in it. Using it as-is keeps the icon contract.
         painter.circle_filled(rect.center(), rect.width() * 0.4, color);
         let _ = style;
     },
-));
+)));
 // Use it wherever an IconRef::Custom(id) goes.
 # let _ = id;
 # Ok(()) }
@@ -485,7 +485,7 @@ let id = shell.register_icon_painter(Box::new(
 
 Two constraints:
 
-- **It is `Fn`, not `FnMut`.** `IconPainter = Box<dyn Fn(..)>`; invocation does not provide mutable
+- **It is `Fn`, not `FnMut`.** `IconPainter = Callback<Box<dyn Fn(..)>>`; invocation does not provide mutable
   access to captures through `FnMut`.
   If you need a cache, capture a `RefCell` — that is what `brand::manta_painter` does.
   (`Mutex` / `RwLock` / `OnceLock` are banned in this crate.)

@@ -2,11 +2,10 @@
   "all": {
     "fairing": {
       "core::cell": "d1cc2ceb21876a3ae6fa538112bef0c940543a253d306d1c5aea877a13753808",
-      "fairing::<F as screen": "b9641a6003b6740a9188e0386da9a29e03dac020a513213dc1971042c127708e",
       "fairing::<T as services": "05b2da8023626a5f5bc70ed9381164b523e4af9b315f2e0ff6cac22700b34b58",
       "fairing::<usize as layout": "69b25c11b562c57d19e281289e282df57cecfcc7d42cd8c9d78f42f460d085e2",
       "fairing::access": "b2d360f4095e1c9a718a2115eda58778e1cf67bd1980e7ea07f2c112e864c0ac",
-      "fairing::brand": "4e6f0228f60133418d8c6020fd290830b950a22426e96755d997e26f368938f7",
+      "fairing::brand": "797f0d954336bf946d50a7253a86e5b4052cd4e67f65549bd4196e262432b1b1",
       "fairing::chrome": "4204f40e607a9864cac808b72cbb0d9b79ba2ba2922fae343f25cc506a4be572",
       "fairing::config": "e0c995cac13bc211d7cb685e48f3a695518faf066dc4c861bf7184c4595deb43",
       "fairing::desktop": "913c50e6cf54ff96d3b14f0c311f85987f9836983905abed9fbab5966bf5e9a3",
@@ -21,13 +20,14 @@
       "fairing::overlay": "c2141305048e19362654e4f531357e9e3c7f33ebc208f1686002228bc6e9084c",
       "fairing::recovery": "07832101f6f8324308b4386dde8d094676386cfeca04af3e454c8b32c73388f9",
       "fairing::runner": "bbc760a213c1f0fea9e8d89de1f7f148fcd4714e31038325bb28d54ba9a4c9e2",
-      "fairing::screen": "7bc3805037b7ddda53487c5c9141853412ebea5493e85420c96fdbf727ca416c",
+      "fairing::screen": "00571a5c8ca1bad095c9ae4fea2828a82665760f01b97ba3a42749264ea70373",
       "fairing::services": "1d6dc0a0d38f5a86187c2a87d1da79aed5d833cc7507a594df6b24632e87e815",
       "fairing::settings": "4dd86ca27da89abfe299fa00544f63d43436a48b80dfad5de52099df610c1eb4",
-      "fairing::shell": "82a394211969abae57e3d22c7309ff03279bec3c7b57dc4c74a069b6e7aa1ebb",
+      "fairing::shell": "df5443a1540d9637a68edcb0000546df2e349389bab4e5444cd53a623f20839e",
       "fairing::testing": "d93832109aadae1a50f7d6bd85bdd01ea4574aad52b482c76f95d819a224dc5d",
       "fairing::time": "54fda802c021b289dec9d62780b597f84093f57dca8c8d67efcee1e41ec59f8c",
-      "fairing::workspace": "8f4c232eb50d47acba909a703fe9370bd63e5953d8d332ca9f1654e2f138fd8b"
+      "fairing::workspace": "a340a68512d555b3fd28db95220dd72a2b4185022156f3dea025448fabd28af4",
+      "fairing_widgets::kernel": "efb14d786f74399bcc4a935e2bf7d67b1d8c191e2aa993aa310be33af5769610"
     },
     "fairing_widgets": {
       "core::option": "ad9f52688b62f89d5b9199b4a6f3bff01b5cc4b9d1d51efceefc010898abbd43",
@@ -40,7 +40,7 @@
       "fairing_widgets::error": "98909d32a4fdd6b2f0c18afe02c35ce235708e2f662205154ca2fa6b41db9dc7",
       "fairing_widgets::fit": "843a3f9e94cfc81f85f78b4fc399f53f0c11bd9e530a400fe7528c726ca17d7c",
       "fairing_widgets::fonts": "a727a231f0eae33a6bbe0403d88bcbbc90ac962de2bfb39d921ae177101f0750",
-      "fairing_widgets::icons": "faf11f78be742f56d30dcaf6a101d0311911122ede4d276bbfcc18ae4d98933e",
+      "fairing_widgets::icons": "8a53e6415f61808810623a4a0f39c69a28de9cefca8ca93ff9820d31ee2a6e67",
       "fairing_widgets::interaction": "07b55ad275f0bcd0c3abfbd61739f6f4d3a55856a7571e6d7a3e594e99a12c3b",
       "fairing_widgets::kernel": "8d98afef849b0d5147e8ab6623b4fa0420cca7a9093a9127eaca96d3f173d9f2",
       "fairing_widgets::memory": "eeb6e28a9533ea5da8d62144517eff725404573718e35b8fa799f70e70aa0a23",
@@ -125,7 +125,6 @@
   "minimal": {
     "fairing": {
       "core::cell": "d1cc2ceb21876a3ae6fa538112bef0c940543a253d306d1c5aea877a13753808",
-      "fairing::<F as screen": "b9641a6003b6740a9188e0386da9a29e03dac020a513213dc1971042c127708e",
       "fairing::<T as services": "05b2da8023626a5f5bc70ed9381164b523e4af9b315f2e0ff6cac22700b34b58",
       "fairing::<usize as layout": "69b25c11b562c57d19e281289e282df57cecfcc7d42cd8c9d78f42f460d085e2",
       "fairing::access": "3190f82729e1ce0b73a9f6c5a0b5d276220c0d5848ab07c6c7a514ca8545ae05",
@@ -140,13 +139,14 @@
       "fairing::notify": "92e724bfdcda16864633ca496c122c393a6e43c8bec6e88960bddc826f21fd7c",
       "fairing::once": "369b797bffbcac476ebb6d4668472a239fcbe79e45d92ec427c7b5841265540c",
       "fairing::recovery": "07832101f6f8324308b4386dde8d094676386cfeca04af3e454c8b32c73388f9",
-      "fairing::screen": "8350a259cd883a06a64d73461bc904c20414a0b60157a68dadfee36f56724975",
+      "fairing::screen": "3d126622b09d436f0313382e19d65ee458448e2097305bfd1f87cc77a620ef8c",
       "fairing::services": "24934dc1ff14000c4f67491109e3c5f654c942678d132994fff52cec5283c200",
       "fairing::settings": "b9920acb92817face7fb0b0d618596704ed73d19ffc0b622570bb969405cb7bc",
-      "fairing::shell": "6e9830a430bd6b97cf0c29ab13bad11b290e2109ac4b4185198655f49224953c",
+      "fairing::shell": "0a668d657a84017c03dadc4ae197db21ccdd5a5e01c763a0968318d536e96db4",
       "fairing::testing": "d93832109aadae1a50f7d6bd85bdd01ea4574aad52b482c76f95d819a224dc5d",
       "fairing::time": "54fda802c021b289dec9d62780b597f84093f57dca8c8d67efcee1e41ec59f8c",
-      "fairing::workspace": "8f4c232eb50d47acba909a703fe9370bd63e5953d8d332ca9f1654e2f138fd8b"
+      "fairing::workspace": "a340a68512d555b3fd28db95220dd72a2b4185022156f3dea025448fabd28af4",
+      "fairing_widgets::kernel": "efb14d786f74399bcc4a935e2bf7d67b1d8c191e2aa993aa310be33af5769610"
     },
     "fairing_widgets": {
       "core::option": "ad9f52688b62f89d5b9199b4a6f3bff01b5cc4b9d1d51efceefc010898abbd43",
@@ -159,7 +159,7 @@
       "fairing_widgets::error": "98909d32a4fdd6b2f0c18afe02c35ce235708e2f662205154ca2fa6b41db9dc7",
       "fairing_widgets::fit": "843a3f9e94cfc81f85f78b4fc399f53f0c11bd9e530a400fe7528c726ca17d7c",
       "fairing_widgets::fonts": "a727a231f0eae33a6bbe0403d88bcbbc90ac962de2bfb39d921ae177101f0750",
-      "fairing_widgets::icons": "faf11f78be742f56d30dcaf6a101d0311911122ede4d276bbfcc18ae4d98933e",
+      "fairing_widgets::icons": "8a53e6415f61808810623a4a0f39c69a28de9cefca8ca93ff9820d31ee2a6e67",
       "fairing_widgets::interaction": "07b55ad275f0bcd0c3abfbd61739f6f4d3a55856a7571e6d7a3e594e99a12c3b",
       "fairing_widgets::kernel": "8d98afef849b0d5147e8ab6623b4fa0420cca7a9093a9127eaca96d3f173d9f2",
       "fairing_widgets::memory": "eeb6e28a9533ea5da8d62144517eff725404573718e35b8fa799f70e70aa0a23",

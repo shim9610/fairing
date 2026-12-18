@@ -37,6 +37,7 @@
 //!   nothing in it and **consumes the sizing pass first** (`Workspace::warm_layer_slots`).
 mod gestures;
 mod lifecycle;
+pub use lifecycle::ClosePredicate;
 mod overview_flow;
 mod render;
 mod split_flow;

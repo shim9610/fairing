@@ -27,6 +27,15 @@ so omit the box and annotate borrowed arguments as needed.
 Check `kernel::scoped2` and `kernel::scoped3` results for denial, as for
 `kernel::scoped`. These functions do not issue permissions for new actions.
 
+For a lazy screen, pass `screen_with("details", fairing::once(|()| Details::default()))`.
+If the factory returns a closure, bind that closure as well. A bare closure
+no longer implements `Screen`. The resident `screen(id, ui)` constructor
+wraps the function during registration. A custom icon painter takes three
+arguments, with the style and resolved color in the last tuple. Use
+`fairing::once(Box::new(|painter, rect, (style, color)| { /* draw */ }))`.
+For `close_where`, wrap a boxed predicate. It may be queried more than once
+while deciding whether a transition must settle, and is checked every time.
+
 For configuration, assign fields directly on a mutable default or pass
 `cx.security()` and a wrapped callback to `configure`. Denial returns `None`.
 `Unroll::show` and `kernel::restrict` take a `kernel::Callback`. The latter

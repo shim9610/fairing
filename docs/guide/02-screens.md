@@ -22,7 +22,7 @@ All of them go in with `shell.add(..)` and come out with `shell.remove(id)`.
 | Declaration | Signature | Where it shows up |
 |---|---|---|
 | `screen(id, ui)` | `screen(impl Into<String>, impl FnMut(&mut Ui, &mut Cx) + 'static) -> ScreenDecl` | A screen (resident) + desktop/dock |
-| `screen_with(id, factory)` | `screen_with<S: Screen + 'static>(impl Into<String>, impl FnMut() -> S + 'static) -> ScreenDecl` | A screen (factory) + desktop/dock |
+| `screen_with(id, factory)` | `screen_with<S: Screen + 'static>(impl Into<String>, Callback<impl FnMut(()) -> S + 'static>) -> ScreenDecl` | A screen (factory) + desktop/dock |
 | `action(id, run)` | `action(impl Into<String>, impl FnMut(&mut Cx) + 'static) -> ActionDecl` | An icon with no screen. Tapping it runs `run` |
 | `status_item(id, slot, ui)` | `status_item(impl Into<String>, Slot, impl FnMut(&mut Ui, &mut Cx) + 'static) -> StatusItemDecl` | The status bar (`Slot::Left` · `Center` · `Right`) |
 | `nav_item(id, ui)` | `nav_item(impl Into<String>, impl FnMut(&mut Ui, &mut Cx) + 'static) -> NavItemDecl` | The nav bar, at the position that id holds in `[nav_bar] items` |
@@ -78,7 +78,7 @@ fn main() -> fairing::Result<()> {
 
     // 2) Factory screen. Each new instance constructs its body at its first dispatched hook.
     shell.add(
-        screen_with("counter", Counter::default)
+        screen_with("counter", fairing::once(|()| Counter::default()))
             .title("Counter")
             .icon(icon::ACTIVITY)
             .desktop(),
@@ -293,7 +293,7 @@ fn main() -> fairing::Result<()> {
 
     // Factory: a new Wizard per open, dropped on close.
     shell.add(
-        screen_with("wizard", || Wizard { step: 0 })
+        screen_with("wizard", fairing::once(|()| Wizard { step: 0 }))
             .launch(LaunchMode::Multi)
             .evict_after(Duration::from_secs(30)),
     );
@@ -428,7 +428,7 @@ fn main() -> fairing::Result<()> {
         ui.label(format!("resumed {} times", r.get()));
     }));
 
-    shell.add(screen_with("sensor", Sensor::default));
+    shell.add(screen_with("sensor", fairing::once(|()| Sensor::default())));
     Ok(())
 }
 ```
@@ -521,7 +521,7 @@ fn main() -> fairing::Result<()> {
     let ctx = egui::Context::default();
     let mut shell = Shell::new(ShellConfig::default(), Services::null(), &ctx)?;
 
-    shell.add(screen_with("wifi", WifiSettings::default).title("Wi-Fi"));
+    shell.add(screen_with("wifi", fairing::once(|()| WifiSettings::default())).title("Wi-Fi"));
 
     // Child: hands the value back and closes itself.
     shell.add(screen("wifi.pick", |ui: &mut egui::Ui, cx: &mut Cx| {

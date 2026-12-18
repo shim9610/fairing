@@ -392,7 +392,7 @@ fn key_for(
 }
 
 /// The form where the cache is shared through a `RefCell`. Used inside [`manta_painter`] — an
-/// `IconPainter` is an `Fn`, so a `&mut` cannot be threaded through it, and sync-check bans
+/// `IconPainter` wraps an `Fn`, so a `&mut` cannot be threaded through it, and sync-check bans
 /// `OnceLock` / `LazyLock`.
 pub(super) fn paint_manta_in(
     painter: &egui::Painter,
@@ -427,9 +427,10 @@ pub(super) fn paint_manta_in(
 /// });
 /// # let _ = painter;
 /// ```
+#[must_use]
 pub fn manta_painter(style: MantaStyle) -> crate::icons::IconPainter {
     let cache = RefCell::new(MantaCache::default());
-    Box::new(move |painter, rect, icon_style, color| {
+    crate::once(Box::new(move |painter, rect, (icon_style, color)| {
         let ppp = painter.pixels_per_point();
         let size_px = rect.width().min(rect.height()) * ppp;
         let lod = style.lod.unwrap_or_else(|| MantaLod::for_size_px(size_px));
@@ -442,7 +443,7 @@ pub fn manta_painter(style: MantaStyle) -> crate::icons::IconPainter {
             icon_style.stroke.unwrap_or(2.0),
             &cache,
         );
-    })
+    }))
 }
 
 /// Append straight onto a mesh with no cache. Used by Abyss when it merges the formation into its own mesh.

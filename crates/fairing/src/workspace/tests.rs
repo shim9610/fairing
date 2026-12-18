@@ -16,7 +16,7 @@ impl Screen for Blank {
 }
 
 fn decl(id: &str) -> ScreenDecl {
-    screen_with(id, || Blank)
+    screen_with(id, crate::once(|()| Blank))
 }
 
 fn instance(ws: &mut Workspace, id: &str) -> Instance {
@@ -347,10 +347,18 @@ fn root_pop_closes_task_through_home_transition() -> crate::Result<()> {
     );
     assert!(ws.closing_task.is_some());
     // With no name match, the transition stands.
-    assert_eq!(ws.close_where(|i| i.decl_id() == "zzz", &tokens).len(), 0);
+    assert_eq!(
+        ws.close_where(crate::once(Box::new(|i| i.decl_id() == "zzz")), &tokens)
+            .len(),
+        0
+    );
     assert!(ws.is_animating());
     // Where the one leaving matches, only the transition is finished and the list is empty (it is already closed).
-    assert_eq!(ws.close_where(|i| i.decl_id() == "a", &tokens).len(), 0);
+    assert_eq!(
+        ws.close_where(crate::once(Box::new(|i| i.decl_id() == "a")), &tokens)
+            .len(),
+        0
+    );
     assert!(!ws.is_animating());
     assert!(ws.closing_task.is_none());
     assert_eq!(ws.graveyard.len(), 1);
@@ -375,7 +383,7 @@ fn close_where_removes_matches_and_prunes() {
     finish(&mut ws);
     let _ = drain_find(&mut ws, "a");
     let b_id = ws.find("b").map(Instance::id);
-    let closed = ws.close_where(|i| i.decl_id() == "b", &tokens);
+    let closed = ws.close_where(crate::once(Box::new(|i| i.decl_id() == "b")), &tokens);
     assert_eq!(closed.len(), 1);
     assert_eq!(closed.first().map(|(id, _)| id.as_str()), Some("b"));
     assert_eq!(closed.first().map(|(_, id)| *id), b_id);
@@ -392,11 +400,15 @@ fn close_where_removes_matches_and_prunes() {
         ]),
         "the one that was on top gets Paused then Destroyed"
     );
-    let closed = ws.close_where(|_| true, &tokens);
+    let closed = ws.close_where(crate::once(Box::new(|_| true)), &tokens);
     assert_eq!(closed.len(), 1);
     assert!(ws.is_home() && ws.tasks().is_empty());
     assert!(!ws.is_animating());
-    assert_eq!(ws.close_where(|_| true, &tokens).len(), 0);
+    assert_eq!(
+        ws.close_where(crate::once(Box::new(|_| true)), &tokens)
+            .len(),
+        0
+    );
 }
 
 /// `evict_expired` = `close_where(evict_due)`: only spawned ones whose `evict_after` has passed since going home.
@@ -707,4 +719,36 @@ fn scale_about_keeps_center() {
         super::scale_about(c, 1.0),
         egui::emath::TSTransform::IDENTITY
     );
+}
+
+#[test]
+fn revoked_predicate_does_not_close_but_internal_cleanup_still_runs() {
+    use fairing_widgets::kernel::{restrict, Policy};
+    let mut ws = Workspace::new();
+    let tokens = animated();
+    let a = instance(&mut ws, "a");
+    ws.open(a, None, &tokens);
+    finish(&mut ws);
+    let live = std::cell::Cell::new(true);
+    let result = restrict(
+        &Policy::new(&|| live.get()),
+        (),
+        crate::once(|()| {
+            live.set(false);
+            let mut invoked = false;
+            let closed = ws.close_where(
+                crate::once(Box::new(|_| {
+                    invoked = true;
+                    true
+                })),
+                &tokens,
+            );
+            assert!(!invoked);
+            assert_eq!(closed.len(), 0);
+            assert!(ws.find("a").is_some());
+            ws.close_decl("a", &tokens);
+            assert!(ws.find("a").is_none());
+        }),
+    );
+    assert_eq!(result, Some(()));
 }
