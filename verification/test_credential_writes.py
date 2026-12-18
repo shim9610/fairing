@@ -53,6 +53,12 @@ CASES = {label: (KERNEL, *proof.MUTANTS[label]) for label in (
     }
 
     /// List again after a change'''),
+    'policy read outside the guard decisions': (KERNEL, '''    /// List again after a change''', '''    pub(super) fn policy(&self) -> Option<&dyn super::AccessPolicy> {
+        self.guard.policy
+    }
+
+    /// List again after a change'''),
+    'second administrator acquisition': (KERNEL, *proof.MUTANTS['administrator reached on refusal']),
 }
 
 
@@ -85,7 +91,7 @@ def main():
             data = json.loads(output.read_text())
             return {'fairing::' + body['id']: body for body in data['bodies']}
 
-        require(len(proof.check(compiled())) == 4, 'Missing baseline proof')
+        require(len(proof.check(compiled())) == 8, 'Missing baseline proof')
         for label, (file, old, new) in CASES.items():
             path = root / file
             original = path.read_text()

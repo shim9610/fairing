@@ -77,7 +77,7 @@ is called. The list is read again after each accepted change.
 2. The MIR check requires that mutating administrator calls occur only in
    the four kernel methods, once each, on the guarded path, and that no body
    outside the listed holders has a local of the administrator type.
-   `test_credential_writes.py` compiles sixteen violations and requires the
+   `test_credential_writes.py` compiles eighteen violations and requires the
    check to reject each.
 
 `contract_controls.py` adds compile-failure controls for naming the guard,
