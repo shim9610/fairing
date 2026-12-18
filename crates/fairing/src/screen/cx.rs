@@ -45,10 +45,54 @@ pub struct PaneInfo {
 }
 
 type OperationStamp = Option<(crate::access::SessionId, u64)>;
-use crate::access::operation_admission::OperationAdmission;
+use crate::access::operation_admission::{OperationAdmission, Queued, QueuedOperation};
+
+/// `cx.set_setting(key, value)` as queued.
+#[derive(Debug, PartialEq)]
+pub(crate) struct SettingChange {
+    /// The key.
+    pub(crate) key: crate::settings::SettingKey,
+    /// The new value.
+    pub(crate) value: crate::settings::SettingValue,
+}
+impl QueuedOperation for SettingChange {
+    // The grant belongs to the key and is checked where the write is applied.
+    const GRANT: Option<&'static str> = None;
+}
+impl QueuedOperation for crate::services::PowerRequest {
+    const GRANT: Option<&'static str> = Some(crate::settings::keys::POWER_REQUEST);
+}
+/// A tap on a network row of `settings.wifi` as queued.
+#[cfg(feature = "settings")]
+#[derive(Debug, PartialEq)]
+pub(crate) struct WifiTap {
+    /// The SSID.
+    pub(crate) ssid: String,
+    /// Secured.
+    pub(crate) secured: bool,
+    /// A saved profile exists.
+    pub(crate) known: bool,
+}
+#[cfg(feature = "settings")]
+impl QueuedOperation for WifiTap {
+    const GRANT: Option<&'static str> = Some(crate::settings::keys::WIFI_CONNECT);
+}
+/// A hold on a network row of `settings.wifi` as queued.
+#[cfg(feature = "settings")]
+#[derive(Debug, PartialEq)]
+pub(crate) struct WifiHold {
+    /// The SSID.
+    pub(crate) ssid: String,
+    /// A saved profile exists.
+    pub(crate) known: bool,
+}
+#[cfg(feature = "settings")]
+impl QueuedOperation for WifiHold {
+    const GRANT: Option<&'static str> = Some(crate::settings::keys::WIFI_MANAGE);
+}
 
 /// A request `Cx` leaves for the shell. Handled in stage 14 of the frame.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub(crate) enum CxRequest {
     /// `cx.open(id)` — push onto the same pane (the shell checks the gate).
     Open {
@@ -84,7 +128,7 @@ pub(crate) enum CxRequest {
     /// authenticator is the shell's, so the screen leaves the calls here and the shell makes them
     /// in stage 14.
     #[cfg(feature = "settings")]
-    Credentials(Vec<crate::access::CredentialOp>, Option<OperationAdmission>),
+    Credentials(Queued<crate::access::credential_kernel::CredentialBatch>),
     /// `settings.credentials` came into view: list the entries again before the next frame —
     /// something outside the shell may have changed them, and on the settings home's right it
     /// is drawn without ever being opened.
@@ -93,41 +137,18 @@ pub(crate) enum CxRequest {
     /// `cx.request_power(req)` — **request** a power action. The shell does not
     /// carry it out; it only emits
     /// [`ShellEvent::PowerRequest`](crate::ShellEvent::PowerRequest).
-    Power(crate::services::PowerRequest, Option<OperationAdmission>),
+    Power(Queued<crate::services::PowerRequest>),
     /// A network row on `settings.wifi` was tapped. Like [`CxRequest::Power`] the shell does not
     /// carry it out — it only emits
     /// [`ShellEvent::WifiNetworkTapped`](crate::ShellEvent::WifiNetworkTapped).
     #[cfg(feature = "settings")]
-    WifiNetworkTapped {
-        /// Authority observed on the originating callback.
-        admission: Option<OperationAdmission>,
-        /// The SSID.
-        ssid: String,
-        /// Secured.
-        secured: bool,
-        /// A saved profile exists.
-        known: bool,
-    },
+    WifiNetworkTapped(Queued<WifiTap>),
     /// A network row on `settings.wifi` was held. Reported, not acted on — see
     /// [`CxRequest::WifiNetworkTapped`].
     #[cfg(feature = "settings")]
-    WifiNetworkLongPressed {
-        /// Authority observed on the originating callback.
-        admission: Option<OperationAdmission>,
-        /// The SSID.
-        ssid: String,
-        /// A saved profile exists.
-        known: bool,
-    },
+    WifiNetworkLongPressed(Queued<WifiHold>),
     /// `cx.set_setting(key, value)` — change a setting.
-    SetSetting {
-        /// Authority observed on the originating callback.
-        admission: Option<OperationAdmission>,
-        /// The key.
-        key: crate::settings::SettingKey,
-        /// The new value.
-        value: crate::settings::SettingValue,
-    },
+    SetSetting(Queued<SettingChange>),
 }
 
 /// The pieces of the shell needed to build a [`Cx`]. `Shell::frame` splits its own fields into
@@ -696,11 +717,13 @@ impl<'a> Cx<'a> {
         if !self.can_queue_operation(stamp) {
             return;
         }
-        self.requests.push(CxRequest::SetSetting {
-            admission: self.operation_admission(stamp),
-            key: key.into(),
-            value,
-        });
+        self.requests.push(CxRequest::SetSetting(Queued::new(
+            SettingChange {
+                key: key.into(),
+                value,
+            },
+            self.operation_admission(stamp),
+        )));
     }
 
     /// **Request a power action**: restart, shutdown, suspend.
@@ -730,8 +753,10 @@ impl<'a> Cx<'a> {
         if (!self.token_mode() || self.allows(crate::settings::keys::POWER_REQUEST))
             && self.can_queue_operation(stamp)
         {
-            self.requests
-                .push(CxRequest::Power(request, self.operation_admission(stamp)));
+            self.requests.push(CxRequest::Power(Queued::new(
+                request,
+                self.operation_admission(stamp),
+            )));
         }
     }
 
@@ -744,12 +769,14 @@ impl<'a> Cx<'a> {
         if !self.allows_settings_operation(crate::settings::keys::WIFI_CONNECT, stamp) {
             return;
         }
-        self.requests.push(CxRequest::WifiNetworkTapped {
-            admission: self.operation_admission(stamp),
-            ssid: ssid.to_owned(),
-            secured,
-            known,
-        });
+        self.requests.push(CxRequest::WifiNetworkTapped(Queued::new(
+            WifiTap {
+                ssid: ssid.to_owned(),
+                secured,
+                known,
+            },
+            self.operation_admission(stamp),
+        )));
     }
 
     /// Report that a Wi-Fi network row was held, and **do nothing else** — the shell turns it into
@@ -761,11 +788,14 @@ impl<'a> Cx<'a> {
         if !self.allows_settings_operation(crate::settings::keys::WIFI_MANAGE, stamp) {
             return;
         }
-        self.requests.push(CxRequest::WifiNetworkLongPressed {
-            admission: self.operation_admission(stamp),
-            ssid: ssid.to_owned(),
-            known,
-        });
+        self.requests
+            .push(CxRequest::WifiNetworkLongPressed(Queued::new(
+                WifiHold {
+                    ssid: ssid.to_owned(),
+                    known,
+                },
+                self.operation_admission(stamp),
+            )));
     }
 
     /// Ask the shell to make the management calls of one Apply on the authenticator's entries —
@@ -775,8 +805,10 @@ impl<'a> Cx<'a> {
     pub(crate) fn credential_ops(&mut self, ops: Vec<crate::access::CredentialOp>) {
         let stamp = self.authority_stamp();
         if self.can_queue_operation(stamp) {
-            self.requests
-                .push(CxRequest::Credentials(ops, self.operation_admission(stamp)));
+            self.requests.push(CxRequest::Credentials(Queued::new(
+                crate::access::credential_kernel::CredentialBatch::new(ops),
+                self.operation_admission(stamp),
+            )));
         }
     }
 

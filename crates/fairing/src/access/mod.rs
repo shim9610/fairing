@@ -12,6 +12,8 @@
 //! unlock runs the launch again, through the same gate.
 
 mod auth;
+#[cfg(feature = "settings")]
+pub(crate) mod credential_kernel;
 pub use mediation::protected;
 pub(crate) mod mediation;
 mod once;
@@ -774,55 +776,6 @@ fn reference_authenticator(
     Ok(Some(Box::new(pins)))
 }
 
-/// Live authority and the entry ceiling for a credential batch. Never cache
-/// the result of a policy call across operations.
-#[cfg(feature = "settings")]
-struct CredentialGuard<'a> {
-    ceiling: Option<Level>,
-    token: Option<&'a SessionToken>,
-    now: Instant,
-    policy: Option<&'a dyn AccessPolicy>,
-    actor: &'a Subject,
-    token_mode: bool,
-    faulted: bool,
-    admission: Option<&'a operation_admission::OperationAdmission>,
-}
-#[cfg(feature = "settings")]
-impl CredentialGuard<'_> {
-    fn current(&self) -> bool {
-        self.admission
-            .is_none_or(|a| a.still_allows(self.token, self.now, self.policy, self.actor))
-    }
-    fn allows(&self, name: &'static str) -> bool {
-        if self.faulted {
-            return false;
-        }
-        if !self.token_mode {
-            return true;
-        }
-        let first = token_permission(self.token, self.now, name);
-        let policy = first
-            && self
-                .policy
-                .is_none_or(|p| p.allows(self.actor, &Gate::borrowed(name)));
-        session_rules::authorize(
-            self.faulted,
-            token_permission(self.token, self.now, name),
-            policy,
-        ) && self.current()
-    }
-    fn fits(&self, level: Level) -> bool {
-        self.ceiling.is_none_or(|top| level <= top)
-    }
-    fn in_scope(&self, entries: &[CredentialEntry], id: &str) -> bool {
-        // Unknown IDs are rejected by the authenticator.
-        entries
-            .iter()
-            .find(|e| e.id == id)
-            .is_none_or(|e| self.fits(e.level))
-    }
-}
-
 fn token_permission(token: Option<&SessionToken>, now: Instant, name: &str) -> bool {
     token
         .and_then(|token| token.snapshot_at(now).ok())
@@ -1327,20 +1280,18 @@ impl Access {
     /// each came to. A secret becomes a [`Credential`] of its kind — a PIN, a pattern, or a
     /// password under the entry's id — and goes to the authenticator by value.
     ///
-    /// `allowed` is whether the session still passes the screen's gate: the calls were asked for
-    /// while it was drawn, and the session can drop between then and now. Legacy mode
-    /// applies its level ceiling unless the configured bypass is active. Token mode
-    /// checks each management-operation grant instead of ordering display levels.
-    /// The authenticator receives the actor and enforces its account/role rules.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "Keep the authorization and all credential sink branches together"
-    )]
+    /// `request` is the queued batch as released by the live session check, or `None` when
+    /// that check refused it. `screen` is the gate of `settings.credentials`: the calls were
+    /// asked for while it was drawn, and the session can drop between then and now.
+    /// [`credential_kernel::AdminSession`] holds the administrator and makes each call only
+    /// after its own checks. Legacy mode applies its level ceiling unless the configured
+    /// bypass is active. Token mode checks each management-operation grant instead of
+    /// ordering display levels. The authenticator receives the actor and enforces its
+    /// account/role rules.
     pub(crate) fn apply_admin(
         &mut self,
-        ops: Vec<CredentialOp>,
-        allowed: bool,
-        admission: Option<&operation_admission::OperationAdmission>,
+        request: Option<operation_admission::Admitted<credential_kernel::CredentialBatch>>,
+        screen: &Gate,
     ) {
         let seq = self
             .admin_note
@@ -1353,86 +1304,55 @@ impl Access {
             refused: Vec::new(),
         };
         self.credentials_dirty = true;
-        let ceiling =
-            (!(self.token_sessions || self.levels_open())).then_some(self.session.subject.level);
-        let guard = CredentialGuard {
-            ceiling,
-            token: self.token.as_ref(),
-            now: self.token_now,
-            policy: self.token_policy.then_some(self.policy.as_ref()),
-            actor: &self.session.subject,
-            token_mode: self.token_sessions,
-            faulted: self.quarantined,
-            admission,
-        };
-        let admin = (allowed && guard.current())
-            .then(|| self.authenticator.as_deref_mut().and_then(|a| a.admin()))
-            .flatten();
-        let Some(admin) = admin else {
-            let why = if allowed {
-                admin_says::NO_ADMIN
-            } else {
-                admin_says::NOT_ALLOWED
-            };
-            note.refused
-                .push((NoteLine::new(admin_says::NOT_CHANGED, ""), why.to_owned()));
-            self.admin_note = Some(note);
-            return;
-        };
-        admin.set_actor(&self.session.subject);
-        let entries = admin.list();
-        for op in ops {
-            let (done, not, result) = match op {
-                CredentialOp::SetSecret { id, secret } => (
-                    NoteLine::new(tr_key!("New secret saved for {id}"), &id),
-                    NoteLine::new(tr_key!("Secret for {id} not saved"), &id),
-                    if guard.allows("settings.credentials.set_secret")
-                        && guard.in_scope(&entries, &id)
-                    {
-                        admin.set_secret(&id, secret.into_credential(&id))
-                    } else {
-                        Err(admin_says::ENTRY_ABOVE.to_owned())
-                    },
-                ),
-                CredentialOp::SetLevel { id, level } => (
-                    NoteLine::new(tr_key!("Level changed for {id}"), &id),
-                    NoteLine::new(tr_key!("Level for {id} not changed"), &id),
-                    if !guard.allows("settings.credentials.set_level")
-                        || !guard.in_scope(&entries, &id)
-                    {
-                        Err(admin_says::ENTRY_ABOVE.to_owned())
-                    } else if !guard.fits(level) {
-                        Err(admin_says::LEVEL_ABOVE.to_owned())
-                    } else {
-                        admin.set_level(&id, level)
-                    },
-                ),
-                CredentialOp::Add { id, level, secret } => (
-                    NoteLine::new(tr_key!("Added {id}"), &id),
-                    NoteLine::new(tr_key!("{id} not added"), &id),
-                    if guard.allows("settings.credentials.add") && guard.fits(level) {
-                        admin.add(&id, level, secret.into_credential(&id))
-                    } else {
-                        Err(admin_says::LEVEL_ABOVE.to_owned())
-                    },
-                ),
-                CredentialOp::Remove { id } => (
-                    NoteLine::new(tr_key!("Removed {id}"), &id),
-                    NoteLine::new(tr_key!("{id} not removed"), &id),
-                    if guard.allows("settings.credentials.remove") && guard.in_scope(&entries, &id)
-                    {
-                        admin.remove(&id)
-                    } else {
-                        Err(admin_says::ENTRY_ABOVE.to_owned())
-                    },
-                ),
-            };
-            match result {
-                Ok(()) => note.done.push(done),
-                Err(why) => note.refused.push((not, why)),
+        match credential_kernel::AdminSession::open(self, request, screen) {
+            Err(why) => note
+                .refused
+                .push((NoteLine::new(admin_says::NOT_CHANGED, ""), why.to_owned())),
+            Ok((mut session, ops)) => {
+                for op in ops {
+                    let (done, not, result) = match op {
+                        CredentialOp::SetSecret { id, secret } => (
+                            NoteLine::new(tr_key!("New secret saved for {id}"), &id),
+                            NoteLine::new(tr_key!("Secret for {id} not saved"), &id),
+                            session.set_secret(&id, secret),
+                        ),
+                        CredentialOp::SetLevel { id, level } => (
+                            NoteLine::new(tr_key!("Level changed for {id}"), &id),
+                            NoteLine::new(tr_key!("Level for {id} not changed"), &id),
+                            session.set_level(&id, level),
+                        ),
+                        CredentialOp::Add { id, level, secret } => (
+                            NoteLine::new(tr_key!("Added {id}"), &id),
+                            NoteLine::new(tr_key!("{id} not added"), &id),
+                            session.add(&id, level, secret),
+                        ),
+                        CredentialOp::Remove { id } => (
+                            NoteLine::new(tr_key!("Removed {id}"), &id),
+                            NoteLine::new(tr_key!("{id} not removed"), &id),
+                            session.remove(&id),
+                        ),
+                    };
+                    match result {
+                        Ok(()) => note.done.push(done),
+                        Err(why) => note.refused.push((not, why)),
+                    }
+                }
             }
         }
         self.admin_note = Some(note);
+    }
+
+    /// Queue and release a batch the way the shell does, on the current session.
+    #[cfg(all(test, feature = "settings"))]
+    pub(crate) fn admin_request(
+        &self,
+        ops: Vec<CredentialOp>,
+    ) -> Option<operation_admission::Admitted<credential_kernel::CredentialBatch>> {
+        let admission = self
+            .authority_stamp()
+            .map(|stamp| operation_admission::OperationAdmission::new(stamp, None));
+        operation_admission::Queued::new(credential_kernel::CredentialBatch::new(ops), admission)
+            .redeem(self)
     }
 
     /// The authenticator, to ask.
@@ -1792,6 +1712,7 @@ mod tests {
     struct Book {
         calls: Vec<String>,
         actor: Option<Level>,
+        added: Vec<(String, u16)>,
     }
 
     /// An authenticator that manages `op` and `weak` (operators) and `boss` (a maintainer),
@@ -1839,12 +1760,15 @@ mod tests {
             self.0.borrow_mut().actor = Some(subject.level);
         }
         fn list(&self) -> Vec<super::CredentialEntry> {
+            let book = self.0.borrow();
             [("op", 1), ("weak", 1), ("boss", 2)]
                 .iter()
+                .map(|(id, level)| ((*id).to_owned(), *level))
+                .chain(book.added.iter().cloned())
                 .map(|(id, level)| super::CredentialEntry {
-                    id: (*id).to_owned(),
-                    label: (*id).to_owned(),
-                    level: Level(*level),
+                    label: id.clone(),
+                    id,
+                    level: Level(level),
                     disabled: false,
                 })
                 .collect()
@@ -1856,7 +1780,11 @@ mod tests {
             self.call(format!("level {id} {}", level.0))
         }
         fn add(&mut self, id: &str, level: Level, _: super::Credential) -> super::AdminResult {
-            self.call(format!("add {id} {}", level.0))
+            let result = self.call(format!("add {id} {}", level.0));
+            if result.is_ok() {
+                self.0.borrow_mut().added.push((id.to_owned(), level.0));
+            }
+            result
         }
         fn remove(&mut self, id: &str) -> super::AdminResult {
             self.call(format!("remove {id}"))
@@ -1867,7 +1795,14 @@ mod tests {
     #[cfg(feature = "settings")]
     fn operator_admin() -> crate::Result<(Access, std::rc::Rc<std::cell::RefCell<Book>>)> {
         let book = std::rc::Rc::new(std::cell::RefCell::new(Book::default()));
-        let mut access = Access::from_config(&three("switch"))?;
+        let mut config = three("switch");
+        config
+            .gates
+            .insert(super::CREDENTIALS_SCREEN.to_owned(), "operator".to_owned());
+        config
+            .gates
+            .insert("maintenance".to_owned(), "maintainer".to_owned());
+        let mut access = Access::from_config(&config)?;
         access.install_authenticator(Box::new(Admin(std::rc::Rc::clone(&book))));
         access.unlock(level(1), Instant::now());
         Ok((access, book))
@@ -1882,39 +1817,36 @@ mod tests {
         let (mut access, book) = operator_admin()?;
         let pin = || Secret::Pin("1234".to_owned());
         let id = |id: &str| id.to_owned();
-        access.apply_admin(
-            vec![
-                CredentialOp::SetLevel {
-                    id: id("op"),
-                    level: Level(2),
-                },
-                CredentialOp::SetSecret {
-                    id: id("op"),
-                    secret: pin(),
-                },
-                CredentialOp::SetSecret {
-                    id: id("weak"),
-                    secret: pin(),
-                },
-                CredentialOp::SetSecret {
-                    id: id("boss"),
-                    secret: pin(),
-                },
-                CredentialOp::Remove { id: id("boss") },
-                CredentialOp::Add {
-                    id: id("new"),
-                    level: Level(2),
-                    secret: pin(),
-                },
-                CredentialOp::Add {
-                    id: id("new"),
-                    level: Level(1),
-                    secret: pin(),
-                },
-            ],
-            true,
-            None,
-        );
+        let request = access.admin_request(vec![
+            CredentialOp::SetLevel {
+                id: id("op"),
+                level: Level(2),
+            },
+            CredentialOp::SetSecret {
+                id: id("op"),
+                secret: pin(),
+            },
+            CredentialOp::SetSecret {
+                id: id("weak"),
+                secret: pin(),
+            },
+            CredentialOp::SetSecret {
+                id: id("boss"),
+                secret: pin(),
+            },
+            CredentialOp::Remove { id: id("boss") },
+            CredentialOp::Add {
+                id: id("new"),
+                level: Level(2),
+                secret: pin(),
+            },
+            CredentialOp::Add {
+                id: id("new"),
+                level: Level(1),
+                secret: pin(),
+            },
+        ]);
+        access.apply_admin(request, &Gate::borrowed(super::CREDENTIALS_SCREEN));
         // The lines are keys worded where they are drawn; in English they read as written.
         let en = crate::i18n::Strings::new("en");
         let note = access.admin_note().cloned();
@@ -1961,6 +1893,73 @@ mod tests {
         Ok(())
     }
 
+    /// Under a level ceiling an id the administrator did not list never reaches it, however
+    /// the authenticator would have matched it, and a new entry cannot take a listed id above
+    /// the actor.
+    #[cfg(feature = "settings")]
+    #[test]
+    fn an_unlisted_or_shadowing_id_is_refused_before_the_authenticator() -> crate::Result<()> {
+        use super::{admin_says, CredentialOp, Secret};
+        let (mut access, book) = operator_admin()?;
+        let pin = || Secret::Pin("1234".to_owned());
+        let request = access.admin_request(vec![
+            CredentialOp::SetSecret {
+                id: "Boss".to_owned(),
+                secret: pin(),
+            },
+            CredentialOp::SetLevel {
+                id: " boss".to_owned(),
+                level: Level(1),
+            },
+            CredentialOp::Remove {
+                id: "ghost".to_owned(),
+            },
+            CredentialOp::Add {
+                id: "boss".to_owned(),
+                level: Level(1),
+                secret: pin(),
+            },
+        ]);
+        access.apply_admin(request, &Gate::borrowed(super::CREDENTIALS_SCREEN));
+        assert!(book.borrow().calls.is_empty(), "{:?}", book.borrow().calls);
+        let note = access.admin_note().cloned();
+        assert_eq!(
+            note.map(|n| (
+                n.done.len(),
+                n.refused
+                    .iter()
+                    .map(|(_, why)| why.clone())
+                    .collect::<Vec<_>>()
+            )),
+            Some((0, vec![admin_says::ENTRY_ABOVE.to_owned(); 4]))
+        );
+        Ok(())
+    }
+
+    /// The list is read again after each change, so an entry added by one call of a batch is in
+    /// scope for the next.
+    #[cfg(feature = "settings")]
+    #[test]
+    fn a_batch_sees_its_own_earlier_changes() -> crate::Result<()> {
+        use super::{CredentialOp, Secret};
+        let (mut access, book) = operator_admin()?;
+        let pin = || Secret::Pin("1234".to_owned());
+        let request = access.admin_request(vec![
+            CredentialOp::Add {
+                id: "new".to_owned(),
+                level: Level(1),
+                secret: pin(),
+            },
+            CredentialOp::SetSecret {
+                id: "new".to_owned(),
+                secret: pin(),
+            },
+        ]);
+        access.apply_admin(request, &Gate::borrowed(super::CREDENTIALS_SCREEN));
+        assert_eq!(book.borrow().calls, vec!["add new 1", "secret new"]);
+        Ok(())
+    }
+
     /// The session dropped below the screen's gate between the frame that asked and the call:
     /// nothing goes, and the answer says why.
     #[cfg(feature = "settings")]
@@ -1968,13 +1967,11 @@ mod tests {
     fn an_apply_from_below_the_gate_changes_nothing() -> crate::Result<()> {
         use super::{admin_says, CredentialOp};
         let (mut access, book) = operator_admin()?;
-        access.apply_admin(
-            vec![CredentialOp::Remove {
-                id: "op".to_owned(),
-            }],
-            false,
-            None,
-        );
+        let request = access.admin_request(vec![CredentialOp::Remove {
+            id: "op".to_owned(),
+        }]);
+        // The operator passes the session check but not this screen gate.
+        access.apply_admin(request, &Gate::borrowed("maintenance"));
         let en = crate::i18n::Strings::new("en");
         let note = access.admin_note().cloned();
         assert_eq!(

@@ -580,18 +580,6 @@ impl Shell {
         }
         self.note_went_home(was_home);
     }
-    fn allows_queued_operation(
-        &self,
-        admission: Option<&crate::access::operation_admission::OperationAdmission>,
-        gate: Option<&str>,
-    ) -> bool {
-        !self.access.uses_session_tokens()
-            || admission.is_some_and(|admission| {
-                gate.is_none_or(|name| self.access.allows_name(name))
-                    && self.access.still_allows_operation(admission)
-            })
-    }
-
     #[allow(
         clippy::too_many_lines,
         reason = "Process the ordered request queue at one dispatch boundary"
@@ -636,29 +624,24 @@ impl Shell {
                 }
                 CxRequest::Launch(action) => self.launch_in(action, app),
                 CxRequest::Knock { id } => self.knock(&id),
-                CxRequest::SetSetting {
-                    key,
-                    value,
-                    admission,
-                } => {
+                CxRequest::SetSetting(queued) => {
                     self.sync_session(app);
-                    if self.allows_queued_operation(admission.as_ref(), None) {
-                        self.set_setting_from_callback(key, value, admission);
+                    if let Some(admitted) = queued.redeem(&self.access) {
+                        let (change, admission) = admitted.into_parts();
+                        self.set_setting_from_callback(change.key, change.value, admission);
                     }
                 }
-                CxRequest::Power(request, admission) => {
+                CxRequest::Power(queued) => {
                     self.sync_session(app);
-                    if !self.allows_queued_operation(
-                        admission.as_ref(),
-                        Some(crate::settings::keys::POWER_REQUEST),
-                    ) {
+                    let Some(admitted) = queued.redeem(&self.access) else {
                         continue;
-                    }
+                    };
+                    let (request, _) = admitted.into_parts();
                     // **It is not carried out.** The integrator tidies up and then calls `commit_power`.
                     self.events.push(ShellEvent::PowerRequest(request));
                 }
                 #[cfg(feature = "settings")]
-                CxRequest::Credentials(ops, admission) => {
+                CxRequest::Credentials(queued) => {
                     self.sync_session(app);
                     // The screen was drawn behind its gate, but the session can have dropped
                     // since — an earlier request this frame may have locked the panel.
@@ -669,43 +652,36 @@ impl Shell {
                             || Gate::borrowed(crate::access::CREDENTIALS_SCREEN),
                             ScreenDecl::gate_name,
                         );
-                    let allowed = self.access.allows(&gate)
-                        && self.allows_queued_operation(admission.as_ref(), None);
-                    self.access.apply_admin(ops, allowed, admission.as_ref());
+                    let admitted = queued.redeem(&self.access);
+                    self.access.apply_admin(admitted, &gate);
                 }
                 #[cfg(feature = "settings")]
                 CxRequest::ListCredentials => self.access.mark_credentials_dirty(),
                 #[cfg(feature = "settings")]
-                CxRequest::WifiNetworkLongPressed {
-                    ssid,
-                    known,
-                    admission,
-                } => {
+                CxRequest::WifiNetworkLongPressed(queued) => {
                     self.sync_session(app);
-                    if !self.allows_queued_operation(
-                        admission.as_ref(),
-                        Some(crate::settings::keys::WIFI_MANAGE),
-                    ) {
+                    let Some(admitted) = queued.redeem(&self.access) else {
                         continue;
-                    }
+                    };
+                    let (crate::screen::cx::WifiHold { ssid, known }, _) = admitted.into_parts();
                     // **It does not forget.** Where a hold leads is the integrator's.
                     self.events
                         .push(ShellEvent::WifiNetworkLongPressed { ssid, known });
                 }
                 #[cfg(feature = "settings")]
-                CxRequest::WifiNetworkTapped {
-                    ssid,
-                    secured,
-                    known,
-                    admission,
-                } => {
+                CxRequest::WifiNetworkTapped(queued) => {
                     self.sync_session(app);
-                    if !self.allows_queued_operation(
-                        admission.as_ref(),
-                        Some(crate::settings::keys::WIFI_CONNECT),
-                    ) {
+                    let Some(admitted) = queued.redeem(&self.access) else {
                         continue;
-                    }
+                    };
+                    let (
+                        crate::screen::cx::WifiTap {
+                            ssid,
+                            secured,
+                            known,
+                        },
+                        _,
+                    ) = admitted.into_parts();
                     // **It does not connect.** The password, where the profile lives and whether a
                     // saved network should reconnect on a tap are the device's policy.
                     self.events.push(ShellEvent::WifiNetworkTapped {
