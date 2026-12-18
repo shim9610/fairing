@@ -220,6 +220,27 @@ def check_keys(bodies):
                 'Application metadata callback in ' + body['id'])
 
 
+TOKEN = 'fairing::access::protected_dispatch::ExecutionToken'
+CALL_ONCE = 'core::ops::function::FnOnce::call_once'
+
+
+def checked_token_branch(blocks):
+    # The only mint and consuming call must be on the true edge. The denied
+    # edge returns None and drops the input without executing its FnOnce body.
+    expected = [
+        (['_6 = const false', '_6 = const true'], 'switchInt(copy _1) -> [0: bb3, otherwise: bb1]'),
+        (['_6 = const false', '_5 = move _2',
+          '_4 = access::protected_dispatch::ExecutionToken::<impl FnOnce() -> R> { callback: move _5 }'],
+         '_3 = access::protected_dispatch::ExecutionToken::<impl FnOnce() -> R>::execute::<R>(move _4) -> [return: bb2, unwind continue]'),
+        (['_0 = std::option::Option::<R>::Some(move _3)'], 'goto -> bb4'),
+        (['_0 = std::option::Option::<R>::None'], 'goto -> bb4'),
+        ([], 'switchInt(copy _6) -> [0: bb5, otherwise: bb6]'),
+        ([], 'return'),
+        ([], 'drop(_2) -> [return: bb5, unwind continue]'),
+    ]
+    return [(b['statements'], b['terminator']) for b in blocks] == expected
+
+
 def authorized_once_errors(bodies):
     """Check exact MIR data flow from private construction to the Kani kernel.
     Only normalize the compiler's source coordinates for the action closure.
@@ -231,7 +252,9 @@ def authorized_once_errors(bodies):
     adapt, unpack = action + 'Impl::bind_action', action + 'Impl::into_parts'
     bridge, perform = adapt + '::Closure', action + 'OnceAction::perform'
     invoke = KERNEL + 'invoke_gate'
+    consume = 'fairing::access::protected_dispatch::Impl::execute'
     expected = {
+        consume: (['_2 = move (_1.0: F)'], CALL_ONCE, ['copy _2', 'const ()']),
         bind: (['_3 = &((*_1).1: access::Gate)',
                 "_0 = access::mediation::protected::AuthorizedFnOnce::<'_, F> { gate: copy _3, operation: copy _2 }"], None, []),
         execute: (['_4 = no_retag copy (_1.0: &access::Gate)', '_3 = move (_1.1: F)'],
@@ -248,12 +271,14 @@ def authorized_once_errors(bodies):
     def reject(name):
         errors.append({'kind': 'authorized-once-wiring', 'body': name})
     found = set()
-    constructors = {wrapper: [], admitted: []}
+    constructors = {wrapper: [], admitted: [], TOKEN: []}
     for body in bodies.values():
         name = body['canonical_id']
         # Include free functions and methods on other types in the defining
         # module, where Rust permits projecting even module-private fields.
-        if name not in expected:
+        if name == m.GUARD and not checked_token_branch(body['blocks']):
+            reject(name)
+        if name not in expected and name != m.GUARD:
             operands = []
             for item in body['constructions']:
                 operands.extend(item['operand_facts'])
@@ -262,7 +287,7 @@ def authorized_once_errors(bodies):
                 operands.extend(block.get('argument_values', []))
                 operands.append(block.get('destination_value'))
             for operand in filter(None, operands):
-                if any((proj.get('id') or '').startswith((wrapper+'::', admitted+'::'))
+                if any((proj.get('id') or '').startswith((wrapper+'::', admitted+'::', TOKEN+'::'))
                        for proj in operand.get('projections', [])):
                     reject(body['id'])
         for item in body['constructions']:
@@ -270,9 +295,12 @@ def authorized_once_errors(bodies):
                 constructors[item['owner']].append(name)
         for block in body['blocks']:
             target = block.get('canonical_callee')
+            if target == consume and name != m.GUARD:
+                reject(body['id'])
             if (target == invoke and name != execute) or (target == perform and name != bridge):
                 reject(body['id'])
-        if body['impl_owner'] in (wrapper, admitted) and name != (execute if body['impl_owner'] == wrapper else unpack):
+        method = {wrapper: execute, admitted: unpack, TOKEN: consume}.get(body['impl_owner'])
+        if method and method != name:
             reject(body['id'])
         if name not in expected:
             continue
@@ -294,7 +322,7 @@ def authorized_once_errors(bodies):
             reject(name)
     for missing in expected.keys() - found:
         reject(missing)
-    if constructors != {wrapper: [bind], admitted: [bridge]}:
+    if constructors != {wrapper: [bind], admitted: [bridge], TOKEN: [m.GUARD]}:
         reject('constructors')
     return errors
 
@@ -331,7 +359,7 @@ def analyze(data):
         for owner in inventory['storage_schema']:
             if not owner['local']: continue
             for field in owner['fields']:
-                if owner['id'] in {KERNEL+'protected::AuthorizedFnOnce', 'fairing::access::once::AdmittedOnce'}:
+                if owner['id'] in {KERNEL+'protected::AuthorizedFnOnce', 'fairing::access::once::AdmittedOnce', TOKEN}:
                     if field['visibility'] != owner['id'].rsplit('::', 1)[0]:
                         errors.append({'kind': 'authorized-once-wiring', 'field': field['id']})
                 if field['id'] in {'fairing::screen::cx::Cx::binding', 'fairing::screen::cx::ProtectedBinding::path', 'fairing::screen::cx::ProtectedBinding::security'} and field['visibility'] != 'fairing::screen::cx':
@@ -632,8 +660,11 @@ def check(profile):
                       for name, body in graph[0].items()
                       if body['canonical_id'] == 'fairing::access::once::Impl::bind_action::Closure'}
         require(len(once_sites) == 1, 'Missing unique admitted action entry')
+        token_sites = {(name, 0, CALL_ONCE) for name, body in graph[0].items()
+                       if body['impl_owner'] == TOKEN}
+        require(len(token_sites) == 1, 'Missing unique token consumption')
         gaps, evidence = effect_gate.partition(gaps, set(result['guarded_sites']), commands, types,
-                                              carriers, hooks, widget_sites, storage, once_sites)
+                                              carriers, hooks, widget_sites, storage, once_sites | token_sites)
         # A verified dispatch covers its exact edge, never the effects in its body.
         gaps, calculations = effect_gate.classify_calls(graph, gaps, widget_entries)
         result['discharged_effects'] = evidence + calculations

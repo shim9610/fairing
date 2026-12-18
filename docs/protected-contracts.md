@@ -24,6 +24,10 @@ denial and one on admission. The harness models the context's authority
 answers. Separate path proofs cover ancestor traversal. Compile-fail clients
 challenge replay and extraction. Mutations exercise direct invocation, an
 extra method, fabricated admission and unconditional denial.
+The final FnOnce call also needs a unique consuming ExecutionToken method.
+The compiled dispatcher must mint the token only on the true edge, move the
+exact callback into it and return None on the denied edge. A reversed branch
+and a jump from denial into token construction must both fail inspection.
 
 This proves the invocation boundary. A caller chooses the original
 requirement and remains responsible for the meaning of its application code,

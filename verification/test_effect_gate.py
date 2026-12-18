@@ -18,11 +18,18 @@ class AuthorizedOnceControls(unittest.TestCase):
             bodies = {b['id']: b for b in inventory['bodies']}
             self.assertEqual(authorized_once_errors(bodies), [])
             for suffix in ('::bind_once', '::bind_action', '::bind_action::Closure', '::invoke_gate',
-                           '::protected::Impl::execute', '::once::Impl::into_parts'):
+                           '::protected::Impl::execute', '::once::Impl::into_parts',
+                           '::protected_dispatch::Impl::execute'):
                 body, = [b for b in bodies.values() if b['canonical_id'].endswith(suffix)]
                 changed = deepcopy(body)
                 changed['blocks'][0]['statements'].clear()
                 self.assertTrue(authorized_once_errors(bodies | {body['id']: changed}), suffix)
+            guard = bodies['access::protected_dispatch::invoke']
+            for index, source in [(0, 'switchInt(copy _1) -> [0: bb1, otherwise: bb3]'),
+                                  (3, 'goto -> bb1')]:
+                changed = deepcopy(guard)
+                changed['blocks'][index]['terminator'] = source
+                self.assertTrue(authorized_once_errors(bodies | {guard['id']: changed}))
             del inventory, bodies
 
     def test_coverage_is_exactly_one_action_dispatch(self):

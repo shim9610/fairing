@@ -17,6 +17,7 @@ pub(crate) trait ContractExtension { fn execute(&mut self, cx: &mut Cx<'_>); }
 protected_contract!(operation Callback<dyn ContractExtension>, extension(), |body,cx|body.execute(cx));
 '''
 CASES=[
+ ('mint-on-denial','crates/fairing/src/access/protected_dispatch.rs','if allowed {','if !allowed {','authorized-once-wiring'),
  ('raw-once-execution','crates/fairing/src/access/protected.rs','super::invoke_gate(self.gate, cx, self.operation)','Some((self.operation)(cx))','authorized-once-wiring'),
  ('forge-once-admission','crates/fairing/src/access/mod.rs',None,"\nfn forge<T>(action:T,cx:&mut crate::Cx<'_>){let _=AdmittedOnce{action,cx};}\n",'compile:E0451'),
  ('extract-once-body','crates/fairing/src/access/mod.rs',None,"\nfn extract<F>(pending:AuthorizedFnOnce<'_,F>)->F{pending.operation}\n",'compile:E0616'),
