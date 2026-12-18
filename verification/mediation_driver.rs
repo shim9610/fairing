@@ -93,9 +93,23 @@ fn value_data<'tcx>(tcx: TyCtxt<'tcx>, t: ty::Ty<'tcx>, depth: usize) -> bool {
         ty::Array(inner, _) => child(inner),
         ty::Tuple(fields) => fields.iter().all(child),
         ty::Closure(_, args) => args.as_closure().upvar_tys().iter().all(child),
-        ty::Adt(def, args) if def.is_struct() && !def.is_unsafe_cell() && !def.has_dtor(tcx) => def
-            .all_fields()
-            .all(|field| child(field.ty(tcx, args).skip_norm_wip())),
+        // Duration is a standard scalar time value. Its private nanosecond
+        // representation includes an internal validity-range type.
+        ty::Adt(def, args)
+            if args.is_empty()
+                && !def.did().is_local()
+                && metadata::definition_path(tcx, def.did()) == "core::time::Duration" =>
+        {
+            true
+        }
+        ty::Adt(def, args)
+            if (def.is_struct() || def.is_enum())
+                && !def.is_unsafe_cell()
+                && !def.has_dtor(tcx) =>
+        {
+            def.all_fields()
+                .all(|field| child(field.ty(tcx, args).skip_norm_wip()))
+        }
         _ => false,
     }
 }
@@ -140,6 +154,7 @@ fn calculation<'tcx>(
             | TerminatorKind::Return => (),
             TerminatorKind::Call {
                 func,
+                args,
                 destination,
                 target: Some(_),
                 ..
@@ -150,8 +165,36 @@ fn calculation<'tcx>(
                 if destination.as_local().is_none()
                     || tcx.trait_of_assoc(next).is_some()
                     || tcx.intrinsic(next).is_some()
-                    || !calculation(tcx, next, proof, depth - 1)
                 {
+                    return false;
+                }
+                // Pinned standard-library value operations. Bind the defining
+                // crate, inherent method, operand types and result, not just
+                // the spelling. These leaves cannot accept a host callback.
+                let result = destination.ty(&body.local_decls, tcx).ty;
+                let path = tcx.def_path_str(next);
+                let numeric = match (tcx.crate_name(next.krate).as_str(), path.as_str()) {
+                    ("std", "std::f32::<impl f32>::mul_add") => Some(3),
+                    ("std", "std::f32::<impl f32>::sqrt")
+                    | ("core", "core::f32::<impl f32>::abs") => Some(1),
+                    ("core", "core::f32::<impl f32>::max") => Some(2),
+                    _ => None,
+                };
+                let scalar = numeric.is_some_and(|arity| {
+                    args.len() == arity
+                        && result == tcx.types.f32
+                        && args
+                            .iter()
+                            .all(|a| a.node.ty(&body.local_decls, tcx) == tcx.types.f32)
+                });
+                let duration = tcx.crate_name(next.krate).as_str() == "core"
+                    && path == "std::time::Duration::from_millis"
+                    && args.len() == 1
+                    && args[0].node.ty(&body.local_decls, tcx) == tcx.types.u64
+                    && matches!(result.kind(), ty::Adt(adt, _) if metadata::definition_path(tcx, adt.did()) == "core::time::Duration");
+                if !next.is_local() && (scalar || duration) {
+                    proof.push(quote(&format!("std-value:{path}")));
+                } else if !calculation(tcx, next, proof, depth - 1) {
                     return false;
                 }
             }

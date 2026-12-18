@@ -66,3 +66,30 @@ pub fn shared_mutation(x: f32, output: &std::cell::Cell<f32>) {
     let compute = |y| output.set(scale(y) + x);
     compute(x)
 }
+
+pub fn duration_value(x: u64) -> std::time::Duration {
+    let make = |ms| std::time::Duration::from_millis(ms);
+    make(x)
+}
+
+pub fn float_value(x: f32) -> f32 {
+    let compute = |y: f32| y.abs().mul_add(x, y.max(x)).sqrt();
+    compute(x)
+}
+
+pub fn float_with_write(x: f32, out: &std::cell::Cell<f32>) -> f32 {
+    let compute = |y: f32| {
+        out.set(y);
+        y.sqrt()
+    };
+    compute(x)
+}
+
+pub enum MaybeCallback {
+    Value,
+    Action(fn()),
+}
+pub fn carries_function(x: MaybeCallback) -> MaybeCallback {
+    let make = |v| v;
+    make(x)
+}

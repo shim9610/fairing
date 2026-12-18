@@ -33,9 +33,9 @@ def main():
     import effect_gate as gate
     gaps = gate.obligations(graph, [])
     pending, calculations = gate.classify_calls(graph, gaps, [])
-    require([g['body'] for g in calculations] == ['fairing::local_math'],
+    require(sorted(g['body'] for g in calculations) == ['fairing::duration_value', 'fairing::float_value', 'fairing::local_math'],
             'Read-only proof must accept the pure helper and reject all effectful variants')
-    for name in ('callback_math', 'mutating_math', 'shared_mutation', 'external_math', 'bypass_after_a_guard'):
+    for name in ('callback_math', 'mutating_math', 'shared_mutation', 'external_math', 'float_with_write', 'carries_function', 'bypass_after_a_guard'):
         require(any(g.get('body')=='fairing::'+name for g in pending), 'Lost effect in '+name)
     require(any(g.get('kind')=='system-call' and g.get('body')=='fairing::effect_helper'
                 for g in pending), 'A nested system call disappeared')

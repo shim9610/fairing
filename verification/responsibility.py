@@ -1,4 +1,4 @@
-"""Classify Fairing obligations without granting any proof credit for classification."""
+"""Require exact compiler evidence for reviewed obligations. A role never grants credit."""
 from collections import Counter
 from hashlib import sha256
 import json
@@ -116,6 +116,9 @@ def review(profile, actual, pending, discharged):
     return result
 
 
+HOST_PROOFS = {'host-data-observation', 'exact-lifecycle-forwarding'}
+
+
 def account(calls, pending, discharged, entries):
     # Even a proved outgoing call needs a matching site. No host method,
     # namespace, review label or signature can substitute for this evidence.
@@ -124,11 +127,26 @@ def account(calls, pending, discharged, entries):
     for caller, block, _, callee in calls:
         require(sites[caller, block, callee] == 1,
                 f'Missing or duplicate protocol obligation: {caller} bb{block} {callee}')
+    # Evidence is produced by the MIR checkers before reading any classification.
+    # A review entry may demand a proof but cannot manufacture one.
+    require(all(g.get('proof') for g in discharged), 'Missing effect evidence')
+    evidence = Counter((key(g), g['proof']) for g in discharged)
+    required = set()
     roles = {}
     for role, *site in entries:
         identifier = json.dumps(site, separators=(',', ':'))
-        require(role in ROLES and identifier not in roles, 'Invalid responsibility: ' + identifier)
+        require(identifier not in roles and identifier not in required,
+                'Duplicate responsibility: ' + identifier)
+        if role.startswith('require:'):
+            proof = role.removeprefix('require:')
+            require(proof in HOST_PROOFS | {'read-only-mir'} and evidence[identifier, proof] == 1,
+                    'Missing exact proof: ' + identifier)
+            required.add(identifier)
+            continue
+        require(role in ROLES, 'Invalid responsibility: ' + identifier)
         roles[identifier] = role
+    require(all(key(g) in required for g in discharged if g['proof'] in HOST_PROOFS),
+            'Unexpected host contract credit')
     counts = Counter()
     for gap in pending:
         role = roles.pop(key(gap), None)
@@ -136,6 +154,11 @@ def account(calls, pending, discharged, entries):
         gap['responsibility'] = role
         counts[role] += 1
     require(not roles, 'Stale responsibility review: ' + str(list(roles)[:3]))
+    lanes = {'kernel': sum(counts[r] for r in ('execution', 'storage', 'delegation')),
+             'caller_contracts': sum(counts[r] for r in EXTERNAL),
+             'calculation_and_host': counts['calculation'] + counts['host']}
+    require(sum(lanes.values()) == len(pending), 'Incomplete responsibility coverage')
     return {'obligations': dict(sorted(counts.items())), 'protocol_calls': len(calls),
+            'open_by_gate': lanes, 'required_proofs_checked': len(required),
             'product_body_scope': list(PRODUCT), 'external_implementation_bodies': 'excluded',
             'fairing_contracts': ROLES, 'downstream_responsibility': EXTERNAL}

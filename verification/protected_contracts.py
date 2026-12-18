@@ -18,6 +18,14 @@ def receipt(path,status):
     return {'path':str(path.relative_to(m.ROOT)),'sha256':m.digest(path),'status':status}
 
 
+def accepted(result):
+    return (result.get('responsibility', {}).get('open_by_gate') == {
+                'kernel': 0, 'caller_contracts': 0, 'calculation_and_host': 0}
+            and result['unresolved_effects'] == []
+            and result['status'] == 'registered-payload-confinement-checked'
+            and result['routing_certificate']['solver'] == 'unsat')
+
+
 def verify(skip_build=False,prove=True,profiles=('all','minimal')):
     require(bool(profiles) and len(set(profiles)) == len(profiles) and set(profiles) <= {'all', 'minimal'}, 'Expected distinct all/minimal profiles')
     before=m.source_hashes();out=m.ROOT/'target/assurance/protected-contracts';out.mkdir(parents=True,exist_ok=True)
@@ -34,16 +42,16 @@ def verify(skip_build=False,prove=True,profiles=('all','minimal')):
     for profile in profiles:
         if not skip_build:m.build(profile)
         results[profile]=c.check(profile)
-    good=all('responsibility' in result and result['unresolved_effects']==[] and result['status']=='registered-payload-confinement-checked' and result['routing_certificate']['solver']=='unsat' for result in results.values())
+    good=all(accepted(result) for result in results.values())
     require(m.source_hashes()==before, 'Source changed during kernel/coverage connection')
     summary={'status':'protected-contracts-verified' if good else 'rejected',
         'property':'Every library-managed protected payload entry is routed through the proved common mediation kernel.',
         'inputs':before,'kernel_proofs':proofs,'profiles':results,
         'contract_source':'crates/fairing/src/access/mediation/contract.rs',
-        'assumptions':'Permission metadata and authoritative gate/stamp observations obey their declared interfaces; ordinary Rust privacy, borrowing and standard-library container semantics; compiler MIR extraction and solver. Admitted application bodies, external authentication/backends, destructors and explicit standalone legacy APIs retain their documented trust boundary. This is a mediation/routing certificate, not an unrestricted Rust information-flow or physical-time cancellation theorem.'}
+        'assumptions':'Host observation methods supply arbitrary data under their documented query contracts. Their internal side effects are host-owned. The pinned standard scalar math and duration constructors are value operations. Permission metadata and authoritative gate/stamp observations obey their declared interfaces; ordinary Rust privacy, borrowing and standard-library container semantics; compiler MIR extraction and solver. Admitted application bodies, external authentication/backends, destructors and explicit standalone legacy APIs retain their documented trust boundary. This is a mediation/routing certificate, not an unrestricted Rust information-flow or physical-time cancellation theorem.'}
     report.write_text(json.dumps(summary,indent=2)+'\n')
     print(json.dumps({'status':summary['status'],'property':summary['property'],'profiles':{
-        profile:{'responsibility':result.get('responsibility',{}).get('obligations'), 'read_only_calculations':result.get('read_only_calculations',0),'unresolved_effects':len(result['unresolved_effects']),'contracts':len(result['discovered_contracts']),'solver':result['routing_certificate']['solver'],'errors':result['errors'],'unguarded_payload_entries':result['unguarded_payload_entries']}for profile,result in results.items()}},indent=2))
+        profile:{'open_by_gate':result.get('responsibility',{}).get('open_by_gate'), 'responsibility':result.get('responsibility',{}).get('obligations'), 'read_only_calculations':result.get('read_only_calculations',0),'unresolved_effects':len(result['unresolved_effects']),'contracts':len(result['discovered_contracts']),'solver':result['routing_certificate']['solver'],'errors':result['errors'],'unguarded_payload_entries':result['unguarded_payload_entries']}for profile,result in results.items()}},indent=2))
     return summary
 
 

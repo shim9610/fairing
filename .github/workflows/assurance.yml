@@ -116,7 +116,9 @@ jobs:
         run: python3 -O verification/test_protocol_extension.py
       - name: Challenge the effect gate even when current routes are rejected
         if: always()
-        run: python3 -O verification/test_effect_gate.py
+        run: |
+          python3 -O verification/test_host_contracts.py
+          python3 -O verification/test_effect_gate.py
       - name: Require SAT and UNSAT compiler-fixture controls
         if: always()
         run: |

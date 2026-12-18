@@ -22,6 +22,25 @@ a callback needs a fresh decision. Fairing's own default methods, adapters and
 implementations such as `PinTable` stay inside the product inventory. A foreign
 implementation of the same trait does not move those bodies out of scope.
 
+### Evidence for a call into host code
+
+For a reviewed observation, the compiler must identify the exact trait method,
+a shared receiver from the expected service field or borrowed parameter, no
+other arguments, and the declared data result. The checker descends into
+product records and enum variants. This covers calls such as
+`Authenticator::methods` and `WifiBackend::snapshot`. Credential administration,
+credential submission and device writes retain their own obligations. For
+the default `session_ended_because` and `poll_at` adapters, the checker requires
+a single delegation on the same receiver with the prescribed arguments and
+a direct return. This evidence covers only that call. It gives no authority
+to the returned data or to later actions and says nothing about reentrancy
+inside application code.
+
+The separate read-only MIR check follows local calculations, checks the
+data types of their operands and permits only specific standard numeric
+operations with checked signatures. It relies on the standard value semantics
+of those operations and `Duration::from_millis`.
+
 ### Reviewing a change
 
 1. Inspect both feature profiles. The compiler inventories local trait members
@@ -33,15 +52,19 @@ implementation of the same trait does not move those bodies out of scope.
    and relevant denial behavior. Add a negative control that changes the
    behavior. Verify the product implementation separately when present.
 3. Update only the reviewed entries in `verification/responsibility.json`.
-   Each pending row contains its responsibility, effect kind, owner, MIR block,
+   Each row contains its responsibility or required proof, effect kind, owner, MIR block,
    callee and resolved closure when present. Common rows apply to both builds.
    The surface digest covers normalized declarations and local implementation
    shapes. A changed digest requires reviewing the declarations themselves.
-4. The review records classification only. The checker pairs each product
+4. A `require:` row demands exactly one matching compiler proof at the
+   reviewed site. Changing a label cannot supply that proof. A host proof
+   also needs a corresponding reviewed row. The checker pairs each product
    trait call with exactly one open obligation or separate proof record.
    A new or missing site, a duplicate assignment, and a stale row after a
    proof change all fail review. Removing a row without proving its effect
-   also fails. The aggregate still requires zero unresolved effects.
+   also fails. The report requires zero open items in each of `kernel`,
+   `caller_contracts` and `calculation_and_host`, plus an empty combined
+   inventory and a successful routing certificate.
 
 The report separates authentication, device and extension contracts from
 execution, storage, delegation, calculation and host ingress. These are

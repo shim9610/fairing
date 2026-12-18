@@ -727,7 +727,11 @@ def check(profile):
         evidence.extend(opaque)
         # A verified dispatch covers its exact edge, never the effects in its body.
         gaps, calculations = effect_gate.classify_calls(graph, gaps, widget_entries)
-        result['discharged_effects'] = evidence + calculations
+        import host_contracts
+        from contract_types import Types
+        definitions = Types(data, trusted_host=False).definitions
+        gaps, host = host_contracts.partition(graph[0], definitions, gaps)
+        result['discharged_effects'] = evidence + calculations + host
         result['read_only_calculations'] = len(calculations)
         # This review only annotates pending sites. It cannot grant an admission.
         import responsibility
