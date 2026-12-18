@@ -257,11 +257,9 @@ def context_isolation(bodies,types):
                                   next(i for i,f in enumerate(parts) if f['id'].endswith('::'+short)))
                 for field in types.definitions[cx]['fields']:
                     short=field['id'].rsplit('::',1)[-1]
-                    if short=='authority_path':continue
                     actual=normalized_borrow(values.field(fact,field['id']))
-                    if short=='security':
-                        expected=('call','fairing_widgets::kernel::Impl::public',
-                                  "fairing_widgets::kernel::SecurityContext::<'static>::public",())
+                    if short=='binding':
+                        expected=('aggregate','core::option::Option','None',())
                     elif short in ('pane','event','registry'):
                         expected=('parameter',{'pane':2,'event':3,'registry':4}[short])
                     elif short=='session':
@@ -274,14 +272,20 @@ def context_isolation(bodies,types):
                 for field in types.definitions[cx]['fields']:
                     short=field['id'].rsplit('::',1)[-1]
                     actual=values.field(fact,field['id'])
-                    if short=='authority_path':continue  # Independently checked by c.context_contracts.
-                    if short=='security':
+                    if short=='binding':
                         active=[values.operand(q['argument_values'][0]) for q in body['blocks']
                                 if q.get('canonical_callee')=='fairing_widgets::kernel::restrict']
-                        if (len(active)!=1 or actual[:3]!=('call','fairing_widgets::kernel::Impl::context',
-                                "fairing_widgets::kernel::Policy::<'a>::context")
-                                or actual[3]!=tuple(active) or active[0][0]!='reference'
-                                or active[0][1][:2]!=('call','fairing_widgets::kernel::Impl::new')):
+                        # Derive the exact captures from the enclosing receiver and path.
+                        access=('field',('parameter',1),cx+'::access',
+                                next(i for i,f in enumerate(types.definitions[cx]['fields']) if f['id']==cx+'::access'))
+                        closure=('aggregate',None,None,(('parameter',2),access))
+                        policy=('reference',('call','fairing_widgets::kernel::Impl::new',
+                                "fairing_widgets::kernel::Policy::<'a>::new",(('reference',closure),)))
+                        security=('call','fairing_widgets::kernel::Impl::context',
+                                  "fairing_widgets::kernel::Policy::<'a>::context",(policy,))
+                        pair=('aggregate','fairing::screen::cx::ProtectedBinding','ProtectedBinding',
+                              (security,('parameter',2)))
+                        if active!=[policy] or actual!=('aggregate','core::option::Option','Some',(pair,)):
                             errors.append({'kind':'detached-widget-policy','body':name})
                     elif short in ('icons','widget_painters'):
                         resource='fairing_widgets::icons::IconSet' if short=='icons' else 'fairing_widgets::widgets::painters::WidgetPainters'

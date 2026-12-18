@@ -93,26 +93,88 @@ def signatures(inventory):
 def check_binding(inventory):
     # These are distinct from public helper arguments. The shell and the
     # reborrow path must copy the original context, not mint a public one.
-    widgets = inventory['crate'] == 'fairing_widgets'
-    name = "cx::WidgetCx::<'_>::reborrow" if widgets else "screen::cx::Cx::<'a>::widgets"
-    matches = [b for b in inventory['bodies'] if b['id'] == name]
-    fail = 'Detached security context: ' + name
-    require(len(matches) == 1, fail)
-    body = matches[0]
-    policy = 'kernel::SecurityContext' if widgets else KERNEL + 'SecurityContext'
-    defs = [s for block in body['blocks'] for s in block['statements'] if s.startswith('_2 = ')]
-    fields = [field['value'] for c in body['constructions'] for field in c['fields']
-              if field['field'] == 'fairing_widgets::cx::WidgetCx::security']
-    require(defs == [f"_2 = copy ((*_1).0: {policy}<'_>)"] and fields == ['move _2'], fail)
+    bodies = {b['id']:b for b in inventory['bodies']}
+    def blocks(name):
+        require(name in bodies, 'Missing binding path: '+name)
+        return bodies[name]['blocks']
+
+    if inventory['crate'] == 'fairing':
+        prefix = "screen::cx::Cx::<'a>::"
+        # Check both discriminants and both successors. Even a well-typed
+        # substitution of standalone() on Some must fail.
+        for method, base, local in [('widgets',1,8), ('security',0,2)]:
+            path = blocks(prefix+method)
+            fail = 'Detached security context: '+method
+            require(len(path)==base+5, fail)
+            branch, invalid, public, protected, ret = path[base:]
+            if base:
+                require(path[0]['successors']==[1] and path[0]['callee'].endswith('::unique')
+                        and all(re.match(r'^_\d+ = ',s) for q in path[:2] for s in q['statements']), fail)
+            require(branch['statements'][-2:] == [
+                    f"_{local} = &((*_1).0: std::option::Option<screen::cx::ProtectedBinding<'_>>)",
+                    f"_{local+1} = discriminant((*_{local}))"]
+                    and branch['terminator']==f'switchInt(move _{local+1}) -> [0: bb{base+2}, 1: bb{base+3}, otherwise: bb{base+1}]'
+                    and invalid['kind']=='unreachable' and ret['kind']=='return' and not ret['statements']
+                    and public['successors']==protected['successors']==[base+4]
+                    and protected['statements']==[
+                        f"_{local+2} = &(((*_{local}) as Some).0: screen::cx::ProtectedBinding<'_>)",
+                        f"_{local+3} = copy ((*_{local+2}).0: fairing_widgets::kernel::ProtectedContext<'_>)"]
+                    and protected['destination_value']['local']==0,fail)
+            if base:
+                require(not public['statements'] and public['callee']=="fairing_widgets::WidgetCx::<'a>::standalone"
+                        and public['destination_value']['local']==0
+                        and protected['callee']=="fairing_widgets::WidgetCx::<'a>::protected"
+                        and [a['value'] for a in protected['arguments']]==['move _11','copy _2'], fail)
+            else:
+                require(public['kind']=='goto' and public['statements']==['_0 = const SHELL_UI']
+                        and protected['callee']=="fairing_widgets::kernel::ProtectedContext::<'a>::security"
+                        and [a['value'] for a in protected['arguments']]==['move _5'],fail)
+        read, invalid, empty, inherited, ret = blocks(prefix+'authority_path')
+        require(read['statements']==[
+                    "_2 = &((*_1).0: std::option::Option<screen::cx::ProtectedBinding<'_>>)",
+                    "_3 = discriminant((*_2))"]
+                and read['terminator']=='switchInt(move _3) -> [0: bb2, 1: bb3, otherwise: bb1]'
+                and invalid['kind']=='unreachable'
+                and empty['kind']==inherited['kind']=='goto' and empty['successors']==inherited['successors']==[4]
+                and empty['statements']==["_0 = std::option::Option::<&access::mediation::AuthorityPath<'_>>::None"]
+                and inherited['statements']==[
+                    "_4 = &(((*_2) as Some).0: screen::cx::ProtectedBinding<'_>)",
+                    "_5 = no_retag copy ((*_4).1: &access::mediation::AuthorityPath<'_>)",
+                    "_0 = std::option::Option::<&access::mediation::AuthorityPath<'_>>::Some(copy _5)"]
+                and ret['kind']=='return' and not ret['statements'], 'Parent authority path not inherited')
+        return
+
+    prefix = "cx::WidgetCx::<'a>::"
+    fail = 'Detached WidgetCx authority'
+    constructors = [(name,field['value']) for name,body in bodies.items()
+                    for c in body['constructions'] for field in c['fields']
+                    if field['field']=='fairing_widgets::cx::WidgetCx::security']
+    require(sorted(constructors)==[(prefix+'bind','copy _1'),(prefix+'reborrow','move _2')],fail)
+    read, = blocks(prefix+'security')
+    require(read['kind']=='return' and read['statements']==["_0 = copy ((*_1).0: kernel::SecurityContext<'_>)"],fail)
+    issue, bind, ret = blocks(prefix+'protected')
+    require(issue['callee']=="kernel::ProtectedContext::<'a>::security"
+            and [a['value'] for a in issue['arguments']]==['copy _1']
+            and issue['successors']==[1] and bind['callee']==prefix+'bind'
+            and bind['argument_values'][0]==issue['destination_value']
+            and bind['destination_value']['local']==0 and bind['successors']==[2]
+            and ret['kind']=='return' and not any(q['statements'] for q in (issue,bind,ret)),fail)
+    make, = blocks(prefix+'bind')
+    require(make['kind']=='return' and all(re.match(r'^_(?!1 )\d+ = ',s) for s in make['statements']),fail)
+    defs = [s for q in blocks(prefix+'reborrow') for s in q['statements'] if s.startswith('_2 = ')]
+    require(defs == ["_2 = copy ((*_1).0: kernel::SecurityContext<'_>)"],fail)
 
 
 def check_issuance(bodies):
     issuers = {b['id']: b for b in bodies if any(
-        f['owner'] in (KERNEL + 'Policy', KERNEL + 'SecurityContext') for f in b['constructions'])}
+        f['owner'] in (KERNEL + 'Policy', KERNEL + 'SecurityContext', KERNEL + 'ProtectedContext') for f in b['constructions'])}
     expected = {
         "kernel::Policy::<'a>::new": ["_0 = kernel::Policy::<'_> { check: copy _1 }"],
         "kernel::Policy::<'a>::context": [
-            "_2 = std::option::Option::<&kernel::Policy<'_>>::Some(copy _1)",
+            "_0 = kernel::ProtectedContext::<'_> { policy: copy _1 }"],
+        "kernel::ProtectedContext::<'a>::security": [
+            "_3 = no_retag copy (_1.0: &kernel::Policy<'_>)",
+            "_2 = std::option::Option::<&kernel::Policy<'_>>::Some(copy _3)",
             "_0 = kernel::SecurityContext::<'_> { policy: move _2 }"],
         "kernel::SecurityContext::<'static>::public": [
             "_1 = std::option::Option::<&kernel::Policy<'_>>::None",
@@ -175,13 +237,57 @@ def check_show(b):
             for q in (run, fallback)}
 
 
+def auxiliary_sites(bodies):
+    """Prove the two generic call edges, never the contents of their callbacks."""
+    by_id = {b['id']:b for b in bodies}
+    execute = KERNEL+'FairingElement::execute'
+    once = 'core::ops::function::FnOnce::call_once'
+    fail = 'Non-exclusive auxiliary dispatch'
+    # There is one blanket implementation. No concrete override may introduce
+    # an alternative consumer of Approved.
+    require([b['id'] for b in bodies if b['impl_protocol']==KERNEL+'FairingElement' and not b['closure']
+                    ]==['kernel::FairingElement::execute'],fail)
+    calls = [(b['id'], q['block']) for b in bodies for q in b['blocks']
+             if q.get('canonical_callee')==execute]
+    require(calls==[('kernel::dispatch',5)], fail)
+    blocks = by_id['kernel::dispatch']['blocks']
+    require(len(blocks)==13,fail)
+    issue, ok, test, branch, invalid, run, deny, skip, wrap, ret = blocks[:10]
+    def call(q, callee, args, out, successors):
+        require(q.get('canonical_callee')==callee and q['destination_value']['local']==out
+                and [a['value'] for a in q['arguments']]==args and q['successors']==successors,fail)
+    call(issue, KERNEL+'approve', ['copy _1','copy _2','copy _3'], 7, [1])
+    call(ok,'core::result::Impl::ok',['move _7'],6,[2])
+    call(test,'core::ops::try_trait::Try::branch',['move _6'],5,[3])
+    require(issue['statements']==['_12 = const false'] and not ok['statements'] and not test['statements']
+            and branch['statements']==['_8 = discriminant(_5)']
+            and branch['terminator']=='switchInt(move _8) -> [0: bb5, 1: bb6, otherwise: bb4]'
+            and invalid['kind']=='unreachable' and run['statements']==[
+                '_9 = move ((_5 as Continue).0: kernel::Approved<T, F>)','_12 = const true',
+                '_4 = move _9','_12 = const false','_11 = move _4'],fail)
+    call(run,execute,['move _11'],10,[8,10])
+    require(deny.get('canonical_callee')=='core::ops::try_trait::FromResidual::from_residual'
+            and not deny['statements'] and deny['successors']==[7]
+            and skip['statements']==['_12 = const false'] and skip['kind']==wrap['kind']=='goto'
+            and skip['successors']==wrap['successors']==[9]
+            and wrap['statements']==['_0 = std::option::Option::<R>::Some(move _10)','_12 = const false']
+            and ret['kind']=='return' and not ret['statements']
+            and all(q['cleanup'] and q['kind'] in ('switch','drop','unwind') and not q['statements']
+                    and all(n>=10 for n in q['successors']) for q in blocks[10:]),fail)
+    invoke, end = by_id['kernel::FairingElement::execute']['blocks']
+    call(invoke,once,['move _2','move _3'],0,[1])
+    require(invoke['statements']==['_2 = move (_1.1: F)','_4 = move (_1.0: Self)','_3 = (move _4,)']
+            and end['kind']=='return' and not end['statements'],fail)
+    return {(DISPATCH,run['block'],execute),(execute,invoke['block'],once)}
+
+
 def check(inventory, profile='all'):
     bodies = inventory['bodies']
     by_id = {'fairing_widgets::' + b['id']: b for b in bodies}
     check_surface(inventory, profile)
     check_issuance(bodies)
     entries = []
-    sites = set()
+    sites = auxiliary_sites(bodies)
     for b in bodies:
         if b['closure']:
             continue
@@ -196,6 +302,9 @@ def check(inventory, profile='all'):
             continue
         elif b['id'] == 'kernel::show':
             sites.update(check_show(b))
+        elif b['id'] == "cx::WidgetCx::<'a>::security":
+            # check_binding proves a single field read and return, no execution.
+            require(is_entry(b), 'Authority read missing from inventory')
         elif is_entry(b):
             wrapper(b, by_id)
         else:
@@ -205,5 +314,5 @@ def check(inventory, profile='all'):
                     if fact['owner'] == KERNEL + 'Approved']
     require(constructors == ['kernel::approve'], 'Unexpected widget approval construction')
     require(sorted(entries) == json.loads(BASELINE.read_text())['entries'], 'Widget admission coverage changed')
-    require(len(sites) == 2, "Missing compiled widget branches")
+    require(len(sites) == 4, "Missing compiled widget branches")
     return sorted(entries), sites

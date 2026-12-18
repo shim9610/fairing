@@ -25,8 +25,25 @@ impl<'a> Policy<'a> {
 
     /// Borrow this policy for widget and primitive calls.
     #[must_use]
-    pub fn context(&self) -> SecurityContext<'_> {
-        SecurityContext { policy: Some(self) }
+    pub fn context(&self) -> ProtectedContext<'_> {
+        ProtectedContext { policy: self }
+    }
+}
+
+/// Proof of binding to a particular live policy. This is not an approval.
+/// Every dispatch checks the active scope and its ancestors again.
+#[derive(Clone, Copy)]
+pub struct ProtectedContext<'a> {
+    policy: &'a Policy<'a>,
+}
+
+impl<'a> ProtectedContext<'a> {
+    /// Pass the binding to the common per-operation gate.
+    #[must_use]
+    pub fn security(self) -> SecurityContext<'a> {
+        SecurityContext {
+            policy: Some(self.policy),
+        }
     }
 }
 
@@ -287,7 +304,7 @@ mod tests {
         let check = || live.get();
         let policy = Policy::new(&check);
         let other = Policy::new(&check);
-        let invoke = || dispatch(policy.context(), Primitive, |_| 1);
+        let invoke = || dispatch(policy.context().security(), Primitive, |_| 1);
         assert_eq!(invoke(), None);
         restrict(&other, (), |()| assert_eq!(invoke(), None));
         restrict(&policy, (), |()| {

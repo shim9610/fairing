@@ -156,7 +156,7 @@ pub fn tab_bar(
                 &tab.icon,
                 &style,
                 widgets.theme,
-                widgets.security,
+                widgets.security(),
             );
         }
         ui.painter().galley(

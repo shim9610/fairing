@@ -181,8 +181,7 @@ impl CxParts<'_> {
         registry: Option<&'a mut Registry>,
     ) -> Cx<'a> {
         Cx {
-            security: fairing_widgets::kernel::SecurityContext::public(),
-            authority_path: None,
+            binding: None,
             registry,
             shell: self.shell,
             session: self.access.session(),
@@ -226,8 +225,7 @@ fn guest_pane(host: &PaneInfo, rect: egui::Rect) -> PaneInfo {
 
 /// The handle to reach for when you need it.
 pub struct Cx<'a> {
-    security: fairing_widgets::kernel::SecurityContext<'a>,
-    authority_path: Option<&'a crate::access::mediation::AuthorityPath<'a>>,
+    binding: Option<ProtectedBinding<'a>>,
     /// notify / toast / launch / close … from any thread.
     pub shell: &'a ShellHandle,
     /// The current subject and level (read-only).
@@ -262,9 +260,18 @@ pub struct Cx<'a> {
     frame: u64,
 }
 
+// Path and policy are issued together. A protected path cannot carry public authority.
+struct ProtectedBinding<'a> {
+    security: fairing_widgets::kernel::ProtectedContext<'a>,
+    path: &'a crate::access::mediation::AuthorityPath<'a>,
+}
+
 impl<'a> Cx<'a> {
     pub(crate) fn authority_path(&self) -> Option<&'a crate::access::mediation::AuthorityPath<'a>> {
-        self.authority_path
+        match &self.binding {
+            Some(binding) => Some(binding.path),
+            None => None,
+        }
     }
     /// Lend callback-local extension stores. A permitted callback may customize its
     /// own controls, but cannot leave an unguarded painter in the shell for later
@@ -276,8 +283,7 @@ impl<'a> Cx<'a> {
         callback: impl FnOnce(&mut Cx<'_>) -> R,
     ) -> R {
         let Self {
-            security: _,
-            authority_path: _,
+            binding: _,
             shell,
             session,
             services,
@@ -302,8 +308,10 @@ impl<'a> Cx<'a> {
         let check = || path.allows_access(access) && crate::access::tracked::current();
         let policy = fairing_widgets::kernel::Policy::new(&check);
         let mut scoped = Cx {
-            security: policy.context(),
-            authority_path: Some(path),
+            binding: Some(ProtectedBinding {
+                security: policy.context(),
+                path,
+            }),
             shell,
             session,
             services,
@@ -922,7 +930,10 @@ impl<'a> Cx<'a> {
     /// Borrow the authority of this callback for a drawing or input helper.
     #[must_use]
     pub fn security(&self) -> fairing_widgets::kernel::SecurityContext<'a> {
-        self.security
+        match &self.binding {
+            Some(binding) => binding.security.security(),
+            None => crate::SHELL_UI,
+        }
     }
 
     /// Lend a [`WidgetCx`](fairing_widgets::WidgetCx) for a widget call.
@@ -931,8 +942,7 @@ impl<'a> Cx<'a> {
     /// shell registry or backends through that value. Application widget code can
     /// still use references it obtains independently.
     pub fn widgets(&mut self) -> fairing_widgets::WidgetCx<'_> {
-        fairing_widgets::WidgetCx {
-            security: self.security,
+        let resources = fairing_widgets::WidgetResources {
             theme: self.theme,
             icons: &mut *self.icons,
             anims: &mut *self.animations,
@@ -940,6 +950,10 @@ impl<'a> Cx<'a> {
             frame: self.frame,
             inset_bottom: self.pane.inset_bottom,
             painters: Some(&mut *self.widget_painters),
+        };
+        match &self.binding {
+            Some(binding) => fairing_widgets::WidgetCx::protected(binding.security, resources),
+            None => fairing_widgets::WidgetCx::standalone(resources),
         }
     }
 }

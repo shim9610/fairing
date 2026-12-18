@@ -28,8 +28,7 @@
 //! # let ctx = egui::Context::default();
 //! # let output = ctx.run_ui(egui::RawInput::default(), |ui| {
 //! // Inside your egui update, where you have a `ui`:
-//! let mut cx = WidgetCx {
-//!     security: fairing_widgets::kernel::SecurityContext::public(),
+//! let mut cx = WidgetCx::standalone(fairing_widgets::WidgetResources {
 //!     theme: &theme,
 //!     icons: &mut icons,
 //!     anims: &mut anims,
@@ -37,7 +36,7 @@
 //!     frame: 0,
 //!     inset_bottom: 0.0,
 //!     painters: None,
-//! };
+//! });
 //! if fairing_widgets::widgets::show(Switch::new(&mut on), ui, &mut cx).changed() {
 //!     // `on` was flipped.
 //! }
@@ -104,5 +103,5 @@ pub mod theme;
 pub mod unit;
 pub mod widgets;
 
-pub use cx::WidgetCx;
+pub use cx::{WidgetCx, WidgetResources};
 pub use error::{Error, Result};

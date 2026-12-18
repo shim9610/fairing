@@ -9,15 +9,16 @@ handle the same result. For example, a switch now uses
 `show(Switch::new(&mut enabled), ui, cx).changed()`.
 
 The shared function requires a sealed control and a `WidgetCx` with a
-`security` field. In a shell callback use `cx.widgets()`. For a helper without
+private binding. In a shell callback use `cx.widgets()`. For a helper without
 a widget context, pass `cx.security()` as its last argument, for example
 `band.show(ui, body, cx.security())`. Copy the security context before
 constructing the closure if the closure borrows `cx` mutably.
 
-Standalone public UI must explicitly supply
+Replace standalone `WidgetCx` literals with `WidgetCx::standalone(WidgetResources { … })`.
+Standalone helpers without widget resources take
 `fairing_widgets::kernel::SecurityContext::public()`. There is no default.
 When nesting a private operation, create a `Policy` from a borrowed predicate
-and use `policy.context()` inside `kernel::restrict(&policy, context, run)`.
+and use `WidgetCx::protected(policy.context(), resources)` inside `kernel::restrict(&policy, context, run)`.
 A protected context with no active scope or a different active policy
 denies execution. Public contexts still check all enclosing restrictions.
 Application-owned native egui widgets retain their existing syntax.

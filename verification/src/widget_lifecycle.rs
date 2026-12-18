@@ -34,8 +34,7 @@ impl Runner {
     ) {
         self.time += f64::from(self.dt);
         self.anims.tick(self.dt, self.frame);
-        let mut cx = WidgetCx {
-            security: fairing::fairing_widgets::kernel::SecurityContext::public(),
+        let mut cx = WidgetCx::standalone(fairing::fairing_widgets::WidgetResources {
             theme: &self.theme,
             icons: &mut self.icons,
             anims: &mut self.anims,
@@ -43,7 +42,7 @@ impl Runner {
             frame: self.frame,
             inset_bottom: 0.0,
             painters: None,
-        };
+        });
         let mut output = self.ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1000.0, 900.0))),

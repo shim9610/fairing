@@ -734,8 +734,7 @@ impl Overview {
 
 /// The widget context the overview's buttons draw with, from the frame's parts.
 fn widget_cx<'p>(parts: &'p mut CxParts<'_>) -> WidgetCx<'p> {
-    WidgetCx {
-        security: crate::SHELL_UI,
+    WidgetCx::standalone(fairing_widgets::WidgetResources {
         theme: parts.theme,
         icons: &mut *parts.icons,
         anims: &mut *parts.animations,
@@ -743,7 +742,7 @@ fn widget_cx<'p>(parts: &'p mut CxParts<'_>) -> WidgetCx<'p> {
         frame: parts.frame,
         inset_bottom: 0.0,
         painters: Some(&mut *parts.widget_painters),
-    }
+    })
 }
 
 /// How far the shrinking screen has handed over to its card, `0..=1`.

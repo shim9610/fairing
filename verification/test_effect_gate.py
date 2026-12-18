@@ -61,10 +61,43 @@ class WidgetControls(unittest.TestCase):
         raw['blocks'][0]['statements'][0] = '_2 = const None'
         with self.assertRaisesRegex(AssertionError, 'Invalid policy binding'):
             self.gate.check_issuance([raw if b is issuer else b for b in bodies])
-        again = deepcopy(next(b for b in bodies if b['id'] == "cx::WidgetCx::<'_>::reborrow"))
+        again = deepcopy(next(b for b in bodies if b['id'] == "cx::WidgetCx::<'a>::reborrow"))
         again['blocks'][0]['statements'][0] = '_2 = copy _3'
-        with self.assertRaisesRegex(AssertionError, 'Detached security'):
-            self.gate.check_binding(dict(self.inventory, bodies=[again]))
+        with self.assertRaisesRegex(AssertionError, 'Detached WidgetCx'):
+            self.gate.check_binding(dict(self.inventory, bodies=[again if b['id']==again['id'] else b for b in bodies]))
+
+    def test_shell_must_preserve_the_policy_on_every_protected_projection(self):
+        inv = json.loads((mediation.OUT / 'all/fairing.json').read_text())
+        self.gate.check_binding(inv)
+        for method in ('widgets','security','authority_path'):
+            name = "screen::cx::Cx::<'a>::" + method
+            original = next(b for b in inv['bodies'] if b['id']==name)
+            raw = deepcopy(original)
+            raw['blocks'][-2] = deepcopy(raw['blocks'][-3])
+            with self.subTest(method=method), self.assertRaises(AssertionError):
+                self.gate.check_binding(dict(inv,bodies=[raw if b is original else b for b in inv['bodies']]))
+
+    def test_auxiliary_execution_requires_the_consumed_pair(self):
+        bodies = self.inventory['bodies']
+        for name, index, changed in [
+                ('kernel::dispatch',0,'authority'),
+                ('kernel::dispatch',3,'branch'),
+                ('kernel::dispatch',5,'approval'),
+                ('kernel::dispatch',6,'retry'),
+                ('kernel::FairingElement::execute',0,'target')]:
+            original = next(b for b in bodies if b['id']==name)
+            raw = deepcopy(original)
+            q = raw['blocks'][index]
+            if changed=='authority':
+                q['arguments'][0]['value']='copy _2'
+            elif changed=='branch':
+                q['terminator']='switchInt(move _8) -> [0: bb6, 1: bb5, otherwise: bb4]'
+            elif changed=='retry':
+                q['successors']=[5]
+            else:
+                q['statements'][0]='_2 = copy _1'
+            with self.subTest(fault=changed), self.assertRaisesRegex(AssertionError,'Non-exclusive auxiliary'):
+                self.gate.auxiliary_sites([raw if b is original else b for b in bodies])
 
     def test_scope_reader_specialization_requires_exact_closure_and_preserves_effects(self):
         from dispatch_effects import scope_calls
@@ -109,10 +142,10 @@ class WidgetControls(unittest.TestCase):
         for old, new in [('widgets', 'foreign'), ('show', 'raw'), ('FnOnce', 'FnMut'), ('mut ', '')]:
             self.assertNotEqual(normalize(bound), normalize(other.replace(old, new)))
 
-    def test_control_evidence_requires_both_exact_sites(self):
+    def test_control_evidence_requires_all_exact_sites(self):
         hits = [dict(kind="unresolved-dispatch", body=b, block=n, callee=c)
                 for b, n, c in self.sites]
-        self.assertEqual(len(hits), 2)
+        self.assertEqual(len(hits), 4)
         extra = [dict(hits[0], block=99), dict(hits[0], body="foreign"),
                  dict(hits[0], callee="other"), dict(hits[0], kind="mutable-input")]
         def split(rows):

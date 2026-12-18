@@ -101,8 +101,7 @@ impl Rig {
             ..
         } = self;
         let mut output = ctx.run_ui(input, |ui| {
-            let mut cx = WidgetCx {
-                security: fairing_widgets::kernel::SecurityContext::public(),
+            let mut cx = WidgetCx::standalone(fairing_widgets::WidgetResources {
                 theme,
                 icons,
                 anims,
@@ -110,7 +109,7 @@ impl Rig {
                 frame: *frame,
                 inset_bottom: 0.0,
                 painters: painters.as_mut(),
-            };
+            });
             out = Some(f(ui, &mut cx));
         });
         let shapes = std::mem::take(&mut output.shapes);

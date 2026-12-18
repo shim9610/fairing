@@ -106,6 +106,8 @@ def extract(path):
             value['proof_input'] = 'protected-key-and-layout'
         elif name in ('fairing::access::tracked::Watch', 'fairing::access::tracked::Entry',
                       'fairing::screen::cx::Cx', 'fairing_widgets::cx::WidgetCx',
+                      'fairing::screen::cx::ProtectedBinding', 'fairing_widgets::kernel::ProtectedContext',
+                      'fairing_widgets::cx::WidgetResources',
                       'fairing_widgets::kernel::Scope', 'fairing_widgets::kernel::SecurityContext', 'fairing_widgets::kernel::Policy',
                       'fairing_widgets::kernel::Frame', 'fairing_widgets::kernel::Approved', 'fairing_widgets::kernel::Primitive',
                       'fairing_widgets::kernel::Reset', 'fairing_widgets::kernel::POLICY', 'fairing_widgets::widgets::painters::WidgetPainters',

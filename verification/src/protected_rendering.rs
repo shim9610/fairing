@@ -404,16 +404,18 @@ fn protected_widget_rechecks_after_revocation_even_with_independent_resources() 
                 fairing::widgets::show(BigButton::new("FORBIDDEN"), ui, &mut widgets).response;
             assert_eq!(response.rect, egui::Rect::NOTHING);
             assert!(!response.clicked() && !response.enabled());
-            let mut local = WidgetCx {
-                security: fairing::fairing_widgets::kernel::SecurityContext::public(),
-                theme: &Theme::light(),
-                icons: &mut IconSet::new(),
-                anims: &mut AnimationStore::new(),
+            let theme = Theme::light();
+            let mut icons = IconSet::new();
+            let mut anims = AnimationStore::new();
+            let mut local = WidgetCx::standalone(fairing::fairing_widgets::WidgetResources {
+                theme: &theme,
+                icons: &mut icons,
+                anims: &mut anims,
                 anim_scope: egui::Id::unique("local"),
                 frame: 0,
                 inset_bottom: 0.,
                 painters: None,
-            };
+            });
             let mut value = false;
             let denied = fairing::widgets::show(Switch::new(&mut value), ui, &mut local);
             assert!(!value && !denied.changed());

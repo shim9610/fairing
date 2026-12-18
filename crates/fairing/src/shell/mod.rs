@@ -1537,8 +1537,7 @@ fn draw_prompt(
     // The card keeps clear of the keyboard, which sits on top of the nav bar's band.
     let bottom = layout.osk.map_or(root.max.y, |osk| osk.min.y);
     let mut cx = PromptCx {
-        widgets: fairing_widgets::WidgetCx {
-            security: crate::SHELL_UI,
+        widgets: fairing_widgets::WidgetCx::standalone(fairing_widgets::WidgetResources {
             theme: parts.theme,
             icons: &mut *parts.icons,
             anims: &mut *parts.animations,
@@ -1546,7 +1545,7 @@ fn draw_prompt(
             frame: parts.frame,
             inset_bottom: 0.0,
             painters: Some(&mut *parts.widget_painters),
-        },
+        }),
         now: parts.now,
         clock,
         allow_continue: parts.access.lock_screen_continue(),

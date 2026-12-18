@@ -112,10 +112,18 @@ Custom painters are held in a private slot and rechecked on each invocation.
 The two drawing callbacks of a crossfade receive separate checks.
 
 Both the shared entry and each of the 43 specialized entries must receive
-a `SecurityContext`, either in the required `WidgetCx.security` field or as
+a `SecurityContext`, either in the private `WidgetCx.security` field or as
 the final argument. The private approval constructor accepts no unbound
 call. `Cx::widgets` and `WidgetCx::reborrow` forward the original binding.
-A protected callback borrows a fresh `Policy` instance. The shell uses the
+A protected callback pairs its authority path with a `ProtectedContext`
+that borrows a fresh `Policy` instance. Only this type can enter
+`WidgetCx::protected`. The public context cannot be converted back.
+MIR must show that the protected branch carries this same binding into
+every projection. Kani checks two consecutive calls through that binding
+with independent child and ancestor decisions. The scoped thread-local
+provider is modeled sequentially. The compiled dispatch check follows
+the successful approval through the sealed implementation to the exact
+`FnOnce` receiver. Effects within that callable remain separate obligations. The shell uses the
 same instance for the context and its synchronous thread-local scope.
 A missing scope or a different top policy denies a protected invocation,
 even if that other policy uses the same predicate.
@@ -144,7 +152,8 @@ cannot certify the body of a method or clear an unresolved effect.
 For each render implementation the checker requires the matching receiver
 and frame and consumption of the approval at entry. It checks both branches
 of the common entry and the dispatch, forwarding and denial paths of specialized
-operations. The effect report joins the two verified branches to the
+operations. The effect report matches the render and denial branches,
+the auxiliary execution edge and the bound callback invocation to their
 compiled caller, basic block and callee. A missing or duplicate branch
 fails the check. Adjacent dispatches remain separate obligations.
 Kani checks the production admission and forwarding functions with test

@@ -194,17 +194,18 @@ def change_details(key, decision):
                 'current_usage': 'Pass cx.security() as the last argument in shell callbacks. Standalone public UI supplies SecurityContext::public().',
                 'compatibility': 'Source migration required. The final argument is mandatory.',
                 'replacement': path}
-    if key == 'fairing_widgets::cx::WidgetCx::security#struct_field':
-        return {'reason': 'Bind all render and measurement calls to the original policy.',
-                'current_usage': 'Borrow cx.widgets() or explicitly set security in a standalone literal.',
-                'compatibility': 'Source migration required for all WidgetCx literals.'}
+    if key.startswith(('fairing_widgets::cx::WidgetResources', 'fairing_widgets::cx::WidgetCx::protected#',
+                       'fairing_widgets::cx::WidgetCx::security#', 'fairing_widgets::cx::WidgetCx::standalone#')):
+        return {'reason': 'Keep resource construction separate from the private policy binding.',
+                'current_usage': 'Borrow cx.widgets() and read cx.security(). For independent UI use WidgetCx::standalone(resources). WidgetCx::protected requires policy.context().',
+                'compatibility': 'Replace WidgetCx literals with WidgetResources and an explicit constructor.'}
     if key == 'fairing::screen::cx::Cx::security#function':
         return {'reason': 'Provide the current callback authority to drawing and input primitives.',
                 'current_usage': 'Pass the value from cx.security() directly to the helper.'}
     if key.startswith(('fairing_widgets::kernel::Policy', 'fairing_widgets::kernel::SecurityContext',
-                       'fairing_widgets::kernel::restrict#')):
+                       'fairing_widgets::kernel::ProtectedContext', 'fairing_widgets::kernel::restrict#')):
         return {'reason': 'Bind protected operations to one live callback policy. Public access must be explicit.',
-                'current_usage': 'Pass policy.context() within restrict(&policy, context, run). An absent or different scope denies a protected call.'}
+                'current_usage': 'Use WidgetCx::protected(policy.context(), resources) inside restrict(&policy, context, run). An absent or different scope denies a protected call.'}
     if decision == 'remove' and migrated_show(key):
         return {'reason': 'Only the shared kernel can bind the receiver to its exact UI and resource arguments.',
                 'current_usage': 'Replace widget.show(ui, cx) with fairing_widgets::widgets::show(widget, ui, cx).',
@@ -419,8 +420,10 @@ def compact(ledger):
     result['decisions'] = {}
     for key, record in ledger['decisions'].items():
         stored = dict(record)
-        specific = record['decision'] in {'change', 'remove'} or key.startswith('fairing_widgets::kernel') or key in {
-            'fairing_widgets::cx::WidgetCx::security#struct_field', 'fairing::screen::cx::Cx::security#function'}
+        specific = record['decision'] in {'change', 'remove'} or key.startswith((
+            'fairing_widgets::kernel', 'fairing_widgets::cx::WidgetResources',
+            'fairing_widgets::cx::WidgetCx::protected#', 'fairing_widgets::cx::WidgetCx::standalone#',
+            'fairing_widgets::cx::WidgetCx::security#')) or key == 'fairing::screen::cx::Cx::security#function'
         for field, reference in [('reason', key if specific else record['category']),
                                  ('current_usage', key if specific else key.rsplit('#', 1)[1]),
                                  ('compatibility', key if specific else record['decision'])]:

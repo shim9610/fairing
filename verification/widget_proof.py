@@ -15,6 +15,8 @@ mod controls {
     thread_local! { static LIVE: Cell<bool> = const { Cell::new(false) }; }
     thread_local! {
         static CHECKING: Cell<bool> = const { Cell::new(false) };
+        static BOUND: Policy<'static> = const { Policy { check: &|| LIVE.get() } };
+        static PARENT: Cell<bool> = const { Cell::new(true) };
         static ACTIVE: Cell<bool> = const { Cell::new(true) };
     }
     struct TestScope;
@@ -22,9 +24,9 @@ mod controls {
     impl TestScope {
         fn is_set(&self) -> bool { ACTIVE.get() }
         fn with<R>(&self, f: impl FnOnce(&Scope<'_>) -> R) -> R {
-            let live = || LIVE.get();
-            let policy = Policy::new(&live);
-            f(&Scope {policy: &policy, parent: None})
+            let ancestor = Policy::new(&|| PARENT.get());
+            let root = Scope {policy: &ancestor, parent: None};
+            BOUND.with(|policy| f(&Scope {policy, parent: Some(&root)}))
         }
     }
     @KERNEL@
@@ -39,13 +41,13 @@ mod controls {
         let b = Policy::new(&outer);
         let root = Scope {policy: &b, parent: None};
         let child = Scope {policy: &a, parent: Some(&root)};
-        assert!(!admits(a.context(), None), "absent scope must deny");
-        assert!(!admits(b.context(), Some(&child)), "wrong policy must deny");
-        assert_eq!(admits(a.context(), Some(&child)), inner && parent, "ancestor must authorize");
+        assert!(!admits(a.context().security(), None), "absent scope must deny");
+        assert!(!admits(b.context().security(), Some(&child)), "wrong policy must deny");
+        assert_eq!(admits(a.context().security(), Some(&child)), inner && parent, "ancestor must authorize");
         assert_eq!(admits(SecurityContext::public(), Some(&child)), inner && parent);
         assert!(admits(SecurityContext::public(), None));
         ACTIVE.set(false);
-        assert!(dispatch(a.context(), Probe(0), |_| ()).is_none(), "missing scope reached execution");
+        assert!(dispatch(a.context().security(), Probe(0), |_| ()).is_none(), "missing scope reached execution");
         CHECKING.set(true);
         assert!(!allowed(SecurityContext::public()), "reentry must deny");
     }
@@ -64,6 +66,7 @@ mod controls {
         }
     }
     #[kani::proof]
+    #[kani::unwind(4)]
     fn control_rechecks_and_consumes_the_exact_frame() {
         let a: bool = kani::any();
         let b: bool = kani::any();
@@ -72,18 +75,28 @@ mod controls {
         let start: u16 = kani::any();
         let mut ui = egui::Ui(start);
         let mut calls = 0u8;
-        LIVE.set(a);
-        let left = show(Probe(first), &mut ui, &mut crate::WidgetCx {calls: &mut calls, security: SecurityContext::public()});
-        assert_eq!(calls, u8::from(a), "control entry count diverged from live grants");
-        assert_eq!(left, a.then_some(first));
-        assert_eq!(ui.0, left.unwrap_or(start));
-        LIVE.set(b);
-        let right = show(Probe(second), &mut ui, &mut crate::WidgetCx {calls: &mut calls, security: SecurityContext::public()});
-        assert_eq!(calls, u8::from(a) + u8::from(b));
-        assert_eq!(right, b.then_some(second));
-        assert_eq!(ui.0, right.or(left).unwrap_or(start));
+        let parent_first: bool = kani::any();
+        let parent_next: bool = kani::any();
+        BOUND.with(|policy| {
+            let security = policy.context().security();
+            PARENT.set(parent_first);
+            LIVE.set(a);
+            let a = a && parent_first;
+            let left = show(Probe(first), &mut ui, &mut crate::WidgetCx {calls: &mut calls, security});
+            assert_eq!(calls, u8::from(a), "control entry count diverged from live grants");
+            assert_eq!(left, a.then_some(first));
+            assert_eq!(ui.0, left.unwrap_or(start));
+            PARENT.set(parent_next);
+            LIVE.set(b);
+            let b = b && parent_next;
+            let right = show(Probe(second), &mut ui, &mut crate::WidgetCx {calls: &mut calls, security});
+            assert_eq!(calls, u8::from(a) + u8::from(b));
+            assert_eq!(right, b.then_some(second));
+            assert_eq!(ui.0, right.or(left).unwrap_or(start));
+        });
     }
     #[kani::proof]
+    #[kani::unwind(4)]
     fn widget_rechecks_and_consumes_the_exact_invocation() {
         let mut calls = 0u8;
         let mut last = None;
@@ -91,14 +104,23 @@ mod controls {
         let b: bool = kani::any();
         let first: u16 = kani::any();
         let second: u16 = kani::any();
-        LIVE.set(a);
-        let left = dispatch(SecurityContext::public(), Probe(first), |p| { calls += 1; last = Some(p.0); p.0 });
-        LIVE.set(b);
-        let right = dispatch(SecurityContext::public(), Probe(second), |p| { calls += 1; last = Some(p.0); p.0 });
-        assert_eq!(calls, u8::from(a) + u8::from(b), "widget entry count diverged from live grants");
-        assert_eq!(left, a.then_some(first));
-        assert_eq!(right, b.then_some(second));
-        assert_eq!(last, right.or(left));
+        let parent_first: bool = kani::any();
+        let parent_next: bool = kani::any();
+        BOUND.with(|policy| {
+            let security = policy.context().security();
+            PARENT.set(parent_first);
+            LIVE.set(a);
+            let a = a && parent_first;
+            let left = dispatch(security, Probe(first), |p| { calls += 1; last = Some(p.0); p.0 });
+            PARENT.set(parent_next);
+            LIVE.set(b);
+            let b = b && parent_next;
+            let right = dispatch(security, Probe(second), |p| { calls += 1; last = Some(p.0); p.0 });
+            assert_eq!(calls, u8::from(a) + u8::from(b), "widget entry count diverged from live grants");
+            assert_eq!(left, a.then_some(first));
+            assert_eq!(right, b.then_some(second));
+            assert_eq!(last, right.or(left));
+        });
     }
 }
 """

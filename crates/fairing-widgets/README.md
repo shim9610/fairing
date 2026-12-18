@@ -52,8 +52,7 @@ let mut anims = AnimationStore::new();
 let (mut on, mut count) = (true, 3);
 
 // Inside your egui update, where you have a `ui`:
-let mut cx = WidgetCx {
-    security: fairing_widgets::kernel::SecurityContext::public(),
+let mut cx = WidgetCx::standalone(fairing_widgets::WidgetResources {
     theme: &theme,
     icons: &mut icons,
     anims: &mut anims,
@@ -61,7 +60,7 @@ let mut cx = WidgetCx {
     frame: 0,
     inset_bottom: 0.0,
     painters: None,
-};
+});
 if fairing_widgets::widgets::show(Switch::new(&mut on), ui, &mut cx).changed() {
     // `on` was flipped.
 }
