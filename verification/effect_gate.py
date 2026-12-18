@@ -148,8 +148,9 @@ def obligations(graph, legacy_fields):
     return gaps
 
 
-def partition(gaps, guarded, commands, types, carriers, hooks=frozenset(), widget_sites=frozenset()):
+def partition(gaps, guarded, commands, types, carriers, hooks=frozenset(), widget_sites=frozenset(), storage=None):
     """Discharge only exact compiled sites with the matching proof kind."""
+    storage = storage or {}
     remaining, evidence = [], []
     for gap in gaps:
         site = (gap.get("body"), gap.get("block"))
@@ -160,6 +161,10 @@ def partition(gaps, guarded, commands, types, carriers, hooks=frozenset(), widge
             proof = "fresh-protected-bridge"
         elif kind == "service-or-auth-protocol" and site in commands:
             proof = "command-origin-and-gate:" + commands[site]
+        elif kind == "callable-storage" and gap["field"] in storage:
+            proof = "sealed-callback-storage"
+        elif kind == "unbound-capability" and gap["type"] in storage.values():
+            proof = "sealed-callback-alias"
         elif kind == "callable-storage" and gap["field"] in hooks:
             proof = "absent-at-protected-construction"
         elif kind == "unbound-capability" and types[gap["type"]]["kind"] == "type_alias":
@@ -177,7 +182,11 @@ def partition(gaps, guarded, commands, types, carriers, hooks=frozenset(), widge
     require({(g["body"], g["block"]) for g in evidence
              if g["kind"] == "service-or-auth-protocol"} == set(commands),
             "Missing compiled service effect")
-    require({g["field"] for g in evidence if g["kind"] == "callable-storage"} == hooks,
+    for proof, key, expected in [('sealed-callback-storage', 'field', storage.keys()),
+                                 ('sealed-callback-alias', 'type', storage.values())]:
+        require(sorted(g[key] for g in evidence if g["proof"] == proof) == sorted(expected),
+                'Missing or duplicate sealed callback evidence')
+    require({g["field"] for g in evidence if g["proof"] == "absent-at-protected-construction"} == hooks,
             "Builder field missing from callable storage inventory")
     matched = [(g["body"], g["block"], g["callee"]) for g in evidence
                if g["proof"] == "sealed-control-dispatch"]

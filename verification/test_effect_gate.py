@@ -207,6 +207,41 @@ class WidgetControls(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'Incorrect layout callback authority'):
             self.gate.check_layout_bindings(bodies)
 
+    def test_grid_storage_requires_the_sealed_alias_setter_and_consumer(self):
+        from state_schema import BASELINE
+        types = json.loads(BASELINE.read_text())['common']
+        bodies = json.loads((mediation.OUT / 'all/fairing.json').read_text())['bodies']
+        storage = self.gate.checked_storage(types, bodies)
+        gaps = [dict(kind='callable-storage', field=k) for k in storage]
+        gaps += [dict(kind='unbound-capability', type=t) for t in storage.values()]
+        def split(rows):
+            return gate.partition(rows, set(), {}, types, set(), storage=storage)
+        extra = dict(kind='callable-storage', field='other::height')
+        self.assertEqual(split(gaps + [extra])[0], [extra])
+        for rows in (gaps[1:], gaps + gaps[:1]):
+            with self.assertRaisesRegex(AssertionError, 'Missing or duplicate sealed'):
+                split(rows)
+        for alias in storage.values():
+            raw = dict(types, **{alias: dict(types[alias], type={'resolved_path':{'symbol':'alloc::boxed::Box'}})})
+            with self.assertRaisesRegex(AssertionError, 'Grid callback escaped'):
+                self.gate.checked_storage(raw, bodies)
+        for method, callee in [('cell_height','boxed'), ('fill_with','boxed_ref'), ('show','call1')]:
+            name = "layout::Grid::<'a, T>::" + method
+            original = next(b for b in bodies if b['id'] == name)
+            raw = deepcopy(original)
+            next(q for q in raw['blocks'] if q.get('callee','').endswith('::'+callee))['callee'] = 'raw'
+            with self.subTest(method=method), self.assertRaisesRegex(AssertionError, 'Grid callback escaped'):
+                self.gate.checked_storage(types, [raw if b is original else b for b in bodies])
+
+    def test_boxing_cannot_return_an_unwrapped_callback(self):
+        bodies = self.inventory['bodies']
+        for method in ('boxed', 'boxed_ref'):
+            original = next(b for b in bodies if b['id'] == 'kernel::Callback::<F>::' + method)
+            raw = deepcopy(original)
+            raw['blocks'][1]['statements'][-1] = '_0 = move _2'
+            with self.assertRaisesRegex(AssertionError, 'Detached callback during boxing'):
+                self.gate.callback_sites([raw if b is original else b for b in bodies])
+
     def test_transition_dispatch_cannot_be_replaced_by_a_raw_hook(self):
         bodies = json.loads((mediation.OUT / 'all/fairing.json').read_text())['bodies']
         stage = next(b for b in bodies if b['id'] == 'layout::transit::steer')

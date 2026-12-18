@@ -223,7 +223,67 @@ def callback_sites(bodies):
             and all(q.get('canonical_callee') in (None, 'alloc::boxed::Impl::new')
                     and not q.get('callable_trait') for b in by_id.values() for q in b['blocks']),
             'Unchecked callback operation')
+    for method, signature in [('boxed', 'std::ops::Fn(A) -> R'),
+                              ('boxed_ref', "for<'a> std::ops::Fn(&'a A) -> R")]:
+        entry, ret = by_id[prefix + method]['blocks']
+        boxed = 'std::boxed::Box<dyn ' + signature + '>'
+        require(entry.get('canonical_callee') == 'alloc::boxed::Impl::new'
+                and entry['statements'] == ['_4 = move (_1.0: F)']
+                and entry['destination_value']['local'] == 3 and entry['successors'] == [1]
+                and [a['value'] for a in entry['arguments']] == ['move _4']
+                and ret['kind'] == 'return' and ret['statements'] == [
+                    f'_2 = move _3 as {boxed} (PointerCoercion(Unsize, Implicit))',
+                    f'_0 = kernel::Callback::<{boxed}>(move _2)'], 'Detached callback during boxing')
+    for method, statements in {
+        'new': ['_0 = kernel::Callback::<F>(copy _1)'],
+        'by_ref': ['_2 = &((*_1).0: F)', '_0 = kernel::Callback::<&F>(copy _2)'],
+        'by_mut': ['_2 = &mut ((*_1).0: F)', '_0 = kernel::Callback::<&mut F>(copy _2)'],
+    }.items():
+        ret, = by_id[prefix + method]['blocks']
+        require(ret['kind'] == 'return' and ret['statements'] == statements,
+                'Detached callback during binding: ' + method)
     return sites
+
+
+def checked_storage(types, bodies):
+    """Join rustdoc field types to the compiled binder and checked consumer."""
+    wrapper = KERNEL + 'Callback'
+    grid = 'fairing::layout::Grid'
+    fields = {f['name']: f['type'] for f in types[grid]['fields']}
+    methods = {b['id']: b for b in bodies if b['id'].startswith("layout::Grid::")}
+    proof = {}
+    for name, method in [('cell_height', 'boxed'), ('fill_with', 'boxed_ref')]:
+        fail = 'Grid callback escaped its carrier: ' + name
+        option = fields[name].get('resolved_path', {})
+        require(option.get('symbol') == 'core::option::Option', fail)
+        args = option['args']['angle_bracketed']['args']
+        require(len(args) == 1, fail)
+        alias = args[0]['type'].get('resolved_path', {}).get('symbol')
+        require(alias in types and types[alias]['kind'] == 'type_alias'
+                and types[alias]['type'].get('resolved_path', {}).get('symbol') == wrapper, fail)
+        setter = methods["layout::Grid::<'a, T>::" + name]
+        entry, pack, store = setter['blocks'][:3]
+        require(entry.get('callee') == wrapper + '::<F>::' + method
+                and not entry['statements'] and entry['successors'] == [1, 4]
+                and [a['value'] for a in entry['arguments']] == ['copy _2']
+                and entry['destination_value']['shape'].get('id') == wrapper
+                and entry['destination_value']['local'] == 4, fail)
+        boxed = setter['locals'][4]['type']
+        index = list(fields).index(name)
+        slot = 'std::option::Option<' + boxed + '>'
+        require(pack['statements'] == [f'_3 = std::option::Option::<{boxed}>::Some(move _4)']
+                and pack['kind'] == 'drop' and pack['successors'] == [2, 3]
+                and store['statements'] == [f'(_1.{index}: {slot}) = move _3', '_0 = move _1']
+                and store['kind'] == 'return', fail)
+        # The policy provenance and absence of raw calls in these bodies are
+        # checked separately by check_layout_bindings before this join.
+        receiver = boxed if method == 'boxed' else boxed.replace('Callback<', 'Callback<&', 1)
+        calls = [q for b in methods.values() for q in b['blocks']
+                 if q.get('callee') == wrapper + '::<F>::call1'
+                 and q['arguments'][0]['type'] == receiver]
+        require(len(calls) == 1, fail)
+        proof[grid + '::' + name] = alias
+    return proof
 
 
 def check_layout_bindings(bodies):

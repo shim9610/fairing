@@ -542,7 +542,9 @@ def check(profile):
     commands = service_proof.prove(profile, data)
     hooks = builder_proof.protected_ingress(data)
     if result['status'] == 'registered-payload-confinement-checked':
-        gaps, evidence = effect_gate.partition(gaps, set(result['guarded_sites']), commands, types, carriers, hooks, widget_sites)
+        storage = widget_gate.checked_storage(types, data[0]['bodies'])
+        gaps, evidence = effect_gate.partition(gaps, set(result['guarded_sites']), commands, types,
+                                              carriers, hooks, widget_sites, storage)
         # A verified dispatch covers its exact edge, never the effects in its body.
         gaps, calculations = effect_gate.classify_calls(graph, gaps, widget_entries)
         result['discharged_effects'] = evidence + calculations
