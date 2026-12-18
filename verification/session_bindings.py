@@ -101,8 +101,8 @@ def audit():
         'deferred-operation-keeps-original-authority': (
             ordered(admission, ['\n        current()\n', 'self.gates.iter().all', '&& current()']) and admission.count('current()') == 2
             and 'self.set_setting_from_callback(change.key, change.value, admission);' in navigation
-            and 'pending.authority = authority.cloned();' in settings
-            and 'self.send_bool_target(&key, desired, request.authority.as_ref())' in settings
+            and 'pending.origin = origin.clone();' in settings
+            and 'self.send_bool_target(&key, desired, &request.origin)' in settings
         ),
         # A queued payload leaves storage only through the live check, and the
         # dispatcher holds no other test for it.

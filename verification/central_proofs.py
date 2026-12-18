@@ -297,6 +297,8 @@ def main():
     # The credential kernel keeps its own receipt: it exists only in the settings build.
     import credential_writes
     credential_writes.prove(lambda path: execute(path, env, kani))
+    import setting_writes
+    setting_writes.prove(lambda path: execute(path, env, kani))
     for name, replacement, marker in [
         ('unchecked-once', 'Some((self.operation)(cx))', 'once invoked with a detached requirement'),
         ('disabled-once', 'None', 'once entry count disagrees with live policy'),

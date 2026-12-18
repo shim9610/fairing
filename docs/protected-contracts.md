@@ -89,6 +89,40 @@ of its list remain the application's responsibility. The screen gate passed
 to `apply_admin` is chosen by its caller and is a separate obligation.
 The minimal build omits this module, and the check requires its absence.
 
+### Setting writes
+
+A backend write that follows a setting change is a `WriteCommand`. It has no
+constructor outside the leaf module `shell::setting_write`. `switch` and
+`percent` build the command from the setting key after `WriteOrigin::admits`
+has read the live session, so the gate that was checked and the backend call
+that runs cannot differ.
+
+| Origin | Checked when the command is built |
+| --- | --- |
+| A person, with session tokens | The key's gate, the airplane gate for a radio switched by airplane mode, and a retained admission that is still current |
+| A person, without session tokens | The key's gate and, for such a radio, the airplane gate |
+| `Shell::restore_settings` | Nothing. The integrator hands back values that passed a gate when they were set |
+
+The origin is stored with a target that waits behind an unacknowledged
+command and is checked again when that target is sent.
+
+`setting_writes.py` gives two kinds of evidence. Kani compiles the kernel
+source unchanged into `setting_write_model.rs`: a command is issued exactly
+when the origin is admitted, it is the backend call of the checked key with
+the requested value, and no other gate is asked. Seventeen injected faults
+must each fail a named assertion. The MIR check then requires that the kernel
+has no other body, that a command and the gate-free origin are built only in
+their own functions, that only `restore_settings` calls `WriteOrigin::restore`,
+and that each submission consumes the payload of a kernel result.
+`test_setting_writes.py` compiles violations of these rules and requires the
+check to reject each. `contract_controls.py` covers forging a command,
+reading an origin and sending a command twice.
+
+The proof assumes `Access::allows_name` and `Access::still_allows_operation`
+answer as their own proofs state. The memory view, theme and locale changes
+in `settings_dispatch` use the same `admits` decision but are not part of
+this statement.
+
 ### Queued operations
 
 A protected request waits in the shell queue as `Queued<T>`. Its payload

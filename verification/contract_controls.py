@@ -70,6 +70,9 @@ CASES=[
  ('forged-credential-guard','crates/fairing/src/access/mod.rs',None,"\n#[cfg(feature=\"settings\")]\nfn forge_guard(guard:credential_kernel::CredentialGuard<'_>)->bool{guard.allows(\"settings.credentials.remove\")}\n",'compile:E0603'),
  ('credential-admin-field-read','crates/fairing/src/access/mod.rs',None,"\n#[cfg(feature=\"settings\")]\nfn take_admin(session:&mut credential_kernel::AdminSession<'_>)->AdminResult{session.admin.remove(\"id\")}\n",'compile:E0616'),
  ('credential-batch-read','crates/fairing/src/access/mod.rs',None,"\n#[cfg(feature=\"settings\")]\nfn read_batch(batch:credential_kernel::CredentialBatch)->Vec<CredentialOp>{batch.0}\n",'compile:E0616'),
+ ('forged-setting-write','crates/fairing/src/shell/settings_dispatch.rs',None,"\nfn forge()->WriteCommand{WriteCommand(crate::services::ServiceRequest::WifiEnabled(true))}\n",'compile:E0423'),
+ ('setting-origin-field-read','crates/fairing/src/shell/settings_dispatch.rs',None,"\nfn peek(origin:&WriteOrigin)->bool{matches!(origin.0,_)}\n",'compile:E0616'),
+ ('setting-write-replay','crates/fairing/src/shell/settings_dispatch.rs',None,"\nfn replay(command:WriteCommand){let _=command.take();let _=command.take();}\n",'compile:E0382'),
  ('layout-cannot-execute','crates/fairing/src/elements.rs',None,"\nfn escalate_layout<P:Permission>(token:LayoutToken<P>){token.execute();}\n",'compile:E0599'),
 
  ('layout-validate-bypass','crates/fairing/src/elements/dispatch.rs',

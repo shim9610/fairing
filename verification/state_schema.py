@@ -120,7 +120,7 @@ def extract(path):
                     'fairing::osk::inject::Edit', 'fairing::osk::inject::InjectPlugin'):
             value['proof_input'] = 'delayed-edit-admission'
         elif name in ('fairing::shell::operations::HostCommand','fairing::screen::cx::SettingsCommand',
-                      'fairing::shell::settings_dispatch::WriteCommand','fairing::shell::update::PowerCommand',
+                      'fairing::shell::update::PowerCommand',
                       'fairing::shell::NotificationCommand'):
             value['proof_input'] = 'service-command-routing'
         elif name in ('fairing::access::mediation::protected::AuthorizedFnOnce',
@@ -157,6 +157,9 @@ def extract(path):
         elif name.startswith('fairing::access::credential_kernel::'):
             # credential_writes.py: Kani on the production module plus MIR confinement.
             value['proof_input'] = 'credential-kernel'
+        elif name.startswith('fairing::shell::setting_write::'):
+            # setting_writes.py: Kani on the production module; fields are module-private.
+            value['proof_input'] = 'setting-write-kernel'
         elif name in {'fairing::access::operation_admission::' + t for t in ('Queued', 'Admitted')}:
             # policy_boundary.py: Kani on the production redeem body; fields are module-private.
             value['proof_input'] = 'queued-release'

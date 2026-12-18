@@ -117,7 +117,7 @@ def review(profile, actual, pending, discharged):
 
 
 HOST_PROOFS = {'host-data-observation', 'exact-lifecycle-forwarding'}
-CREDENTIAL_PROOFS = {'credential-kernel-write', 'credential-kernel-session'}
+CREDENTIAL_PROOFS = {'credential-kernel-write', 'credential-kernel-session', 'setting-write-kernel'}
 
 
 def account(calls, pending, discharged, entries):

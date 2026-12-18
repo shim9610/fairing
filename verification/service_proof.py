@@ -190,11 +190,11 @@ SUBMIT = REQUEST + "Impl::submit_"
 WRITE = "fairing::shell::settings_dispatch::Impl::"
 ISSUERS = {HOST + "::Closure": ("host", 1), SETTINGS: ("settings", 1),
            WRITE + "send_bool_target": ("write", 1),
-           WRITE + "apply_setting_to_backend": ("write", 2),
+           WRITE + "apply_setting_to_backend": ("write", 1),
            "fairing::shell::Impl::try_notify": ("notification", 1),
            "fairing::shell::update::Impl::commit_power": ("power", 1)}
 TAKE = {"host": "shell::operations", "settings": "screen::cx",
-        "write": "shell::settings_dispatch", "power": "shell::update"}
+        "write": "shell::setting_write", "power": "shell::update"}
 
 
 def forwarding(unique, kind):
@@ -223,89 +223,6 @@ def forwarding(unique, kind):
     call(run, EXECUTE, ["copy _1", "move _3"], "_0")
     require(run["statements"] == expected and run["successors"] == [ret["block"]]
             and ret["kind"] == "return" and not ret["statements"], "Command replay or substitution")
-
-
-def write_cut(body):
-    """Both the immediate and pending-target paths must consume a fresh check."""
-    blocks = body["blocks"]
-    check, = [b for b in blocks if b.get("canonical_callee") == WRITE + "accepts_setting_authority"]
-    boolean = body["canonical_id"].endswith("send_bool_target")
-    dest, receiver = ("_13", "_14") if boolean else ("_27", "_28")
-    call(check, WRITE + "accepts_setting_authority", ["move " + receiver, "copy _2", "copy _4"], dest)
-    require(check["statements"] == [receiver + " = &(*_1)"], "Setting receiver changed")
-    split, = check["successors"]
-    yes = branch(blocks[split], dest, True)
-    no = branch(blocks[split], dest, False)
-    require(yes != no and [b["block"] for b in blocks if split in b["successors"]] == [check["block"]],
-            "Setting predicate bypass")
-    todo, seen = [(0, False)], set()
-    while todo:
-        i, fresh = todo.pop()
-        if (i, fresh) in seen:
-            continue
-        seen.add((i, fresh))
-        b = blocks[i]
-        if i == split:
-            todo.extend([(yes, True), (no, False)])
-            continue
-        if b.get("canonical_callee") == SUBMIT + "write":
-            require(fresh, "Setting command without current authority")
-            fresh = False
-        todo.extend((j, fresh) for j in b["successors"])
-    write_routes(blocks, boolean, split, yes)
-
-
-def write_routes(blocks, boolean, split, yes):
-    """From the positive authority edge, bind each exact key to one command and value."""
-    def incoming(index, *expected):
-        require([b["block"] for b in blocks if index in b["successors"]] == list(expected),
-                "Alternative setting command path")
-
-    def edge(index):
-        dest, = blocks[index]["successors"]
-        incoming(dest, index)
-        return dest
-
-    incoming(yes, split)
-    source, text = ("_17", "_16") if boolean else ("_31", "_30")
-    require(blocks[yes]["statements"] == [source + " = &((*_2).0: std::borrow::Cow<'_, str>)"],
-            "Setting key replaced")
-    call(blocks[yes], "core::convert::AsRef::as_ref", ["move " + source], text)
-    cursor = edge(yes)
-    variants = [("wifi.enabled", "WifiEnabled", 20), ("bluetooth.enabled", "BluetoothEnabled", 19),
-                ("audio.muted", "AudioMuted", 18)] if boolean else [
-                ("display.brightness", "DisplayBrightness", 36), ("audio.volume", "AudioVolume", 35)]
-    req = "services::request::ServiceRequest::<'_>::"
-    permit = "shell::settings_dispatch::WriteCommand::<'_>"
-    arms = []
-    for key, variant, number in variants:
-        result = "_" + str(number)
-        require(not blocks[cursor]["statements"], "Setting key mutated")
-        call(blocks[cursor], "core::cmp::PartialEq::eq", ["copy " + text, 'const "' + key + '"'], result)
-        test = edge(cursor)
-        arm = branch(blocks[test], result, True)
-        cursor = branch(blocks[test], result, False)
-        require(arm != cursor, "Setting match ignored")
-        incoming(arm, test)
-        if (key, variant, number) != variants[-1]:
-            incoming(cursor, test)
-        b = blocks[arm]
-        if boolean:
-            require(b["kind"] == "goto" and b["successors"] == [16] and
-                    b["statements"] == ["_15 = " + req + variant + "(copy _3)"], "Wrong setting variant")
-            arms.append(arm)
-        else:
-            n = 37 if number == 36 else 41
-            require(b["statements"] == [
-                f"_{n} = &mut ((*_1).6: services::Services)", f"_{n+3} = copy _15",
-                f"_{n+2} = {req}{variant}(move _{n+3})", f"_{n+1} = {permit}(move _{n+2})"],
-                "Wrong setting variant")
-            call(b, SUBMIT + "write", [f"move _{n}", f"move _{n+1}"], "_29")
-    if boolean:
-        incoming(16, *arms)
-        require(blocks[16]["statements"] == ["_22 = &mut ((*_1).6: services::Services)",
-                "_24 = move _15", "_23 = " + permit + "(move _24)"], "Boolean command replaced")
-        call(blocks[16], SUBMIT + "write", ["move _22", "move _23"], "_21")
 
 
 def prove(profile, data):
@@ -346,8 +263,7 @@ def prove(profile, data):
         if kind == "settings" and profile != "all":
             continue
         origin = unique(issuer)
-        if kind == "write":
-            write_cut(origin)
+        # setting_writes.py binds each setting write to the kernel that built it.
         expected[origin["id"]] = [SUBMIT + kind] * count
         forwarding(unique, kind)
         expected[unique(SUBMIT + kind)["id"]] = [EXECUTE]
