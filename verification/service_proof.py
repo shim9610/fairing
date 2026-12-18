@@ -53,7 +53,7 @@ def branch(block, value, outcome):
 
 def decision(blocks):
     """Evaluate the production CFG under every observation, including inconsistent modes."""
-    for token, required, other, allowed, current in product((False, True), repeat=5):
+    for token, required, allowed, current in product((False, True), repeat=4):
         index = 0
         result = None
         seen = set()
@@ -68,13 +68,8 @@ def decision(blocks):
                     CX + "requires_mediation": (["copy _1"], required),
                     CX + "allows": (["copy _1", "copy _2"], allowed),
                     CX + "can_queue_operation": (["copy _1", "copy _3"], current),
-                    "core::cmp::PartialEq::ne": (["move _7", "move _8"], other),
-                }[target]
-                if target == "core::cmp::PartialEq::ne":
-                    require(b["statements"] == ["_7 = &_2", "_8 = const screen::cx::Cx::<'_>::allows_settings_operation::promoted[0]"],
-                            "Legacy gate comparison changed")
-                else:
-                    require(not b["statements"], "Service observation substituted")
+                }.get(target) or require(False, "Unexpected service observation: " + str(target))
+                require(not b["statements"], "Service observation substituted")
                 dest = b["terminator"].split(" = ", 1)[0]
                 call(b, target, args, dest)
                 require(len(b["successors"]) == 1, "Unexpected decision unwind path")
@@ -90,7 +85,8 @@ def decision(blocks):
                 index = b["successors"][0]
             else:
                 require(b["kind"] == "return" and not b["statements"], "Incomplete decision")
-                expected = (allowed and current) if token else (not required and (other or allowed))
+                # Every mode asks the operation's own gate.
+                expected = (allowed and current) if token else (not required and allowed)
                 require(result is expected, "Service decision disagrees with authority contract")
                 break
 
@@ -281,3 +277,96 @@ def prove(profile, data):
                     "Direct backend command outside dispatcher: " + b["id"])
     sites = commands(tags, dispatch["blocks"], gates)
     return {("fairing::" + dispatch["id"], i): variant for i, variant in sites.items()}
+
+
+SOURCE_PROOF = "settings-command-decision"
+
+
+def authority_sources(bodies, gaps):
+    """Credit the settings request edge that prove() bound to its decision.
+
+    prove() has already required, on this inventory, that the command is built
+    in the block that follows a true `allows_settings_operation` for the gate
+    of that same request, that the decision asks the gate in every mode, and
+    that no other body references the submission. `Cx::allows` and the
+    authority path have their own kernel proofs.
+    """
+    entry = "fairing::screen::cx::Cx::<'a>::request_settings_service"
+    forward = "fairing::services::request::<impl services::Services>::submit_settings"
+    sites = {}
+    for name, callee in ((entry, SUBMIT + "settings"), (forward, EXECUTE)):
+        blocks = [b["block"] for b in bodies[name]["blocks"] if b.get("canonical_callee") == callee]
+        require(len(blocks) == 1, "Changed settings command edge: " + name)
+        sites[name, blocks[0], callee] = None
+    pending, evidence = [], []
+    for gap in gaps:
+        site = (gap.get("body"), gap.get("block"), gap.get("callee"))
+        if gap["kind"] == "command-authority-source" and site in sites:
+            del sites[site]
+            evidence.append(dict(gap, proof=SOURCE_PROOF))
+        else:
+            pending.append(gap)
+    require(not sites, "Missing settings command obligation: " + str(sorted(sites)))
+    return pending, evidence
+
+
+HOST_PROOF = "trusted-host-entry"
+CUE_PROOF = "fixed-notification-cue"
+POWER = "fairing::shell::update::Impl::commit_power"
+
+
+def host_sites(bodies):
+    """The two host-only commands and the fixed notification cue.
+
+    `Shell::request_service` and `Shell::commit_power` are called by the
+    integrator, who holds the shell. No product body may call either, so no
+    screen, callback or queued request reaches them. prove() has already
+    confined where each command is built and required that the forwarders
+    pass it on unchanged. A quarantined shell must commit no power request.
+    The notification command carries no payload: forwarding() requires that it
+    becomes the constant notification cue.
+    """
+    callers = [(name, block["canonical_callee"]) for name, body in bodies.items()
+               for block in body["blocks"]
+               if block["kind"] == "call" and block.get("canonical_callee") in (HOST, POWER)]
+    require(not callers, "Host-only command entry called by the product: " + str(callers))
+    power, = [body for body in bodies.values() if body["canonical_id"] == POWER]
+    require(len(power["blocks"]) == 5, "Power commit is not refused by a quarantined shell")
+    guard, refuse, _, send, _ = power["blocks"]
+    require(guard["kind"] == "switch" and guard["statements"] == ["_3 = copy ((*_1).0: bool)"]
+            and guard["discriminant"] == "move _3"
+            and guard["branches"] == [{"value": "0", "target": send["block"]}]
+            and guard["otherwise"] == refuse["block"]
+            and [b["block"] for b in power["blocks"] if send["block"] in b["successors"]] == [guard["block"]]
+            and send.get("canonical_callee") == SUBMIT + "power",
+            "Power commit is not refused by a quarantined shell")
+    shell = "fairing::shell::"
+    forward = "fairing::services::request::<impl services::Services>::submit_"
+    edges = {
+        (shell + "operations::<impl shell::Shell>::request_service::{closure#0}", SUBMIT + "host"): HOST_PROOF,
+        (forward + "host", EXECUTE): HOST_PROOF,
+        (shell + "update::<impl shell::Shell>::commit_power", SUBMIT + "power"): HOST_PROOF,
+        (forward + "power", EXECUTE): HOST_PROOF,
+        (shell + "Shell::try_notify", SUBMIT + "notification"): CUE_PROOF,
+        (forward + "notification", EXECUTE): CUE_PROOF,
+    }
+    sites = {}
+    for (name, callee), proof in edges.items():
+        blocks = [b["block"] for b in bodies[name]["blocks"] if b.get("canonical_callee") == callee]
+        require(len(blocks) == 1, "Changed host command edge: " + name)
+        sites[name, blocks[0], callee] = proof
+    return sites
+
+
+def host_entries(bodies, gaps):
+    """Credit exactly the edges host_sites() checked on this inventory."""
+    sites = host_sites(bodies)
+    pending, evidence = [], []
+    for gap in gaps:
+        site = (gap.get("body"), gap.get("block"), gap.get("callee"))
+        if gap["kind"] == "command-authority-source" and site in sites:
+            evidence.append(dict(gap, proof=sites.pop(site)))
+        else:
+            pending.append(gap)
+    require(not sites, "Missing host command obligation: " + str(sorted(sites)))
+    return pending, evidence

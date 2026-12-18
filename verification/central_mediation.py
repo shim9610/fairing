@@ -736,6 +736,11 @@ def check(profile):
         import setting_writes
         gaps, commands_built = setting_writes.partition(graph[0], gaps)
         writes = writes + commands_built
+        if profile == 'all':
+            gaps, decided = service_proof.authority_sources(graph[0], gaps)
+            writes = writes + decided
+        gaps, hosted = service_proof.host_entries(graph[0], gaps)
+        writes = writes + hosted
         result['discharged_effects'] = evidence + calculations + host + writes
         result['read_only_calculations'] = len(calculations)
         # This review only annotates pending sites. It cannot grant an admission.

@@ -698,6 +698,22 @@ reject direct references to the command methods outside the dispatcher. A settin
 write must pass the authority predicate before submission, including delayed retries.
 The compiler checks each of the five setting names against its command variant and the value forwarded from the matching arm.
 The predicate accepts trusted restoration and legacy writes without a session stamp.
+A settings operation such as a Wi-Fi scan or a Bluetooth connection is issued only
+after `allows_settings_operation` accepts the gate of that same request. With session
+tokens it requires the gate and the retained authority. Without them it requires the
+gate at the current level and refuses a context that requires mediation. The check
+evaluates the compiled decision under every combination of these observations and
+requires the command to be built in the block that follows a true result.
+`verification/test_service_decision.py` compiles ten isolated faults, among them a
+skipped gate in level mode, a gate taken from another request and a second caller
+that builds the command, and requires each to be rejected.
+
+`Shell::request_service` and `Shell::commit_power` are entries for the integrator,
+who holds the shell. This is a trust boundary: Fairing does not decide whether the
+host may issue these requests. The check requires that no product body calls either
+entry, so no screen, callback or queued request reaches them, and that a quarantined
+shell commits no power request. The notification command carries no payload and can
+only become the fixed notification cue; a quarantined shell does not issue it.
 These caller classifications, input normalization, external backend behavior
 and the correctness of the host's grant catalog remain separate obligations.
 Unresolved effects still block merge and release.

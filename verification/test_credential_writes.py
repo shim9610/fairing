@@ -62,7 +62,7 @@ CASES = {label: (KERNEL, *proof.MUTANTS[label]) for label in (
 }
 
 
-def run(proof, cases, touched, baseline):
+def run(proof, cases, touched, baseline, whole=False):
     channel = m.install.PINS['kani_toolchain']
     sysroot = Path(subprocess.check_output(
         ['rustup', 'run', channel, 'rustc', '--print', 'sysroot'], text=True).strip())
@@ -86,12 +86,17 @@ def run(proof, cases, touched, baseline):
             output.unlink(missing_ok=True)
             # Copied sources keep their times. A fresh inventory needs a rebuild of the crate.
             os.utime(root / touched)
+            if whole:
+                os.utime(root / 'crates/fairing-widgets/src/lib.rs')
             subprocess.run(['cargo', '+' + channel, 'check', '--locked', '--all-features',
                             '-p', 'fairing', '-p', 'fairing-widgets'], env=env, cwd=root, check=True)
             data = json.loads(output.read_text())
+            if whole:
+                return [data, json.loads((root / 'fairing_widgets.json').read_text())]
             return {'fairing::' + body['id']: body for body in data['bodies']}
 
-        require(len(proof.check(compiled())) == baseline, 'Missing baseline proof')
+        accepted = proof.check(compiled())
+        require(baseline is None or baseline == len(accepted), 'Missing baseline proof')
         for label, (file, old, new) in cases.items():
             path = root / file
             original = path.read_text()

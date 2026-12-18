@@ -27,6 +27,10 @@ Notable changes to the fairing crates are recorded here. The format follows
   before the authenticator is called, a new ID cannot shadow an entry above the ceiling,
   and the list is read again after each accepted change. Token mode refuses a batch
   that has no retained admission.
+- Without session tokens, a Wi-Fi scan and Bluetooth discovery, connection, pairing and
+  pairing replies now require the gate of that operation at the current level. They
+  were previously issued without a check of that gate.
+- A quarantined shell commits no power request and plays no notification cue.
 - A built-in setting write is built from its key after the live session is read again.
   Without session tokens, a radio or mute target that waited behind an unacknowledged
   command is no longer sent after the session drops below the setting's gate, and

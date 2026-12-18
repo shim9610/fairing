@@ -191,3 +191,38 @@ fn attachment_failure_quarantines_without_publishing_the_new_backend() -> fairin
     assert_eq!(trace.scans.get(), 0);
     Ok(())
 }
+
+struct CountedPower(Rc<Cell<u32>>);
+impl Backend for CountedPower {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+}
+impl fairing::services::PowerBackend for CountedPower {
+    fn battery(&self) -> Option<fairing::services::BatterySnapshot> {
+        None
+    }
+    fn request(&mut self, _: fairing::services::PowerRequest) -> ServiceResult {
+        self.0.set(self.0.get() + 1);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_quarantined_shell_commits_no_power_request() -> fairing::Result<()> {
+    let mut h = host()?;
+    let requests = Rc::new(Cell::new(0));
+    h.shell
+        .set_power_backend(CountedPower(Rc::clone(&requests)));
+    h.shell
+        .commit_power(fairing::services::PowerRequest::Suspend)
+        .unwrap();
+    assert_eq!(requests.get(), 1);
+    h.shell.quarantine();
+    assert!(h
+        .shell
+        .commit_power(fairing::services::PowerRequest::Shutdown)
+        .is_err());
+    assert_eq!(requests.get(), 1);
+    Ok(())
+}

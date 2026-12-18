@@ -1070,7 +1070,7 @@ impl Shell {
             self.settings.get(&keys::UI_SILENT.into()),
             Some(SettingValue::Bool(true))
         );
-        if !silent {
+        if !silent && !self.faulted {
             let _ = self.services.submit_notification(NotificationCommand(()));
         }
         if self.config.notify.heads_up && self.overlay.is_closed() {

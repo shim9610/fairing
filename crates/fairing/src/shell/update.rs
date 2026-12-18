@@ -64,11 +64,17 @@ impl Shell {
     /// # Errors
     ///
     /// A [`ServiceError`](crate::services::ServiceError) where the backend does not support it or it
-    /// fails.
+    /// fails, or `Other` when the shell is quarantined and issues no command.
     pub fn commit_power(
         &mut self,
         request: crate::services::PowerRequest,
     ) -> crate::services::ServiceResult {
+        if self.faulted {
+            return Err(crate::services::ServiceError::new(
+                crate::services::ErrorKind::Other,
+                "shell unavailable",
+            ));
+        }
         self.services.submit_power(PowerCommand(request))
     }
     /// Decide whether to show the mouse cursor (`[shell] cursor`).

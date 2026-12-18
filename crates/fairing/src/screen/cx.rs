@@ -868,9 +868,8 @@ impl<'a> Cx<'a> {
     #[cfg(feature = "settings")]
     fn allows_settings_operation(&self, gate: &str, stamp: OperationStamp) -> bool {
         if !self.token_mode() {
-            // Preserve the existing edit policy for ordinary shells.
-            return !self.requires_mediation()
-                && (gate != crate::settings::keys::NETWORK_EDIT || self.allows(gate));
+            // Without session tokens the operation's own gate decides.
+            return !self.requires_mediation() && self.allows(gate);
         }
         self.allows(gate) && self.can_queue_operation(stamp)
     }

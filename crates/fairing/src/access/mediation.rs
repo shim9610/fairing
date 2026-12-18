@@ -251,6 +251,54 @@ mod device_operation_tests {
         Ok(())
     }
 
+    /// Without session tokens each settings operation still needs its own gate.
+    #[test]
+    fn a_level_session_needs_the_gate_of_each_settings_operation() -> crate::Result<()> {
+        struct ScanOnly(Rc<Cell<bool>>);
+        impl AccessPolicy for ScanOnly {
+            fn allows(&self, _: &Subject, gate: &Gate) -> bool {
+                gate.as_str() == keys::WIFI_SCAN && self.0.get()
+            }
+        }
+        let mut fixture = Fixture::new()?;
+        let mut access = Access::from_config(&AccessConfig {
+            levels: vec!["user".into(), "admin".into()],
+            default_gate: Some("top".into()),
+            ..Default::default()
+        })?;
+        let scan = Rc::new(Cell::new(false));
+        access.set_policy(Box::new(ScanOnly(Rc::clone(&scan))));
+        fixture.set_access(access);
+        let mut parts = fixture.parts();
+        parts.services.wifi = Box::new(crate::services::mock::MockWifi::new());
+        parts
+            .services
+            .wifi
+            .set_enabled(true)
+            .map_err(|error| crate::Error::Config(error.to_string()))?;
+        let mut cx = parts.cx(pane(InstanceId(1)), None);
+        for request in [
+            ServiceRequest::WifiScan,
+            ServiceRequest::BluetoothDiscovering(true),
+            ServiceRequest::BluetoothPair("test-device"),
+        ] {
+            assert!(
+                matches!(cx.request_settings_service(request), Err(error) if error.kind == ErrorKind::Denied)
+            );
+        }
+        assert_eq!(cx.services.wifi.snapshot().state, WifiState::Idle);
+        scan.set(true);
+        assert!(cx
+            .request_settings_service(ServiceRequest::WifiScan)
+            .is_ok());
+        assert_eq!(cx.services.wifi.snapshot().state, WifiState::Scanning);
+        assert!(matches!(
+            cx.request_settings_service(ServiceRequest::BluetoothDiscovering(true)),
+            Err(error) if error.kind == ErrorKind::Denied
+        ));
+        Ok(())
+    }
+
     #[test]
     fn radio_backend_mutates_only_with_the_specific_grant() -> crate::Result<()> {
         const DEVICE: &str = "AA:BB:CC:00:00:01";
