@@ -70,7 +70,7 @@ is called. The list is read again after each accepted change.
    observations, the retained admission between decisions, the policy, the
    mode, the ceiling and the list. A write must occur exactly when the stated
    authority holds, with the requested operands and the live actor, and the
-   next decision must see the previous change. Thirty-two injected faults
+   next decision must see the previous change. Thirty-four injected faults
    (deleted checks, ignored results, stale observations, swapped operands or
    actors, a stale list) must each fail a named assertion before the receipt
    is written.

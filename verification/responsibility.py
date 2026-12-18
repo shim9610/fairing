@@ -117,6 +117,7 @@ def review(profile, actual, pending, discharged):
 
 
 HOST_PROOFS = {'host-data-observation', 'exact-lifecycle-forwarding'}
+CREDENTIAL_PROOFS = {'credential-kernel-write', 'credential-kernel-session'}
 
 
 def account(calls, pending, discharged, entries):
@@ -139,13 +140,13 @@ def account(calls, pending, discharged, entries):
                 'Duplicate responsibility: ' + identifier)
         if role.startswith('require:'):
             proof = role.removeprefix('require:')
-            require(proof in HOST_PROOFS | {'read-only-mir', 'credential-kernel-write'} and evidence[identifier, proof] == 1,
+            require(proof in HOST_PROOFS | CREDENTIAL_PROOFS | {'read-only-mir'} and evidence[identifier, proof] == 1,
                     'Missing exact proof: ' + identifier)
             required.add(identifier)
             continue
         require(role in ROLES, 'Invalid responsibility: ' + identifier)
         roles[identifier] = role
-    require(all(key(g) in required for g in discharged if g['proof'] in HOST_PROOFS | {'credential-kernel-write'}),
+    require(all(key(g) in required for g in discharged if g['proof'] in HOST_PROOFS | CREDENTIAL_PROOFS),
             'Unexpected host contract credit')
     counts = Counter()
     for gap in pending:

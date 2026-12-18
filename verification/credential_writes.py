@@ -32,6 +32,9 @@ SESSION = KERNEL + "AdminSession::<'a>::"
 GUARD = "access::credential_kernel::CredentialGuard::<'_>::"
 ADMIN = 'fairing::access::auth::CredentialAdmin'
 PROOF = 'credential-kernel-write'
+# The kernel's own non-mutating calls and the two types that hold a callable reference.
+SESSION_PROOF = 'credential-kernel-session'
+POLICY = 'dyn access::AccessPolicy'
 # method: required true guard results in order, parameters after self, write operands after the receiver
 OPS = {
     'set_secret': (('allows', 'in_scope'), ('id', 'secret'), ('id', 'credential')),
@@ -51,8 +54,14 @@ HOLDERS = {SESSION + 'open': 5, SESSION + 'open::{closure#1}': 1, SESSION + 'set
            'fairing::access::Access::refresh_credentials': 1,
            'fairing::access::Access::refresh_credentials::{closure#0}': 2,
            'fairing::access::auth::Authenticator::admin': 1} | {SESSION + method: 1 for method in OPS}
+# The guard's policy reference is built in open and read only by the two
+# decisions that policy_boundary.py binds to their Kani roles.
+POLICY_HOLDERS = {SESSION + 'open': 3, 'fairing::' + GUARD + 'allows': 1,
+                  'fairing::' + GUARD + 'allows::{closure#0}': 1, 'fairing::' + GUARD + 'current': 1}
+ACQUIRE = (SESSION + 'open::{closure#1}', 'fairing::access::auth::Authenticator::admin')
 ASSERTIONS = ('credential write disagrees with live authority',
               'credential session opened without admission',
+              'administrator reached without admission',
               'credential write used different operands',
               'administrator was given a different actor',
               'a batch did not see its own change')
@@ -67,6 +76,13 @@ MUTANTS = {
     'guard reads another clock': ('now: access.token_now,', 'now: access.since,'),
     'screen gate ignored': ('.filter(|_| access.allows(screen))', '.filter(|_| true)'),
     'stale admission opens a session': ('if !guard.current() {', 'if false {'),
+    'administrator reached on refusal': (
+        'if !guard.current() {\n            return',
+        'if !guard.current() {\n            let _ = access.authenticator.as_deref_mut().and_then(|a| a.admin());\n            return'),
+    'administrator listed before the screen gate': (
+        '.filter(|_| access.allows(screen))',
+        '.filter(|_| {\n                let _ = access.authenticator.as_deref_mut().and_then(|a| a.admin()).map(|a| a.list());\n'
+        '                access.allows(screen)\n            })'),
     'token mode without admission': ('None => !self.token_mode,', 'None => true,'),
     'scope always passes': ('listed.peek().is_some() && listed.all(|e| e.level <= top)', 'true'),
     'scope accepts any matching entry': ('listed.all(|e| e.level <= top)', 'listed.any(|e| e.level <= top)'),
@@ -285,11 +301,22 @@ def check(bodies):
     require(not extra and set(HOLDERS) <= set(holders), 'Administrator reference outside its holders: ' + str(extra))
     require({key for key in calls if key[0].startswith(KERNEL)} == KERNEL_CALLS,
             'Changed kernel administrator calls')
+    acquire = [(name, block['block']) for name, body in bodies.items() if name.startswith(KERNEL)
+               for block in body['blocks']
+               if block['kind'] == 'call' and block.get('canonical_callee') == ACQUIRE[1]]
+    require(acquire == [(ACQUIRE[0], 0)], 'Changed administrator acquisition: ' + str(acquire))
+    policies = {name: sum(POLICY in local['type'] for local in body['locals'])
+                for name, body in bodies.items() if name.startswith(KERNEL)}
+    require({name: count for name, count in policies.items() if count} == POLICY_HOLDERS,
+            'Policy reference outside the guard decisions')
     sites = {}
     for method in OPS:
         evidence, block = check_method(bodies[SESSION + method], method)
         require([block] == calls[SESSION + method, ADMIN + '::' + method], 'Second credential mutation: ' + method)
         sites[SESSION + method, block, ADMIN + '::' + method] = evidence
+    for caller, callee in KERNEL_CALLS - {(SESSION + m, ADMIN + '::' + m) for m in OPS}:
+        sites[caller, calls[caller, callee][0], callee] = {'session': 'opened-after-admission'}
+    sites[ACQUIRE[0], 0, ACQUIRE[1]] = {'session': 'opened-after-admission'}
     return sites
 
 
@@ -302,14 +329,22 @@ def partition(profile, bodies, gaps):
         return gaps, []
     sites = check(bodies)
     receipt = proved()
+    types = {KERNEL + 'AdminSession', KERNEL + 'CredentialGuard'}
     pending, evidence = [], []
     for gap in gaps:
         site = (gap.get('body'), gap.get('block'), gap.get('callee'))
         if gap['kind'] == 'service-or-auth-protocol' and site in sites:
-            evidence.append(dict(gap, proof=PROOF, kernel_proof=receipt, **sites.pop(site)))
+            found = sites.pop(site)
+            evidence.append(dict(gap, proof=SESSION_PROOF if 'session' in found else PROOF,
+                                 kernel_proof=receipt, **found))
+        elif gap['kind'] == 'unbound-capability' and gap.get('type') in types:
+            # check() confined both references: the administrator to HOLDERS,
+            # the policy to POLICY_HOLDERS. The fields are private to the leaf module.
+            types.remove(gap['type'])
+            evidence.append(dict(gap, proof=SESSION_PROOF, kernel_proof=receipt))
         else:
             pending.append(gap)
-    require(not sites, 'Missing credential call obligation')
+    require(not sites and not types, 'Missing credential kernel obligation')
     return pending, evidence
 
 

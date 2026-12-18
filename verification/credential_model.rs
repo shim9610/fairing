@@ -179,6 +179,7 @@ mod access {
         id: Cell<u8>,
         level: Cell<u8>,
         actor: Cell<Option<u8>>,
+        touched: Cell<u8>,
     }
     struct Recorder {
         log: Rc<Log>,
@@ -201,9 +202,11 @@ mod access {
     }
     impl CredentialAdmin for Recorder {
         fn set_actor(&mut self, subject: &Subject) {
+            self.log.touched.set(self.log.touched.get() + 1);
             self.log.actor.set(Some(subject.level.0));
         }
         fn list(&self) -> Vec<CredentialEntry> {
+            self.log.touched.set(self.log.touched.get() + 1);
             let second = if self.duplicate { b'a' } else { b'b' };
             let mut entries = vec![
                 CredentialEntry {
@@ -238,6 +241,7 @@ mod access {
     }
     impl Authenticator for Recorder {
         fn admin(&mut self) -> Option<&mut dyn CredentialAdmin> {
+            self.log.touched.set(self.log.touched.get() + 1);
             if self.manages {
                 Some(self)
             } else {
@@ -372,6 +376,10 @@ mod access {
             outcome.is_some() == admitted,
             "credential session opened without admission"
         );
+        assert!(
+            (released && screen && current) || log.touched.get() == 0,
+            "administrator reached without admission"
+        );
         if expected {
             assert!(
                 log.kind.get() == kind
@@ -379,6 +387,8 @@ mod access {
                     && (kind == 0 || kind == 3 || log.level.get() == level),
                 "credential write used different operands"
             );
+        }
+        if admitted {
             assert!(
                 log.actor.get() == Some(actor),
                 "administrator was given a different actor"
