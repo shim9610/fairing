@@ -325,6 +325,31 @@ cannot discharge these obligations. This analysis still depends on the
 compiler export, selected effects and two configured Linux feature profiles.
 It does not model arbitrary foreign code or implicit destructor effects.
 
+### Distinguishing calculations from protected operations
+
+The compiler checks the closure receiver, its generic Self argument and
+the call edge against a single local definition. A concrete receiver alone
+does not settle its effects. The MIR driver follows direct calls, including
+dependency MIR, across every block. The supported fragment uses local
+assignments, scalar data, immutable references, transparent data aggregates,
+arithmetic, shared borrows and ordinary branches. Mutable captures, interior
+mutability, writes through references, drops, opaque calls, trait calls and
+unavailable bodies fail this check. The analysis stops after 12 levels or
+128 function visits and leaves inconclusive cases open. This proves a
+restricted read-only property under Rust semantics, without a termination
+or information-flow claim.
+
+The report records the verified call tree under `read-only-mir`. A concrete
+closure whose effects remain open is a `resolved-call-effect`. Other indirect
+calls keep their original obligations. Each nested effect is still checked
+at its own site. The separate `widget_origin` diagnostic walks direct callers
+back to verified control renders or bound auxiliary operations. It also lists
+public, forwarded and uncertain callers. It is a partial graph diagnostic,
+never proof that authority remains live or that another effect is allowed.
+For example, the checkbox tick calculation is shared by two sealed renderers.
+Giving it a public caller changes its origin report. Adding a callback or
+write invalidates the calculation proof even inside an approved renderer.
+
 ### What each discharge establishes
 
 The per-profile report keeps `discharged_effects` alongside

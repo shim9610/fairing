@@ -54,6 +54,49 @@ class WidgetControls(unittest.TestCase):
         cls.inventory = json.loads((mediation.OUT / 'all/fairing_widgets.json').read_text())
         cls.entries, cls.sites = widget_gate.check(cls.inventory)
 
+    def test_read_only_calls_and_approved_ancestry_are_independent(self):
+        bodies = {'fairing_widgets::'+b['id']:dict(b,crate='fairing_widgets')
+                  for b in self.inventory['bodies']}
+        name = 'fairing_widgets::widgets::checkbox::tick_points'
+        target = name+'::{closure#0}'
+        nodes = {(name,q['block']):q for q in bodies[name]['blocks'] if q.get('callable_trait')}
+        self.assertEqual(len(nodes),3)
+        rows = [dict(kind='unresolved-dispatch',body=name,block=i,callee=q['canonical_callee'])
+                for (_,i),q in nodes.items()]
+        edges = {(site,(target,0)) for site in nodes}
+
+        def check(table, calls, links):
+            return gate.classify_calls((table,calls,links), rows,self.entries)
+
+        left, closed = check(bodies,nodes,edges)
+        self.assertFalse(left)
+        self.assertEqual(len(closed),3)
+        for item in closed:
+            self.assertEqual(item['proof'],'read-only-mir')
+            origins = item['widget_origin']
+            self.assertEqual(origins['other_or_unknown_roots'],[])
+            self.assertEqual({bodies[x]['impl_owner'] for x in origins['approved_entries']},
+                             {'fairing_widgets::widgets::checkbox::Checkbox',
+                              'fairing_widgets::widgets::lamp::StatusLamp'})
+
+        # A new public entry must be visible even for a pure calculation.
+        extra = dict(bodies)
+        extra[name] = dict(bodies[name],public=True)
+        _, alternate = check(extra,nodes,edges)
+        self.assertIn(name,alternate[0]['widget_origin']['other_or_unknown_roots'])
+
+        # Keeping the same approved parents cannot certify an effectful child.
+        changed = dict(bodies)
+        changed[target] = dict(bodies[target],calculation_tree=None)
+        left, closed = check(changed,nodes,edges)
+        self.assertFalse(closed)
+        self.assertEqual([r['kind'] for r in left],['resolved-call-effect']*3)
+        self.assertEqual(len(check(bodies,nodes,set())[0]),3)
+        for key in ('generic_objects','closure_arguments'):
+            calls = deepcopy(nodes)
+            next(iter(calls.values()))[key] = []
+            self.assertEqual(len(check(bodies,calls,edges)[0]),1)
+
     def test_security_binding_cannot_be_replaced_at_issuance_or_reborrow(self):
         bodies = self.inventory['bodies']
         issuer = next(b for b in bodies if b['id'] == "kernel::Policy::<'a>::context")

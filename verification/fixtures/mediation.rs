@@ -34,3 +34,35 @@ pub fn unreachable_callback(callback: impl FnOnce()) {
         callback();
     }
 }
+
+fn scale(x: f32) -> f32 {
+    x * 2.0
+}
+pub fn local_math(x: f32) -> f32 {
+    let compute = |y| scale(y) + x;
+    compute(x)
+}
+pub fn callback_math(x: f32, callback: &dyn Fn(f32)) -> f32 {
+    let compute = |y| {
+        callback(y);
+        scale(y) + x
+    };
+    compute(x)
+}
+pub fn mutating_math(x: f32, output: &mut f32) {
+    let mut compute = |y| *output = scale(y) + x;
+    compute(x)
+}
+fn effect_helper(x: f32) -> f32 {
+    let _ = std::fs::metadata(".");
+    scale(x)
+}
+pub fn external_math(x: f32) -> f32 {
+    let compute = |y| effect_helper(y) + x;
+    compute(x)
+}
+
+pub fn shared_mutation(x: f32, output: &std::cell::Cell<f32>) {
+    let compute = |y| output.set(scale(y) + x);
+    compute(x)
+}

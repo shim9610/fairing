@@ -20,7 +20,8 @@ def main():
     (dest/'fairing_widgets.json').write_text(json.dumps({'crate':'fairing_widgets','mir_keys':0,'skipped_non_functions':[],'bodies':[]})+'\n')
     receipt={'inputs':m.source_hashes(),'profile':'fixture','inventories':{n:m.digest(dest/(n+'.json')) for n in m.CRATES}}
     (dest/'input-receipt.json').write_text(json.dumps(receipt)+'\n')
-    bodies,nodes,edges,_,sites,_,_,unsupported,_=m.graph('fixture')
+    graph=m.graph('fixture')
+    bodies,nodes,edges,_,sites,_,_,unsupported,_=graph
     require(not unsupported, 'Assurance condition failed: not unsupported')
     results=[]
     for name,expected in [('guarded_only','unsat'),('direct_bypass','sat'),('bypass_after_a_guard','sat'),('pointer_bypass','sat'),('virtual_bypass','sat'),('unreachable_callback','unsat')]:
@@ -29,6 +30,16 @@ def main():
         result=m.solve('fixture',name,[root],nodes,edges,sites)
         require(result['solver']==expected, (name,result['solver'],expected))
         results.append({'case':name,'expected':expected,'actual':result['solver']})
+    import effect_gate as gate
+    gaps = gate.obligations(graph, [])
+    pending, calculations = gate.classify_calls(graph, gaps, [])
+    require([g['body'] for g in calculations] == ['fairing::local_math'],
+            'Read-only proof must accept the pure helper and reject all effectful variants')
+    for name in ('callback_math', 'mutating_math', 'shared_mutation', 'external_math', 'bypass_after_a_guard'):
+        require(any(g.get('body')=='fairing::'+name for g in pending), 'Lost effect in '+name)
+    require(any(g.get('kind')=='system-call' and g.get('body')=='fairing::effect_helper'
+                for g in pending), 'A nested system call disappeared')
+    results.append({'case':'calculation-and-nested-effects','actual':'distinguished'})
     # Receipt integrity must reject inventories whose contents/counts are altered.
     path=dest/'fairing.json';original=path.read_bytes();path.write_bytes(original+b' ')
     rejected=False

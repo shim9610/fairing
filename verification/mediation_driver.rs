@@ -80,6 +80,87 @@ mod metadata;
 #[path = "mediation_schema.rs"]
 mod schema;
 
+// Prove a restricted, read-only MIR fragment. Never infer purity from visibility,
+// a method name, an enclosing approval or the lack of a known backend call.
+fn value_data<'tcx>(tcx: TyCtxt<'tcx>, t: ty::Ty<'tcx>, depth: usize) -> bool {
+    if depth == 0 {
+        return false;
+    }
+    let child = |t| value_data(tcx, t, depth - 1);
+    match *t.kind() {
+        ty::Bool | ty::Char | ty::Int(_) | ty::Uint(_) | ty::Float(_) => true,
+        ty::Ref(_, inner, mutability) if !mutability.is_mut() => child(inner),
+        ty::Array(inner, _) => child(inner),
+        ty::Tuple(fields) => fields.iter().all(child),
+        ty::Closure(_, args) => args.as_closure().upvar_tys().iter().all(child),
+        ty::Adt(def, args) if def.is_struct() && !def.is_unsafe_cell() && !def.has_dtor(tcx) => def
+            .all_fields()
+            .all(|field| child(field.ty(tcx, args).skip_norm_wip())),
+        _ => false,
+    }
+}
+
+fn calculation<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    def: rustc_hir::def_id::DefId,
+    proof: &mut Vec<String>,
+    depth: usize,
+) -> bool {
+    use mir::{Rvalue, StatementKind, TerminatorKind};
+    if depth == 0 || proof.len() >= 128 || !tcx.is_mir_available(def) {
+        return false;
+    }
+    let body = tcx.optimized_mir(def);
+    if !body.local_decls.iter().all(|l| value_data(tcx, l.ty, 12)) {
+        return false;
+    }
+    proof.push(quote(&tcx.def_path_str(def)));
+    for block in body.basic_blocks.iter() {
+        for stmt in &block.statements {
+            let StatementKind::Assign(pair) = &stmt.kind else {
+                return false;
+            };
+            if pair.0.as_local().is_none()
+                || !matches!(
+                    &pair.1,
+                    Rvalue::Use(..)
+                        | Rvalue::CopyForDeref(..)
+                        | Rvalue::BinaryOp(..)
+                        | Rvalue::UnaryOp(..)
+                        | Rvalue::Aggregate(..)
+                        | Rvalue::Ref(_, mir::BorrowKind::Shared, _)
+                )
+            {
+                return false;
+            }
+        }
+        match &block.terminator().kind {
+            TerminatorKind::Goto { .. }
+            | TerminatorKind::SwitchInt { .. }
+            | TerminatorKind::Return => (),
+            TerminatorKind::Call {
+                func,
+                destination,
+                target: Some(_),
+                ..
+            } => {
+                let ty::FnDef(next, _) = *func.ty(&body.local_decls, tcx).kind() else {
+                    return false;
+                };
+                if destination.as_local().is_none()
+                    || tcx.trait_of_assoc(next).is_some()
+                    || tcx.intrinsic(next).is_some()
+                    || !calculation(tcx, next, proof, depth - 1)
+                {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
 struct Inventory {
     output: Option<PathBuf>,
 }
@@ -176,7 +257,18 @@ impl Callbacks for Inventory {
                         } else {
                             (format!("{ty}"), None, false)
                         };
-                        extra=format!(",\"callee\":{},\"trait\":{},\"local_callee\":{},\"operand\":{},\"arguments\":{}",quote(&callee),owner.as_deref().map(quote).unwrap_or_else(||"null".into()),local,quote(&format!("{func:?}")),array(args.iter().map(|arg|format!("{{\"value\":{},\"type\":{}}}",quote(&format!("{:?}",arg.node)),quote(&arg.node.ty(&body.local_decls,tcx).to_string())))));
+                        extra = format!(
+                            ",\"callee\":{},\"trait\":{},\"local_callee\":{},\"operand\":{},\"arguments\":{}",
+                            quote(&callee),
+                            owner.as_deref().map(quote).unwrap_or_else(|| "null".into()),
+                            local,
+                            quote(&format!("{func:?}")),
+                            array(args.iter().map(|arg| format!(
+                                "{{\"value\":{},\"type\":{}}}",
+                                quote(&format!("{:?}", arg.node)),
+                                quote(&arg.node.ty(&body.local_decls, tcx).to_string())
+                            )))
+                        );
                         if let mir::TerminatorKind::Call { destination, .. } = &term.kind {
                             extra.push_str(&format!(
                                 ",\"destination_value\":{}",
@@ -281,7 +373,15 @@ impl Callbacks for Inventory {
                 };
                 blocks.push(format!("{{\"block\":{},\"cleanup\":{},\"statements\":{},\"kind\":{},\"successors\":{},\"location\":{},\"terminator\":{}{} }}",bb.as_usize(),data.is_cleanup,array(data.statements.iter().map(|s|quote(&format!("{:?}",s.kind)))),quote(kind),array(term.successors().map(|b|b.as_usize().to_string())),location(tcx,term.source_info),quote(&format!("{:?}",term.kind)),extra));
             }
-            records.push(format!("{{\"id\":{},\"public\":{},\"closure\":{},\"argument_count\":{},\"locals\":{},\"blocks\":{},\"impl_owner\":{},\"canonical_id\":{},\"visibility\":{},\"impl_protocol\":{},\"return_type\":{},\"bounds\":{},\"return_raw_protocols\":{},\"protocol_references\":{},\"lexical_parent\":{},\"return_parameters\":{},\"input_payload_parameters\":{},\"constructions\":{}}}",quote(&tcx.def_path_str(def)),tcx.visibility(def).is_public(),matches!(tcx.def_kind(def),rustc_hir::def::DefKind::Closure),body.arg_count,locals,array(blocks),schema::impl_owner(tcx,def).map(|v|quote(&v)).unwrap_or_else(||"null".into()),quote(&metadata::definition_path(tcx,def)),quote(&schema::visibility(tcx,def)),schema::inherited_protocol(tcx,def).map(|v|quote(&v)).unwrap_or_else(||"null".into()),quote(&body.local_decls[mir::RETURN_PLACE].ty.to_string()),schema::bounds(tcx,def),array(schema::raw_protocols(tcx,body.local_decls[mir::RETURN_PLACE].ty).iter().map(|p|quote(p))),schema::protocol_references(tcx,body),tcx.opt_parent(def).map(|parent| quote(&format!("{}::{}",tcx.crate_name(parent.krate),tcx.def_path_str(parent)))).unwrap_or_else(||"null".into()),array(schema::raw_parameters(tcx,body.local_decls[mir::RETURN_PLACE].ty).iter().map(|p|p.to_string())),array(schema::input_payload_parameters(tcx,body).iter().map(|p|p.to_string())),schema::constructions(tcx,body)));
+            let mut proof = Vec::new();
+            let calculation_tree = if matches!(tcx.def_kind(def), rustc_hir::def::DefKind::Closure)
+                && calculation(tcx, def, &mut proof, 12)
+            {
+                array(proof)
+            } else {
+                "null".into()
+            };
+            records.push(format!("{{\"calculation_tree\":{calculation_tree},\"id\":{},\"public\":{},\"closure\":{},\"argument_count\":{},\"locals\":{},\"blocks\":{},\"impl_owner\":{},\"canonical_id\":{},\"visibility\":{},\"impl_protocol\":{},\"return_type\":{},\"bounds\":{},\"return_raw_protocols\":{},\"protocol_references\":{},\"lexical_parent\":{},\"return_parameters\":{},\"input_payload_parameters\":{},\"constructions\":{}}}",quote(&tcx.def_path_str(def)),tcx.visibility(def).is_public(),matches!(tcx.def_kind(def),rustc_hir::def::DefKind::Closure),body.arg_count,locals,array(blocks),schema::impl_owner(tcx,def).map(|v|quote(&v)).unwrap_or_else(||"null".into()),quote(&metadata::definition_path(tcx,def)),quote(&schema::visibility(tcx,def)),schema::inherited_protocol(tcx,def).map(|v|quote(&v)).unwrap_or_else(||"null".into()),quote(&body.local_decls[mir::RETURN_PLACE].ty.to_string()),schema::bounds(tcx,def),array(schema::raw_protocols(tcx,body.local_decls[mir::RETURN_PLACE].ty).iter().map(|p|quote(p))),schema::protocol_references(tcx,body),tcx.opt_parent(def).map(|parent| quote(&format!("{}::{}",tcx.crate_name(parent.krate),tcx.def_path_str(parent)))).unwrap_or_else(||"null".into()),array(schema::raw_parameters(tcx,body.local_decls[mir::RETURN_PLACE].ty).iter().map(|p|p.to_string())),array(schema::input_payload_parameters(tcx,body).iter().map(|p|p.to_string())),schema::constructions(tcx,body)));
         }
         fs::create_dir_all(output.parent().unwrap()).unwrap();
         fs::write(

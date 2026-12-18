@@ -543,7 +543,10 @@ def check(profile):
     hooks = builder_proof.protected_ingress(data)
     if result['status'] == 'registered-payload-confinement-checked':
         gaps, evidence = effect_gate.partition(gaps, set(result['guarded_sites']), commands, types, carriers, hooks, widget_sites)
-        result['discharged_effects'] = evidence
+        # A verified dispatch covers its exact edge, never the effects in its body.
+        gaps, calculations = effect_gate.classify_calls(graph, gaps, widget_entries)
+        result['discharged_effects'] = evidence + calculations
+        result['read_only_calculations'] = len(calculations)
     result.update(widget_entries=widget_entries, reviewed_effect_sites=reviewed, unresolved_effects=gaps)
     if gaps:
         result['status'] = 'rejected'

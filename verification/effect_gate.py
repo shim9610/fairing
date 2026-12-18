@@ -241,3 +241,107 @@ def input_binding(bodies):
                                     "_33 = &mut ((*_8).2: std::vec::Vec<egui::Event>)"]
             and b[15]["statements"] == ["_35 = &mut ((*_8).2: std::vec::Vec<egui::Event>)"]
             and values.local(32)[1][2] == raw + "events", "Wrong delivery buffer")
+
+
+def concrete_receiver(block, bodies):
+    """Require the same rustc closure definition on receiver, Self and call edge."""
+    if (not block.get('callable_trait') or block.get('indirect_function')
+            or block.get('canonical_callee') not in {
+                'core::ops::function::Fn::call', 'core::ops::function::FnOnce::call_once'}):
+        return None
+    shape = block['argument_values'][0].get('shape', {})
+    if shape.get('kind') == 'reference' and not shape['mutable']:
+        shape = shape['value']
+    if shape != {'kind': 'closure-data'}:
+        return None
+    objects = block['argument_objects'][0]
+    if len(objects) != 1 or [g['objects'] for g in block['generic_objects'] if g['index']==0] != [objects]:
+        return None
+    target = objects[0].get('id')
+    if (objects != [{'id':target, 'kind':'definition', 'local':True, 'protocol':None}]
+            or block['closure_arguments'] != [target] or not bodies.get(target, {}).get('closure')):
+        return None
+    return target
+
+
+def widget_origins(bodies, entries):
+    """Trace direct, synchronous widget ancestry. Never use ancestry as a grant."""
+    import widget_gate as w
+    from collections import defaultdict
+    parents = defaultdict(set)
+    opaque = set()
+    starts = set()
+    names = defaultdict(set)
+    for name, body in bodies.items():
+        names[body['canonical_id']].add(name)
+    for name, body in bodies.items():
+        direct = Counter()
+        if not body['closure'] and body['impl_protocol'] == w.CONTROL and body['id'] in entries:
+            starts.add(name)  # render consumes Approved, checked by widget_gate.render
+        elif body['public'] or body['impl_protocol'] and not body['closure']:
+            opaque.add(name)
+        for q in body['blocks']:
+            if q['kind'] != 'call':
+                continue
+            if q['local_callee']:
+                target = body['crate']+'::'+q['callee']
+                if target in bodies:
+                    parents[target].add(name)
+                    direct[bodies[target]['canonical_id']] += 1
+            receiver = concrete_receiver(q, bodies)
+            for target in q['closure_arguments']:
+                if target == receiver:
+                    parents[target].add(name)
+                elif (body['crate']=='fairing_widgets' and body['id'] in entries
+                      and q.get('canonical_callee') == w.DISPATCH and q['block']==0):
+                    starts.add(target)  # wrapper verified to pass its own operation
+                else:
+                    opaque.add(target)  # may be forwarded or scheduled
+        # A function item used as a value may have other callers.
+        refs = Counter(r['id'] for r in body['protocol_references'] if not r['protocol'])
+        for symbol in refs - direct:
+            opaque.update(names[symbol])
+
+    def trace(name):
+        todo, seen, roots, uncertain = [name], set(), set(), set()
+        while todo:
+            item = todo.pop()
+            if item in seen:
+                continue
+            seen.add(item)
+            if item in starts:
+                roots.add(item)
+            if item in opaque or not parents[item] and item not in starts:
+                uncertain.add(item)
+            if item not in starts:
+                todo.extend(parents[item])
+        return {'approved_entries':sorted(roots), 'other_or_unknown_roots':sorted(uncertain)}
+    return trace
+
+
+def classify_calls(graph, gaps, entries):
+    """Separate the proof of a calculation from evidence about its callers."""
+    bodies, nodes, edges = graph[:3]
+    trace = widget_origins(bodies, set(entries))
+    pending, calculations = [], []
+    for gap in gaps:
+        if gap['kind'] != 'unresolved-dispatch':
+            pending.append(dict(gap, widget_origin=trace(gap['body'])) if gap.get('body') in bodies else gap)
+            continue
+        name = gap['body']
+        site = (name, gap['block'])
+        block = nodes[site]
+        target = concrete_receiver(block, bodies)
+        record = dict(gap, widget_origin=trace(name))
+        if target:
+            record['resolved_receiver'] = target
+            tree = bodies[target].get('calculation_tree')
+            if (tree and tree[0] == bodies[target]['id'] and (site,(target,0)) in edges
+                    and gap['callee'] == block['canonical_callee']):
+                calculations.append(dict(record, proof='read-only-mir', callees=tree))
+                continue
+            # The call is resolved, but its effects do not satisfy the read-only proof.
+            record['kind'] = 'resolved-call-effect'
+        pending.append(record)
+    require(len(gaps)==len(pending)+len(calculations), 'Incomplete calculation accounting')
+    return pending, calculations

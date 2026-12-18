@@ -37,6 +37,8 @@ def build(profile):
                FAIRING_MEDIATION_OUTPUT=str(dest), RUSTC_WORKSPACE_WRAPPER=str(OUT / 'driver'),
                LD_LIBRARY_PATH=os.pathsep.join([str(sysroot/'lib'),str(sysroot/'lib/rustlib/x86_64-unknown-linux-gnu/lib')]))
     env.pop('RUSTFLAGS', None)
+    # Include dependency MIR for transitive calculation proofs. Opaque calls stay open.
+    env['CARGO_ENCODED_RUSTFLAGS'] = '-Zalways-encode-mir'
     with (dest/'compiler.log').open('w') as log:
         def run(command): subprocess.run(command,cwd=ROOT,env=env,stdout=log,stderr=subprocess.STDOUT,check=True)
         run(['rustup','run',channel,'rustc',str(ROOT/'verification/mediation_driver.rs'),'-o',str(OUT/'driver'),'-C','prefer-dynamic','-C','rpath','-L',f'native={sysroot / "lib"}'])

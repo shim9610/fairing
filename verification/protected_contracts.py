@@ -43,7 +43,7 @@ def verify(skip_build=False,prove=True,profiles=('all','minimal')):
         'assumptions':'Permission metadata and authoritative gate/stamp observations obey their declared interfaces; ordinary Rust privacy, borrowing and standard-library container semantics; compiler MIR extraction and solver. Admitted application bodies, external authentication/backends, destructors and explicit standalone legacy APIs retain their documented trust boundary. This is a mediation/routing certificate, not an unrestricted Rust information-flow or physical-time cancellation theorem.'}
     report.write_text(json.dumps(summary,indent=2)+'\n')
     print(json.dumps({'status':summary['status'],'property':summary['property'],'profiles':{
-        profile:{'unresolved_effects':len(result['unresolved_effects']),'contracts':len(result['discovered_contracts']),'solver':result['routing_certificate']['solver'],'errors':result['errors'],'unguarded_payload_entries':result['unguarded_payload_entries']}for profile,result in results.items()}},indent=2))
+        profile:{'read_only_calculations':result.get('read_only_calculations',0),'unresolved_effects':len(result['unresolved_effects']),'contracts':len(result['discovered_contracts']),'solver':result['routing_certificate']['solver'],'errors':result['errors'],'unguarded_payload_entries':result['unguarded_payload_entries']}for profile,result in results.items()}},indent=2))
     return summary
 
 
