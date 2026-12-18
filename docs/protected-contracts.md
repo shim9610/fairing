@@ -6,6 +6,49 @@ values and tree leaves do not require individual proofs or verifier registration
 The [security architecture](security-architecture.md) places this contract in the
 issuer, host and application trust boundaries.
 
+## Product and downstream responsibilities
+
+The gate follows the [security architecture](security-architecture.md#1-authority-and-trust-boundaries).
+An application can implement `Authenticator`, `CredentialAdmin` or a device
+backend without registering its implementation with this verifier. Credential
+validity, account rules, assigned grants and physical device effects belong to
+the implementing application. The verifier makes no purity claim about host
+code. An arbitrary return value cannot serve as proof of Fairing admission.
+
+Fairing owns the call site and its continuation. It checks the live request,
+subject, required gates and session where applicable, retains the operation's
+target and enforces its own legacy level ceiling. A new protected entry from
+a callback needs a fresh decision. Fairing's own default methods, adapters and
+implementations such as `PinTable` stay inside the product inventory. A foreign
+implementation of the same trait does not move those bodies out of scope.
+
+### Reviewing a change
+
+1. Inspect both feature profiles. The compiler inventories local trait members
+   (including unused and default methods), local implementations and calls.
+   Review changes to the Cargo feature maps and whether a new combination
+   requires a separate build. The two Linux profiles do not cover arbitrary
+   feature combinations or other targets.
+2. For each effect, establish the caller, exact dispatch, operands, lifetime
+   and relevant denial behavior. Add a negative control that changes the
+   behavior. Verify the product implementation separately when present.
+3. Update only the reviewed entries in `verification/responsibility.json`.
+   Each pending row contains its responsibility, effect kind, owner, MIR block,
+   callee and resolved closure when present. Common rows apply to both builds.
+   The surface digest covers normalized declarations and local implementation
+   shapes. A changed digest requires reviewing the declarations themselves.
+4. The review records classification only. The checker pairs each product
+   trait call with exactly one open obligation or separate proof record.
+   A new or missing site, a duplicate assignment, and a stale row after a
+   proof change all fail review. Removing a row without proving its effect
+   also fails. The aggregate still requires zero unresolved effects.
+
+The report separates authentication, device and extension contracts from
+execution, storage, delegation, calculation and host ingress. These are
+responsibilities of the caller. They do not enumerate or certify downstream
+code. Declaration comparison detects surface drift. Behavioral assurance
+still depends on the corresponding runtime, MIR and proof checks.
+
 ## Host access policy boundary
 
 A host can supply an arbitrary `AccessPolicy`. Fairing trusts the host to

@@ -1,0 +1,141 @@
+"""Classify Fairing obligations without granting any proof credit for classification."""
+from collections import Counter
+from hashlib import sha256
+import json
+import tomllib
+from pathlib import Path
+
+import state_schema
+from validation import require
+
+REVIEW = Path(__file__).with_name('responsibility.json')
+PRODUCT = ('fairing', 'fairing_widgets')
+# The labels describe the caller's obligation. None is an exemption.
+ROLES = {
+    'authentication': 'Correlate requests, session and actor. Enforce the screen and operation grants.',
+    'device': 'Check receiver, argument and lifecycle. Require authority for changes.',
+    'extension': 'Mediate managed callback entry, then independently check new protected actions.',
+    'execution': 'Enforce fresh admission, target, generation and single consumption.',
+    'storage': 'Prove confinement through storage, projection and use.',
+    'delegation': 'Bind actual implementation, operands and scope through forwarding.',
+    'calculation': 'Separate local calculations and rendering from protected effects.',
+    'host': 'Check host ingress, configuration, environment and file access boundaries.',
+}
+EXTERNAL = {
+    'authentication': 'Credential validity, account rules and permission assignment',
+    'device': 'Device operation, physical completion and reported observations',
+    'extension': 'Application logic inside a downstream callback',
+}
+
+
+def surface(doc, crate):
+    """Only declarations owned by this product crate. Never traverse downstream impls."""
+    index = doc['index']
+    traits = {}
+    for key, item in index.items():
+        if item['crate_id'] != 0 or 'trait' not in item['inner']:
+            continue
+        path = doc['paths'][key]['path']
+        require(path[0] == crate, 'Wrong trait owner')
+        name = '::'.join(path)
+        trait = item['inner']['trait']
+        shape = {k: v for k, v in trait.items() if k not in ('items', 'implementations')}
+        members = [index[str(i)] for i in trait['items']]
+        require(all(m['crate_id'] == 0 for m in members), 'Foreign trait member')
+        # Includes the required/default distinction, argument and return types,
+        # bounds and associated items. Ignore unstable rustdoc numeric IDs.
+        shape['members'] = [[m['name'], m['inner']] for m in members]
+        # Include marker and default-only implementations, even with no MIR method.
+        local = [index[str(i)]['inner']['impl'] for i in trait['implementations']
+                 if index[str(i)]['crate_id'] == 0]
+        shape['local_impls'] = sorted(
+            json.dumps(state_schema.normalize({k: v for k, v in impl.items() if k != 'items'}, doc),
+                       sort_keys=True) for impl in local)
+        normalized = state_schema.normalize(shape, doc)
+        digest = sha256(json.dumps(normalized, sort_keys=True).encode()).hexdigest()
+        require(name not in traits, 'Ambiguous product trait ' + name)
+        traits[name] = [digest, sorted(m['name'] for m in members)]
+    return traits
+
+
+def key(g):
+    return json.dumps([g['kind'], g.get('body') or g.get('type') or g.get('field'),
+                       g.get('block'), g.get('callee'), g.get('resolved_receiver')],
+                      separators=(',', ':'))
+
+
+def features():
+    return {name: tomllib.loads((state_schema.ROOT / 'crates' / name / 'Cargo.toml').read_text())
+            .get('features', {}) for name in state_schema.PACKAGES}
+
+
+def inventory(profile, bodies):
+    traits = {}
+    for crate in PRODUCT:
+        doc = json.loads((state_schema.OUT / profile / (crate + '.json')).read_text())
+        traits.update(surface(doc, crate))
+    return compiled(traits, bodies)
+
+
+def compiled(traits, bodies):
+    implementations, calls = [], []
+    for name, body in bodies.items():
+        require(body['crate'] in PRODUCT and name == body['crate'] + '::' + body['id'],
+                'Unexpected MIR body ownership: ' + name)
+        # A library-provided implementation, closure or default method stays
+        # in the product graph even when its trait is open to the application.
+        protocol = body['impl_protocol']
+        if protocol in traits:
+            implementations.append([name, protocol, body['impl_owner']])
+        for block in body['blocks']:
+            if block['kind'] != 'call':
+                continue
+            protocol = block.get('canonical_trait')
+            if not block['local_protocol'] and protocol not in traits:
+                continue
+            require(protocol in traits, 'Unknown product protocol: ' + str(protocol))
+            calls.append([name, block['block'], protocol, block['canonical_callee']])
+    return {'traits': traits, 'implementations': sorted(implementations), 'calls': sorted(calls)}
+
+
+def review(profile, actual, pending, discharged):
+    policy = json.loads(REVIEW.read_text())
+    require(policy['features'] == features(), 'Review feature changes and profile coverage')
+    expected = policy[profile]
+    for label in ('traits', 'implementations', 'calls'):
+        before = expected[label]
+        after = actual[label]
+        if before != after:
+            if label == 'traits':
+                diff = sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
+            else:
+                diff = sorted(set(map(str, before)) ^ set(map(str, after)))
+            raise AssertionError(f'Unreviewed {profile} {label}: {diff[:5]}')
+    result = account(actual['calls'], pending, discharged, policy['common'] + expected['obligations'])
+    result.update(traits=len(actual['traits']), local_protocol_bodies=len(actual['implementations']))
+    return result
+
+
+def account(calls, pending, discharged, entries):
+    # Even a proved outgoing call needs a matching site. No host method,
+    # namespace, review label or signature can substitute for this evidence.
+    sites = Counter((g['body'], g['block'], g['callee']) for g in pending + discharged
+                    if 'block' in g)
+    for caller, block, _, callee in calls:
+        require(sites[caller, block, callee] == 1,
+                f'Missing or duplicate protocol obligation: {caller} bb{block} {callee}')
+    roles = {}
+    for role, *site in entries:
+        identifier = json.dumps(site, separators=(',', ':'))
+        require(role in ROLES and identifier not in roles, 'Invalid responsibility: ' + identifier)
+        roles[identifier] = role
+    counts = Counter()
+    for gap in pending:
+        role = roles.pop(key(gap), None)
+        require(role is not None, 'Unclassified Fairing obligation: ' + key(gap))
+        gap['responsibility'] = role
+        counts[role] += 1
+    require(not roles, 'Stale responsibility review: ' + str(list(roles)[:3]))
+    return {'obligations': dict(sorted(counts.items())), 'protocol_calls': len(calls),
+            'product_body_scope': list(PRODUCT), 'external_implementation_bodies': 'excluded',
+            'fairing_contracts': ROLES, 'downstream_responsibility': EXTERNAL}

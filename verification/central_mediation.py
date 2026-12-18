@@ -729,6 +729,10 @@ def check(profile):
         gaps, calculations = effect_gate.classify_calls(graph, gaps, widget_entries)
         result['discharged_effects'] = evidence + calculations
         result['read_only_calculations'] = len(calculations)
+        # This review only annotates pending sites. It cannot grant an admission.
+        import responsibility
+        result['responsibility'] = responsibility.review(
+            profile, responsibility.inventory(profile, graph[0]), gaps, result['discharged_effects'])
     result.update(widget_entries=widget_entries, reviewed_effect_sites=reviewed, unresolved_effects=gaps)
     if gaps:
         result['status'] = 'rejected'
