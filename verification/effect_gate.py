@@ -148,7 +148,7 @@ def obligations(graph, legacy_fields):
     return gaps
 
 
-def partition(gaps, guarded, commands, types, carriers, hooks=frozenset(), widget_sites=frozenset(), storage=None):
+def partition(gaps, guarded, commands, types, carriers, hooks=frozenset(), widget_sites=frozenset(), storage=None, once_sites=frozenset()):
     """Discharge only exact compiled sites with the matching proof kind."""
     storage = storage or {}
     remaining, evidence = [], []
@@ -157,6 +157,8 @@ def partition(gaps, guarded, commands, types, carriers, hooks=frozenset(), widge
         kind = gap["kind"]
         if kind == "unresolved-dispatch" and (*site, gap.get("callee")) in widget_sites:
             proof = "sealed-control-dispatch"
+        elif kind == "unresolved-dispatch" and (*site, gap.get("callee")) in once_sites:
+            proof = "bound-authorized-once"
         elif kind == "unresolved-dispatch" and site in guarded:
             proof = "fresh-protected-bridge"
         elif kind == "service-or-auth-protocol" and site in commands:
@@ -192,6 +194,10 @@ def partition(gaps, guarded, commands, types, carriers, hooks=frozenset(), widge
                if g["proof"] == "sealed-control-dispatch"]
     require(len(matched) == len(widget_sites) and set(matched) == widget_sites,
             "Missing or duplicate compiled control branch")
+    matched = [(g["body"], g["block"], g["callee"]) for g in evidence
+               if g["proof"] == "bound-authorized-once"]
+    require(len(matched) == len(once_sites) and set(matched) == once_sites,
+            "Missing or duplicate admitted action")
     return remaining, evidence
 
 

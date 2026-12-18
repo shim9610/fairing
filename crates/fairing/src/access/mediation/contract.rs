@@ -9,6 +9,10 @@ pub(crate) trait Carrier {
 pub(crate) trait Declaration {}
 
 macro_rules! protected_contract {
+    (carrier $(#[$attr:meta])* $vis:vis struct $name:ident<$a:lifetime, $t:ident> : $payload:ty {$($fields:tt)*}) => {
+        $(#[$attr])* $vis struct $name<$a, $t> {$($fields)*}
+        impl<$a, $t> $crate::access::mediation::contract::Carrier for $name<$a, $t> { type Payload = $payload; }
+    };
     (carrier $(#[$attr:meta])* $vis:vis struct $name:ident<$p:ident: ?Sized> : $payload:ty {$($fields:tt)*}) => {
         $(#[$attr])* $vis struct $name<$p: ?Sized> {$($fields)*}
         impl<$p: ?Sized> $crate::access::mediation::contract::Carrier for $name<$p> { type Payload = $payload; }

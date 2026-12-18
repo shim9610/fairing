@@ -163,6 +163,66 @@ mod changing_authority {
 '''
 
 
+ONCE_CLIENT = r"""
+mod once_client {
+ use super::{Cx, Gate, AuthorityPath, Stamp, Cell};
+ trait PermissionValue {}
+ impl PermissionValue for u8 {}
+ @BINDING_TYPE@
+ impl<P:PermissionValue> PermissionBinding<P> { @BIND_ONCE@ }
+ @ONCE_TYPE@
+ @EXECUTE@
+ #[path="@ACTION@"] mod action;
+ struct TestAction<'a>(&'a Cell<u8>, u64, u64);
+ impl action::OnceAction for TestAction<'_> {
+    type Output = u64;
+    fn perform(call: action::AdmittedOnce<'_, '_, Self>) -> u64 {
+        let (Self(entries, expected, value), cx) = call.into_parts();
+        entries.set(entries.get()+1);
+        assert!(cx.path.is_some_and(|p|p.gate.key==expected && Some(p.stamp)==cx.stamp),
+                "once invoked with a detached requirement");
+        value
+    }
+ }
+ #[kani::proof]
+ fn each_bound_invocation_checks_live_authority() {
+    let key:u64=kani::any(); let value:u64=kani::any();
+    let binding=PermissionBinding{gate:Gate{key},required:0u8};
+    let calls=Cell::new(0u8); let scopes=Cell::new(0u8);
+    let first=binding.bind_action(TestAction(&calls,key,value));
+    let second=binding.bind_action(TestAction(&calls,key,!value));
+    let stamp:Stamp=kani::any();
+    let parent_gate=Gate{key:kani::any()};
+    let parent=AuthorityPath::new(&parent_gate,stamp,None);
+    let mut cx=Cx{token:kani::any(), strict:kani::any(), grant:kani::any(),
+        stamp:if kani::any(){Some(stamp)}else{None},parent_allowed:kani::any(),
+        path:Some(&parent),resource_entries:&scopes};
+    let allow=cx.token && cx.grant && cx.stamp.is_some() && cx.parent_allowed;
+    let result=first.execute(&mut cx);
+    assert_eq!(calls.get(),u8::from(allow),"once entry count disagrees with live policy");
+    assert_eq!(result,allow.then_some(value),"once result disagrees with live policy");
+    cx.token=kani::any();cx.grant=kani::any();cx.parent_allowed=kani::any();
+    cx.stamp=if kani::any(){Some(stamp)}else{None};
+    let again=cx.token && cx.grant && cx.stamp.is_some() && cx.parent_allowed;
+    let result=second.execute(&mut cx);
+    assert_eq!(calls.get(),u8::from(allow)+u8::from(again),"once reused an earlier decision");
+    assert_eq!(result,again.then_some(!value),"once exposed a denied result");
+    assert_eq!(scopes.get(),calls.get(),"once escaped resource isolation");
+ }
+}
+"""
+
+def once_client(text):
+    p = (ROOT/'crates/fairing/src/access/protected.rs').read_text()
+    carrier = function(p, "pub struct AuthorizedFnOnce<").replace(" : F {", " {")
+    return (function(text, 'fn invoke_gate<R>(') + ONCE_CLIENT
+            .replace('@BINDING_TYPE@',function(p,'pub struct PermissionBinding<'))
+            .replace('@BIND_ONCE@',function(p,'pub fn bind_once<'))
+            .replace('@ONCE_TYPE@',carrier)
+            .replace('@EXECUTE@',function(p,"impl<F> AuthorizedFnOnce<"))
+            .replace('@ACTION@',str(ROOT/'crates/fairing/src/access/once.rs')))
+
+
 def generate(text, path):
     enum_start = text.index("enum Admission<'a>")
     enum_end = text.index('\n}', enum_start) + 2
@@ -173,6 +233,7 @@ def generate(text, path):
     source += "impl<'a> AuthorityPath<'a> {\n" + constructor + '\n}\n'
     source += text[enum_start:enum_end] + "\nimpl Admission<'_> {\n" + admission + '\n}\n' + invoke + '\n'
     source += function(text, 'fn invoke_bound<R>(') + '\n' + function(text, 'pub(crate) fn invoke_requirement<R>(') + '\n' + CLIENT + CARRIER_CLIENT.replace('@REQUIREMENT@', 'impl Requirement { '+function(text[text.index('impl Requirement {'):], 'fn admission(')+' }').replace('@SELECTOR@',function((ROOT/'crates/fairing/src/access/mediation/execution.rs').read_text().split('impl<T: ?Sized> Callback<T>')[1], 'fn invoke<R>(')).replace('@BINDING@',function((ROOT/'crates/fairing/src/access/mediation/contract.rs').read_text(),'pub(crate) fn required<P:'))
+    source += once_client(text)
     source += PATH_CLIENT.replace('@CONSTRUCTOR@', constructor).replace(
         '@WALK@', function(text, 'pub(crate) fn allows_access(&self, cx: &super::Access').replace('&super::Access', "&Cx<'_>"))
     path.write_text(source)
@@ -200,9 +261,23 @@ def main():
     env['LD_LIBRARY_PATH'] = os.pathsep.join([str(sysroot / 'lib'), env.get('LD_LIBRARY_PATH', '')])
     source = paths[0].read_text()
     result = execute(generate(source, OUT / 'kernel.rs'), env, kani)
-    if result.returncode or '3 successfully verified harnesses, 0 failures, 3 total' not in result.stdout + result.stderr:
+    if result.returncode or '4 successfully verified harnesses, 0 failures, 4 total' not in result.stdout + result.stderr:
         raise SystemExit((result.stdout + result.stderr)[-12000:])
     controls = []
+    for name, replacement, marker in [
+        ('unchecked-once', 'Some((self.operation)(cx))', 'once invoked with a detached requirement'),
+        ('disabled-once', 'None', 'once entry count disagrees with live policy'),
+    ]:
+        body = (OUT / 'kernel.rs').read_text()
+        call = 'super::invoke_gate(self.gate, cx, self.operation)'
+        require(body.count(call) == 1, 'Missing actual AuthorizedFnOnce dispatcher')
+        mutant = OUT / (name + '.rs')
+        mutant.write_text(body.replace(call, replacement))
+        rejected = execute(mutant, env, kani)
+        failures = re.findall(r'Status: FAILURE\n\s*- Description: ([^\n]*)', rejected.stdout + rejected.stderr)
+        require(rejected.returncode and any(f.strip('"') == marker for f in failures),
+                'Unconfirmed once mutation: ' + name + str(failures)[:500])
+        controls.append({'case': name, 'status':'security-assertion-rejected'})
     import widget_proof
     widget_proof.check(OUT, lambda path: execute(path, env, kani))
     controls.extend({'case': case, 'status': 'security-assertion-rejected'}

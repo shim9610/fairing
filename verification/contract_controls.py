@@ -17,6 +17,10 @@ pub(crate) trait ContractExtension { fn execute(&mut self, cx: &mut Cx<'_>); }
 protected_contract!(operation Callback<dyn ContractExtension>, extension(), |body,cx|body.execute(cx));
 '''
 CASES=[
+ ('raw-once-execution','crates/fairing/src/access/protected.rs','super::invoke_gate(self.gate, cx, self.operation)','Some((self.operation)(cx))','authorized-once-wiring'),
+ ('forge-once-admission','crates/fairing/src/access/mod.rs',None,"\nfn forge<T>(action:T,cx:&mut crate::Cx<'_>){let _=AdmittedOnce{action,cx};}\n",'compile:E0451'),
+ ('extract-once-body','crates/fairing/src/access/mod.rs',None,"\nfn extract<F>(pending:AuthorizedFnOnce<'_,F>)->F{pending.operation}\n",'compile:E0616'),
+ ('second-once-entry','crates/fairing/src/access/protected.rs',None,"\nimpl<F> AuthorizedFnOnce<'_,F>{fn unchecked(self)->F{self.operation}}\n",'authorized-once-wiring'),
  ('raw-layout-invocation','crates/fairing/src/layout/containers.rs','let out = actions.call2(cx.security(), &mut child, cx);','let out = Some(actions(&mut child,cx));','compile:E0618'),
  ('extract-layout-callback','crates/fairing/src/layout/rows.rs','let out = body.call3(cx.security(), ui, cx, rect);','let out=Some((body.0)(ui,cx,rect));','compile:E0616'),
  ('unbound-layout-argument','crates/fairing/src/layout/containers.rs',None,"\nfn raw(ui:&mut Ui,cx:&mut Cx<'_>){let _=header(ui,cx,\"title\",None,|_:&mut Ui,_:&mut Cx<'_>|());}\n",'compile:E0308'),

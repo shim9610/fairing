@@ -125,6 +125,8 @@ def migrated_show(key):
 
 
 def replacement(key):
+    if key in {"fairing::access::mediation::protected::PermissionBinding::" + name + "#function" for name in ("run", "render")}:
+        return "fairing::access::mediation::protected::PermissionBinding::bind_once"
     if migrated_show(key):
         return 'fairing_widgets::widgets::show(widget, ui, cx)'
     path, kind = key.rsplit('#', 1)
@@ -189,6 +191,17 @@ SECURITY_ARGUMENT = {
 def change_details(key, decision):
     """Concrete decisions for every intentional removal/signature change."""
     path = key.split('#')[0]
+    if path.startswith(('fairing::access::mediation::protected::AuthorizedFnOnce',
+                        'fairing::access::once::', 'fairing::access::mediation::protected::PermissionBinding::bind_')) or path in {
+            'fairing::access::mediation::protected::PermissionBinding::run',
+            'fairing::access::mediation::protected::PermissionBinding::render'}:
+        details = {'reason': 'Bind a single action to its permission. Only the consuming execution method checks live authority and enters the body.',
+                   'current_usage': 'Use binding.bind_once(body).execute(cx) or binding.bind_action(action).execute(cx). Capture ui in the body for rendering.',
+                   'compatibility': 'New one-shot authorization API.'}
+        if decision == 'remove':
+            details.update(replacement='fairing::access::mediation::protected::PermissionBinding::bind_once',
+                           compatibility='Breaking change. Bind the callback before execution and handle None on denial.')
+        return details
     if path.startswith(('fairing::layout::', 'fairing_widgets::kernel::Callback',
                         'fairing_widgets::kernel::BorrowCallback', 'fairing_widgets::kernel::ValueCallback')):
         details = {'reason': 'Bind the layout operation to kernel dispatch and recheck authority on every invocation.',
@@ -429,6 +442,8 @@ def compact(ledger):
     for key, record in ledger['decisions'].items():
         stored = dict(record)
         specific = record['decision'] in {'change', 'remove'} or key.startswith((
+            'fairing::access::mediation::protected::AuthorizedFnOnce', 'fairing::access::once::',
+            'fairing::access::mediation::protected::PermissionBinding::bind_',
             'fairing::layout::', 'fairing_widgets::kernel', 'fairing_widgets::cx::WidgetResources',
             'fairing_widgets::cx::WidgetCx::protected#', 'fairing_widgets::cx::WidgetCx::standalone#',
             'fairing_widgets::cx::WidgetCx::security#')) or key == 'fairing::screen::cx::Cx::security#function'

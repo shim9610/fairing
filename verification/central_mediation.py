@@ -220,6 +220,85 @@ def check_keys(bodies):
                 'Application metadata callback in ' + body['id'])
 
 
+def authorized_once_errors(bodies):
+    """Check exact MIR data flow from private construction to the Kani kernel.
+    Only normalize the compiler's source coordinates for the action closure.
+    """
+    protected = KERNEL + 'protected::'
+    action = 'fairing::access::once::'
+    wrapper, admitted = protected + 'AuthorizedFnOnce', action + 'AdmittedOnce'
+    bind, execute = protected + 'Impl::bind_once', protected + 'Impl::execute'
+    adapt, unpack = action + 'Impl::bind_action', action + 'Impl::into_parts'
+    bridge, perform = adapt + '::Closure', action + 'OnceAction::perform'
+    invoke = KERNEL + 'invoke_gate'
+    expected = {
+        bind: (['_3 = &((*_1).1: access::Gate)',
+                "_0 = access::mediation::protected::AuthorizedFnOnce::<'_, F> { gate: copy _3, operation: copy _2 }"], None, []),
+        execute: (['_4 = no_retag copy (_1.0: &access::Gate)', '_3 = move (_1.1: F)'],
+                  invoke, ['copy _4', 'copy _2', 'move _3']),
+        invoke: (["_4 = access::mediation::Admission::<'_>::Gate(copy _1)"],
+                 KERNEL + 'invoke', ['move _4', 'copy _2', 'copy _3']),
+        adapt: (['_3 = {closure} { action: move _2 }'], bind, ['copy _1', 'move _3']),
+        bridge: (['_4 = move (_1.0: T)', "_3 = access::once::AdmittedOnce::<'_, '_, T> { action: move _4, cx: copy _2 }"],
+                 perform, ['move _3']),
+        unpack: (['_2 = move (_1.0: T)', "_3 = no_retag copy (_1.1: &mut screen::cx::Cx<'_>)",
+                  '_0 = (move _2, copy _3)'], None, []),
+    }
+    errors = []
+    def reject(name):
+        errors.append({'kind': 'authorized-once-wiring', 'body': name})
+    found = set()
+    constructors = {wrapper: [], admitted: []}
+    for body in bodies.values():
+        name = body['canonical_id']
+        # Include free functions and methods on other types in the defining
+        # module, where Rust permits projecting even module-private fields.
+        if name not in expected:
+            operands = []
+            for item in body['constructions']:
+                operands.extend(item['operand_facts'])
+                operands.append(item['destination_value'])
+            for block in body['blocks']:
+                operands.extend(block.get('argument_values', []))
+                operands.append(block.get('destination_value'))
+            for operand in filter(None, operands):
+                if any((proj.get('id') or '').startswith((wrapper+'::', admitted+'::'))
+                       for proj in operand.get('projections', [])):
+                    reject(body['id'])
+        for item in body['constructions']:
+            if item['owner'] in constructors:
+                constructors[item['owner']].append(name)
+        for block in body['blocks']:
+            target = block.get('canonical_callee')
+            if (target == invoke and name != execute) or (target == perform and name != bridge):
+                reject(body['id'])
+        if body['impl_owner'] in (wrapper, admitted) and name != (execute if body['impl_owner'] == wrapper else unpack):
+            reject(body['id'])
+        if name not in expected:
+            continue
+        if name in found:
+            reject(body['id'])
+        found.add(name)
+        statements, target, args = expected[name]
+        blocks = body['blocks']
+        if len(blocks) != (2 if target else 1) or blocks[-1]['kind'] != 'return':
+            reject(name)
+            continue
+        first = blocks[0]
+        actual = [re.sub(r'\{closure@[^}]+:\d+:\d+: \d+:\d+\}', '{closure}', s) for s in first['statements']]
+        if actual != statements or (target and (
+                first.get('canonical_callee') != target or first['successors'] != [1]
+                or [a['value'] for a in first['arguments']] != args
+                or first['destination_value']['local'] != 0 or first['destination_value']['projections']
+                or blocks[1]['statements'])):
+            reject(name)
+    for missing in expected.keys() - found:
+        reject(missing)
+    if constructors != {wrapper: [bind], admitted: [bridge]}:
+        reject('constructors')
+    return errors
+
+
 def analyze(data):
     global CARRIERS, PROTOCOLS
     contracts=[contract for inventory in data for contract in inventory['contracts']]
@@ -245,12 +324,16 @@ def analyze(data):
                     errors.append({'kind':'unregistered-protected-declaration','body':body['id']})
     context_errors, context_scopes = context_contracts(bodies)
     errors.extend(context_errors)
+    errors.extend(authorized_once_errors(bodies))
     stores = []
     legacy_stores = []
     for inventory in data:
         for owner in inventory['storage_schema']:
             if not owner['local']: continue
             for field in owner['fields']:
+                if owner['id'] in {KERNEL+'protected::AuthorizedFnOnce', 'fairing::access::once::AdmittedOnce'}:
+                    if field['visibility'] != owner['id'].rsplit('::', 1)[0]:
+                        errors.append({'kind': 'authorized-once-wiring', 'field': field['id']})
                 if field['id'] in {'fairing::screen::cx::Cx::binding', 'fairing::screen::cx::ProtectedBinding::path', 'fairing::screen::cx::ProtectedBinding::security'} and field['visibility'] != 'fairing::screen::cx':
                     errors.append({'kind': 'authority-path-field-visibility', 'field': field['id']})
                 raw = set(field['raw_protocols'])
@@ -543,8 +626,14 @@ def check(profile):
     hooks = builder_proof.protected_ingress(data)
     if result['status'] == 'registered-payload-confinement-checked':
         storage = widget_gate.checked_storage(types, data[0]['bodies'])
+        # The checked constructor and dispatch graph above must be complete
+        # before this single application entry can be linked to its proof.
+        once_sites = {(name, 0, 'fairing::access::once::OnceAction::perform')
+                      for name, body in graph[0].items()
+                      if body['canonical_id'] == 'fairing::access::once::Impl::bind_action::Closure'}
+        require(len(once_sites) == 1, 'Missing unique admitted action entry')
         gaps, evidence = effect_gate.partition(gaps, set(result['guarded_sites']), commands, types,
-                                              carriers, hooks, widget_sites, storage)
+                                              carriers, hooks, widget_sites, storage, once_sites)
         # A verified dispatch covers its exact edge, never the effects in its body.
         gaps, calculations = effect_gate.classify_calls(graph, gaps, widget_entries)
         result['discharged_effects'] = evidence + calculations

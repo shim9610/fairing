@@ -163,22 +163,47 @@ impl<P: PermissionValue> PermissionBinding<P> {
         cx.token_mode() && cx.allows_gate(&self.gate)
     }
 
-    /// Invoke only after a fresh token-mode check. The callback keeps the ordinary
-    /// app/backend context. Icon/widget extension stores are callback-local; keep an
-    /// application-owned store if it must persist across calls. Arbitrary effects
-    /// inside an admitted callback remain trusted.
-    pub fn run<R>(&self, cx: &mut Cx<'_>, callback: impl FnOnce(&mut Cx<'_>) -> R) -> Option<R> {
-        super::invoke_gate(&self.gate, cx, callback)
+    /// Pair one operation with this immutable requirement. Only execution checks access.
+    pub fn bind_once<F, R>(&self, operation: F) -> AuthorizedFnOnce<'_, F>
+    where
+        F: FnOnce(&mut Cx<'_>) -> R,
+    {
+        AuthorizedFnOnce {
+            gate: &self.gate,
+            operation,
+        }
     }
+}
 
-    /// Draw only after a fresh check; denied callbacks receive neither UI nor context.
-    pub fn render<R>(
-        &self,
-        ui: &mut egui::Ui,
-        cx: &mut Cx<'_>,
-        callback: impl FnOnce(&mut egui::Ui, &mut Cx<'_>) -> R,
-    ) -> Option<R> {
-        self.run(cx, |cx| callback(ui, cx))
+protected_contract! { carrier
+/// One operation and its requirement. No stored authorization result.
+/// Only the kernel can consume the operation, with the current calling context.
+///
+/// ```compile_fail,E0382
+/// use fairing::{Cx, access::AuthorizedFnOnce};
+/// fn twice<F: FnOnce(&mut Cx<'_>)>(op: AuthorizedFnOnce<'_, F>, cx: &mut Cx<'_>) {
+///     op.execute(cx);
+///     op.execute(cx);
+/// }
+/// ```
+/// ```compile_fail,E0616
+/// use fairing::access::AuthorizedFnOnce;
+/// fn take<F>(op: AuthorizedFnOnce<'_, F>) -> F { op.operation }
+/// ```
+#[must_use]
+pub struct AuthorizedFnOnce<'a, F> : F {
+    gate: &'a Gate,
+    operation: F,
+}
+}
+impl<F> AuthorizedFnOnce<'_, F> {
+    /// Recheck the current session, exact gate and inherited requirements.
+    /// Denial drops the operation without entering its body.
+    pub fn execute<R>(self, cx: &mut Cx<'_>) -> Option<R>
+    where
+        F: FnOnce(&mut Cx<'_>) -> R,
+    {
+        super::invoke_gate(self.gate, cx, self.operation)
     }
 }
 
@@ -211,7 +236,7 @@ impl<P: PermissionValue, T> Protected<P, T> {
     where
         T: FnMut(&mut Cx<'_>) -> R,
     {
-        self.binding.run(cx, &mut self.body)
+        self.binding.bind_once(&mut self.body).execute(cx)
     }
 
     /// Render a callable element with a new check on every call.
@@ -219,7 +244,7 @@ impl<P: PermissionValue, T> Protected<P, T> {
     where
         T: FnMut(&mut egui::Ui, &mut Cx<'_>) -> R,
     {
-        self.binding.render(ui, cx, &mut self.body)
+        self.binding.bind_once(|cx| (self.body)(ui, cx)).execute(cx)
     }
 }
 

@@ -96,6 +96,9 @@ def extract(path):
                       'fairing::shell::settings_dispatch::WriteCommand','fairing::shell::update::PowerCommand',
                       'fairing::shell::NotificationCommand'):
             value['proof_input'] = 'service-command-routing'
+        elif name in ('fairing::access::mediation::protected::AuthorizedFnOnce',
+                      'fairing::access::once::AdmittedOnce'):
+            value['proof_input'] = 'authorized-once'
         elif name in ('fairing::access::mediation::protected::PermissionKey',
                       'fairing::access::mediation::protected::PermissionBinding',
                       'fairing::access::mediation::protected::Protected',

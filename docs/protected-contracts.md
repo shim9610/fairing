@@ -6,6 +6,30 @@ values and tree leaves do not require individual proofs or verifier registration
 The [security architecture](security-architecture.md) places this contract in the
 issuer, host and application trust boundaries.
 
+## Single-use authorization
+
+`PermissionBinding::bind_once` pairs an operation with a borrowed, immutable
+gate. `AuthorizedFnOnce::execute` consumes both and enters the kernel with the
+caller's current context. The binding holds no earlier grant. Custom actions
+implement `OnceAction::perform` and receive a private-constructor
+`AdmittedOnce` only inside this call. Application implementations cannot
+override the inherent execution method. A different protected operation must
+still enter its own gate under the inherited path.
+
+The compiler inventory checks the constructors, field access, execution
+methods and argument flow through `invoke_gate`. Kani checks the production
+dispatcher with two independently varying sets of authority observations.
+For a returning test body the expected entry count per attempt is zero on
+denial and one on admission. The harness models the context's authority
+answers. Separate path proofs cover ancestor traversal. Compile-fail clients
+challenge replay and extraction. Mutations exercise direct invocation, an
+extra method, fabricated admission and unconditional denial.
+
+This proves the invocation boundary. A caller chooses the original
+requirement and remains responsible for the meaning of its application code,
+including destructors. The proof does not extend to unrelated Rust closures,
+raw egui callbacks or all operations inside an admitted callback.
+
 ## Layout callbacks
 
 The public layout entry points accept an opaque `kernel::Callback<F>`.

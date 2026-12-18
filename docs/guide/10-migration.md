@@ -2,6 +2,14 @@
 
 ## Updating to 0.3.0-beta.1
 
+Replace `binding.run(cx, body)` with `binding.bind_once(body).execute(cx)`.
+Replace `binding.render(ui, cx, body)` with
+`binding.bind_once(|cx| body(ui, cx)).execute(cx)`. For a named action,
+implement `OnceAction` and use `binding.bind_action(action).execute(cx)`.
+Execution consumes the pending action even when it returns `None`.
+Create a new action for a retry. `Protected::run` and `Protected::render`
+already bind a fresh invocation internally.
+
 Layout callbacks now require an opaque wrapper. For example, write
 `layout::group(ui, cx, layout::content(|ui, cx| layout::title(ui, cx, "Status")))`.
 Use `banner` for hero content, `screen_body` for reusable pages, `tile` for grid

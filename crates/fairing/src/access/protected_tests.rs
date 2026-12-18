@@ -348,7 +348,7 @@ fn admitted_callbacks_cannot_install_persistent_icon_or_widget_callbacks() -> cr
     let mut cx = parts.cx(pane(InstanceId::NONE), None);
     let binding = PermissionBinding::new(VIEW);
     let id = binding
-        .run(&mut cx, |cx| {
+        .bind_once(|cx| {
             if let Some(painters) = cx.widgets().painters {
                 *painters = crate::widgets::WidgetPainters::new().button(move |_, _| {
                     widget_calls.set(widget_calls.get() + 100);
@@ -358,10 +358,12 @@ fn admitted_callbacks_cannot_install_persistent_icon_or_widget_callbacks() -> cr
                 icon_calls.set(icon_calls.get() + 1);
             }))
         })
+        .execute(&mut cx)
         .ok_or_else(|| crate::Error::Config("not admitted".into()))?;
     owner.revoke();
     assert!(binding
-        .run(&mut cx, |_| panic!("revoked callback"))
+        .bind_once(|_| panic!("revoked callback"))
+        .execute(&mut cx)
         .is_none());
     ctx.run_ui(egui::RawInput::default(), |ui| {
         assert!(
@@ -395,13 +397,15 @@ fn panicking_admitted_callback_cannot_leave_painters_in_the_shell() -> crate::Re
     let id = Rc::new(Cell::new(None));
     let written = Rc::clone(&id);
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        binding.run(&mut cx, |cx| {
-            written.set(Some(
-                cx.icons
-                    .register_painter(Box::new(|_, _, _, _| panic!("escaped"))),
-            ));
-            panic!("user callback failed");
-        });
+        binding
+            .bind_once(|cx| {
+                written.set(Some(
+                    cx.icons
+                        .register_painter(Box::new(|_, _, _, _| panic!("escaped"))),
+                ));
+                panic!("user callback failed");
+            })
+            .execute(&mut cx);
     }));
     assert!(panic.is_err());
     let ctx = egui::Context::default();
@@ -420,5 +424,44 @@ fn panicking_admitted_callback_cannot_leave_painters_in_the_shell() -> crate::Re
     })
     .drop_without_applying_deltas();
     drop(owner);
+    Ok(())
+}
+
+#[test]
+fn authorized_once_binds_the_exact_action_and_checks_at_execution() -> crate::Result<()> {
+    use crate::access::{AdmittedOnce, OnceAction};
+    struct Probe<'a>(&'a Cell<u8>, u8);
+    impl OnceAction for Probe<'_> {
+        type Output = u8;
+        fn perform(call: AdmittedOnce<'_, '_, Self>) -> u8 {
+            let (probe, cx) = call.into_parts();
+            assert!(cx.authority_path().is_some());
+            probe.0.set(probe.0.get() + 1);
+            probe.1
+        }
+    }
+    let (mut fixture, mut owner) = fixture()?;
+    let mut parts = fixture.parts();
+    let mut cx = parts.cx(pane(InstanceId::NONE), None);
+    let calls = Cell::new(0);
+    let view = PermissionBinding::new(VIEW);
+    let edit = PermissionBinding::new(EDIT);
+    let old = view.bind_action(Probe(&calls, 17));
+    let future = edit.bind_action(Probe(&calls, 42));
+    assert_eq!(edit.bind_action(Probe(&calls, 5)).execute(&mut cx), None);
+    assert_eq!(view.bind_action(Probe(&calls, 3)).execute(&mut cx), Some(3));
+    owner
+        .replace_grants(
+            vec![SessionGrant::base_for(EDIT)],
+            None,
+            crate::access::SessionClock::TEST.sample(cx.now),
+        )
+        .map_err(|error| crate::Error::Config(error.to_string()))?;
+    assert_eq!(old.execute(&mut cx), None);
+    assert_eq!(future.execute(&mut cx), Some(42));
+    let pending = edit.bind_action(Probe(&calls, 9));
+    owner.revoke();
+    assert_eq!(pending.execute(&mut cx), None);
+    assert_eq!(calls.get(), 2);
     Ok(())
 }

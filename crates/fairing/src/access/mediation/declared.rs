@@ -39,7 +39,7 @@ impl<P: PermissionValue, S: Screen> Declared<P, S> {
             body,
         } = self;
         binding
-            .run(cx, |cx| {
+            .bind_once(|cx| {
                 // Registration requirements are immutable. Metadata drift must not
                 // silently retain the registration's earlier, weaker requirement.
                 if let Some(key) = source {
@@ -50,6 +50,7 @@ impl<P: PermissionValue, S: Screen> Declared<P, S> {
                 let _watch = crate::access::tracked::watch(source.as_ref(), binding.gate());
                 Some(callback(body, cx))
             })
+            .execute(cx)
             .flatten()
     }
 }

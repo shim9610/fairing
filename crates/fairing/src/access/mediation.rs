@@ -113,7 +113,7 @@ pub(crate) fn invoke_requirement<R>(
 ) -> Option<R> {
     invoke_bound(gate, Some(stamp), cx, operation)
 }
-pub(super) fn invoke_gate<R>(
+fn invoke_gate<R>(
     gate: &Gate,
     cx: &mut Cx<'_>,
     operation: impl FnOnce(&mut Cx<'_>) -> R,

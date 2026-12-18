@@ -10,6 +10,33 @@ import builder_proof as builder
 from state_schema import check_unmapped, unbound_capabilities
 
 
+class AuthorizedOnceControls(unittest.TestCase):
+    def test_binding_and_execution_are_not_interchangeable(self):
+        from central_mediation import authorized_once_errors
+        for profile in ('all', 'minimal'):
+            inventory = json.loads((mediation.OUT / profile / 'fairing.json').read_text())
+            bodies = {b['id']: b for b in inventory['bodies']}
+            self.assertEqual(authorized_once_errors(bodies), [])
+            for suffix in ('::bind_once', '::bind_action', '::bind_action::Closure', '::invoke_gate',
+                           '::protected::Impl::execute', '::once::Impl::into_parts'):
+                body, = [b for b in bodies.values() if b['canonical_id'].endswith(suffix)]
+                changed = deepcopy(body)
+                changed['blocks'][0]['statements'].clear()
+                self.assertTrue(authorized_once_errors(bodies | {body['id']: changed}), suffix)
+            del inventory, bodies
+
+    def test_coverage_is_exactly_one_action_dispatch(self):
+        site = ('adapter', 0, 'perform')
+        row = dict(body=site[0], block=site[1], callee=site[2], kind='unresolved-dispatch')
+        extra = [dict(row, body='other'), dict(row, block=1), dict(row, callee='other')]
+        def split(rows):
+            return gate.partition(rows, set(), {}, {}, set(), once_sites={site})
+        self.assertEqual(split([row] + extra)[0], extra)
+        for invalid in ([], [row, row]):
+            with self.assertRaisesRegex(AssertionError, 'Missing or duplicate'):
+                split(invalid)
+
+
 class ClosureControls(unittest.TestCase):
     def evaluate(self, call=None, fields=(), locals_=()):
         name = "fairing::ordinary"

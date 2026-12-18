@@ -14,12 +14,14 @@
 mod auth;
 pub use mediation::protected;
 pub(crate) mod mediation;
+mod once;
 pub(crate) mod operation_admission;
 mod protected_dispatch;
+pub use once::{AdmittedOnce, OnceAction};
 pub(crate) mod tracked;
 pub use protected::{
-    Permission, PermissionBinding, PermissionBound, PermissionKey, PermissionValue, Protected,
-    ProtectedDeclaration,
+    AuthorizedFnOnce, Permission, PermissionBinding, PermissionBound, PermissionKey,
+    PermissionValue, Protected, ProtectedDeclaration,
 };
 mod session;
 pub(crate) mod session_rules;
