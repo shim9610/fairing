@@ -943,5 +943,16 @@ mod tests {
         }
         assert_eq!(banner.visible(), Some(note().id));
         assert_eq!(banner.next_deadline(), None);
+
+        // A drag released short of dismissal restarts the same unrepresentable hold.
+        let (mut banner, now) = settled(88.0, &tokens);
+        banner.begin_drag();
+        banner.drag(-10.0, 0.0);
+        assert!(!banner.release(0.0, now, &tokens));
+        for _ in 0..32 {
+            banner.tick(0.05, now, &tokens);
+        }
+        assert_eq!(banner.visible(), Some(note().id));
+        assert_eq!(banner.next_deadline(), None);
     }
 }

@@ -628,42 +628,108 @@ fn queued_badges_apply_to_newly_registered_icons() -> fairing::Result<()> {
     Ok(())
 }
 
-/// A level session that drops below a setting's gate must not release a radio
+/// A level session that drops below a setting's gate must not release a radio or mute
 /// target that was queued behind an unacknowledged command.
 #[test]
 fn a_queued_radio_target_is_not_sent_after_the_level_drops() -> fairing::Result<()> {
-    let commands = Rc::new(RefCell::new(Vec::new()));
-    let external = Rc::new(Cell::new(None));
-    let backend = DeferredWifi {
-        enabled: true,
-        auto_complete: false,
-        failed: Rc::new(Cell::new(false)),
-        pending: Vec::new(),
-        commands: Rc::clone(&commands),
-        reject: Rc::new(Cell::new(false)),
-        external: Rc::clone(&external),
-    };
-    let mut cfg = access_config(&["user", "admin"], Some("bottom"));
-    cfg.access.mode = "routing".into();
-    cfg.access.initial = Some("admin".into());
-    cfg.access
-        .gates
-        .insert(keys::WIFI_ENABLED.into(), "admin".into());
-    cfg.motion.reduce = true;
-    let mut h = Harness::new(cfg, fairing::Services::builder().wifi(backend).build())?;
-    h.frames(2);
-    for on in [false, true] {
-        h.shell
-            .set_setting(keys::WIFI_ENABLED.into(), SettingValue::Bool(on));
+    for key in [
+        keys::WIFI_ENABLED,
+        keys::BLUETOOTH_ENABLED,
+        keys::AUDIO_MUTED,
+    ] {
+        let commands = Rc::new(RefCell::new(Vec::new()));
+        let reported = Rc::new(Cell::new(true));
+        let external = Rc::new(Cell::new(None));
+        let services = fairing::Services::builder();
+        let services = if key == keys::WIFI_ENABLED {
+            services.wifi(DeferredWifi {
+                enabled: true,
+                auto_complete: false,
+                failed: Rc::new(Cell::new(false)),
+                pending: Vec::new(),
+                commands: Rc::clone(&commands),
+                reject: Rc::new(Cell::new(false)),
+                external: Rc::clone(&external),
+            })
+        } else if key == keys::BLUETOOTH_ENABLED {
+            services.bluetooth(Lagging(Rc::clone(&reported), Rc::clone(&commands)))
+        } else {
+            services.audio(Lagging(Rc::clone(&reported), Rc::clone(&commands)))
+        };
+        let mut cfg = access_config(&["user", "admin"], Some("bottom"));
+        cfg.access.mode = "routing".into();
+        cfg.access.initial = Some("admin".into());
+        cfg.access.gates.insert(key.into(), "admin".into());
+        cfg.motion.reduce = true;
+        let mut h = Harness::new(cfg, services.build())?;
+        h.frames(2);
+        for on in [false, true] {
+            h.shell.set_setting(key.into(), SettingValue::Bool(on));
+        }
+        assert_eq!(&*commands.borrow(), &[false], "{key}");
+        h.shell.set_subject(Subject {
+            id: None,
+            level: Level(0),
+            attrs: std::collections::BTreeMap::new(),
+        });
+        // The first command completes while the session is below the gate.
+        external.set(Some(false));
+        reported.set(false);
+        h.frames(2);
+        assert_eq!(&*commands.borrow(), &[false], "{key}");
     }
-    assert_eq!(&*commands.borrow(), &[false]);
-    h.shell.set_subject(Subject {
-        id: None,
-        level: Level(0),
-        attrs: std::collections::BTreeMap::new(),
-    });
-    external.set(Some(false));
-    h.frames(2); // The first command completes while the session is below the gate.
-    assert_eq!(&*commands.borrow(), &[false]);
     Ok(())
+}
+
+/// A Bluetooth or audio backend whose state follows a command only when the test says so.
+struct Lagging(Rc<Cell<bool>>, Rc<RefCell<Vec<bool>>>);
+
+impl Backend for Lagging {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::BLUETOOTH.union(Capabilities::VOLUME)
+    }
+}
+
+impl fairing::services::BluetoothBackend for Lagging {
+    fn snapshot(&self) -> fairing::services::BtSnapshot {
+        fairing::services::BtSnapshot {
+            enabled: self.0.get(),
+            ..Default::default()
+        }
+    }
+    fn set_enabled(&mut self, on: bool) -> ServiceResult {
+        self.1.borrow_mut().push(on);
+        Ok(())
+    }
+    fn set_discovering(&mut self, _: bool) -> ServiceResult {
+        Err(ServiceError::unsupported())
+    }
+    fn pair(&mut self, _: &str) -> ServiceResult {
+        Err(ServiceError::unsupported())
+    }
+    fn respond_pairing(&mut self, _: bool, _: Option<u32>) -> ServiceResult {
+        Err(ServiceError::unsupported())
+    }
+    fn connect(&mut self, _: &str, _: bool) -> ServiceResult {
+        Err(ServiceError::unsupported())
+    }
+    fn remove(&mut self, _: &str) -> ServiceResult {
+        Err(ServiceError::unsupported())
+    }
+}
+
+impl fairing::services::AudioBackend for Lagging {
+    fn volume(&self) -> Option<fairing::services::AudioSnapshot> {
+        Some(fairing::services::AudioSnapshot {
+            level: 50,
+            muted: self.0.get(),
+        })
+    }
+    fn set_volume(&mut self, _: u8) -> ServiceResult {
+        Ok(())
+    }
+    fn set_muted(&mut self, muted: bool) -> ServiceResult {
+        self.1.borrow_mut().push(muted);
+        Ok(())
+    }
 }

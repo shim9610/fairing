@@ -2482,6 +2482,360 @@ mod keyboard_audit {
         Ok(())
     }
 
+    /// Keys tapped just before an authentication event are still queued for the password
+    /// field. Each event below retires them, so the field that comes up afterwards holds only
+    /// what is typed after it.
+    #[test]
+    fn audit_keys_queued_before_an_authentication_event_are_dropped() -> fairing::Result<()> {
+        type Event = fn(&mut Harness);
+        let events: [(&str, Event); 6] = [
+            ("subject change", |h| {
+                h.shell.set_subject(Subject {
+                    id: Some("other".into()),
+                    level: Level(0),
+                    ..Subject::default()
+                });
+            }),
+            ("lock", |h| h.shell.launch(LaunchAction::Lock)),
+            ("cancel", |h| h.shell.back()),
+            ("another request", |h| {
+                h.shell.launch(LaunchAction::open("other"));
+            }),
+            ("logout", |h| h.shell.launch(LaunchAction::Logout)),
+            ("replacement", |_| {}),
+        ];
+        let mut leaked = Vec::new();
+        for (name, event) in events {
+            let seen = Rc::new(RefCell::new(Seen::default()));
+            let mut h = custom(PasswordOnly(Rc::clone(&seen)))?;
+            h.shell.add(
+                screen("other", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                    ui.label("other");
+                })
+                .gate("maintainer"),
+            );
+            h.run_for(0.4);
+            for label in ["a", "b", "c"] {
+                let p = h
+                    .shell
+                    .osk()
+                    .key_rect(label)
+                    .ok_or_else(|| fail("key"))?
+                    .center();
+                h.press(p);
+                h.release(p);
+            }
+            h.frame();
+            if name == "replacement" {
+                h.shell.set_authenticator(PasswordOnly(Rc::clone(&seen)));
+            } else {
+                event(&mut h);
+            }
+            h.frames(4);
+            if !h.shell.unlock_prompt_visible() && !h.shell.lock_screen_visible() {
+                h.shell.launch(LaunchAction::open("admin"));
+            }
+            h.run_for(0.4);
+            h.type_text("z");
+            h.frames(2);
+            h.key(egui::Key::Enter);
+            h.frames(3);
+            if seen.borrow().secret != "z" {
+                leaked.push(format!("{name}: {:?}", seen.borrow().secret));
+            }
+        }
+        assert!(leaked.is_empty(), "queued keys survived: {leaked:?}");
+        Ok(())
+    }
+
+    /// Answers later: every attempt is held until the test delivers its verdict.
+    struct Later(
+        Rc<RefCell<Seen>>,
+        Rc<std::cell::Cell<Option<fairing::access::AuthRequestId>>>,
+    );
+
+    impl Authenticator for Later {
+        fn methods(&self) -> Vec<AuthMethod> {
+            vec![AuthMethod::Password {
+                needs_user: false,
+                keys: fairing::widgets::Keys::Latin,
+            }]
+        }
+
+        fn submit(
+            &mut self,
+            request: fairing::access::AuthRequestId,
+            credential: Credential,
+            _now: Instant,
+        ) -> AuthOutcome {
+            if let Credential::Password { user, secret } = credential {
+                *self.0.borrow_mut() = Seen { user, secret };
+            }
+            self.1.set(Some(request));
+            AuthOutcome::Pending
+        }
+    }
+
+    /// A refusal that arrives while the password field still has its focus brings a fresh
+    /// challenge to that same field. Keys queued under the refused attempt are dropped with it;
+    /// the focus check cannot tell them apart, only the new request can.
+    #[test]
+    fn audit_keys_queued_under_a_refused_attempt_do_not_reach_the_next_one() -> fairing::Result<()>
+    {
+        let seen = Rc::new(RefCell::new(Seen::default()));
+        let held = Rc::new(std::cell::Cell::new(None));
+        let mut h = custom(Later(Rc::clone(&seen), Rc::clone(&held)))?;
+        h.run_for(0.4);
+        let field = h
+            .ctx
+            .memory(egui::Memory::focused)
+            .ok_or_else(|| fail("password field"))?;
+        h.type_text("x");
+        h.frames(2);
+        h.key(egui::Key::Enter);
+        h.frames(3);
+        let first = held.take().ok_or_else(|| fail("first attempt"))?;
+        let at = h
+            .ctx
+            .read_response(field)
+            .ok_or_else(|| fail("field rect"))?
+            .rect
+            .center();
+        h.tap(at);
+        h.run_for(0.4);
+        for label in ["a", "b", "c"] {
+            let p = h
+                .shell
+                .osk()
+                .key_rect(label)
+                .ok_or_else(|| fail("key"))?
+                .center();
+            h.press(p);
+            h.release(p);
+        }
+        h.frame();
+        if h.ctx.memory(egui::Memory::focused) != Some(field) {
+            return Err(fail("the field lost its focus before the verdict"));
+        }
+        h.shell
+            .accept_auth_response(first.respond(AuthOutcome::Denied {
+                message: "no".to_owned(),
+            }));
+        h.frames(4);
+        if !h.shell.unlock_prompt_visible() {
+            return Err(fail("the prompt closed on a refusal"));
+        }
+        if h.ctx.memory(egui::Memory::focused) != Some(field) {
+            h.tap(at);
+            h.run_for(0.4);
+        }
+        h.type_text("z");
+        h.frames(2);
+        h.key(egui::Key::Enter);
+        h.frames(3);
+        let secret = seen.borrow().secret.clone();
+        assert!(
+            !secret.contains('b') && !secret.contains('c'),
+            "keys queued under the refused attempt reached the next one: {secret:?}"
+        );
+        assert!(
+            secret.ends_with('z'),
+            "the next attempt was not submitted: {secret:?}"
+        );
+        Ok(())
+    }
+
+    /// Keys queued for an application text field belong to the session they were typed in: a
+    /// session change, logout or lock retires them even though the field keeps its focus.
+    #[test]
+    fn audit_keys_queued_for_a_screen_do_not_cross_a_session_change() -> fairing::Result<()> {
+        type Event = fn(&mut Harness);
+        let events: [(&str, Event); 3] = [
+            ("subject change", |h| {
+                h.shell.set_subject(Subject {
+                    id: Some("other".into()),
+                    level: Level(2),
+                    ..Subject::default()
+                });
+            }),
+            ("logout", |h| h.shell.launch(LaunchAction::Logout)),
+            ("lock", |h| h.shell.launch(LaunchAction::Lock)),
+        ];
+        let mut leaked = Vec::new();
+        for (name, event) in events {
+            let seen = Rc::new(RefCell::new(Seen::default()));
+            let mut config = access_config(&["viewer", "operator", "maintainer"], Some("bottom"));
+            config.motion.reduce = true;
+            let authenticator = PasswordOnly(Rc::clone(&seen));
+            let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
+                fairing::Shell::builder(config)
+                    .authenticator(authenticator)
+                    .build(ctx)
+            }))?;
+            h.frames(2);
+            h.shell.set_subject(Subject {
+                id: Some("ada".into()),
+                level: Level(2),
+                ..Subject::default()
+            });
+            h.frames(2);
+            let field = Rc::new(RefCell::new((String::new(), egui::Rect::NOTHING)));
+            let edit = Rc::clone(&field);
+            h.shell
+                .add(screen("notes", move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                    let mut field = edit.borrow_mut();
+                    let (text, rect) = &mut *field;
+                    *rect = ui.text_edit_singleline(text).rect;
+                }));
+            h.shell.launch(LaunchAction::open("notes"));
+            h.frames(3);
+            let at = field.borrow().1.center();
+            h.tap(at);
+            h.run_for(0.4);
+            for label in ["a", "b", "c"] {
+                let p = h
+                    .shell
+                    .osk()
+                    .key_rect(label)
+                    .ok_or_else(|| fail("key"))?
+                    .center();
+                h.press(p);
+                h.release(p);
+            }
+            h.frame();
+            event(&mut h);
+            h.frames(4);
+            let text = field.borrow().0.clone();
+            if text.len() > 1 {
+                leaked.push(format!("{name}: {text:?}"));
+            }
+        }
+        assert!(
+            leaked.is_empty(),
+            "queued keys crossed the change: {leaked:?}"
+        );
+        Ok(())
+    }
+
+    /// Answer the routed request for "notes" with a session that grants only that gate, and open
+    /// it again.
+    fn sign_in_for_notes(h: &mut Harness) -> fairing::Result<fairing::access::SessionController> {
+        let request = h
+            .shell
+            .poll_events()
+            .into_iter()
+            .find_map(|event| match event {
+                ShellEvent::Access(fairing::access::AccessEvent::SessionRequested {
+                    request,
+                    ..
+                }) => Some(request),
+                _ => None,
+            })
+            .ok_or_else(|| fail("notes request"))?;
+        let (controller, token) = fairing::access::SessionController::issue(
+            Subject {
+                id: Some("ada".into()),
+                ..Subject::default()
+            },
+            vec![fairing::access::SessionGrant::base("notes")],
+            None,
+            h.shell.session_time(),
+            fairing::services::Waker::new(&h.ctx),
+        )
+        .map_err(|_| fail("session"))?;
+        h.shell
+            .accept_auth_response(request.respond(AuthOutcome::Session(token)));
+        h.shell.launch(LaunchAction::open("notes"));
+        Ok(controller)
+    }
+
+    /// The other places that retire queued keys, each the only one on its path: a replacement,
+    /// a routed request, the end of a routed request, and an idle lock with no prompt to draw.
+    /// Keys queued for an application field before each are dropped, not typed afterwards.
+    #[test]
+    fn audit_keys_queued_for_a_screen_are_dropped_by_each_authentication_step(
+    ) -> fairing::Result<()> {
+        type Event = fn(&mut Harness);
+        // (name, mode, session tokens, a routed request already out, the step)
+        let cases: [(&str, &str, bool, bool, Event); 4] = [
+            ("replacement", "prompt", false, false, |h| {
+                h.shell
+                    .set_authenticator(PasswordOnly(Rc::new(RefCell::new(Seen::default()))));
+            }),
+            ("routed request", "routing", true, false, |h| {
+                h.shell.launch(LaunchAction::run("operate"));
+            }),
+            ("routed request cancelled", "routing", true, true, |h| {
+                h.shell.cancel_authentication();
+            }),
+            ("idle lock without a prompt", "routing", false, false, |h| {
+                h.sleep(2.0);
+            }),
+        ];
+        let mut leaked = Vec::new();
+        for (name, mode, tokens, routed_first, step) in cases {
+            let mut config =
+                access_config_mode(&["viewer", "operator", "maintainer"], Some("bottom"), mode);
+            config.motion.reduce = true;
+            config.access.session_tokens = tokens;
+            config.access.idle_lock_secs = u64::from(name.starts_with("idle"));
+            let authenticator = PasswordOnly(Rc::new(RefCell::new(Seen::default())));
+            let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
+                fairing::Shell::builder(config)
+                    .authenticator(authenticator)
+                    .build(ctx)
+            }))?;
+            h.shell
+                .add(fairing::action("operate", |_: &mut Cx<'_>| {}).gate("maintainer"));
+            let field = Rc::new(RefCell::new((String::new(), egui::Rect::NOTHING)));
+            let edit = Rc::clone(&field);
+            h.shell.add(
+                screen("notes", move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                    let mut field = edit.borrow_mut();
+                    let (text, rect) = &mut *field;
+                    *rect = ui.text_edit_singleline(text).rect;
+                })
+                .gate("notes"),
+            );
+            h.frames(2);
+            h.shell.launch(LaunchAction::open("notes"));
+            h.frame();
+            let owner = if tokens {
+                Some(sign_in_for_notes(&mut h)?)
+            } else {
+                None
+            };
+            h.frames(3);
+            if routed_first {
+                h.shell.launch(LaunchAction::run("operate"));
+                h.frames(2);
+            }
+            let at = field.borrow().1.center();
+            h.tap(at);
+            h.run_for(0.4);
+            for label in ["a", "b", "c"] {
+                let p = h
+                    .shell
+                    .osk()
+                    .key_rect(label)
+                    .ok_or_else(|| fail(format!("{name}: key")))?
+                    .center();
+                h.press(p);
+                h.release(p);
+            }
+            h.frame();
+            step(&mut h);
+            h.frames(4);
+            let text = field.borrow().0.clone();
+            if text.len() > 1 {
+                leaked.push(format!("{name}: {text:?}"));
+            }
+            drop(owner);
+        }
+        assert!(leaked.is_empty(), "queued keys survived: {leaked:?}");
+        Ok(())
+    }
+
     #[test]
     fn audit_password_key_must_not_move_to_username() -> fairing::Result<()> {
         let seen = Rc::new(RefCell::new(Seen::default()));

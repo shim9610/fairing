@@ -1312,6 +1312,68 @@ mod tests {
         output.drop_without_applying_deltas();
     }
 
+    /// The previous/next keys are drawn with their vector icons, not only mapped to them: besides
+    /// its face, each key paints a shape inside its own rect. The mapping test above cannot see a
+    /// key whose icon is looked up and then never painted.
+    #[test]
+    fn previous_and_next_keys_paint_their_vector_icons() -> Result<(), String> {
+        fn flatten<'s>(shape: &'s egui::Shape, out: &mut Vec<&'s egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(v) => v.iter().for_each(|s| flatten(s, out)),
+                other => out.push(other),
+            }
+        }
+        let tokens = MotionTokens::from_config(&{
+            let mut config = MotionConfig::default();
+            config.reduce = true;
+            config
+        });
+        let mut osk = qwerty();
+        osk.update(true, OskMode::Auto, 600.0, Instant::now(), 0.016, &tokens);
+        let theme = crate::theme::Theme::light();
+        let mut icons = crate::icons::IconSet::new();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let ctx = egui::Context::default();
+        // The panel's area is new on the first frame, and egui lays a new area out invisibly.
+        let mut shapes = Vec::new();
+        for _ in 0..2 {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    let _ = osk.ui(ui.ctx(), screen, &theme, &mut icons);
+                },
+            );
+            shapes = std::mem::take(&mut output.shapes);
+            output.drop_without_applying_deltas();
+        }
+        let mut flat = Vec::new();
+        for clipped in &shapes {
+            flatten(&clipped.shape, &mut flat);
+        }
+        for label in ["⏮", "⏭"] {
+            assert!(super::special_icon(label).is_some(), "{label} has no icon");
+            let key = osk
+                .key_rect(label)
+                .ok_or_else(|| format!("the qwerty face has no {label} key"))?;
+            let strokes = flat
+                .iter()
+                .filter(|shape| !matches!(shape, egui::Shape::Rect(_)))
+                .filter(|shape| {
+                    let bounds = shape.visual_bounding_rect();
+                    bounds.is_positive() && key.contains_rect(bounds)
+                })
+                .count();
+            assert!(
+                strokes > 0,
+                "the {label} key at {key:?} painted its face but no icon"
+            );
+        }
+        Ok(())
+    }
+
     /// `hide()` does not reopen even with the focus unchanged, and releases only on the
     /// frame `wants` turns false → true. `Manual` closes on `hide()` too.
     #[test]

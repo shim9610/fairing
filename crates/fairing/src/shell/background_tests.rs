@@ -497,3 +497,64 @@ fn a_backend_deadline_armed_by_a_lifecycle_callback_is_not_stranded() -> crate::
     assert_eq!(delay.load(Ordering::Relaxed), 5);
     Ok(())
 }
+
+#[test]
+fn a_backend_deadline_armed_while_drawing_a_ui_frame_is_not_stranded() -> crate::Result<()> {
+    use std::sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    };
+    struct Deadline(Rc<Cell<Option<Instant>>>);
+    impl Backend for Deadline {
+        fn next_wake(&self) -> Option<Instant> {
+            self.0.get()
+        }
+    }
+    let ctx = Context::default();
+    let armed = Rc::new(Cell::new(None));
+    let go = Rc::new(Cell::new(false));
+    let services = Services::builder()
+        .custom(Deadline(Rc::clone(&armed)))
+        // A fixed wall clock keeps the status clock's minute wake from racing the deadline.
+        .clock(crate::services::null::NullClock)
+        .build();
+    let mut shell = Shell::builder(single_level_access())
+        .services(services)
+        .build(&ctx)?;
+    let (arm, start) = (Rc::clone(&armed), Rc::clone(&go));
+    shell.add(crate::screen("armer", move |_ui, cx| {
+        if start.get() && arm.get().is_none() {
+            arm.set(Some(cx.now + Duration::from_secs(5)));
+        }
+    }));
+    shell.handle().launch(LaunchAction::open("armer"));
+    let input = |time: f64| RawInput {
+        time: Some(time),
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(800.0, 600.0),
+        )),
+        ..RawInput::default()
+    };
+    for frame in 0..40 {
+        ctx.run_ui(input(f64::from(frame) * 0.05), |ui| shell.frame(ui))
+            .drop_without_applying_deltas();
+    }
+    // The shortest delay any repaint request of the next frame asked for, in milliseconds.
+    let shortest = Arc::new(AtomicU64::new(u64::MAX));
+    let seen = Arc::clone(&shortest);
+    ctx.set_request_repaint_callback(move |info| {
+        let millis = u64::try_from(info.delay.as_millis()).unwrap_or(u64::MAX);
+        seen.fetch_min(millis, Ordering::Relaxed);
+    });
+    go.set(true);
+    ctx.run_ui(input(3.0), |ui| shell.frame(ui))
+        .drop_without_applying_deltas();
+    assert!(armed.get().is_some(), "the screen did not draw");
+    let shortest = shortest.load(Ordering::Relaxed);
+    assert!(
+        (4_000..=5_000).contains(&shortest),
+        "no repaint was scheduled for the backend deadline: {shortest} ms"
+    );
+    Ok(())
+}

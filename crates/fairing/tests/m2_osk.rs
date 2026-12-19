@@ -1397,3 +1397,114 @@ fn pending_taps_cannot_follow_a_focus_or_screen_change() -> fairing::Result<()> 
     }
     Ok(())
 }
+
+/// Each guard on the pending queue on its own: a focus move with no press
+/// (only the focus check sees it), and a fresh press that keeps the same
+/// editor (only the redirect check sees it).
+#[test]
+fn pending_taps_stop_at_a_silent_focus_move_or_a_fresh_press() -> fairing::Result<()> {
+    for change in ["focus", "press"] {
+        let (mut h, form) = numpad_form()?;
+        let a = need(h.ctx.memory(egui::Memory::focused), "field a focus")?;
+        let field_b = form.borrow().rect_b.center();
+        h.tap(field_b);
+        h.frames(2);
+        let b = need(h.ctx.memory(egui::Memory::focused), "field b focus")?;
+        assert_ne!(a, b, "the two fields have their own ids");
+        h.ctx.memory_mut(|m| m.request_focus(a));
+        h.frames(2);
+        assert_eq!(h.ctx.memory(egui::Memory::focused), Some(a));
+        batch(&mut h, &["1", "2", "3"])?;
+        if change == "focus" {
+            // Moved by the program between passes: no press, no Tab, no blur.
+            h.ctx.memory_mut(|m| m.request_focus(b));
+        } else {
+            // Pressed again on the same editor in one pass: focus stays on it.
+            let field_a = form.borrow().rect_a.center();
+            h.press(field_a);
+            h.release(field_a);
+        }
+        h.frames(6);
+        let expected = if change == "focus" { Some(b) } else { Some(a) };
+        assert_eq!(h.ctx.memory(egui::Memory::focused), expected, "{change}");
+        assert_eq!(form.borrow().b, "", "{change}: a queued tap followed focus");
+        assert!(
+            !form.borrow().a.contains(['2', '3']),
+            "{change}: a queued tap outlived its redirect: {:?}",
+            form.borrow().a
+        );
+    }
+    Ok(())
+}
+
+/// Tab is a redirect even when the editor keeps the focus (a multiline edit
+/// with `lock_focus` indents instead of moving on), so only the redirect check
+/// can retire the queue here.
+#[test]
+fn pending_taps_stop_at_a_tab_that_keeps_the_editor() -> fairing::Result<()> {
+    let mut config = single_level_access();
+    config.motion.reduce = true;
+    let mut h = Harness::new(config, Services::null())?;
+    let field = Rc::new(RefCell::new((String::new(), egui::Rect::NOTHING)));
+    let seen = Rc::clone(&field);
+    h.shell.add(screen(
+        "locked",
+        move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+            let (text, rect) = &mut *seen.borrow_mut();
+            *rect = ui
+                .add(egui::TextEdit::multiline(text).lock_focus(true))
+                .rect;
+        },
+    ));
+    h.shell.launch(LaunchAction::open("locked"));
+    h.frames(5);
+    h.shell.set_osk_layout(OskLayout::NumPad {
+        decimal: true,
+        sign: false,
+    });
+    let center = field.borrow().1.center();
+    tap(&mut h, center);
+    let focus = need(h.ctx.memory(egui::Memory::focused), "field focus")?;
+    batch(&mut h, &["1", "2", "3"])?;
+    h.key(egui::Key::Tab);
+    h.frames(6);
+    assert_eq!(h.ctx.memory(egui::Memory::focused), Some(focus));
+    let text = field.borrow().0.clone();
+    assert!(text.contains('\t'), "the Tab reached the editor: {text:?}");
+    assert!(
+        !text.contains(['2', '3']),
+        "a queued tap outlived a Tab: {text:?}"
+    );
+    Ok(())
+}
+
+/// At most 64 taps wait behind the one delivered at once; the rest of a burst
+/// is dropped rather than queued without bound.
+#[test]
+fn a_tap_burst_queues_at_most_sixty_four_taps() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    batch(&mut h, &["1"; 70])?;
+    h.frames(80);
+    assert_eq!(form.borrow().a, "1".repeat(65), "1 delivered + 64 queued");
+    Ok(())
+}
+
+/// A held Backspace after a multi-second stall issues at most 32 repeats in the
+/// pass that catches up, not one per missed interval.
+#[test]
+fn a_stalled_backspace_repeats_at_most_thirty_two_times_per_pass() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    h.type_text(&"7".repeat(100));
+    h.frame();
+    let back = need(h.shell.osk().key_rect("⌫"), "numpad Backspace")?;
+    touch(&mut h, egui::TouchPhase::Start, back.center());
+    h.frame();
+    assert_eq!(form.borrow().a.len(), 99, "the press deletes once");
+    // Nearly 60 intervals are missed in one pass.
+    h.sleep(5.0);
+    h.frames(2);
+    let left = form.borrow().a.len();
+    assert_eq!(left, 99 - 32, "one pass issued {} repeats", 99 - left);
+    touch(&mut h, egui::TouchPhase::End, back.center());
+    Ok(())
+}

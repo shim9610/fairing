@@ -277,13 +277,34 @@ mod device_operation_tests {
             .set_enabled(true)
             .map_err(|error| crate::Error::Config(error.to_string()))?;
         let mut cx = parts.cx(pane(InstanceId(1)), None);
-        for request in [
-            ServiceRequest::WifiScan,
-            ServiceRequest::BluetoothDiscovering(true),
-            ServiceRequest::BluetoothPair("test-device"),
-        ] {
+        // Every operation but the scan, each of which has a gate of its own.
+        let others = || {
+            [
+                ServiceRequest::BluetoothDiscovering(true),
+                ServiceRequest::BluetoothPair("test-device"),
+                ServiceRequest::BluetoothConnect {
+                    addr: "test-device",
+                    connected: true,
+                },
+                ServiceRequest::BluetoothConnect {
+                    addr: "test-device",
+                    connected: false,
+                },
+                ServiceRequest::BluetoothRespondPairing {
+                    accept: true,
+                    passkey: None,
+                },
+                ServiceRequest::NetworkHostname("device-test"),
+            ]
+        };
+        for (shown, request) in others()
+            .into_iter()
+            .chain([ServiceRequest::WifiScan])
+            .enumerate()
+        {
             assert!(
-                matches!(cx.request_settings_service(request), Err(error) if error.kind == ErrorKind::Denied)
+                matches!(cx.request_settings_service(request), Err(error) if error.kind == ErrorKind::Denied),
+                "operation {shown} ran without its gate"
             );
         }
         assert_eq!(cx.services.wifi.snapshot().state, WifiState::Idle);
@@ -292,10 +313,12 @@ mod device_operation_tests {
             .request_settings_service(ServiceRequest::WifiScan)
             .is_ok());
         assert_eq!(cx.services.wifi.snapshot().state, WifiState::Scanning);
-        assert!(matches!(
-            cx.request_settings_service(ServiceRequest::BluetoothDiscovering(true)),
-            Err(error) if error.kind == ErrorKind::Denied
-        ));
+        for (shown, request) in others().into_iter().enumerate() {
+            assert!(
+                matches!(cx.request_settings_service(request), Err(error) if error.kind == ErrorKind::Denied),
+                "operation {shown} ran on the scan gate"
+            );
+        }
         Ok(())
     }
 

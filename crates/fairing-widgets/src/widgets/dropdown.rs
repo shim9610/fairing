@@ -1001,4 +1001,58 @@ mod option_limit_tests {
         assert_eq!(ordinary.popup_options().len(), 2);
         assert_eq!(ordinary.matches("ordinary"), [0, 1]);
     }
+
+    /// The popup's width is measured over the same bounded prefix it lays out: an option past
+    /// the row limit, however wide, does not widen the list.
+    #[test]
+    fn layout_width_ignores_options_past_the_row_limit() -> Result<(), String> {
+        let theme = crate::theme::Theme::light();
+        let (mut icons, mut anims) = (
+            crate::icons::IconSet::new(),
+            crate::motion::AnimationStore::new(),
+        );
+        let cx = crate::WidgetCx::standalone(crate::WidgetResources {
+            theme: &theme,
+            icons: &mut icons,
+            anims: &mut anims,
+            anim_scope: egui::Id::unique("bounded-layout"),
+            frame: 0,
+            inset_bottom: 0.0,
+            painters: None,
+        });
+        let wide = "W".repeat(200);
+        let bounded = vec!["ordinary"; usize::from(super::MAX_ROWS)];
+        let mut overflowing = bounded.clone();
+        overflowing.push(wide.as_str());
+        let mut inside = bounded.clone();
+        inside.push("ordinary");
+        if let Some(last) = inside.get_mut(usize::from(super::MAX_ROWS) - 1) {
+            *last = wide.as_str();
+        }
+        let ctx = egui::Context::default();
+        let mut widths = None;
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let t = super::Tokens::read(ui, &cx);
+            let mut selected = 0;
+            let measure = |options: &[&str], selected: &mut usize| {
+                Dropdown::new("bounded-layout", options, selected).widest_row(ui, &t)
+            };
+            widths = Some((
+                measure(&bounded, &mut selected),
+                measure(&overflowing, &mut selected),
+                measure(&inside, &mut selected),
+            ));
+        });
+        out.textures_delta.clear();
+        let (bounded, overflowing, inside) = widths.ok_or("the frame did not run")?;
+        assert!(
+            inside > bounded * 2.0,
+            "the control case: a wide row inside the limit widens the list ({inside} vs {bounded})"
+        );
+        assert!(
+            (overflowing - bounded).abs() < 1e-3,
+            "a row past the limit widened the list: {overflowing} vs {bounded}"
+        );
+        Ok(())
+    }
 }

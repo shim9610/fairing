@@ -1663,6 +1663,82 @@ mod tests {
         assert_eq!(batch.len(), 2);
     }
 
+    /// Type `burst` single-character events into a password prompt's secret field, after a
+    /// frame that focuses it, and return what the field holds afterwards.
+    fn type_burst_into_password(burst: usize) -> crate::Result<String> {
+        let now = Instant::now();
+        let mut prompt = Prompt::default();
+        prompt.open(
+            Purpose::Lock,
+            vec![AuthMethod::Password {
+                needs_user: false,
+                keys: super::Keys::Any,
+            }],
+            None,
+            now,
+        );
+        let open = prompt
+            .open
+            .as_mut()
+            .ok_or_else(|| crate::Error::Config("missing prompt".into()))?;
+        let theme = crate::theme::Theme::light();
+        let strings = crate::i18n::Strings::new("en");
+        let (mut icons, mut anims) = (
+            fairing_widgets::icons::IconSet::new(),
+            fairing_widgets::motion::AnimationStore::new(),
+        );
+        let mut cx = super::PromptCx {
+            widgets: fairing_widgets::WidgetCx::standalone(fairing_widgets::WidgetResources {
+                theme: &theme,
+                icons: &mut icons,
+                anims: &mut anims,
+                anim_scope: egui::Id::unique("credential-burst"),
+                frame: 0,
+                inset_bottom: 0.0,
+                painters: None,
+            }),
+            now,
+            clock: (String::new(), String::new()),
+            allow_continue: false,
+            strings: &strings,
+        };
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut events = vec![Vec::new(), vec![egui::Event::Text("a".into()); burst]];
+        for frame in &mut events {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events: std::mem::take(frame),
+                ..egui::RawInput::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                let _ =
+                    super::password_body(ui, &mut cx, open, (false, super::Keys::Any), true, now);
+            });
+            out.textures_delta.clear();
+            open.fresh = false;
+        }
+        Ok(open.secret.clone())
+    }
+
+    /// `password_body` bounds the number of text events a frame may deliver before the field
+    /// sees them. Each event here is one byte, far under the buffer limit, so only the event
+    /// filter can reject the burst; 64 events are the control that shows typing arrives.
+    #[test]
+    fn password_prompt_rejects_a_text_event_burst_past_the_event_limit() -> crate::Result<()> {
+        assert_eq!(
+            type_burst_into_password(64)?,
+            "a".repeat(64),
+            "the control burst never reached the focused secret field"
+        );
+        assert_eq!(
+            type_burst_into_password(65)?,
+            "",
+            "a 65-event burst reached the secret field unfiltered"
+        );
+        Ok(())
+    }
+
     #[test]
     fn wedge_rejects_an_entire_read_across_multiple_frames() -> crate::Result<()> {
         let now = Instant::now();
@@ -1727,6 +1803,97 @@ mod tests {
             .closing
             .as_ref()
             .is_some_and(|c| c.open.pin.is_empty()));
+    }
+
+    /// One prompt frame at `now` with `events`; returns whether a widget holds the focus.
+    fn password_frame(
+        ctx: &egui::Context,
+        prompt: &mut Prompt,
+        now: Instant,
+        events: Vec<egui::Event>,
+    ) -> bool {
+        let theme = crate::theme::Theme::light();
+        let mut icons = crate::icons::IconSet::new();
+        let mut anims = crate::motion::AnimationStore::new();
+        let strings = crate::i18n::Strings::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let mut cx = super::PromptCx {
+                    widgets: fairing_widgets::WidgetCx::standalone(
+                        fairing_widgets::WidgetResources {
+                            theme: &theme,
+                            icons: &mut icons,
+                            anims: &mut anims,
+                            anim_scope: egui::Id::unique("prompt-test"),
+                            frame: 0,
+                            inset_bottom: 0.0,
+                            painters: None,
+                        },
+                    ),
+                    now,
+                    clock: (String::new(), String::new()),
+                    allow_continue: false,
+                    strings: &strings,
+                };
+                let _ = prompt.ui(ui.ctx(), screen, screen.max.y, &mut cx);
+            },
+        );
+        output.drop_without_applying_deltas();
+        ctx.memory(egui::Memory::focused).is_some()
+    }
+
+    /// The end of a lockout gives the password field the focus back, so the next try is typed
+    /// with no tap — as after a refusal.
+    #[test]
+    fn the_end_of_a_lockout_refocuses_the_password_field() {
+        let now = Instant::now();
+        let ctx = egui::Context::default();
+        let mut prompt = Prompt::default();
+        prompt.open(
+            Purpose::Lock,
+            vec![AuthMethod::Password {
+                needs_user: false,
+                keys: crate::widgets::Keys::Latin,
+            }],
+            None,
+            now,
+        );
+        for _ in 0..2 {
+            password_frame(&ctx, &mut prompt, now, vec![]);
+        }
+        assert!(
+            password_frame(&ctx, &mut prompt, now, vec![]),
+            "the field did not take the focus on opening"
+        );
+        // The submit took the focus off the field; the authenticator answered with a lockout.
+        if let Some(id) = ctx.memory(egui::Memory::focused) {
+            ctx.memory_mut(|m| m.surrender_focus(id));
+        }
+        prompt.locked(now + Duration::from_secs(1), "Locked".to_owned());
+        let during = now + Duration::from_millis(500);
+        assert!(
+            !password_frame(&ctx, &mut prompt, during, vec![]),
+            "the field took the focus back during the lockout"
+        );
+        let after = now + Duration::from_secs(2);
+        password_frame(&ctx, &mut prompt, after, vec![]);
+        password_frame(
+            &ctx,
+            &mut prompt,
+            after,
+            vec![egui::Event::Text("x".into())],
+        );
+        assert_eq!(
+            prompt.open.as_ref().map(|open| open.secret.as_str()),
+            Some("x"),
+            "after the lockout, typing did not reach the field without a tap"
+        );
     }
 
     #[test]

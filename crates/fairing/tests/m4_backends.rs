@@ -162,6 +162,20 @@ fn a_new_notification_asks_for_a_cue_unless_silent() -> fairing::Result<()> {
         .notify(Notification::new(NotificationId::of("b"), "second"));
     assert_eq!(cues.borrow().len(), 1, "silent asks for no cue");
     assert_eq!(h.shell.notifications().len(), 2, "but it still arrives");
+
+    // A quarantined shell sounds nothing either.
+    h.shell
+        .handle()
+        .set_setting(keys::UI_SILENT, SettingValue::Bool(false));
+    h.frames(1);
+    h.shell.quarantine();
+    h.shell
+        .notify(Notification::new(NotificationId::of("c"), "third"));
+    assert_eq!(
+        cues.borrow().len(),
+        1,
+        "a quarantined shell asked for a cue"
+    );
     Ok(())
 }
 

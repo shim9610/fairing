@@ -803,3 +803,297 @@ fn custom_icons_sharing_a_name_draw_as_themselves() -> TestResult {
     );
     Ok(())
 }
+
+// ── Retired interaction sessions ───────────────────────────────────────────────────────────
+//
+// A press whose release never arrived (a lost touch-up) is followed by a fresh press with no
+// release in between. The fresh press must start a new session: the old one is retired, not
+// continued. And a session interrupted by a disabled parent must not resume once it is enabled.
+
+/// Frames enough to cross the default long-press threshold (500 ms) at 60 fps.
+const HOLD_FRAMES: usize = 45;
+
+/// One pattern pad frame inside a parent that may be disabled: the first row's dot centres and
+/// whether it submitted.
+fn pattern_frame(
+    rig: &mut Rig,
+    path: &mut Vec<u8>,
+    parent: bool,
+) -> TestResult<([Option<Pos2>; 3], bool)> {
+    rig.run(|ui, cx| {
+        ui.add_enabled_ui(parent, |ui| {
+            let result = fairing_widgets::widgets::show(
+                fairing_widgets::widgets::PatternPad::new(path).min_points(2),
+                ui,
+                cx,
+            );
+            let centers = [0, 1, 2].map(|dot| result.dot_center(dot));
+            (centers, result.submitted)
+        })
+        .inner
+    })
+}
+
+/// Guards the pattern trace's `Press` lifetime: a fresh press after a lost release starts a new
+/// path from where it came down, rather than extending the old one.
+#[test]
+fn a_fresh_pattern_press_after_a_lost_release_starts_a_new_path() -> TestResult {
+    let mut rig = Rig::new();
+    let mut path = Vec::new();
+    let ([Some(a), Some(b), Some(c)], _) = pattern_frame(&mut rig, &mut path, true)? else {
+        return Err("the pad did not report its first row of dots".into());
+    };
+    rig.press(a);
+    pattern_frame(&mut rig, &mut path, true)?;
+    rig.pending.push(Event::PointerMoved(b));
+    pattern_frame(&mut rig, &mut path, true)?;
+    assert_eq!(path, [0, 1], "the first stroke was not drawn");
+    // The release of that stroke was lost: the next thing heard is a fresh press.
+    rig.press(c);
+    pattern_frame(&mut rig, &mut path, true)?;
+    assert_eq!(
+        path,
+        [2],
+        "a fresh press continued the old trace instead of starting a new one"
+    );
+    rig.release(c);
+    let (_, submitted) = pattern_frame(&mut rig, &mut path, true)?;
+    assert!(
+        !submitted,
+        "a one-dot path submitted: the old trace was continued to {path:?}"
+    );
+    Ok(())
+}
+
+/// Guards that the pattern trace's lease reads the parent's enabled state: a parent disabled for
+/// one frame mid-stroke retires the trace, and the later release submits nothing.
+#[test]
+fn a_pattern_interrupted_by_a_disabled_parent_cannot_submit_on_release() -> TestResult {
+    let mut rig = Rig::new();
+    let mut path = Vec::new();
+    let ([Some(a), Some(b), _], _) = pattern_frame(&mut rig, &mut path, true)? else {
+        return Err("the pad did not report its first row of dots".into());
+    };
+    rig.press(a);
+    pattern_frame(&mut rig, &mut path, true)?;
+    rig.pending.push(Event::PointerMoved(b));
+    pattern_frame(&mut rig, &mut path, true)?;
+    assert_eq!(path, [0, 1], "the stroke was not drawn");
+    let (_, during) = pattern_frame(&mut rig, &mut path, false)?;
+    rig.release(b);
+    let (_, after) = pattern_frame(&mut rig, &mut path, true)?;
+    assert!(
+        !during && !after,
+        "a trace interrupted by a disabled parent submitted (during: {during}, after: {after})"
+    );
+    // A fresh stroke still works.
+    rig.press(a);
+    pattern_frame(&mut rig, &mut path, true)?;
+    rig.pending.push(Event::PointerMoved(b));
+    pattern_frame(&mut rig, &mut path, true)?;
+    rig.release(b);
+    let (_, submitted) = pattern_frame(&mut rig, &mut path, true)?;
+    assert!(
+        submitted,
+        "a fresh stroke did not submit after the interruption"
+    );
+    Ok(())
+}
+
+/// One long-press button frame: its rect and whether the hold completed.
+fn hold_frame(rig: &mut Rig) -> TestResult<(Rect, bool)> {
+    rig.run(|ui, cx| {
+        let result = fairing_widgets::widgets::show(
+            fairing_widgets::widgets::BigButton::new("hold").long_press(Duration::from_millis(100)),
+            ui,
+            cx,
+        );
+        (result.response.rect, result.long_pressed())
+    })
+}
+
+/// Guards the long-press button's `Press` lifetime: a completed hold whose release was lost does
+/// not swallow the next press — the fresh press fills the ring again and completes again.
+#[test]
+fn a_fresh_press_after_a_lost_release_completes_a_new_hold() -> TestResult {
+    let mut rig = Rig::new();
+    let (rect, _) = hold_frame(&mut rig)?;
+    let mut completions = 0;
+    rig.press(rect.center());
+    for _ in 0..HOLD_FRAMES {
+        completions += usize::from(hold_frame(&mut rig)?.1);
+    }
+    assert_eq!(completions, 1, "the first hold did not complete once");
+    // The release was lost: the next thing heard is a fresh press on the same button.
+    rig.press(rect.center());
+    for _ in 0..HOLD_FRAMES {
+        completions += usize::from(hold_frame(&mut rig)?.1);
+    }
+    assert_eq!(
+        completions, 2,
+        "the fresh press inherited the completed hold and never completed"
+    );
+    Ok(())
+}
+
+/// One list row frame inside a parent that may be disabled: its rect, tap and long press.
+fn row_frame(rig: &mut Rig, parent: bool) -> TestResult<(Rect, bool, bool)> {
+    rig.run(|ui, cx| {
+        ui.add_enabled_ui(parent, |ui| {
+            let row = fairing_widgets::widgets::ListRow::new("row").show_with_long_press(ui, cx);
+            (row.response.rect, row.tapped, row.long_pressed)
+        })
+        .inner
+    })
+}
+
+/// Holds the row for `frames` frames, counting long presses.
+fn hold_row(rig: &mut Rig, frames: usize) -> TestResult<usize> {
+    let mut fired = 0;
+    for _ in 0..frames {
+        fired += usize::from(row_frame(rig, true)?.2);
+    }
+    Ok(fired)
+}
+
+/// Guards the list row's long-press `Press` lifetime: after a long press whose release was lost,
+/// a fresh press is timed from its own start, fires its own long press, and a quick one is a tap.
+#[test]
+fn a_fresh_row_press_after_a_lost_release_is_timed_afresh() -> TestResult {
+    let mut rig = Rig::new();
+    let (rect, _, _) = row_frame(&mut rig, true)?;
+    let at = rect.center();
+    rig.press(at);
+    assert_eq!(hold_row(&mut rig, HOLD_FRAMES)?, 1, "the first long press");
+    // The release was lost: the next thing heard is a fresh press on the same row.
+    rig.press(at);
+    assert_eq!(
+        hold_row(&mut rig, HOLD_FRAMES)?,
+        1,
+        "the fresh press inherited the fired long press and never fired its own"
+    );
+    // Lost again, and this time the fresh press is a quick tap.
+    rig.press(at);
+    row_frame(&mut rig, true)?;
+    rig.release(at);
+    let (_, tapped, _) = row_frame(&mut rig, true)?;
+    assert!(
+        tapped,
+        "a quick fresh press read the old press's long press and was not a tap"
+    );
+    Ok(())
+}
+
+/// Guards that the list row's press lease reads the row's enabled state: a parent disabled for
+/// one frame mid-press retires the press, so continuing to hold never fires a long press.
+#[test]
+fn a_row_press_interrupted_by_a_disabled_parent_never_becomes_a_long_press() -> TestResult {
+    let mut rig = Rig::new();
+    let (rect, _, _) = row_frame(&mut rig, true)?;
+    let at = rect.center();
+    rig.press(at);
+    assert_eq!(hold_row(&mut rig, 5)?, 0, "fired before the threshold");
+    let (_, _, during) = row_frame(&mut rig, false)?;
+    assert!(!during, "a disabled row fired a long press");
+    assert_eq!(
+        hold_row(&mut rig, HOLD_FRAMES)?,
+        0,
+        "a press interrupted by a disabled parent fired a long press"
+    );
+    rig.release(at);
+    row_frame(&mut rig, true)?;
+    // A fresh press still fires.
+    rig.press(at);
+    assert_eq!(
+        hold_row(&mut rig, HOLD_FRAMES)?,
+        1,
+        "a fresh press did not fire after the interruption"
+    );
+    Ok(())
+}
+
+/// One search dropdown frame: the trigger's rect, the chosen index, and the text drawn.
+fn search_frame(rig: &mut Rig, selected: &mut usize) -> TestResult<(Rect, Vec<String>)> {
+    use fairing_widgets::widgets::{Dropdown, Opener};
+    let (rect, shapes) = rig.run_full(|ui, cx| {
+        fairing_widgets::widgets::show(
+            Dropdown::new("search", &["Alpha", "Bravo", "Charlie"], selected)
+                .opener(Opener::Search),
+            ui,
+            cx,
+        )
+        .rect
+    })?;
+    Ok((rect, texts(&shapes)))
+}
+
+/// Guards that closing a search forgets its query even when it is reopened on the very next pass
+/// — the query's lease would otherwise still be live and the old filter would come back.
+#[test]
+fn a_search_reopened_on_the_next_pass_shows_the_whole_list() -> TestResult {
+    let mut rig = Rig::new();
+    let mut selected = 0;
+    let settle = |rig: &mut Rig, selected: &mut usize| -> TestResult<Vec<String>> {
+        let mut drawn = Vec::new();
+        for _ in 0..30 {
+            drawn = search_frame(rig, selected)?.1;
+        }
+        Ok(drawn)
+    };
+    let (trigger, _) = search_frame(&mut rig, &mut selected)?;
+    for _ in 0..2 {
+        // Open, then tap the head (over the trigger) to focus the field.
+        rig.press(trigger.center());
+        search_frame(&mut rig, &mut selected)?;
+        rig.release(trigger.center());
+        settle(&mut rig, &mut selected)?;
+    }
+    rig.pending.push(Event::Text("char".into()));
+    let drawn = settle(&mut rig, &mut selected)?;
+    assert!(
+        drawn.iter().any(|t| t == "Charlie") && !drawn.iter().any(|t| t == "Bravo"),
+        "typing did not narrow the list: {drawn:?}"
+    );
+    // Pick Charlie, which closes the search on the release's pass; the very next pass is a whole
+    // tap (press and release together) on the trigger that opens it again.
+    let (_, shapes) = rig.run_full(|ui, cx| {
+        fairing_widgets::widgets::show(
+            fairing_widgets::widgets::Dropdown::new(
+                "search",
+                &["Alpha", "Bravo", "Charlie"],
+                &mut selected,
+            )
+            .opener(fairing_widgets::widgets::Opener::Search),
+            ui,
+            cx,
+        )
+    })?;
+    let charlie = shapes
+        .iter()
+        .find_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Charlie" && !trigger.contains(t.pos) => {
+                Some(t.galley.rect.translate(t.pos.to_vec2()).center())
+            }
+            _ => None,
+        })
+        .ok_or("the Charlie row was not drawn")?;
+    rig.press(charlie);
+    search_frame(&mut rig, &mut selected)?;
+    rig.release(charlie);
+    search_frame(&mut rig, &mut selected)?;
+    assert_eq!(selected, 2, "tapping Charlie did not pick it");
+    let at = trigger.center();
+    rig.press(at);
+    rig.pending.push(Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::default(),
+    });
+    let drawn = settle(&mut rig, &mut selected)?;
+    assert!(
+        drawn.iter().any(|t| t == "Alpha") && drawn.iter().any(|t| t == "Bravo"),
+        "reopened on the next pass, the search kept the old query: {drawn:?}"
+    );
+    Ok(())
+}
