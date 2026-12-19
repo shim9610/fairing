@@ -26,7 +26,7 @@ env:
 jobs:
   assurance-gate:
     if: ${{ always() && github.repository == 'shim9610/fairing' }}
-    needs: [inputs, callback-mediation, permission-metadata, state-schema, proofs, properties-and-loom, miri, contract-controls, contract-coverage, fuzz, memory-modes, fixed-display, sbom]
+    needs: [inputs, callback-mediation, compiled-faults, permission-metadata, state-schema, proofs, properties-and-loom, miri, contract-controls, contract-coverage, fuzz, memory-modes, fixed-display, sbom]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -119,17 +119,6 @@ jobs:
         run: |
           python3 -O verification/test_host_contracts.py
           python3 -O verification/test_effect_gate.py
-      - name: Reject compiled credential administration bypasses
-        if: always()
-        run: python3 -O verification/test_credential_writes.py
-      - name: Reject compiled setting, service and authentication flow bypasses
-        if: always()
-        run: |
-          python3 -O verification/test_setting_writes.py
-          python3 -O verification/test_service_decision.py
-          python3 -O verification/test_auth_flow.py
-          python3 -O verification/test_callback_edges.py
-          python3 -O verification/test_policy_read.py
       - name: Require SAT and UNSAT compiler-fixture controls
         if: always()
         run: |
@@ -152,6 +141,32 @@ jobs:
             target/mediation/minimal/
             target/mediation/fixture/
           retention-days: 14
+
+  compiled-faults:
+    needs: inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pinned compiler development components and solver
+        run: python3 verification/install.py proofs
+      - name: Build the inventory driver and both inventories
+        working-directory: verification
+        run: python3 -c 'import mediation; [mediation.build(p) for p in ("all", "minimal")]'
+      - name: Reject compiled credential administration bypasses
+        run: python3 -O verification/test_credential_writes.py
+      - name: Reject compiled setting, service and authentication flow bypasses
+        if: always()
+        run: |
+          python3 -O verification/test_setting_writes.py
+          python3 -O verification/test_service_decision.py
+          python3 -O verification/test_auth_flow.py
+      - name: Reject compiled callback, policy, input, file and render bypasses
+        if: always()
+        run: |
+          python3 -O verification/test_callback_edges.py
+          python3 -O verification/test_policy_read.py
+          python3 -O verification/test_settled.py
 
   permission-metadata:
     needs: inputs

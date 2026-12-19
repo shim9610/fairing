@@ -190,9 +190,16 @@ effects of that code are separate obligations.
 | `Authenticator::cancel`, `Custom::type_name` | Nothing. |
 | `Authenticator::admin`, `CredentialAdmin::list` | Nothing. The returned administrator is only tested for presence, or listed on a path that leaves the `settings.credentials` gate check by its allowed branch. |
 | `DisplayBackend::set_idle_inhibit` | The `keep_awake` value of the chrome policy passed in. |
+| `KnockTrigger::feed` | One frame of plain data. The answer goes only to `after_knock`, which opens the entry's own action after an absent gate or one the session passes, and asks to unlock otherwise. The form that reads the frame's pointer and key events runs only while the credential prompt is closed. |
+| `KnockTrigger::reset`, `GestureRegion::place`, every `Composer` method | Plain data in and plain data out: no callable, no trait object and no writable place. |
+| `GestureRegion::touch` | The touch, the frame's `egui::Context`, the application state and the shell's own `region_out` list. The requests left in that list are launched behind the same gate check. |
+| `GestureRegion::paint` | A layer painter of this frame's context and the shell's own theme, icons and handle painter. Nothing comes back. |
 
-`verification/test_auth_flow.py` compiles 21 faults and requires each to be
-rejected: a session installed at another time or by another caller, a response
+`verification/test_auth_flow.py` compiles 28 faults and requires each to be
+rejected. Seven cover the trigger and region rows: an entry opened without its
+gate or under another record, an answer handled beside the gated handler, a
+trigger fed behind the prompt, a region launch without its gate, a request
+list the shell does not read, and a theme that is not the shell's. The others: a session installed at another time or by another caller, a response
 time prepared without expiring access, a completion built for a waiting request,
 a prompt bound to a previous identity, an issued identity that is not retained,
 a replacement that keeps the retained request or the token session, a
@@ -752,6 +759,36 @@ is how the stored-screen calls in `ScreenStorage` are covered.
 `verification/test_callback_edges.py` compiles three faults: the receiver also
 hands the callback to an unadmitted runner, the closure is also called where it
 is written, and the callback is run by a function without admission.
+
+`effect_gate.settle` closes four kinds of site after the contract proofs.
+
+* `stored-capability-accounted`. A declared type is credited when every
+  executable leaf it holds sits inside a kernel `Callback` or a painter slot,
+  is `dyn Any`, or is an object of a product trait none of whose compiled calls
+  is left open. A bare closure, a function pointer, a foreign trait object or a
+  product trait with an open call keeps the type open. An alias of a callable
+  that no declared type stores is credited as `alias-names-no-stored-field`.
+  A foreign object with no call of its own is credited as
+  `foreign-object-read-only-in-approved-render` when the one body that reads
+  it is the owner's approved `Control::render`.
+* `input-removed-or-privately-queued`. A body that holds egui's input mutably
+  may read it, call `retain` or `clear` on the event list, reset the pointer
+  state to its default, or pass the input to another body proved the same way.
+  Pushes go only to the keyboard's private queue. `input_mut` calls are
+  credited when their closure is such a body.
+* `host-called-file-read`. A read-only `std::fs` call is credited when neither
+  its body nor any caller takes a product value, and the top of the chain is a
+  public function that product code never calls. Configuration and font files
+  are read this way, on the host's request, before a shell exists.
+
+`verification/test_settled.py` compiles six faults: the credential filter adds
+an event, the pointer reset also writes one, the keyboard writes egui input
+past its queue, a `Shell` method reads a file, the font scan removes a file,
+and the text buffer is read outside the approved render.
+
+Hidden-entry triggers observe taps and keys of frames shown outside the modal
+credential prompt. That is their purpose, and what a trigger implementation
+does with them is application code.
 
 A trait call that hands over a reference, such as a `dyn` receiver of an open
 trait, stays open. Other indirect calls keep their original obligations. The separate `widget_origin` diagnostic walks direct callers

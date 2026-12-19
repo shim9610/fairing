@@ -384,6 +384,234 @@ def product_call(name, block, bodies, closed):
     return None
 
 
+STORED = 'stored-capability-accounted'
+NARROWED = 'input-removed-or-privately-queued'
+HOST_READ = 'host-called-file-read'
+UNHELD = 'alias-names-no-stored-field'
+RENDERED = 'foreign-object-read-only-in-approved-render'
+STATE = {'core::any::Any', 'core::marker::Send', 'core::marker::Sync'}
+EXECUTABLE = ('core::ops::function::Fn', 'core::ops::function::FnMut', 'core::ops::function::FnOnce')
+QUEUE = 'std::vec::Vec<egui::Event>'
+REMOVAL = {'alloc::vec::Impl::retain', 'alloc::vec::Impl::clear'}
+READS = {'std::fs::read': None, 'std::fs::read_to_string': None, 'std::fs::read_dir': None,
+         'std::fs::Impl::path': '&std::fs::DirEntry', 'std::fs::Impl::file_type': '&std::fs::DirEntry',
+         'std::fs::Impl::is_dir': '&std::fs::FileType', 'std::fs::Impl::is_file': '&std::fs::FileType'}
+
+
+def exposed(item, carriers, product, open_calls):
+    """Executable leaves of a declared type that nothing accounts for.
+
+    A leaf inside a checked carrier runs only through the carrier's checked
+    call. `dyn Any` is application state: its one method is `type_id`, which
+    core implements for every type. An object of a product trait can do
+    nothing but receive that trait's calls, so it is accounted for when no
+    compiled call of the trait is left open.
+    """
+    found = []
+
+    def walk(value):
+        if isinstance(value, list):
+            for part in value:
+                walk(part)
+        elif isinstance(value, dict):
+            path = value.get('resolved_path')
+            if isinstance(path, dict) and path.get('symbol') in carriers:
+                return
+            if 'function_pointer' in value or value.get('symbol') in EXECUTABLE:
+                found.append(value.get('symbol', 'fn'))
+            for trait in value.get('dyn_trait', {}).get('traits', []):
+                symbol = trait['trait'].get('symbol') or ''
+                if symbol not in STATE and symbol not in EXECUTABLE and (
+                        not symbol.startswith(product) or symbol in open_calls):
+                    found.append(symbol)
+            for part in value.values():
+                walk(part)
+
+    walk(item)
+    return found
+
+
+def narrowed(bodies, private):
+    """Bodies that hold mutable input and can only remove from it, or that write a private queue.
+
+    `private` lists the event vectors a product type keeps in a non-public
+    field, as (type, field index). Such a queue is not egui's input. What
+    leaves it is judged where it is delivered: the hook's append by
+    delivery_cut, and a frame's input by the hook like any host input.
+    Input egui owns may be read, emptied, filtered with `retain`, handed to
+    another body proved here, or have its pointer state reset to the default.
+    """
+    from auth_flow import BORROW, captures
+    by = {body['id']: body for body in bodies}
+    kind = lambda body: BORROW.sub('', body['locals'][1]['type'])
+
+    def queues(body):
+        """Locals that borrow a private queue, directly or through a capture."""
+        own = set()
+        for block in body['blocks']:
+            for text in block['statements']:
+                direct = re.fullmatch(r'_(\d+) = &mut \(\(\*_(\d+)\)\.(\d+): ' + re.escape(QUEUE) + r'\)', text)
+                taken = re.fullmatch(r'_(\d+) = no_retag copy \(\(\*_1\)\.(\d+): &mut ' + re.escape(QUEUE) + r'\)', text)
+                if direct and (BORROW.sub('', body['locals'][int(direct[2])]['type']).split('<')[0],
+                               int(direct[3])) in private:
+                    own.add(int(direct[1]))
+                elif taken and body['closure']:
+                    parent = by[body['lexical_parent'].split('::', 1)[1]]
+                    built = [t for b in parent['blocks'] for t in b['statements'] if ' = ' + kind(body) + ' {' in t]
+                    passed = captures(built[0])[int(taken[2])] if len(built) == 1 else ''
+                    if re.fullmatch(r'move _\d+', passed) and int(passed[6:]) in queues(parent):
+                        own.add(int(taken[1]))
+        return own
+
+    def keeps(body, proven):
+        places = {i for i, local in enumerate(body['locals']) if mutable_input({'locals': [local]})}
+        own = queues(body)
+        for block in body['blocks']:
+            if block['cleanup']:
+                continue
+            for text in block['statements']:
+                used = {i for i in places if re.search(r'(?<![\w.])_%d\b' % i, text)}
+                target = re.match(r'_(\d+) = ', text)
+                target = int(target[1]) if target else None
+                if not used or target in own:
+                    continue
+                # A field of input already held, or a read of it.
+                if re.fullmatch(r'_\d+ = (&mut |&|copy )\(\(\*_\d+\)\.\d+: [^)]*\)', text) and used - {target}:
+                    continue
+                made = re.match(r'_\d+ = (\{closure@[^}]*\}) \{', text)
+                if made and (used <= own or any(b['closure'] and kind(b) == made[1] and b['id'] in proven
+                                                for b in bodies)):
+                    continue
+                reset = re.fullmatch(r'\(\(\*_\d+\)\.1: egui::PointerState\) = move (_\d+)', text)
+                if reset and any(b.get('canonical_callee') == 'core::default::Default::default'
+                                 and b['terminator'].startswith(reset[1] + ' = <egui::PointerState as ')
+                                 for b in body['blocks']):
+                    continue
+                return False
+            text = block.get('terminator', '')
+            used = {i for i in places if re.search(r'(?<![\w.])_%d\b' % i, text)}
+            if used and not (used <= own or block.get('canonical_callee') in REMOVAL
+                             or block.get('callee') in proven
+                             or re.fullmatch(r'drop\(\(\(\*_\d+\)\.1: egui::PointerState\)\) -> .*', text)):
+                return False
+        return True
+
+    proven = {body['id'] for body in bodies if mutable_input(body)}
+    while True:
+        failed = {name for name in proven if not keeps(by[name], proven)}
+        if not failed:
+            return proven
+        proven -= failed
+
+
+def host_reads(bodies):
+    """File reads in functions that only the host calls, with a path the host names.
+
+    The callee is one of std's reading functions. The body and every product
+    caller above it take no value of a product type, and the top of each chain
+    is a public function no product body calls. So Fairing never starts the
+    read itself and adds no state of its own to it.
+    """
+    by = {body['id']: body for body in bodies}
+    callers = {}
+    for body in bodies:
+        for block in body['blocks']:
+            if block.get('callee') in by:
+                callers.setdefault(block['callee'], set()).add(body['id'])
+
+    def hosted(name, seen=()):
+        body = by[name]
+        if name in seen or body['closure'] or body['impl_protocol'] or any(
+                '"id": "fairing' in json.dumps(local['shape'])
+                for local in body['locals'][1:body['argument_count'] + 1]):
+            return False
+        above = callers.get(name, set()) - {name}
+        return all(hosted(caller, seen + (name,)) for caller in above) if above else body['public']
+
+    return {(body['id'], block['block']) for body in bodies if hosted(body['id']) for block in body['blocks']
+            if block.get('canonical_callee') in READS and READS[block['canonical_callee']] in (
+                None, block['arguments'][0]['type'])}
+
+
+def settle(crates, types, carriers, gaps):
+    """Credit input, file and storage obligations once every proof of a call has run."""
+    from auth_flow import BORROW
+    pending, evidence = [], []
+    private = {(owner['id'].split('::', 1)[1], index) for crate in crates for owner in crate['storage_schema']
+               if owner['local'] for index, field in enumerate(owner['fields'])
+               if field['type'] == QUEUE and field['visibility'] != 'public'}
+    kept, reads = {}, {}
+    for crate in crates:
+        kept[crate['crate']] = narrowed(crate['bodies'], private)
+        reads[crate['crate']] = host_reads(crate['bodies'])
+    by = {crate['crate'] + '::' + body['id']: body for crate in crates for body in crate['bodies']}
+
+    def handed(gap):
+        """The closure given to egui's input access is one proved to narrow it."""
+        crate, body = gap['body'].split('::', 1)[0], by[gap['body']]
+        given = body['blocks'][gap['block']]['arguments'][-1]['type']
+        return any(by[crate + '::' + name]['closure'] and BORROW.sub('', by[crate + '::' + name]['locals'][1]['type'])
+                   == given for name in kept[crate])
+
+    for gap in gaps:
+        crate, _, name = gap.get('body', '').partition('::')
+        if gap['kind'] == 'mutable-input' and name in kept.get(crate, ()):
+            evidence.append(dict(gap, proof=NARROWED))
+        elif (gap['kind'] == 'authority-or-input' and gap['callee'].endswith(('::input_mut', '::input_mut_for'))
+              and handed(gap)):
+            evidence.append(dict(gap, proof=NARROWED))
+        elif gap['kind'] == 'system-call' and (name, gap['block']) in reads.get(crate, ()):
+            evidence.append(dict(gap, proof=HOST_READ))
+        else:
+            pending.append(gap)
+    # Storage comes last: a trait counts only when none of its calls is left open.
+    product = tuple(crate['crate'] + '::' for crate in crates)
+    open_calls = {gap['callee'].rsplit('::', 1)[0] for gap in pending if gap.get('callee')}
+    left = []
+    for gap in pending:
+        item = types.get(gap.get('type'))
+        loose = exposed(item, carriers, product, open_calls) if item and gap['kind'] == 'unbound-capability' else ['-']
+        named = any(gap.get('type') in json.dumps(other) for name, other in types.items() if name != gap.get('type'))
+        if not loose:
+            evidence.append(dict(gap, proof=STORED))
+        elif item and item['kind'] == 'type_alias' and not named:
+            # An alias is a name. Rustdoc wrote its type out in every field that
+            # holds one, so those types are judged on their own fields, and a
+            # value that is never stored runs at a call that is its own obligation.
+            evidence.append(dict(gap, proof=UNHELD))
+        elif item and all(symbol and symbol != 'fn' and symbol not in EXECUTABLE for symbol in loose) and rendered_only(
+                crates, gap['type']):
+            evidence.append(dict(gap, proof=RENDERED))
+        else:
+            left.append(gap)
+    return left, evidence
+
+
+def rendered_only(crates, owner):
+    """Every read of a field that holds an object of a foreign trait is in the type's approved render.
+
+    The widget kernel runs `Control::render` only with an approval, which
+    widget_gate checks. What the foreign object does when the foreign widget
+    calls it is the application's own code.
+    """
+    crate, _, short = owner.partition('::')
+    inventory, = [c for c in crates if c['crate'] == crate]
+    item, = [o for o in inventory['storage_schema'] if o['id'] == owner]
+    held = [index for index, f in enumerate(item['fields']) if '"dynamic"' in json.dumps(f['shape'])]
+    reads = 0
+    for body in inventory['bodies']:
+        approved = body['impl_owner'] == owner and body['impl_protocol'] == 'fairing_widgets::kernel::Control'
+        for block in body['blocks']:
+            for text in block['statements'] + [block.get('terminator', '')]:
+                for local, index in re.findall(r'\(\(?\*?_(\d+)\)?\.(\d+): ', text):
+                    kind = re.sub(r"^&(?:'\w+ )?(?:mut )?", '', body['locals'][int(local)]['type'])
+                    if int(index) in held and kind.split('<')[0] == short:
+                        if not approved:
+                            return False
+                        reads += 1
+    return bool(held) and bool(reads)
+
+
 FORWARDED = 'forwarded-callable-parameter'
 
 

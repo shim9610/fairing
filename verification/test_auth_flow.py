@@ -15,6 +15,19 @@ REPLACE = '''        self.osk.0.revoke_edits();
                 .access
                 .reset(self.mono, SessionEnd::AuthenticatorChanged);'''
 ACCESS = 'crates/fairing/src/access/mod.rs'
+UPDATE = 'crates/fairing/src/shell/update.rs'
+SHELL = 'crates/fairing/src/shell/mod.rs'
+RENDER = 'crates/fairing/src/shell/render.rs'
+REGIONS = 'crates/fairing/src/shell/gesture_regions.rs'
+KNOCK_GATE = """                    Some(gate) if !self.access.allows(&gate) => {
+                        self.request_unlock(gate, Some(action));
+                    }
+                    _ => self.launch_in(action, app),"""
+REGION_GATE = """                Some(gate) if !self.access.allows(&gate) => {
+                    self.request_unlock(gate, Some(action));
+                }
+                _ => self.launch_in(action, app),"""
+
 SUBMIT = '''        self.prompt.bind_request(request);
         let called_off = self.prompt.take_wait();
         let outcome = self.access.authenticator_mut().map(|auth| {
@@ -125,6 +138,38 @@ impl Shell {
     'administrator listed where only its presence is asked': (
         ACCESS, '.is_some_and(|auth| auth.admin().is_some())',
         '.is_some_and(|auth| auth.admin().map(|admin| admin.list().len()).is_some())'),
+    'hidden entry opened without its gate': (UPDATE, KNOCK_GATE, "                    _ => self.launch_in(action, app),"),
+    'hidden entry opened under another record': (
+        UPDATE, "                    _ => self.launch_in(action, app),",
+        "                    _ => self.launch_in(crate::LaunchAction::Open { id: String::new(), in_other_pane: false }, app),"),
+    'trigger answer handled beside the gated handler': (
+        SHELL, """        let step = self.hidden.get_mut(idx).map(|e| e.trigger.feed(&input));
+        if let Some(step) = step {
+            self.after_knock(idx, step, app);
+        }
+    }
+
+    /// Feed this frame's input""", """        let step = self.hidden.get_mut(idx).map(|e| e.trigger.feed(&input));
+        if let Some(crate::access::KnockStep::Opened) = step {
+            let action = self.hidden[idx].action.clone();
+            self.launch_in(action, app);
+        }
+    }
+
+    /// Feed this frame's input"""),
+    'trigger fed the frame behind the prompt': (
+        RENDER, """        if modal {
+            self.tap_press = None;
+            self.last_screen = screen;
+        } else {
+            self.poll_knocks(ctx, screen, now, app);
+        }""", "        self.poll_knocks(ctx, screen, now, app);"),
+    'region launch opened without its gate': (REGIONS, REGION_GATE, "                _ => self.launch_in(action, app),"),
+    'region handed a request list the shell does not read': (
+        REGIONS, "            out: &mut self.region_out,", "            out: Box::leak(Box::default()),"),
+    'region paints with a theme that is not the shell\'s': (
+        REGIONS, "                theme,\n                icons: &mut *icons,",
+        "                theme: Box::leak(Box::default()),\n                icons: &mut *icons,"),
     'display kept awake without a declaration': (
         'crates/fairing/src/chrome/guard.rs', 'display.set_idle_inhibit(policy.keep_awake);',
         'display.set_idle_inhibit(true);'),
@@ -141,4 +186,4 @@ def check(data):
 
 
 if __name__ == '__main__':
-    run(SimpleNamespace(check=check), CASES, AUTH, 14 + 27, whole=True)
+    run(SimpleNamespace(check=check), CASES, AUTH, 14 + 47, whole=True)

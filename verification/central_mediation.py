@@ -220,6 +220,8 @@ def check_keys(bodies):
                 'Application metadata callback in ' + body['id'])
 
 
+KERNEL_CALLBACK = 'fairing_widgets::kernel::Callback'
+PAINTER_SLOT = 'fairing_widgets::widgets::painters::PainterSlot'
 TOKEN = 'fairing::access::protected_dispatch::ExecutionToken'
 CALL_ONCE = 'core::ops::function::FnOnce::call_once'
 
@@ -776,7 +778,7 @@ def check(profile):
         require(types == current, 'Stale compiler type evidence in ' + profile)
         gaps, decision = widget_gate.policy_read(data[1], gaps)
         evidence.extend(decision)
-        opaque = widget_gate.opaque_callback_fields(data, gaps, current)
+        opaque = widget_gate.opaque_callback_fields(data, gaps, current, carriers)
         covered = {g.get('type', g.get('field')) for g in opaque}
         remaining = []
         key = KERNEL + 'protected::PermissionKey'
@@ -824,6 +826,8 @@ def check(profile):
         import auth_flow
         gaps, bound = auth_flow.partition(profile, data, gaps)
         writes = writes + bound
+        gaps, settled = effect_gate.settle(data, current, carriers | {KERNEL_CALLBACK, PAINTER_SLOT}, gaps)
+        writes = writes + settled
         result['discharged_effects'] = evidence + calculations + host + writes
         result['read_only_calculations'] = sum(c['proof'] == 'read-only-mir' for c in calculations)
         result['local_closure_calls'] = sum(c['proof'] == effect_gate.LOCAL_CALL for c in calculations)

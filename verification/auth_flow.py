@@ -378,6 +378,41 @@ def only_through(body, call, passing, target):
     return target not in seen
 
 
+def plain(schema, shape, bound=None, seen=frozenset()):
+    """Whether a value of this shape is data: no callable, no trait object, nothing writable.
+
+    `schema` is the compiler's field inventory. `bound` holds the verdicts for
+    the enclosing type's arguments, judged in their own scope.
+    """
+    kind = shape.get("kind")
+    if kind == "scalar":
+        return True
+    if kind == "parameter":
+        return bound is not None and bound.get(shape["index"], False)
+    if kind in ("sequence", "pointer") or kind == "reference" and not shape["mutable"]:
+        return plain(schema, shape["value"], bound, seen)
+    if kind == "tuple":
+        return all(plain(schema, value, bound, seen) for value in shape["values"])
+    if kind != "adt" or shape["id"] not in schema:
+        return False
+    given = {a["index"]: plain(schema, a["value"], bound, seen) for a in shape["arguments"]}
+    key = (shape["id"], tuple(sorted(given.items())))
+    return key in seen or all(plain(schema, f["shape"], given, seen | {key}) for f in schema[shape["id"]]["fields"])
+
+
+def named(text):
+    """The fields of a struct expression in MIR, by name."""
+    inner = text[text.index("{") + 1:text.rindex("}")]
+    parts, depth, start = [], 0, 0
+    for at, char in enumerate(inner.replace("->", "  ") + ","):
+        depth += char in "(<[{"
+        depth -= char in ")>]}"
+        if char == "," and not depth:
+            parts.append(inner[start:at].strip())
+            start = at + 1
+    return dict(part.split(": ", 1) for part in parts if part)
+
+
 def protocol(crates):
     """What Fairing hands an external authenticator or backend, call by call.
 
@@ -501,6 +536,121 @@ def protocol(crates):
     def declared(body, block, values):
         return source(by, body, values[0]) == (this(body, 2), keep_awake)
 
+    schema = {o["id"]: o for crate in crates for o in crate["storage_schema"]}
+    knock, region = "fairing::access::knock::KnockTrigger::", "fairing::gesture::region::GestureRegion::"
+    composer = "fairing::osk::compose::Composer::"
+    kind = lambda body: BORROW.sub("", body["locals"][1]["type"])
+
+    def data(body, block, values):
+        """Only data is handed over and only data comes back."""
+        return (all(plain(schema, v.get("shape", {})) for v in block["argument_values"][1:])
+                and plain(schema, block["destination_value"].get("shape", {})))
+
+    def gated(body):
+        """The one launch follows an absent gate or one the session passes, and a refused gate asks to unlock."""
+        blocks = {b["block"]: b for b in body["blocks"] if not b["cleanup"]}
+        calls = lambda name: [b for b in blocks.values() if b.get("canonical_callee") == name]
+        launches, checks = calls("fairing::shell::navigation::Impl::launch_in"), calls("fairing::access::Impl::allows")
+        if len(launches) != 1 or len(checks) != 1:
+            return False
+        check, launch = checks[0], launches[0]
+        gate = source(by, body, check["arguments"][1]["value"])
+        answer = blocks[check["successors"][0]]
+        if (gate[-2:] != ("Some", 0) or answer["kind"] != "switch" or answer["statements"]
+                or source(by, body, check["arguments"][0]["value"]) != (this(body, 1), field(crates, shell, "access"))
+                or answer["discriminant"] != "move " + check["terminator"].split(" = ")[0]
+                or [a["value"] for a in answer["branches"]] != ["0"]
+                or blocks[answer["branches"][0]["target"]].get("canonical_callee")
+                != "fairing::shell::authentication::Impl::request_unlock"):
+            return False
+
+        def record(found):
+            if len(found) == 1 and found[0][:2] == ("call", "core::clone::Clone::clone"):
+                found = found[0][2][0]
+            return found[:-1]
+
+        if record(gate[:-2]) != record(source(by, body, launch["arguments"][1]["value"])):
+            return False
+        cut = {(answer["block"], answer["otherwise"])}
+        for b in blocks.values():
+            read = re.fullmatch(r"(_\d+) = discriminant\((_\d+)\)", (b["statements"] or [""])[-1])
+            if (b["kind"] == "switch" and read and b["discriminant"] == "move " + read[1]
+                    and source(by, body, "copy " + read[2]) == gate[:-2]):
+                cut |= {(b["block"], t["target"]) for t in b["branches"] if t["value"] == "0"}
+        seen, stack = set(), [0]
+        while stack:
+            node = stack.pop()
+            if node not in seen and node in blocks:
+                seen.add(node)
+                stack.extend(n for n in blocks[node]["successors"] if (node, n) not in cut)
+        return launch["block"] not in seen
+
+    def quiet(body):
+        """The one caller runs `body` only while the credential prompt is closed."""
+        users = [(b, q) for b in bodies for q in b["blocks"] if q.get("callee") == body["id"] and not q["cleanup"]]
+        if len(users) != 1:
+            return False
+        caller, call = users[0]
+        blocks = {b["block"]: b for b in caller["blocks"] if not b["cleanup"]}
+        closed = (("call", "fairing::access::prompt::Impl::is_open",
+                   ((this(caller, 1), field(crates, shell, "prompt")),)),)
+        cut = {(b["block"], t["target"]) for b in blocks.values() if b["kind"] == "switch"
+               and source(by, caller, b["discriminant"]) == closed for t in b["branches"] if t["value"] == "0"}
+        seen, stack = set(), [0]
+        while stack:
+            node = stack.pop()
+            if node not in seen and node in blocks:
+                seen.add(node)
+                stack.extend(n for n in blocks[node]["successors"] if (node, n) not in cut)
+        return bool(cut) and call["block"] not in seen
+
+    def fed(body, block, values):
+        """A trigger sees one frame of data, and its answer goes to the gated handler and nowhere else.
+
+        The form that reads the frame's pointer and key events runs only while the prompt is closed.
+        """
+        parent = enclosing(body)
+        handled = [b for b in parent["blocks"] if b.get("canonical_callee") == "fairing::shell::update::Impl::after_knock"
+                   and not b["cleanup"]]
+        if not data(body, block, values) or len(handled) != 1 or not body["closure"]:
+            return False
+        if any("egui::Context" in local["type"] for local in parent["locals"][1:parent["argument_count"] + 1]) and not quiet(parent):
+            return False
+        step = source(by, parent, handled[0]["arguments"][2]["value"])
+        return (step[1:] == ("Some", 0) and step[0][:2] == ("call", "core::option::Impl::map")
+                and step[0][2][1][0][0] == "opaque" and step[0][2][1][0][1].startswith(kind(body) + " {")
+                and block["terminator"].startswith("_0 = ") and gated(unique(bodies, handled[0]["canonical_callee"])))
+
+    def touched(body, block, values):
+        """A region gets the touch, the host's own state and a private request list that the shell gates."""
+        made = source(by, body, values[1])
+        if len(made) != 1 or made[0][0] != "opaque" or "RegionCx::<" not in made[0][1]:
+            return False
+        given = named(made[0][1])
+        fields = {f["id"].rsplit("::", 1)[1]: f for f in schema["fairing::gesture::region::RegionCx"]["fields"]}
+        held = {"ctx": (this(body, 2),), "out": (this(body, 1), field(crates, shell, "region_out")),
+                "app": (("call", "core::option::Impl::as_deref_mut", ((this(body, 6),),)),)}
+        return (plain(schema, block["argument_values"][1].get("shape", {})) and set(given) == set(fields)
+                and all(source(by, body, given[name]) == held[name] if name in held else plain(schema, f["shape"])
+                        for name, f in fields.items())
+                and plain(schema, block["destination_value"].get("shape", {})) and gated(body))
+
+    def painted(body, block, values):
+        """A region draws on a layer of this frame with data and the shell's own drawing resources."""
+        made = source(by, body, values[1])
+        layer = source(by, body, values[0])
+        if (len(made) != 1 or made[0][0] != "opaque" or "RegionLook::<" not in made[0][1]
+                or layer[0][:2] != ("call", "egui::context::Impl::layer_painter") or layer[0][2][0] != (this(body, 2),)):
+            return False
+        given = named(made[0][1])
+        fields = {f["id"].rsplit("::", 1)[1]: f for f in schema["fairing::gesture::region::RegionLook"]["fields"]}
+        own = lambda name: (this(body, 1), field(crates, shell, name))
+        held = {"theme": own("theme"), "icons": own("icons"),
+                "handle_painter": (("call", "core::option::Impl::as_mut", (own("handle_painter"),)),)}
+        return (set(given) == set(fields) and block["destination_value"].get("shape") == {"kind": "tuple", "values": []}
+                and all(source(by, body, given[name]) == held[name] if name in held else plain(schema, f["shape"])
+                        for name, f in fields.items()))
+
     contracts = {
         PROTOCOL + "begin": begin, PROTOCOL + "submit": submit,
         PROTOCOL + "session_ended_because": ended,
@@ -509,6 +659,9 @@ def protocol(crates):
         PROTOCOL + "cancel": nothing, "fairing::services::Custom::type_name": nothing,
         PROTOCOL + "admin": administrator, ADMIN + "list": listing,
         "fairing::services::DisplayBackend::set_idle_inhibit": declared,
+        knock + "feed": fed, knock + "reset": data,
+        region + "place": data, region + "touch": touched, region + "paint": painted,
+        **{composer + name: data for name in ("name", "feed", "backspace", "flush", "reset", "is_composing", "preedit")},
     }
     met, unmet = set(), set()
     for body in bodies:
@@ -540,7 +693,7 @@ def partition(profile, crates, gaps):
         if gap["kind"] == "authority-or-input" and site in sites:
             sites.remove(site)
             evidence.append(dict(gap, proof=PROOFS[gap["callee"]]))
-        elif gap["kind"] == "service-or-auth-protocol" and site in handed:
+        elif gap["kind"] in ("service-or-auth-protocol", "unresolved-dispatch") and site in handed:
             evidence.append(dict(gap, proof=HANDED))
         else:
             pending.append(gap)

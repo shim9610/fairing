@@ -163,6 +163,14 @@ class CarriedAliasControls(unittest.TestCase):
         self.assertFalse(carried(a=holder(path(slot, path(alias))), b=holder(path('alloc::vec::Vec', path(alias)))))
         self.assertFalse(carried(a=holder(path(slot, path('core::option::Option', path(alias))))))
         self.assertFalse(carried(a=holder(path(slot, {'tuple': [path(alias)]}))))
+        # A box is the carrier's direct payload only when the carrier holds the box itself.
+        boxed = path('alloc::boxed::Box', path(alias))
+        self.assertTrue(carried(a=holder(path(slot, boxed))))
+        self.assertFalse(carried(a=holder(boxed)))
+        self.assertFalse(carried(a=holder(path(slot, path('alloc::vec::Vec', boxed)))))
+        # A holder counts as a carrier only when the compiler found it to be one.
+        self.assertFalse(carried(a=holder(path(alias)), b=holder(path(slot, path(alias)))))
+        self.assertTrue(widget_gate.carried_only({alias: callable_, 'a': holder(path(alias))}, alias, {slot}, {'a'}))
         # The production schema: every painter alias, and no other alias.
         from state_schema import BASELINE
         schema = json.loads(BASELINE.read_text())
@@ -171,9 +179,49 @@ class CarriedAliasControls(unittest.TestCase):
             carriers = {'fairing_widgets::widgets::painters::PainterSlot', widget_gate.KERNEL + 'Callback'}
             held = [n for n, t in types.items() if t['kind'] == 'type_alias'
                     and widget_gate.carried_only(types, n, carriers)]
-            self.assertEqual(len(held), 23)
-            self.assertTrue(all(n.startswith('fairing_widgets::widgets::painters::') and n.endswith('Painter')
-                                for n in held))
+            self.assertEqual(len(held), 24)
+            self.assertEqual([n for n in held if not (n.startswith('fairing_widgets::widgets::painters::')
+                                                      and n.endswith('Painter'))],
+                             ['fairing::desktop::ImageLoaderFn'])
+
+    def test_an_executable_leaf_is_exposed_unless_something_accounts_for_it(self):
+        def path(symbol, *args):
+            return {'resolved_path': {'symbol': symbol, 'args': [{'type': a} for a in args]}}
+        def dyn(symbol):
+            return {'dyn_trait': {'traits': [{'trait': {'symbol': symbol}}]}}
+        def exposed(value, open_calls=()):
+            return gate.exposed({'fields': [value]}, {'k::Callback'}, 'fairing', set(open_calls))
+        fn = path('alloc::boxed::Box', dyn('core::ops::function::Fn'))
+        self.assertEqual(exposed({'primitive': 'u8'}), [])
+        self.assertEqual(exposed(path('k::Callback', fn)), [])
+        self.assertEqual(exposed(path('alloc::boxed::Box', dyn('core::any::Any'))), [])
+        self.assertEqual(exposed(dyn('fairing::services::Backend')), [])
+        # A bare closure, a function pointer, a foreign trait object, and a
+        # product trait object with a call still open are each left exposed.
+        self.assertEqual(exposed(path('alloc::vec::Vec', fn)), ['core::ops::function::Fn'])
+        self.assertEqual(exposed({'function_pointer': {}}), ['fn'])
+        self.assertEqual(exposed(dyn('egui::load::ImageLoader')), ['egui::load::ImageLoader'])
+        self.assertEqual(exposed(dyn('fairing::services::Backend'), ['fairing::services::Backend']),
+                         ['fairing::services::Backend'])
+
+    def test_plain_data_holds_no_callable_object_or_writable_place(self):
+        import auth_flow
+        scalar = {'kind': 'scalar'}
+        def adt(name, *args):
+            return {'kind': 'adt', 'id': name, 'arguments': [{'index': i, 'value': a} for i, a in enumerate(args)]}
+        def ref(value, mutable=False):
+            return {'kind': 'reference', 'mutable': mutable, 'value': value}
+        schema = {'Text': {'fields': [{'shape': {'kind': 'sequence', 'value': scalar}}]},
+                  'Wrap': {'fields': [{'shape': {'kind': 'parameter', 'index': 0}}]},
+                  'List': {'fields': [{'shape': {'kind': 'pointer', 'value': adt('List')}}]},
+                  'Hook': {'fields': [{'shape': {'kind': 'dynamic'}}]}}
+        for shape in (scalar, adt('Text'), ref(adt('Wrap', adt('Text'))), adt('List'),
+                      {'kind': 'tuple', 'values': [scalar, adt('Text')]}):
+            self.assertTrue(auth_flow.plain(schema, shape))
+        # A writable borrow, a trait object, a closure, an undeclared type and an unjudged parameter.
+        for shape in (ref(adt('Text'), True), adt('Hook'), adt('Wrap', adt('Hook')), {'kind': 'closure'},
+                      adt('Unknown'), {'kind': 'parameter', 'index': 0}, adt('Wrap', ref(scalar, True))):
+            self.assertFalse(auth_flow.plain(schema, shape))
 
 
 class ClosureControls(unittest.TestCase):

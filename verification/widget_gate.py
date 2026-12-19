@@ -508,7 +508,7 @@ def check(inventory, profile='all'):
     return sorted(entries), sites
 
 
-def opaque_callback_fields(inventory, gaps, types):
+def opaque_callback_fields(inventory, gaps, types, owners=frozenset()):
     """Prove storage opacity only. Never infer execution approval from a field."""
     slot = 'fairing_widgets::widgets::painters::PainterSlot'
     callback = KERNEL + 'Callback'
@@ -544,13 +544,14 @@ def opaque_callback_fields(inventory, gaps, types):
             and ret['kind'] == 'return' and [q['successors'] for q in inner['blocks']] == [[1], [2], [3], []],
             'Painter bypasses checked carrier')
     def sealed(shape):
-        while shape.get('kind') == 'reference' or shape.get('id') == 'core::option::Option':
-            if shape['kind'] == 'reference':
-                shape = shape['value']
-            else:
-                arg, = shape['arguments']
-                shape = arg['value']
-        return shape.get('kind') == 'adt' and shape.get('id') in {slot, callback}
+        """Every executable leaf of the field sits inside a checked carrier, and there is one."""
+        if shape.get('id') in {slot, callback}:
+            return True
+        inner = [a['value'] for a in shape.get('arguments', [])] + shape.get('values', []) + (
+            [shape['value']] if 'value' in shape else [])
+        return shape.get('kind') in ('adt', 'reference', 'sequence', 'tuple') and any(map(sealed, inner)) and all(
+            sealed(part) or part.get('kind') == 'scalar' or part == {'kind': 'adt', 'id': 'alloc::alloc::Global',
+                                                                     'arguments': []} for part in inner)
     fields = {field['id'] for owner in local.values() for field in owner if sealed(field['shape'])}
     direct = [dict(g, proof='private-checked-carrier-storage') for g in gaps
               if (g['kind'] == 'callable-storage' and g['field'] in fields)
@@ -559,7 +560,7 @@ def opaque_callback_fields(inventory, gaps, types):
     taken = {d.get('type') for d in direct}
     held = [dict(g, proof=CARRIED) for g in gaps
             if g['kind'] == 'unbound-capability' and g['type'] not in taken
-            and types[g['type']]['kind'] == 'type_alias' and carried_only(types, g['type'], {slot, callback})]
+            and types[g['type']]['kind'] == 'type_alias' and carried_only(types, g['type'], {slot, callback}, owners)]
     return direct + held
 
 
@@ -606,12 +607,14 @@ def policy_read(inventory, gaps):
     return ([g for g in gaps if not covered(g)], [dict(g, proof=POLICY_READ) for g in gaps if covered(g)])
 
 
-def carried_only(types, alias, carriers):
+def carried_only(types, alias, carriers, owners=frozenset()):
     """Whether every declared type that names `alias` holds it directly inside a checked carrier.
 
     An alias of a callable names values the host builds. It is storage only
     where a declared type holds it. An alias no declared type holds is left
-    open: this check says nothing about values that are never stored.
+    open: this check says nothing about values that are never stored. A box
+    of the alias is still the carrier's direct payload, and the fields of a
+    compiler-discovered carrier in `owners` are private to its kernel.
     """
     parents = []
 
@@ -622,15 +625,20 @@ def carried_only(types, alias, carriers):
         elif isinstance(value, dict):
             path = value.get('resolved_path')
             if isinstance(path, dict):
-                if path.get('symbol') == alias:
+                symbol = path.get('symbol')
+                if symbol == alias:
                     parents.append(parent)
-                walk(path.get('args'), path.get('symbol'))
+                walk(path.get('args'), parent if symbol == 'alloc::boxed::Box' and parent in carriers else symbol)
             for key, item in value.items():
                 if key != 'resolved_path':
                     # Any other type constructor between the carrier and the alias exposes it.
                     walk(item, parent if key in ('args', 'angle_bracketed', 'type') else None)
 
     for name, item in types.items():
-        if name != alias:
+        if name in owners:
+            found = len(parents)
             walk(item, None)
-    return bool(parents) and all(parent in carriers for parent in parents)
+            parents[found:] = [name] * (len(parents) - found)
+        elif name != alias:
+            walk(item, None)
+    return bool(parents) and all(parent in carriers | owners for parent in parents)
