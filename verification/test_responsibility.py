@@ -90,6 +90,37 @@ class Responsibility(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, 'feature changes'):
                     boundary.review(profile, actual, [], [])
 
+    def test_a_trait_is_closed_only_when_no_other_crate_can_implement_it(self):
+        def doc(seal_public=False, blanket=False, reexport=False, hidden=False):
+            target = {'generic': 'T'} if blanket else {'resolved_path': {'id': 20}}
+            module = {'crate_id': 0, 'visibility': 'public' if seal_public else 'crate',
+                      'inner': {'module': {'items': [11]}}}
+            root = [1, 2, 20] + ([3] if reexport else [])
+            api = {'crate_id': 0, 'visibility': 'crate' if hidden else 'public',
+                   'inner': {'trait': {'implementations': [30], 'bounds': [
+                       {'trait_bound': {'trait': {'id': 11}}}, {'trait_bound': {'trait': {'id': 99}}}]}}}
+            return {'root': 0, 'paths': {'2': {'path': ['fairing', 'Api']}, '11': {'path': ['fairing', 'seal', 'Seal']}},
+                    'index': {
+                        '0': {'crate_id': 0, 'visibility': 'public', 'inner': {'module': {'items': root}}},
+                        '1': module, '2': api,
+                        '3': {'crate_id': 0, 'visibility': 'public',
+                              'inner': {'use': {'id': 11, 'is_glob': False}}},
+                        '11': {'crate_id': 0, 'visibility': 'public',
+                               'inner': {'trait': {'implementations': [31], 'bounds': []}}},
+                        '20': {'crate_id': 0, 'visibility': 'public', 'inner': {'struct': {}}},
+                        '30': {'crate_id': 0, 'inner': {'impl': {'for': {'resolved_path': {'id': 20}}}}},
+                        '31': {'crate_id': 0, 'inner': {'impl': {'for': target}}},
+                        '99': {'crate_id': 1, 'visibility': 'public', 'inner': {'trait': {}}}}}
+        api, seal = 'fairing::Api', 'fairing::seal::Seal'
+        self.assertEqual(boundary.closed(doc(), 'fairing'), {api: 1, seal: 1})
+        # A trait nobody outside can name is closed whatever it requires.
+        self.assertEqual(boundary.closed(doc(seal_public=True, hidden=True), 'fairing'), {api: 1})
+        # The required trait can be named through a public module or a re-export,
+        # or a blanket implementation gives it to downstream types.
+        for opened in (dict(seal_public=True), dict(reexport=True)):
+            self.assertEqual(boundary.closed(doc(**opened), 'fairing'), {})
+        self.assertEqual(boundary.closed(doc(blanket=True), 'fairing'), {seal: 1})
+
 
 if __name__ == '__main__':
     unittest.main()

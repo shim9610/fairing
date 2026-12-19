@@ -101,3 +101,31 @@ pub fn carries_function(x: MaybeCallback) -> MaybeCallback {
     let make = |v| v;
     make(x)
 }
+
+pub trait Blend {
+    fn mix(self, other: Self, t: f32) -> Self;
+    fn store(&self, out: &mut f32);
+}
+pub fn value_call<T: Blend>(a: T, b: T) -> T {
+    a.mix(b, 0.5)
+}
+pub fn reference_call<T: Blend>(a: &T, out: &mut f32) {
+    a.store(out)
+}
+mod sealed {
+    pub trait Closed {
+        fn run(&self) -> f32;
+    }
+}
+pub struct Unit;
+impl sealed::Closed for Unit {
+    fn run(&self) -> f32 {
+        1.0
+    }
+}
+pub fn closed_dispatch(x: &dyn sealed::Closed) -> f32 {
+    x.run()
+}
+pub fn resolved_call(x: &Unit) -> f32 {
+    sealed::Closed::run(x)
+}

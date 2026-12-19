@@ -349,9 +349,45 @@ def encloses(bodies, target, caller):
     return False
 
 
-def classify_calls(graph, gaps, entries):
+IMPL_CALL = 'resolved-implementation-call'
+CLOSED_CALL = 'closed-trait-dispatch'
+VALUE_CALL = 'value-only-generic-call'
+
+
+def product_call(name, block, bodies, closed):
+    """A call of a product trait method that reaches product code only, or hands over nothing.
+
+    The first two proofs name bodies in this inventory, and obligations()
+    collects the sinks, dispatches and input accesses of each such body by
+    itself. The third leaves the implementation to the caller's type and shows
+    that it receives values of that type and scalars only.
+    """
+    if not block.get('local_protocol') or block.get('indirect_function') or block.get('closure_arguments'):
+        return None
+    crate = name.split('::', 1)[0]
+    if crate + '::' + block.get('operand', '') in bodies:
+        # rustc resolved the implementation: the operand names one compiled body.
+        return IMPL_CALL
+    trait, method = block['canonical_callee'].rsplit('::', 1)
+    if trait == block['canonical_trait'] and trait in closed:
+        written = sum(body['impl_protocol'] == trait and not body['closure']
+                      and body['id'].endswith('>::' + method) for body in bodies.values())
+        default = any(body['canonical_id'] == block['canonical_callee'] and not body['impl_protocol']
+                      for body in bodies.values())
+        # Every implementation is local, and each one has a compiled body for this method.
+        if closed[trait] and (written == closed[trait] or default and written <= closed[trait]):
+            return CLOSED_CALL
+        return None
+    passed = block['argument_values'] + [block['destination_value']]
+    if all(not v.get('projections') and v.get('shape', {}).get('kind') in ('parameter', 'scalar') for v in passed):
+        return VALUE_CALL
+    return None
+
+
+def classify_calls(graph, gaps, entries, closed=None):
     """Separate the proof of a calculation from evidence about its callers."""
     bodies, nodes, edges = graph[:3]
+    closed = closed or {}
     trace = widget_origins(bodies, set(entries))
     pending, calculations = [], []
     for gap in gaps:
@@ -379,6 +415,9 @@ def classify_calls(graph, gaps, entries):
                 continue
             # The call is resolved, but the closure comes from another item.
             record['kind'] = 'resolved-call-effect'
+        elif gap['callee'] == block.get('canonical_callee') and product_call(name, block, bodies, closed):
+            calculations.append(dict(record, proof=product_call(name, block, bodies, closed)))
+            continue
         pending.append(record)
     require(len(gaps)==len(pending)+len(calculations), 'Incomplete calculation accounting')
     return pending, calculations

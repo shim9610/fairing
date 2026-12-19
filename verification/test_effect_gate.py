@@ -114,6 +114,36 @@ class AuthorizedOnceControls(unittest.TestCase):
                 split(invalid)
 
 
+class ProductCallControls(unittest.TestCase):
+    def test_a_trait_call_is_credited_only_for_known_bodies_or_plain_values(self):
+        trait = 'p::Shape'
+        value = {'projections': [], 'shape': {'kind': 'parameter', 'index': 0}}
+        scalar = {'projections': [], 'shape': {'kind': 'scalar'}}
+        def call(**changes):
+            return dict({'local_protocol': True, 'indirect_function': False, 'closure_arguments': [],
+                         'operand': '<T as Shape>::area', 'canonical_callee': trait + '::area',
+                         'canonical_trait': trait, 'argument_values': [value, scalar],
+                         'destination_value': scalar}, **changes)
+        def body(name, protocol=trait):
+            return {'id': name, 'impl_protocol': protocol, 'closure': False, 'canonical_id': 'p::Impl::area'}
+        one = {'p::<Square as Shape>::area': body('<Square as Shape>::area')}
+        proof = lambda block, bodies=one, closed=None: gate.product_call('p::user', block, bodies, closed or {})
+        self.assertEqual(proof(call()), gate.VALUE_CALL)
+        self.assertEqual(proof(call(operand='<Square as Shape>::area')), gate.IMPL_CALL)
+        self.assertEqual(proof(call(), closed={trait: 1}), gate.CLOSED_CALL)
+        # One of two local implementations has no compiled body for the method.
+        self.assertIsNone(proof(call(), closed={trait: 2}))
+        default = one | {'p::Shape::area': {'id': 'Shape::area', 'impl_protocol': None, 'closure': False,
+                                            'canonical_id': trait + '::area'}}
+        self.assertEqual(proof(call(), default, {trait: 2}), gate.CLOSED_CALL)
+        reference = {'projections': [], 'shape': {'kind': 'reference', 'mutable': True, 'value': value['shape']}}
+        field = {'projections': [{'kind': 'field'}], 'shape': {'kind': 'scalar'}}
+        for refused in (call(local_protocol=False), call(indirect_function=True), call(closure_arguments=['f']),
+                        call(argument_values=[reference]), call(destination_value=reference),
+                        call(argument_values=[field])):
+            self.assertIsNone(proof(refused))
+
+
 class CarriedAliasControls(unittest.TestCase):
     def test_an_alias_is_credited_only_inside_a_checked_carrier(self):
         import widget_gate

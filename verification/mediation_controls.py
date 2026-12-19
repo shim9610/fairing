@@ -48,6 +48,23 @@ def main():
     require(any(g.get('kind')=='system-call' and g.get('body')=='fairing::effect_helper'
                 for g in pending), 'A nested system call disappeared')
     results.append({'case':'calculation-and-nested-effects','actual':'distinguished'})
+    # A product trait call is credited only when it names one compiled body, when
+    # every implementation is local and compiled, or when it hands over values only.
+    sealed = 'fairing::sealed::Closed'
+    def trait_calls(closed):
+        left, credited = gate.classify_calls(graph, gaps, [], closed)
+        return ({g['body']: g['proof'] for g in credited if g['proof'] in (gate.IMPL_CALL, gate.CLOSED_CALL, gate.VALUE_CALL)},
+                {g.get('body') for g in left})
+    credited, left = trait_calls({sealed: 1})
+    require(credited == {'fairing::resolved_call': gate.IMPL_CALL, 'fairing::closed_dispatch': gate.CLOSED_CALL,
+                         'fairing::value_call': gate.VALUE_CALL}, ('Product trait calls mislabelled', credited))
+    require({'fairing::reference_call', 'fairing::virtual_bypass'} <= left, 'A trait call that hands over a reference disappeared')
+    for closed in ({}, {sealed: 2}):
+        # An open trait, or an implementation without a compiled body, leaves the dispatch open.
+        credited, left = trait_calls(closed)
+        require('fairing::closed_dispatch' in left and 'fairing::closed_dispatch' not in credited,
+                'A dispatch with an unknown implementation was credited')
+    results.append({'case':'product-trait-calls','actual':'distinguished'})
     # Receipt integrity must reject inventories whose contents/counts are altered.
     path=dest/'fairing.json';original=path.read_bytes();path.write_bytes(original+b' ')
     rejected=False

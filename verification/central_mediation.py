@@ -7,7 +7,7 @@ per-element type/protocol lists are maintained by this checker.
 import sys
 sys.modules.setdefault("central_mediation", sys.modules[__name__])
 import argparse
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 import json
 import re
 from pathlib import Path
@@ -726,7 +726,9 @@ def check(profile):
         gaps = remaining
         evidence.extend(opaque)
         # A verified dispatch covers its exact edge, never the effects in its body.
-        gaps, calculations = effect_gate.classify_calls(graph, gaps, widget_entries)
+        import responsibility
+        gaps, calculations = effect_gate.classify_calls(graph, gaps, widget_entries,
+                                                        responsibility.closed_traits(profile))
         import host_contracts
         from contract_types import Types
         definitions = Types(data, trusted_host=False).definitions
@@ -747,6 +749,8 @@ def check(profile):
         result['discharged_effects'] = evidence + calculations + host + writes
         result['read_only_calculations'] = sum(c['proof'] == 'read-only-mir' for c in calculations)
         result['local_closure_calls'] = sum(c['proof'] == effect_gate.LOCAL_CALL for c in calculations)
+        result['product_trait_calls'] = dict(Counter(c['proof'] for c in calculations if c['proof'] in (
+            effect_gate.IMPL_CALL, effect_gate.CLOSED_CALL, effect_gate.VALUE_CALL)))
         # This review only annotates pending sites. It cannot grant an admission.
         import responsibility
         result['responsibility'] = responsibility.review(

@@ -58,6 +58,68 @@ def surface(doc, crate):
     return traits
 
 
+def nameable(doc):
+    """Local items that code outside the crate can name: public, through public modules or re-exports."""
+    index, seen, stack = doc['index'], set(), [str(doc['root'])]
+    while stack:
+        key = stack.pop()
+        item = index.get(key)
+        if key in seen or item is None or item['crate_id'] != 0:
+            continue
+        seen.add(key)
+        for child in map(str, item['inner'].get('module', {}).get('items', [])):
+            entry = index.get(child)
+            if entry is None or entry['visibility'] != 'public':
+                continue
+            use = entry['inner'].get('use')
+            if use is None:
+                stack.append(child)
+            elif use['is_glob']:
+                # A glob re-exports the public items of the module it names.
+                target = index.get(str(use['id']), {'inner': {}})
+                stack.extend(g for g in map(str, target['inner'].get('module', {}).get('items', []))
+                             if index.get(g, {}).get('visibility') == 'public')
+            elif use.get('id') is not None:
+                stack.append(str(use['id']))
+    return seen
+
+
+def closed(doc, crate):
+    """Product traits that only this crate can implement, with the number of their implementations.
+
+    A trait is closed when it cannot be named outside the crate, or when it
+    requires a local trait that cannot be named outside and is implemented
+    only for local types. A blanket implementation of that required trait
+    would let a downstream type meet it, so it does not close anything.
+    """
+    index, reach, found = doc['index'], nameable(doc), {}
+
+    def sealing(key):
+        item = index.get(key)
+        if item is None or item['crate_id'] != 0 or key in reach:
+            return False
+        targets = [index[str(i)]['inner']['impl']['for'] for i in item['inner']['trait']['implementations']]
+        return all(index.get(str(t.get('resolved_path', {}).get('id')), {}).get('crate_id') == 0 for t in targets)
+
+    for key, item in index.items():
+        if item['crate_id'] != 0 or 'trait' not in item['inner']:
+            continue
+        trait = item['inner']['trait']
+        required = [str(b['trait_bound']['trait']['id']) for b in trait['bounds'] if 'trait_bound' in b]
+        if key not in reach or any(map(sealing, required)):
+            path = doc['paths'][key]['path']
+            require(path[0] == crate, 'Wrong trait owner')
+            found['::'.join(path)] = sum(index[str(i)]['crate_id'] == 0 for i in trait['implementations'])
+    return found
+
+
+def closed_traits(profile):
+    found = {}
+    for crate in PRODUCT:
+        found.update(closed(json.loads((state_schema.OUT / profile / (crate + '.json')).read_text()), crate))
+    return found
+
+
 def key(g):
     return json.dumps([g['kind'], g.get('body') or g.get('type') or g.get('field'),
                        g.get('block'), g.get('callee'), g.get('resolved_receiver')],

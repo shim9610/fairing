@@ -708,7 +708,26 @@ written in the calling item or in an item that encloses it. Such a call runs one
 known product body. It makes no claim about that body: each sink, dispatch and
 input access inside the closure is collected at its own site, whether or not a
 caller is resolved. A concrete closure written in another item stays open as a
-`resolved-call-effect`. Other indirect calls keep their original obligations. The separate `widget_origin` diagnostic walks direct callers
+`resolved-call-effect`.
+
+A call of a product trait method that takes no closure is credited in three
+cases, and the same rule about the callee applies: its effects are collected at
+their own sites.
+
+- `resolved-implementation-call`: rustc resolved the implementation, and the
+  operand names one compiled body of this crate.
+- `closed-trait-dispatch`: only this crate can implement the trait, and each of
+  its implementations has a compiled body for the method. `responsibility.closed`
+  reads this from rustdoc. A trait is closed when no path of public modules and
+  re-exports reaches it, or when it requires such a trait that is implemented
+  only for local types. A blanket implementation of the required trait closes
+  nothing. `HostedShell` is closed this way.
+- `value-only-generic-call`: every argument and the result is a bare type
+  parameter or a scalar. The implementation may belong to an application type,
+  as with `Lerp`, and it receives values of that type and numbers only.
+
+A trait call that hands over a reference, such as a `dyn` receiver of an open
+trait, stays open. Other indirect calls keep their original obligations. The separate `widget_origin` diagnostic walks direct callers
 back to verified control renders or bound auxiliary operations. It also lists
 public, forwarded and uncertain callers. It is a partial graph diagnostic,
 never proof that authority remains live or that another effect is allowed.
