@@ -726,6 +726,18 @@ their own sites.
   parameter or a scalar. The implementation may belong to an application type,
   as with `Lerp`, and it receives values of that type and numbers only.
 
+A closure wrapped in the widget kernel's `Callback` can run only through
+`call1`, `call2` or `call3`, because the payload field is private to that
+kernel. The reachability graph gets an edge from such a call to the closure
+when the closure is built once and wrapped once in the caller, the callback is
+passed to one function, and that function only moves or captures it on the way
+to a single call. The edge adds reachability and nothing else. The effects of
+the closure are credited only when every path to it passes an admission, which
+is how the stored-screen calls in `ScreenStorage` are covered.
+`verification/test_callback_edges.py` compiles three faults: the receiver also
+hands the callback to an unadmitted runner, the closure is also called where it
+is written, and the callback is run by a function without admission.
+
 A trait call that hands over a reference, such as a `dyn` receiver of an open
 trait, stays open. Other indirect calls keep their original obligations. The separate `widget_origin` diagnostic walks direct callers
 back to verified control renders or bound auxiliary operations. It also lists

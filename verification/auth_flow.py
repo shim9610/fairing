@@ -97,7 +97,18 @@ def origin(body, operand, found=None, depth=0):
 
 
 BORROW = re.compile(r"^(?:&(?:mut )?|no_retag |copy |move )+")
-CAPTURE = re.compile(r"\w+: ((?:move|copy) [^,}]+|&[^,}]+)")
+
+
+def captures(built):
+    """The operands of a closure aggregate, split at the commas outside any bracket."""
+    inner = built[built.index(" {") + 2:built.rindex("}")]
+    fields, depth, start = [], 0, 0
+    for at, char in enumerate(inner.replace("->", "  ") + ","):
+        depth += (char in "(<[{") - (char in ")>]}")
+        if char == "," and depth == 0 and inner[start:at].strip():
+            fields.append(inner[start:at].split(": ", 1)[1].strip())
+            start = at + 1
+    return fields
 
 
 def source(by, body, operand, depth=0):
@@ -119,14 +130,16 @@ def source(by, body, operand, depth=0):
     if match:
         base, index = source(by, body, match.group(1), depth + 1), int(match.group(2))
         if base == (("parameter", 1, body["id"]),) and body["closure"]:
-            parent = by[body["lexical_parent"].removeprefix("fairing::")]
+            parent = by[body["lexical_parent"].split("::", 1)[1]]
             closure = BORROW.sub("", body["locals"][1]["type"])
             made = [s for block in parent["blocks"] for s in block["statements"]
                     if s.split(" = ", 1)[-1].startswith(closure + " {")]
             if len(made) != 1:
                 return (("opaque", place),)
-            captured = CAPTURE.findall(made[0].split("{", 2)[2])
-            return source(by, parent, captured[index].strip(), depth + 1)
+            captured = captures(made[0].split(" = ", 1)[1][len(closure):])
+            if index >= len(captured):
+                return (("opaque", place),)
+            return source(by, parent, captured[index], depth + 1)
         return base + (index,)
     match = VARIANT.fullmatch(place)
     if match:

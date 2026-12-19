@@ -327,6 +327,79 @@ def authorized_once_errors(bodies):
     return errors
 
 
+def payload_edges(data):
+    """Edges from a checked kernel-callback call to the one closure it can run.
+
+    The closure is built once and moved into `Callback::new`. The callback is
+    moved into one function, and inside that function, through any captures,
+    it reaches exactly one `call1`, `call2` or `call3`. The payload field is
+    private to the widget kernel, so that call is the only way to run the
+    closure, and on the way there the function only moves or captures the
+    callback. The edge adds reachability only: a call site outside admission
+    leaves the closure's effects unadmitted.
+    """
+    from auth_flow import BORROW, source
+    wrap = 'fairing_widgets::kernel::Callback::<F>::'
+    edges = set()
+    for inventory in data:
+        crate, by = inventory['crate'], {body['id']: body for body in inventory['bodies']}
+
+        def uses(body, local):
+            token = re.compile(r'(?<![\w.])' + local + r'\b')
+            return [(block, text) for block in body['blocks'] if not block['cleanup']
+                    for text in block['statements'] + [block.get('terminator', '')] if token.search(text)]
+
+        consumed = {}
+        for body in by.values():
+            for block in body['blocks']:
+                if block.get('callee', '').startswith(wrap) and block['callee'] != wrap + 'new':
+                    held = source(by, body, block['arguments'][0]['value'])
+                    consumed.setdefault(held, []).append((body, block))
+        for held, sites in consumed.items():
+            (body, block), = sites if len(sites) == 1 else [(None, None)]
+            if (body is None or block['callee'] not in (wrap + 'call1', wrap + 'call2', wrap + 'call3')
+                    or len(held) != 1 or held[0][0] != 'parameter'):
+                continue
+            _, index, owner = held[0]
+            # Between the parameter and that call the callback is only moved or captured.
+            carried = [(text, final) for part in by.values()
+                       if part['id'] == owner or part['id'].startswith(owner + '::{closure')
+                       for step in part['blocks'] if not step['cleanup']
+                       for text, final in [(t, False) for t in step['statements']] + [(step.get('terminator', ''), True)]
+                       if (part, step) != (body, block) or not final
+                       if 'kernel::Callback<' in text or any(
+                           'kernel::Callback<' in part['locals'][int(n)]['type']
+                           for n in re.findall(r'(?<![\w.])_(\d+)\b', text))]
+            if not all(text.startswith('drop(') if final else re.match(r'_\d+ = (move |\{closure@)', text)
+                       for text, final in carried):
+                continue
+            for caller in by.values():
+                for call in caller['blocks']:
+                    if call.get('callee') != owner or call['cleanup']:
+                        continue
+                    passed = call['arguments'][index - 1]['value']
+                    local = [b for b in by.values() if b['closure']
+                             and b['lexical_parent'] == crate + '::' + caller['id']]
+                    kind = lambda b: BORROW.sub('', b['locals'][1]['type'])
+                    text = ' ; '.join(t for b in caller['blocks'] for t in b['statements'] + [b.get('terminator', '')])
+                    empty = lambda b: 'ZeroSized: ' + kind(b)
+                    # A closure without captures is a constant, alone or already wrapped.
+                    closures = [b for b in local if passed == 'const ' + wrap[:-5] + '<' + kind(b) + '>(' + empty(b) + ')'
+                                and text.count(passed) == 1 and text.count(empty(b)) == 2]
+                    made = [b for b in caller['blocks'] if b.get('callee') == wrap + 'new'
+                            and b['terminator'].split(' = ', 1)[0] == passed.removeprefix('move ')]
+                    if len(made) == 1 and passed.startswith('move ') and len(uses(caller, passed[5:])) == 2:
+                        inner = made[0]['arguments'][0]['value']
+                        built = [t for _, t in uses(caller, inner.removeprefix('move '))]
+                        closures = [b for b in local
+                                    if inner == 'const ' + empty(b) and text.count(empty(b)) == 1
+                                    or inner.startswith('move ') and len(built) == 2
+                                    and any(t.startswith(inner[5:] + ' = ' + kind(b) + ' {') for t in built)]
+                    if len(closures) == 1:
+                        edges.add(((crate + '::' + body['id'], block['block']), (crate + '::' + closures[0]['id'], 0)))
+    return edges
+
+
 def analyze(data):
     global CARRIERS, PROTOCOLS
     contracts=[contract for inventory in data for contract in inventory['contracts']]
@@ -527,6 +600,8 @@ def analyze(data):
                     possible = targets(name, argument['objects'])
                     if not possible or any(kind == 'unknown' for kind, _, _ in possible):
                         sinks[node] = 'unresolved-external-callable-forwarding'
+    for site, target in payload_edges(data):
+        adjacency[site].add(target)
     previous = {root: None for root in roots}
     queue = deque(sorted(roots))
     while queue:
