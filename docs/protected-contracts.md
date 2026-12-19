@@ -726,6 +726,21 @@ their own sites.
   parameter or a scalar. The implementation may belong to an application type,
   as with `Lerp`, and it receives values of that type and numbers only.
 
+A call of a function's own parameter is credited as
+`forwarded-callable-parameter` when the function belongs to a type that code
+outside the crate cannot name, the function is never taken as a value, and
+every call site fills the parameter with a closure written at that site. The
+scope helpers of the widget kernel's thread-local policy stack are covered
+this way. The effects of each closure are collected at its own body.
+
+The widget kernel calls the application's policy predicate. `policy-decision-read`
+covers that call, the `Policy::check` field and the `Policy` type: the field is
+written by the constructor and read at one place in `admits`, which calls it
+without arguments and only branches on the answer, and the false edge denies.
+What the predicate itself decides belongs to the application.
+`verification/test_policy_read.py` compiles five faults against these two
+proofs.
+
 A closure wrapped in the widget kernel's `Callback` can run only through
 `call1`, `call2` or `call3`, because the payload field is private to that
 kernel. The reachability graph gets an edge from such a call to the closure

@@ -384,7 +384,41 @@ def product_call(name, block, bodies, closed):
     return None
 
 
-def classify_calls(graph, gaps, entries, closed=None):
+FORWARDED = 'forwarded-callable-parameter'
+
+
+def forwarded(name, block, bodies, hidden):
+    """A call of the function's own parameter, filled at every call site with a closure written there.
+
+    The function belongs to a type that code outside the crate cannot name,
+    and it is never taken as a value, so the compiled call sites are all of
+    them. obligations() collects the effects of each closure at its own body.
+    """
+    from auth_flow import source
+    body, crate = bodies[name], name.split('::', 1)[0]
+    if body['impl_owner'] not in hidden or body['closure'] or not block.get('callable_trait'):
+        return None
+    by = {b['id']: b for n, b in bodies.items() if n.startswith(crate + '::')}
+    held = source(by, body, block['arguments'][0]['value'])
+    if len(held) != 1 or held[0][0] != 'parameter' or held[0][2] != body['id']:
+        return None
+    # The function itself, not an item declared inside it.
+    calls, used = 0, re.compile(re.escape(body['id']) + r'(::<|[^:\w]|$)')
+    for caller in bodies.values():
+        for step in caller['blocks']:
+            if step.get('callee') == body['id'] and not step['cleanup']:
+                passed = step['arguments'][held[0][1] - 1]['value']
+                built = [t for b in caller['blocks'] for t in b['statements']
+                         if t.startswith(passed.removeprefix('move ') + ' = ')]
+                if not passed.startswith('move ') or len(built) != 1 or ' = {closure@' not in built[0]:
+                    return None
+                calls += 1
+            elif any(used.search(text) for text in step['statements'] + [step.get('terminator', '')]):
+                return None
+    return FORWARDED if calls else None
+
+
+def classify_calls(graph, gaps, entries, closed=None, hidden=frozenset()):
     """Separate the proof of a calculation from evidence about its callers."""
     bodies, nodes, edges = graph[:3]
     closed = closed or {}
@@ -415,8 +449,9 @@ def classify_calls(graph, gaps, entries, closed=None):
                 continue
             # The call is resolved, but the closure comes from another item.
             record['kind'] = 'resolved-call-effect'
-        elif gap['callee'] == block.get('canonical_callee') and product_call(name, block, bodies, closed):
-            calculations.append(dict(record, proof=product_call(name, block, bodies, closed)))
+        elif gap['callee'] == block.get('canonical_callee') and (
+                product_call(name, block, bodies, closed) or forwarded(name, block, bodies, hidden)):
+            calculations.append(dict(record, proof=product_call(name, block, bodies, closed) or FORWARDED))
             continue
         pending.append(record)
     require(len(gaps)==len(pending)+len(calculations), 'Incomplete calculation accounting')

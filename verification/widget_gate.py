@@ -566,6 +566,46 @@ def opaque_callback_fields(inventory, gaps, types):
 CARRIED = 'alias-stored-only-in-checked-carrier'
 
 
+POLICY_READ = 'policy-decision-read'
+
+
+def policy_read(inventory, gaps):
+    """The widget kernel reads its policy predicate as a decision and nothing else.
+
+    `Policy::check` is written by the constructor and read at one place, in
+    `admits`. That place calls it without arguments and branches on the
+    result, and the false edge denies. This covers the field, its type and
+    the call. It says nothing about what the application's predicate does.
+    """
+    kernel, read = 'fairing_widgets::kernel::', ': &dyn std::ops::Fn() -> bool)'
+    by = {body['id']: body for body in inventory['bodies']}
+    texts = lambda body: [(block, text) for block in body['blocks']
+                          for text in block['statements'] + [block.get('terminator', '')]]
+    reads = [(body, block, text) for body in by.values() for block, text in texts(body) if read in text]
+    built = {body['id'] for body in by.values() for block, text in texts(body) if re.search(r"= kernel::Policy::<'\w+> \{", text)}
+    owner, = [o for o in inventory['storage_schema'] if o['id'] == kernel + 'Policy']
+    admits = by['kernel::admits']
+    blocks = {block['block']: block for block in admits['blocks']}
+    calls = [block for block in admits['blocks'] if block.get('callable_trait')]
+    require([f['id'] for f in owner['fields']] == [kernel + 'Policy::check']
+            and owner['fields'][0]['visibility'] == kernel[:-2]
+            and built == {"kernel::Policy::<'a>::new"} and len(reads) == 1 and len(calls) == 1
+            and reads[0][:2] == (admits, calls[0]) and not admits['public'], 'Policy predicate read outside the decision')
+    call, held = calls[0], reads[0][2].split(' = ')[0]
+    answer = call['terminator'].split(' = ')[0]
+    branch = blocks[call['successors'][0]]
+    require([a['value'] for a in call['arguments']] == ['copy ' + held, 'const ()'] and len(call['successors']) == 1
+            and not branch['statements'] and branch['terminator'].startswith(f'switchInt(move {answer}) -> [0: bb')
+            and sum(bool(re.search(r'(?<![\w.])' + answer + r'\b', text)) for _, text in texts(admits)) == 2,
+            'Policy answer used beyond the decision')
+    denied = blocks[int(re.match(r'.*\[0: bb(\d+),', branch['terminator']).group(1))]
+    require(denied['statements'] == ['_0 = const false'] and denied.get('callee') is None
+            and blocks[denied['successors'][0]]['terminator'] == 'return', 'Refused policy does not deny')
+    covered = lambda g: (g['kind'] == 'unresolved-dispatch' and (g['body'], g['block']) == (kernel + 'admits', call['block'])
+                         or g.get('field') == kernel + 'Policy::check' or g.get('type') == kernel + 'Policy')
+    return ([g for g in gaps if not covered(g)], [dict(g, proof=POLICY_READ) for g in gaps if covered(g)])
+
+
 def carried_only(types, alias, carriers):
     """Whether every declared type that names `alias` holds it directly inside a checked carrier.
 

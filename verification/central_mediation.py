@@ -774,6 +774,8 @@ def check(profile):
             path = state_schema.OUT / profile / (package.replace('-', '_') + '.json')
             current.update(state_schema.extract(path))
         require(types == current, 'Stale compiler type evidence in ' + profile)
+        gaps, decision = widget_gate.policy_read(data[1], gaps)
+        evidence.extend(decision)
         opaque = widget_gate.opaque_callback_fields(data, gaps, current)
         covered = {g.get('type', g.get('field')) for g in opaque}
         remaining = []
@@ -803,7 +805,8 @@ def check(profile):
         # A verified dispatch covers its exact edge, never the effects in its body.
         import responsibility
         gaps, calculations = effect_gate.classify_calls(graph, gaps, widget_entries,
-                                                        responsibility.closed_traits(profile))
+                                                        responsibility.closed_traits(profile),
+                                                        responsibility.hidden_types(profile))
         import host_contracts
         from contract_types import Types
         definitions = Types(data, trusted_host=False).definitions
@@ -825,7 +828,7 @@ def check(profile):
         result['read_only_calculations'] = sum(c['proof'] == 'read-only-mir' for c in calculations)
         result['local_closure_calls'] = sum(c['proof'] == effect_gate.LOCAL_CALL for c in calculations)
         result['product_trait_calls'] = dict(Counter(c['proof'] for c in calculations if c['proof'] in (
-            effect_gate.IMPL_CALL, effect_gate.CLOSED_CALL, effect_gate.VALUE_CALL)))
+            effect_gate.IMPL_CALL, effect_gate.CLOSED_CALL, effect_gate.VALUE_CALL, effect_gate.FORWARDED)))
         # This review only annotates pending sites. It cannot grant an admission.
         import responsibility
         result['responsibility'] = responsibility.review(

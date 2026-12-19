@@ -48,9 +48,6 @@
     ["require:read-only-mir", "unresolved-dispatch", "fairing_widgets::widgets::progress_ring::ProgressRing::<'a>::paint_centre", 13, "core::ops::function::Fn::call", "fairing_widgets::widgets::progress_ring::ProgressRing::<'a>::paint_centre::{closure#0}"],
     ["require:read-only-mir", "unresolved-dispatch", "fairing_widgets::widgets::progress_ring::ProgressRing::<'a>::paint_centre::{closure#5}", 4, "core::ops::function::Fn::call", "fairing_widgets::widgets::progress_ring::ProgressRing::<'a>::paint_centre::{closure#4}"],
     ["require:read-only-mir", "unresolved-dispatch", "fairing_widgets::widgets::progress_ring::ProgressRing::<'a>::paint_centre::{closure#5}", 5, "core::ops::function::Fn::call", "fairing_widgets::widgets::progress_ring::ProgressRing::<'a>::paint_centre::{closure#0}"],
-    ["delegation", "unresolved-dispatch", "fairing_widgets::interaction::load_by::{closure#1}::{closure#1}", 0, "for<'a> fn(std::option::Option<&'a interaction::concrete::Session<T>>, interaction::concrete::Pass) -> std::option::Option<&'a T>", null],
-    ["delegation", "unresolved-dispatch", "fairing_widgets::kernel::_::<impl kernel::POLICY<'static>>::set", 1, "core::ops::function::FnOnce::call_once", null],
-    ["delegation", "unresolved-dispatch", "fairing_widgets::kernel::_::<impl kernel::POLICY<'static>>::with", 3, "core::ops::function::FnOnce::call_once", null],
     ["require:external-call-argument-binding", "service-or-auth-protocol", "fairing::chrome::guard::PolicyDriver::apply_keep_awake", 3, "fairing::services::DisplayBackend::set_idle_inhibit", null],
     ["require:host-data-observation", "service-or-auth-protocol", "fairing::chrome::status_bar::draw_builtin", 49, "fairing::services::NetworkBackend::ethernet_up", null],
     ["require:host-data-observation", "service-or-auth-protocol", "fairing::chrome::status_bar::draw_builtin", 50, "fairing::services::AudioBackend::volume", null],
@@ -115,7 +112,6 @@
     ["require:trusted-host-entry", "command-authority-source", "fairing::shell::update::<impl shell::Shell>::commit_power", 3, "fairing::services::request::Impl::submit_power", null],
     ["execution", "mutable-input", "fairing::access::prompt::filter_credential_events", null, null, null],
     ["execution", "mutable-input", "fairing::access::prompt::password_body::{closure#0}", null, null, null],
-    ["execution", "unresolved-dispatch", "fairing_widgets::kernel::admits", 6, "core::ops::function::Fn::call", null],
     ["extension", "unresolved-dispatch", "fairing::shell::Shell::add_hidden_entry", 0, "fairing::access::knock::KnockTrigger::reset", null],
     ["extension", "unresolved-dispatch", "fairing::shell::Shell::knock_in::{closure#1}", 0, "fairing::access::knock::KnockTrigger::feed", null],
     ["extension", "unresolved-dispatch", "fairing::shell::gesture_regions::<impl shell::Shell>::paint_regions", 20, "fairing::gesture::region::GestureRegion::paint", null],
@@ -138,7 +134,6 @@
     ["host", "system-call", "fairing_widgets::fonts::collect_fonts", 17, "std::fs::Impl::is_dir", null],
     ["host", "system-call", "fairing_widgets::fonts::collect_fonts", 22, "std::fs::Impl::is_file", null],
     ["storage", "callable-storage", "fairing_widgets::icons::IconSet::painters", null, null, null],
-    ["storage", "callable-storage", "fairing_widgets::kernel::Policy::check", null, null, null],
     ["storage", "unbound-capability", "fairing::access::Access", null, null, null],
     ["storage", "unbound-capability", "fairing::access::knock::HiddenEntry", null, null, null],
     ["storage", "unbound-capability", "fairing::access::mediation::execution::ScreenFactory", null, null, null],
@@ -156,7 +151,6 @@
     ["storage", "unbound-capability", "fairing::shell::builder::ShellBuilder", null, null, null],
     ["storage", "unbound-capability", "fairing::shell::gesture_regions::SlotKind", null, null, null],
     ["storage", "unbound-capability", "fairing::testing::Harness", null, null, null],
-    ["storage", "unbound-capability", "fairing_widgets::kernel::Policy", null, null, null],
     ["storage", "unbound-capability", "fairing_widgets::widgets::text_field::TextField", null, null, null]
   ],
   "all": {"traits": {

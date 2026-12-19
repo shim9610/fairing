@@ -246,7 +246,7 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
          False, "a retired popup revived"),
         ("restore-delegation", "widget_lifecycle::every_interruption_prefix_preserves_popup_and_peer_operations",
          "crates/fairing-widgets/src/interaction/mod.rs",
-         [('select(\n                    Some(saved),\n                    Pass {\n                        now,\n                        enabled,\n                        lifetime,\n                        fresh_press,\n                    },\n                )', "Some(&saved.payload)")],
+         [('$select(\n' + ' ' * 28 + 'Some(saved),\n' + ' ' * 28 + 'Pass {\n' + ''.join(' ' * 32 + f + ',\n' for f in ('now', 'enabled', 'lifetime', 'fresh_press')) + ' ' * 28 + '},\n' + ' ' * 24 + ')', "Some(&saved.payload)")],
          False, "a retired popup revived"),
         ("pointer-projection", "widget_lifecycle::a_zero_duration_hold_completes_once_per_fresh_press",
          "crates/fairing-widgets/src/interaction/mod.rs",

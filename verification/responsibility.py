@@ -120,6 +120,17 @@ def closed_traits(profile):
     return found
 
 
+def hidden_types(profile):
+    """Local types that code outside their crate cannot name."""
+    found = set()
+    for crate in PRODUCT:
+        doc = json.loads((state_schema.OUT / profile / (crate + '.json')).read_text())
+        reach = nameable(doc)
+        found |= {'::'.join(item['path']) for key, item in doc['paths'].items()
+                  if item['crate_id'] == 0 and item['kind'] in ('struct', 'enum', 'union') and key not in reach}
+    return found
+
+
 def key(g):
     return json.dumps([g['kind'], g.get('body') or g.get('type') or g.get('field'),
                        g.get('block'), g.get('callee'), g.get('resolved_receiver')],
