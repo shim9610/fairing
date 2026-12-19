@@ -112,6 +112,18 @@ MUTANTS = {
     'remove: permission removed': ('!self.guard.allows("settings.credentials.remove")\n            || ', ''),
     'add: ceiling removed': (' || !self.guard.fits(level) {\n            return Err(admin_says::LEVEL_ABOVE', ' {\n            return Err(admin_says::LEVEL_ABOVE'),
     'add: shadow check removed': ('if !self.guard.free(&self.entries, id) {', 'if false {'),
+    'set_secret: execute on denial': (
+        'return Err(admin_says::ENTRY_ABOVE.to_owned());\n        }\n        let result = self.admin.set_secret',
+        'return self.admin.set_secret(id, secret.into_credential(id));\n        }\n        let result = self.admin.set_secret'),
+    'set_secret: wrong account': ('self.admin.set_secret(id, secret', 'self.admin.set_secret("other", secret'),
+    'add: execute on denial': (
+        'return Err(admin_says::LEVEL_ABOVE.to_owned());\n        }\n        if !self.guard.free',
+        'return self.admin.add(id, level, secret.into_credential(id));\n        }\n        if !self.guard.free'),
+    'add: wrong level': ('self.admin.add(id, level, secret', 'self.admin.add(id, Level(0), secret'),
+    'remove: execute on denial': (
+        'return Err(admin_says::ENTRY_ABOVE.to_owned());\n        }\n        let result = self.admin.remove(id);',
+        'return self.admin.remove(id);\n        }\n        let result = self.admin.remove(id);'),
+    'remove: wrong account': ('let result = self.admin.remove(id);', 'let result = self.admin.remove("other");'),
 }
 
 

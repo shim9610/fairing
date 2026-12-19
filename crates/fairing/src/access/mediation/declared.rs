@@ -101,10 +101,12 @@ mod tests {
     struct RevokingMetadata {
         owner: Rc<RefCell<SessionController>>,
         calls: Rc<Cell<usize>>,
+        asked: Rc<Cell<usize>>,
     }
     impl crate::access::PermissionBound for RevokingMetadata {
         type Required = Key;
         fn required_permission(&self) -> Key {
+            self.asked.set(self.asked.get() + 1);
             self.owner.borrow_mut().revoke();
             VIEW
         }
@@ -134,12 +136,14 @@ mod tests {
         );
         fixture.set_access(access);
         let calls = Rc::new(Cell::new(0));
+        let asked = Rc::new(Cell::new(0));
         let mut body = Declared {
             binding: PermissionBinding::new(VIEW),
             source: None,
             body: RevokingMetadata {
                 owner: Rc::new(RefCell::new(owner)),
                 calls: Rc::clone(&calls),
+                asked: Rc::clone(&asked),
             },
         };
         let mut parts = fixture.parts();
@@ -157,6 +161,9 @@ mod tests {
             .run_ui(egui::RawInput::default(), |ui| body.ui(ui, &mut cx))
             .drop_without_applying_deltas();
         assert_eq!(calls.get(), 1, "revoked registration entered the screen");
+        // The screen ran once either way if dispatch asked the metadata and then admitted the
+        // screen, which is the defect this test exists for. Count the questions themselves.
+        assert_eq!(asked.get(), 0, "screen dispatch asked application metadata");
         Ok(())
     }
 }

@@ -38,7 +38,8 @@ CASES = {label: (KERNEL, *proof.MUTANTS[label]) for label in (
     'set_level: wrong account', 'set_level: wrong level', 'set_level: execute on denial',
     'set_level: inverted ceiling', 'set_level: wrong scope', 'set_secret: scope removed',
     'remove: scope removed', 'remove: permission removed', 'add: ceiling removed',
-    'add: shadow check removed')} | {
+    'add: shadow check removed', 'set_secret: execute on denial', 'set_secret: wrong account',
+    'add: execute on denial', 'add: wrong level', 'remove: execute on denial', 'remove: wrong account')} | {
     'mutation outside the kernel': (ACCESS, None, BYPASS),
     'second mutation inside the kernel': (KERNEL, '''        let result = self.admin.remove(id);
         self.settle(result)
