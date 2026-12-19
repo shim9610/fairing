@@ -803,20 +803,26 @@ fn widget_harness() -> fairing::Result<(Harness, Rc<RefCell<Widgets>>)> {
         "widgets",
         move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let w = &mut *seen.borrow_mut();
-            let sw = Switch::new(&mut w.on).show(ui, &mut cx.widgets());
+            let sw = fairing::widgets::show(Switch::new(&mut w.on), ui, &mut cx.widgets());
             w.switch_rect = sw.rect;
             if sw.changed() {
                 w.changed += 1;
             }
-            let big = BigButton::new("hold")
-                .long_press(LONG_PRESS)
-                .show(ui, &mut cx.widgets());
+            let big = fairing::widgets::show(
+                BigButton::new("hold").long_press(LONG_PRESS),
+                ui,
+                &mut cx.widgets(),
+            );
             w.button_rect = big.response.rect;
             w.progress = big.progress;
             if big.completed {
                 w.completions += 1;
             }
-            let sl = TouchSlider::new(&mut w.value, 0.0..=100.0).show(ui, &mut cx.widgets());
+            let sl = fairing::widgets::show(
+                TouchSlider::new(&mut w.value, 0.0..=100.0),
+                ui,
+                &mut cx.widgets(),
+            );
             w.slider_rect = sl.rect;
         },
     ));

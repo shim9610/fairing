@@ -477,14 +477,14 @@ fn revoked_policy_closes_existing_screens_without_a_session_reset() -> fairing::
         cfg.motion.reduce = true;
         let allowed = Rc::new(Cell::new(true));
         let policy = MutablePolicy(Rc::clone(&allowed), "restricted");
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             let mut sh = Shell::builder(cfg).build(ctx)?;
             sh.set_policy(Box::new(policy));
             sh.add(screen("restricted", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
                 ui.label("RESTRICTED-CONTENT");
             }));
             Ok(sh)
-        })?;
+        }))?;
         h.shell.launch(LaunchAction::open("restricted"));
         h.frames(5);
         assert!(h.texts().iter().any(|(t, _)| t == "RESTRICTED-CONTENT"));
@@ -561,12 +561,12 @@ fn simultaneous_deadlines_are_applied_before_commands_and_input() -> fairing::Re
         cfg.access.gates.insert("operate".into(), "operator".into());
         let count = Rc::new(Cell::new(0));
         let ran = Rc::clone(&count);
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             let mut sh = Shell::builder(cfg).build(ctx)?;
             sh.add(action("elevate", |_| {}));
             sh.add(action("operate", move |_| ran.set(ran.get() + 1)));
             Ok(sh)
-        })?;
+        }))?;
         h.frames(3);
         h.shell.handle().set_subject(Subject {
             level: Level(1),
@@ -625,5 +625,45 @@ fn queued_badges_apply_to_newly_registered_icons() -> fairing::Result<()> {
     h.shell.handle().set_badge("fresh", Some(Badge::Count(7)));
     h.frame();
     assert_eq!(badge(&h), Some(Badge::Count(7)));
+    Ok(())
+}
+
+/// A level session that drops below a setting's gate must not release a radio
+/// target that was queued behind an unacknowledged command.
+#[test]
+fn a_queued_radio_target_is_not_sent_after_the_level_drops() -> fairing::Result<()> {
+    let commands = Rc::new(RefCell::new(Vec::new()));
+    let external = Rc::new(Cell::new(None));
+    let backend = DeferredWifi {
+        enabled: true,
+        auto_complete: false,
+        failed: Rc::new(Cell::new(false)),
+        pending: Vec::new(),
+        commands: Rc::clone(&commands),
+        reject: Rc::new(Cell::new(false)),
+        external: Rc::clone(&external),
+    };
+    let mut cfg = access_config(&["user", "admin"], Some("bottom"));
+    cfg.access.mode = "routing".into();
+    cfg.access.initial = Some("admin".into());
+    cfg.access
+        .gates
+        .insert(keys::WIFI_ENABLED.into(), "admin".into());
+    cfg.motion.reduce = true;
+    let mut h = Harness::new(cfg, fairing::Services::builder().wifi(backend).build())?;
+    h.frames(2);
+    for on in [false, true] {
+        h.shell
+            .set_setting(keys::WIFI_ENABLED.into(), SettingValue::Bool(on));
+    }
+    assert_eq!(&*commands.borrow(), &[false]);
+    h.shell.set_subject(Subject {
+        id: None,
+        level: Level(0),
+        attrs: std::collections::BTreeMap::new(),
+    });
+    external.set(Some(false));
+    h.frames(2); // The first command completes while the session is below the gate.
+    assert_eq!(&*commands.borrow(), &[false]);
     Ok(())
 }

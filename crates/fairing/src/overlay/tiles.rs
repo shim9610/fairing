@@ -268,7 +268,7 @@ pub fn tile(id: impl Into<String>, kind: TileKind) -> TileDecl {
 /// shell.add(
 ///     tile_panel("hopper", 180.0, move |ui, cx| {
 ///         let mut v = level.get();
-///         if TouchSlider::new(&mut v, 0.0..=100.0).show(ui, &mut cx.widgets()).changed() {
+///         if fairing::widgets::show(TouchSlider::new(&mut v, 0.0..=100.0), ui, &mut cx.widgets()).changed() {
 ///             level.set(v);
 ///         }
 ///     })
@@ -294,7 +294,7 @@ impl TileDecl {
             body.get_mut().library_requirement(gate);
         }
     }
-    pub(crate) fn protect_panel<P: crate::access::Permission>(
+    pub(crate) fn protect_panel<P: crate::access::PermissionValue>(
         mut self,
         binding: crate::access::PermissionBinding<P>,
     ) -> Self {

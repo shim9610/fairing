@@ -185,9 +185,14 @@ pub fn home_with(entries: Vec<SettingsEntry>) -> ScreenDecl {
             // A narrow screen: only the list is drawn and a tap pushes the screen. The selection is
             // dropped — folding the fold must not leave half of it behind.
             ui.data_mut(|d| d.remove::<String>(selected_id()));
-            ui::page(ui, cx, "settings.home", |ui, cx| {
-                home_body(ui, cx, &entries);
-            });
+            ui::page(
+                ui,
+                cx,
+                "settings.home",
+                crate::layout::content(|ui, cx| {
+                    home_body(ui, cx, &entries);
+                }),
+            );
         }
     })
     .title(tr_key!("Settings"))
@@ -197,7 +202,7 @@ pub fn home_with(entries: Vec<SettingsEntry>) -> ScreenDecl {
 /// Screen brightness · the idle blank · the theme.
 #[must_use]
 pub fn display() -> ScreenDecl {
-    ui::page_screen("settings.display", display_body)
+    ui::page_screen("settings.display", crate::layout::screen_body(display_body))
         .title(tr_key!("Display"))
         .icon(IconRef::Builtin("display"))
 }
@@ -206,7 +211,7 @@ pub fn display() -> ScreenDecl {
 /// default the screen holds the settings values for the integrator to apply.
 #[must_use]
 pub fn sound() -> ScreenDecl {
-    ui::page_screen("settings.sound", sound_body)
+    ui::page_screen("settings.sound", crate::layout::screen_body(sound_body))
         .title(tr_key!("Sound"))
         .icon(IconRef::Builtin("volume"))
 }
@@ -214,7 +219,7 @@ pub fn sound() -> ScreenDecl {
 /// Language — the built-in tables and the integrator's. The choice takes effect on the next frame.
 #[must_use]
 pub fn locale() -> ScreenDecl {
-    ui::page_screen("settings.locale", locale_body)
+    ui::page_screen("settings.locale", crate::layout::screen_body(locale_body))
         .title(tr_key!("Language"))
         .icon(IconRef::Builtin("language"))
 }
@@ -222,9 +227,12 @@ pub fn locale() -> ScreenDecl {
 /// The current time · the 24-hour display · the UTC offset. Setting it by hand only when the backend offers `CLOCK_SET`.
 #[must_use]
 pub fn datetime() -> ScreenDecl {
-    ui::page_screen("settings.datetime", datetime_body)
-        .title(tr_key!("Date & time"))
-        .icon(IconRef::Builtin("clock"))
+    ui::page_screen(
+        "settings.datetime",
+        crate::layout::screen_body(datetime_body),
+    )
+    .title(tr_key!("Date & time"))
+    .icon(IconRef::Builtin("clock"))
 }
 
 /// Wi-Fi — the enable toggle · the connection card · the scan list.
@@ -234,7 +242,7 @@ pub fn datetime() -> ScreenDecl {
 /// application's, including credential prompting and profile handling.
 #[must_use]
 pub fn wifi() -> ScreenDecl {
-    ui::page_screen("settings.wifi", wifi_body)
+    ui::page_screen("settings.wifi", crate::layout::screen_body(wifi_body))
         .title(tr_key!("Wi-Fi"))
         .icon(IconRef::Builtin("wifi"))
 }
@@ -245,7 +253,7 @@ pub fn wifi() -> ScreenDecl {
 /// `settings.network.edit` gate.
 #[must_use]
 pub fn network() -> ScreenDecl {
-    ui::page_screen("settings.network", network_body)
+    ui::page_screen("settings.network", crate::layout::screen_body(network_body))
         .title(tr_key!("Network"))
         .icon(IconRef::Builtin("ethernet"))
 }
@@ -253,15 +261,18 @@ pub fn network() -> ScreenDecl {
 /// Bluetooth — the enable and discovery toggles, and the paired / discovered lists.
 #[must_use]
 pub fn bluetooth() -> ScreenDecl {
-    ui::page_screen("settings.bluetooth", bluetooth_body)
-        .title(tr_key!("Bluetooth"))
-        .icon(IconRef::Builtin("bluetooth"))
+    ui::page_screen(
+        "settings.bluetooth",
+        crate::layout::screen_body(bluetooth_body),
+    )
+    .title(tr_key!("Bluetooth"))
+    .icon(IconRef::Builtin("bluetooth"))
 }
 
 /// Restart · shut down. **It asks once** — on a device, a shutdown by mistake cannot be taken back.
 #[must_use]
 pub fn power() -> ScreenDecl {
-    ui::page_screen("settings.power", power_body)
+    ui::page_screen("settings.power", crate::layout::screen_body(power_body))
         .title(tr_key!("Power"))
         .icon(IconRef::Builtin("power"))
 }
@@ -272,7 +283,7 @@ pub fn power() -> ScreenDecl {
 /// that file against the repository's dependency inventory.
 #[must_use]
 pub fn about() -> ScreenDecl {
-    ui::page_screen("settings.about", about_body)
+    ui::page_screen("settings.about", crate::layout::screen_body(about_body))
         .title(tr_key!("About"))
         .icon(IconRef::Builtin("info"))
 }
@@ -389,24 +400,30 @@ fn two_pane(ui: &mut Ui, cx: &mut Cx<'_>, list_width: f32, entries: &[SettingsEn
         egui::pos2(split, full.bottom()),
     )));
     let picked = selected.clone();
-    ui::page(&mut left, cx, "settings.home.list", |ui, cx| {
-        ui::title(ui, cx, tr!(s, "Settings"));
-        for entry in entries {
-            if !shows(cx, &entry.id) {
-                continue;
-            }
-            let is_open = picked.as_deref() == Some(entry.id.as_str());
-            if ui::list_item(ui, cx, entry.icon.clone(), s.get(&entry.title), is_open).clicked() {
-                if cx.can_draw_screen(&entry.id) {
-                    // Only the right side changes, within the same screen.
-                    ui.data_mut(|d| d.insert_temp(selected_id(), entry.id.clone()));
-                } else {
-                    // A factory declaration owns no screen to lend, so it is pushed as before.
-                    cx.open(&entry.id);
+    ui::page(
+        &mut left,
+        cx,
+        "settings.home.list",
+        crate::layout::content(|ui, cx| {
+            ui::title(ui, cx, tr!(s, "Settings"));
+            for entry in entries {
+                if !shows(cx, &entry.id) {
+                    continue;
+                }
+                let is_open = picked.as_deref() == Some(entry.id.as_str());
+                if ui::list_item(ui, cx, entry.icon.clone(), s.get(&entry.title), is_open).clicked()
+                {
+                    if cx.can_draw_screen(&entry.id) {
+                        // Only the right side changes, within the same screen.
+                        ui.data_mut(|d| d.insert_temp(selected_id(), entry.id.clone()));
+                    } else {
+                        // A factory declaration owns no screen to lend, so it is pushed as before.
+                        cx.open(&entry.id);
+                    }
                 }
             }
-        }
-    });
+        }),
+    );
 
     ui.painter().vline(
         split,
@@ -465,16 +482,23 @@ fn shows(cx: &Cx<'_>, id: &str) -> bool {
 fn home_body(ui: &mut Ui, cx: &mut Cx<'_>, entries: &[SettingsEntry]) {
     let s = cx.strings;
     ui::title(ui, cx, tr!(s, "Settings"));
-    ui::group_with(ui, cx, ui::Deco::new(), |ui, cx| {
-        for entry in entries {
-            if !shows(cx, &entry.id) {
-                continue;
+    ui::group_with(
+        ui,
+        cx,
+        ui::Deco::new(),
+        crate::layout::content(|ui, cx| {
+            for entry in entries {
+                if !shows(cx, &entry.id) {
+                    continue;
+                }
+                if ui::icon_row(ui, cx, entry.icon.clone(), s.get(&entry.title), None, None)
+                    .clicked()
+                {
+                    cx.open(&entry.id);
+                }
             }
-            if ui::icon_row(ui, cx, entry.icon.clone(), s.get(&entry.title), None, None).clicked() {
-                cx.open(&entry.id);
-            }
-        }
-    });
+        }),
+    );
 }
 
 /// A body's state between frames: what it holds, the frame it was last drawn on and whom for.
@@ -492,7 +516,7 @@ fn held<T: Clone + Send + Sync + 'static>(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
     state_id: &'static str,
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>, &mut Option<T>),
+    body: fairing_widgets::kernel::Callback<impl FnOnce(&mut Ui, &mut Cx<'_>, &mut Option<T>)>,
 ) {
     let key = egui::Id::unique((state_id, cx.pane.instance.0));
     let frame = cx.frame();
@@ -500,7 +524,12 @@ fn held<T: Clone + Send + Sync + 'static>(
     let mut value = kept
         .filter(|kept| frame.saturating_sub(kept.drawn) <= 1 && kept.subject == cx.session.subject)
         .and_then(|kept| kept.value);
-    body(ui, cx, &mut value);
+    if body
+        .call3(cx.security(), ui, &mut *cx, &mut value)
+        .is_none()
+    {
+        return;
+    }
     let state = Held {
         value,
         drawn: frame,
@@ -519,10 +548,13 @@ fn form_field(
     field_id: &'static str,
 ) {
     ui::section(ui, cx, label);
-    crate::widgets::TextField::new(text)
-        .hint(hint)
-        .id_salt(field_id)
-        .show(ui, &mut cx.widgets());
+    crate::widgets::show(
+        crate::widgets::TextField::new(text)
+            .hint(hint)
+            .id_salt(field_id),
+        ui,
+        &mut cx.widgets(),
+    );
 }
 
 #[cfg(test)]

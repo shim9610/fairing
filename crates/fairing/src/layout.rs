@@ -39,17 +39,17 @@
 //! use fairing::layout::{info_row, note, page_screen, section_card, switch_row, title};
 //!
 //! shell.add(
-//!     page_screen("app.heater", move |ui, cx| {
+//!     page_screen("app.heater", fairing::layout::screen_body(move |ui, cx| {
 //!         title(ui, cx, "Heater");
-//!         section_card(ui, cx, "Hopper", |ui, cx| {
+//!         section_card(ui, cx, "Hopper", fairing::layout::content(|ui, cx| {
 //!             info_row(ui, cx, "Resin A", "72 %");
 //!             info_row(ui, cx, "Resin B", "40 %");
-//!         });
-//!         section_card(ui, cx, "Maintenance", |ui, cx| {
+//!         }));
+//!         section_card(ui, cx, "Maintenance", fairing::layout::content(|ui, cx| {
 //!             switch_row(ui, cx, "Purge on stop", None, &mut purge, true);
-//!         });
+//!         }));
 //!         note(ui, cx, "Purging takes about a minute.");
-//!     })
+//!     }))
 //!     .title("Heater")
 //!     .icon(fairing::IconRef::Builtin("thermometer")),
 //! );
@@ -70,6 +70,42 @@ pub use containers::{
     page_screen, rail_split, rail_split_with, rail_width, section, section_card, section_card_with,
     split_height, split_width, title,
 };
+pub use fairing_widgets::kernel::Callback;
+
+/// Wrap an ordinary layout body. Authority comes from the current screen at execution.
+pub fn content<R, F: FnOnce(&mut Ui, &mut Cx<'_>) -> R>(body: F) -> Callback<F> {
+    Callback::new(body)
+}
+
+/// Wrap a persistent scrolling screen body, checked anew on every draw.
+pub fn screen_body<F: FnMut(&mut Ui, &mut Cx<'_>)>(body: F) -> Callback<F> {
+    Callback::new(body)
+}
+
+/// Wrap the painter for a hero band.
+pub fn banner<F, R>(body: F) -> Callback<F>
+where
+    F: FnOnce(&mut Ui, &mut Cx<'_>, egui::Rect) -> R,
+{
+    Callback::new(body)
+}
+
+/// Wrap the body of a grid cell.
+pub fn tile<T, F>(body: F) -> Callback<F>
+where
+    F: FnMut(&mut Ui, &mut Cx<'_>, Cell<'_, T>),
+{
+    Callback::new(body)
+}
+
+/// Wrap a transition body.
+pub fn transition<K, F>(body: F) -> Callback<F>
+where
+    F: FnOnce(&mut Ui, &mut Cx<'_>, &K),
+{
+    Callback::new(body)
+}
+
 use containers::{
     card_divider, chrome_band, columns_for, f32_from, paint_dots, paint_scrim, rail_grip,
 };
@@ -129,7 +165,7 @@ pub enum Container {
 /// // The highlighted category in the brand colour, with square corners.
 /// layout::Grid::new(2.0, 2.4)
 ///     .deco(Deco::new().fill(ColorRole::Primary).radius(4.0))
-///     .show(ui, cx, &[1, 2, 3], |_ui, _cx, _cell| {});
+///     .show(ui, cx, &[1, 2, 3], fairing::layout::tile(|_ui, _cx, _cell| {}));
 /// # }
 /// ```
 ///
@@ -276,9 +312,9 @@ impl Deco {
     /// // The finger presses a large cell and the eye sees a small tile.
     /// Grid::new(2.0, 2.0)
     ///     .deco(Deco::new().visual_inset(10.0))
-    ///     .show(ui, cx, &items, |ui, cx, cell| {
+    ///     .show(ui, cx, &items, fairing::layout::tile(|ui, cx, cell| {
     ///         let _ = (ui, cx, cell.visual, cell.rect);
-    ///     });
+    ///     }));
     /// # }
     /// ```
     #[must_use]
@@ -543,7 +579,7 @@ pub struct RailPick<A, B> {
     /// What the rail closure returned, or `None` where the arm was not drawn at all: a panel too
     /// narrow to carry one, or a [`Fold::Away`] rail that is folded.
     pub picked: Option<A>,
-    /// What the page closure returned.
+    /// The page result, or `None` if the live policy denied this call.
     pub page: B,
     /// Whether the arm is folded, or [hidden](Rail::hidden) by the app. A screen laying a header
     /// out beside the rail wants this; a screen that only draws rows does not, because
@@ -665,14 +701,14 @@ impl Rail {
         self,
         ui: &mut Ui,
         cx: &mut Cx<'_>,
-        rail: impl FnOnce(&mut Ui, &mut Cx<'_>) -> A,
-        page: impl FnOnce(&mut Ui, &mut Cx<'_>) -> B,
-    ) -> RailPick<A, B> {
+        rail: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>) -> A>,
+        page: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>) -> B>,
+    ) -> RailPick<A, Option<B>> {
         let full = ui.available_rect_before_wrap();
         let Some(open_w) = rail_width(cx) else {
             return RailPick {
                 picked: None,
-                page: page(ui, cx),
+                page: page.call2(cx.security(), ui, cx),
                 collapsed: false,
             };
         };
@@ -753,7 +789,7 @@ impl Rail {
                 band: Some((band.left(), band.right())),
             };
             ui.ctx().data_mut(|d| d.insert_temp(fold_id, frame));
-            let picked = rail(&mut rail_ui, cx);
+            let picked = rail.call2(cx.security(), &mut rail_ui, cx);
             ui.ctx().data_mut(|d| d.remove_temp::<FoldFrame>(fold_id));
             picked
         });
@@ -763,8 +799,8 @@ impl Rail {
         // What the page was painted, for the cards on it to contrast with (`Deco::fill_of`).
         page_ui.visuals_mut().panel_fill = page_fill;
         RailPick {
-            picked,
-            page: page(&mut page_ui, cx),
+            picked: picked.flatten(),
+            page: page.call2(cx.security(), &mut page_ui, cx),
             collapsed: folded || self.hidden,
         }
     }
@@ -794,7 +830,7 @@ impl Rail {
         // the gestures and the shade, which learned the same lesson).
         let (origin, now, down) = ui.input(|i| {
             (
-                crate::drag::press_point(i),
+                crate::drag::press_point(i, cx.security()),
                 i.pointer.interact_pos(),
                 i.pointer.any_down(),
             )
@@ -810,7 +846,9 @@ impl Rail {
         // finger lifts. Kept here because no claim is made on the release frame — and let go
         // when nothing is down rather than on `any_released`, which a touch that is cancelled
         // (a `PointerGone` with no release) never sends.
-        if crate::drag::claimed(ctx) || from.is_some_and(|at| crate::drag::kept(ctx, at)) {
+        if crate::drag::claimed(ctx, cx.security())
+            || from.is_some_and(|at| crate::drag::kept(ctx, at, cx.security()))
+        {
             ctx.data_mut(|d| d.insert_temp(owned_id, true));
         }
         let owned = ctx.data(|d| d.get_temp::<bool>(owned_id).unwrap_or(false));
@@ -864,9 +902,6 @@ pub struct Cell<'a, T> {
     pub item: &'a T,
 }
 
-/// The per-item background colour callback ([`Grid::fill_with`]).
-type FillFn<'a, T> = dyn Fn(&T) -> ColorSpec + 'a;
-
 /// **A grid** — the column count comes from a minimum cell width, and the items flow into tiles.
 ///
 /// Have the integrator set the column count and it has to be set again every time the panel changes.
@@ -884,11 +919,11 @@ type FillFn<'a, T> = dyn Fn(&T) -> ColorSpec + 'a;
 ///
 /// Grid::new(3.0, 2.4)
 ///     .deco(Deco::new().radius(20.0).stroke(1.0, ColorRole::Outline))
-///     .fill_with(|item: &&str| {
+///     .fill_with(fairing::layout::Callback::new(|item: &&str| {
 ///         // Sold out is dimmed — the per-item colour is decided here.
 ///         if *item == "b" { ColorRole::Muted.into() } else { ColorRole::SurfaceVariant.into() }
-///     })
-///     .show(ui, cx, &items, |ui, cx, cell| {
+///     }))
+///     .show(ui, cx, &items, fairing::layout::tile(|ui, cx, cell| {
 ///         if cell.response.clicked() { /* …add to the basket… */ }
 ///         ui.painter().text(
 ///             cell.visual.center(),
@@ -897,7 +932,7 @@ type FillFn<'a, T> = dyn Fn(&T) -> ColorSpec + 'a;
 ///             egui::FontId::proportional(cell.visual.height() * 0.2),
 ///             cx.theme.color(fairing::ColorRole::OnSurface),
 ///         );
-///     });
+///     }));
 /// # }
 /// ```
 pub struct Grid<'a, T> {
@@ -905,9 +940,9 @@ pub struct Grid<'a, T> {
     cell_rows: f32,
     max_cols: Option<usize>,
     fill_aspect: Option<f32>,
-    cell_height: Option<Box<dyn Fn(f32) -> f32 + 'a>>,
+    cell_height: Option<fairing_widgets::kernel::ValueCallback<'a, f32, f32>>,
     deco: Deco,
-    fill_with: Option<Box<FillFn<'a, T>>>,
+    fill_with: Option<fairing_widgets::kernel::BorrowCallback<'a, T, ColorSpec>>,
 }
 
 impl<T> std::fmt::Debug for Grid<'_, T> {
@@ -935,13 +970,13 @@ impl<'a, T> Grid<'a, T> {
     /// // The text block is the same on every tile, so it is measured once and closed over.
     /// let text_h = cx.theme.metrics.row_height;
     /// layout::Grid::new(2.2, 2.1)
-    ///     .cell_height(move |w| w / ASPECT_SQUARE + text_h)
-    ///     .show(ui, cx, items, |ui, cx, cell| { let _ = (ui, cx, cell); });
+    ///     .cell_height(fairing::layout::Callback::new(move |w| w / ASPECT_SQUARE + text_h))
+    ///     .show(ui, cx, items, fairing::layout::tile(|ui, cx, cell| { let _ = (ui, cx, cell); }));
     /// # }
     /// ```
     #[must_use]
-    pub fn cell_height(mut self, height_for: impl Fn(f32) -> f32 + 'a) -> Self {
-        self.cell_height = Some(Box::new(height_for));
+    pub fn cell_height(mut self, height_for: Callback<impl Fn(f32) -> f32 + 'a>) -> Self {
+        self.cell_height = Some(height_for.boxed());
         self
     }
 
@@ -974,7 +1009,7 @@ impl<'a, T> Grid<'a, T> {
     /// // Only three, so three to a row however wide it gets — no empty fourth cell appears.
     /// Grid::new(2.0, 3.0)
     ///     .max_columns(3)
-    ///     .show(ui, cx, &methods, |_ui, _cx, _cell| {});
+    ///     .show(ui, cx, &methods, fairing::layout::tile(|_ui, _cx, _cell| {}));
     /// # }
     /// ```
     #[must_use]
@@ -1000,7 +1035,7 @@ impl<'a, T> Grid<'a, T> {
     /// Grid::new(2.0, 3.0)
     ///     .max_columns(3)
     ///     .fill_height(1.1)
-    ///     .show(ui, cx, &methods, |_ui, _cx, _cell| {});
+    ///     .show(ui, cx, &methods, fairing::layout::tile(|_ui, _cx, _cell| {}));
     /// # }
     /// ```
     #[must_use]
@@ -1018,8 +1053,8 @@ impl<'a, T> Grid<'a, T> {
 
     /// A different background colour per item. Stronger than [`Deco::fill`].
     #[must_use]
-    pub fn fill_with(mut self, f: impl Fn(&T) -> ColorSpec + 'a) -> Self {
-        self.fill_with = Some(Box::new(f));
+    pub fn fill_with(mut self, f: Callback<impl Fn(&T) -> ColorSpec + 'a>) -> Self {
+        self.fill_with = Some(f.boxed_ref());
         self
     }
 
@@ -1029,7 +1064,7 @@ impl<'a, T> Grid<'a, T> {
         ui: &mut Ui,
         cx: &mut Cx<'_>,
         items: &[T],
-        mut cell: impl FnMut(&mut Ui, &mut Cx<'_>, Cell<'_, T>),
+        mut cell: Callback<impl FnMut(&mut Ui, &mut Cx<'_>, Cell<'_, T>)>,
     ) {
         if items.is_empty() {
             return;
@@ -1051,10 +1086,14 @@ impl<'a, T> Grid<'a, T> {
         let tile_w = ((avail - gap * (cols_f + 1.0)) / cols_f).max(min_w * 0.5);
         // **After `tile_w`, not before it** — the whole point of `cell_height` is that the answer
         // depends on the width the columns actually came out at.
-        let min_h = self.cell_height.as_ref().map_or_else(
-            || m.row_height * self.cell_rows.max(1.0),
-            |height_for| height_for(tile_w).max(m.touch_target),
-        );
+        let min_h = if let Some(height) = self.cell_height {
+            let Some(value) = height.call1(cx.security(), tile_w) else {
+                return;
+            };
+            value.max(m.touch_target)
+        } else {
+            m.row_height * self.cell_rows.max(1.0)
+        };
         // What one row takes up is `the cell height + gap` (the loop below appends a `gap` after each row).
         // So the fill divides with that share taken out too.
         let rows_f = f32_from(items.len().div_ceil(cols));
@@ -1095,14 +1134,16 @@ impl<'a, T> Grid<'a, T> {
                     } else {
                         self.fill_with
                             .as_ref()
-                            .map_or(base, |f| f(item).resolve(cx.theme))
+                            .and_then(|f| f.by_ref().call1(cx.security(), item))
+                            .map_or(base, |v| v.resolve(cx.theme))
                     };
                     if fill.a() > 0 {
                         ui.painter()
                             .rect_filled(visual, egui::CornerRadius::same(radius), fill);
                     }
                     self.deco.paint_stroke(ui, cx, visual);
-                    cell(
+                    let _ = cell.by_mut().call3(
+                        cx.security(),
                         ui,
                         cx,
                         Cell {
@@ -1143,16 +1184,16 @@ pub struct Tab<'a> {
 /// ```no_run
 /// # fn body(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>, open: &mut bool, night: &mut bool) {
 /// use fairing::{icon, layout::{self, ExpandableRow}};
-/// layout::group(ui, cx, |ui, cx| {
+/// layout::group(ui, cx, fairing::layout::content(|ui, cx| {
 ///     ExpandableRow::new("display", "Display")
 ///         .icon(icon::DISPLAY)
 ///         .subtitle("Resolution, scale")
 ///         .summary("1920 × 1080")
-///         .show(ui, cx, open, |ui, cx| {
+///         .show(ui, cx, open, fairing::layout::content(|ui, cx| {
 ///             layout::info_row(ui, cx, "Scale", "150 %");
 ///             layout::switch_row(ui, cx, "Night light", None, night, true);
-///         });
-/// });
+///         }));
+/// }));
 /// # }
 /// ```
 pub struct ExpandableRow<'a> {
@@ -1258,7 +1299,7 @@ impl<'a> ExpandableRow<'a> {
         ui: &mut Ui,
         cx: &mut Cx<'_>,
         open: &mut bool,
-        body: impl FnOnce(&mut Ui, &mut Cx<'_>),
+        body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>)>,
     ) -> Expanded {
         card_divider(ui, cx);
         let id = ui.scope_id().with(self.id_salt);
@@ -1303,8 +1344,16 @@ impl<'a> ExpandableRow<'a> {
         }
 
         let indent = cx.theme.control.icon + cx.theme.components.list_row.pad;
-        let unrolled = unroll(ui, &mut cx.widgets(), id, *open, indent)
-            .map(|band| band.show(ui, |ui| body(ui, cx)));
+        let security = cx.security();
+        let unrolled = unroll(ui, &mut cx.widgets(), id, *open, indent).map(|band| {
+            band.show(
+                ui,
+                crate::once(|ui: &mut egui::Ui| {
+                    let _ = body.call2(cx.security(), ui, cx);
+                }),
+                security,
+            )
+        });
         if let Some(out) = unrolled {
             if out.rect.height() > 1.0 {
                 // The line between the header and its body — the body's first row draws none

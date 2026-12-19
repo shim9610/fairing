@@ -26,7 +26,7 @@ env:
 jobs:
   assurance-gate:
     if: ${{ always() && github.repository == 'shim9610/fairing' }}
-    needs: [inputs, callback-mediation, permission-metadata, state-schema, proofs, properties-and-loom, miri, contract-controls, contract-coverage, fuzz, memory-modes, fixed-display, sbom]
+    needs: [inputs, callback-mediation, compiled-faults, permission-metadata, state-schema, proofs, properties-and-loom, miri, contract-controls, contract-coverage, fuzz, memory-modes, fixed-display, sbom]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -95,9 +95,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install pinned compiler development components and solver
         run: python3 verification/install.py proofs
+      - name: Install the compiler for the private type and seal check
+        run: |
+          nightly="$(python3 -c 'import json; print(json.load(open("verification/tools.json"))["nightly"])')"
+          rustup toolchain install "$nightly" --profile minimal
       - name: Check kernel proofs and compiled protected routing
         run: |
           python3 verification/test_validation.py
+          python3 -O verification/test_responsibility.py
           python3 verification/test_bridge_linearity.py
           python3 verification/test_layout_bindings.py
           python3 -O verification/test_layout_bindings.py
@@ -106,6 +111,14 @@ jobs:
           python3 verification/test_run_tests.py
           python3 -O verification/test_validation.py
           python3 verification/mediation.py --require-proved
+      - name: Reject new unreviewed authenticator methods
+        if: always()
+        run: python3 -O verification/test_protocol_extension.py
+      - name: Challenge the effect gate even when current routes are rejected
+        if: always()
+        run: |
+          python3 -O verification/test_host_contracts.py
+          python3 -O verification/test_effect_gate.py
       - name: Require SAT and UNSAT compiler-fixture controls
         if: always()
         run: |
@@ -128,6 +141,36 @@ jobs:
             target/mediation/minimal/
             target/mediation/fixture/
           retention-days: 14
+
+  compiled-faults:
+    needs: inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pinned compiler development components and solver
+        run: python3 verification/install.py proofs
+      - name: Install the compiler for the type inventory
+        run: |
+          nightly="$(python3 -c 'import json; print(json.load(open("verification/tools.json"))["nightly"])')"
+          rustup toolchain install "$nightly" --profile minimal
+      - name: Build the inventory driver, both inventories and the type inventory
+        working-directory: verification
+        run: python3 -c 'import mediation, state_schema; [(mediation.build(p), state_schema.build(p)) for p in ("all", "minimal")]'
+      - name: Reject compiled credential administration bypasses
+        run: python3 -O verification/test_credential_writes.py
+      - name: Reject compiled setting, service and authentication flow bypasses
+        if: always()
+        run: |
+          python3 -O verification/test_setting_writes.py
+          python3 -O verification/test_service_decision.py
+          python3 -O verification/test_auth_flow.py
+      - name: Reject compiled callback, policy, input, file and render bypasses
+        if: always()
+        run: |
+          python3 -O verification/test_callback_edges.py
+          python3 -O verification/test_policy_read.py
+          python3 -O verification/test_settled.py
 
   permission-metadata:
     needs: inputs
@@ -209,6 +252,7 @@ jobs:
           CARGO_TARGET_DIR: target/assurance-tests
         run: |
           mkdir -p target/assurance/logs
+          cargo run --locked --manifest-path verification/Cargo.toml --example metadata_boundary
           cargo test --locked --manifest-path verification/Cargo.toml --lib -- --skip widget_lifecycle:: --skip transitions::deadlines::expiry_cancels_old_replies_before_replacement_and_fresh_input 2>&1 | tee target/assurance/logs/properties.log
       - name: Exhaust bounded Inbox channel schedules
         env:
@@ -337,10 +381,8 @@ jobs:
       - name: Execute the exact fixed-display source on this OS
         run: |
           mkdir -p target/assurance/fixed-display
-          rustc --edition=2021 --test verification/display.rs --out-dir target/assurance/fixed-display
-          suffix=""
-          if [ "$RUNNER_OS" = "Windows" ]; then suffix=".exe"; fi
-          target/assurance/fixed-display/display$suffix --nocapture 2>&1 | tee target/assurance/fixed-display/native.log
+          cargo test --locked -p fairing-widgets --lib memory:: -- --nocapture 2>&1 | tee target/assurance/fixed-display/native.log
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed' target/assurance/fixed-display/native.log
       - name: Contain UI and backend unwinds without replay or output leakage
         run: |
           cargo test --locked -p fairing --test runtime_faults --no-default-features 2>&1 | tee target/assurance/fixed-display/runtime-faults.log

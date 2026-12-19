@@ -226,7 +226,7 @@ impl PolicyDriver {
         };
         let ring = theme.metrics.touch_target * RING_OVER_FINGER;
         let rect = Rect::from_center_size(center, egui::Vec2::splat(ring));
-        progress_ring(&painter, rect, self.progress, &style);
+        progress_ring(&painter, rect, self.progress, &style, crate::SHELL_UI);
         if self.progress < 1.0 {
             ctx.request_repaint();
         }

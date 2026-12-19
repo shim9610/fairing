@@ -133,8 +133,8 @@ protected_before = hashes(protected_inputs())
 results.append(execute("verus-protected", [sys.executable, ROOT / "verification/verus/protected.py"], environment))
 results.append(execute("kani-protected", [kani, ROOT / "verification/kani_protected.rs"], kani_env))
 results.append(execute("protected-capability-types", ["cargo", "test", "--locked", "-p", "fairing", "--no-default-features", "--doc", "access::mediation::protected"], environment))
-if "test result: ok. 5 passed;" not in (OUT / "protected-capability-types.log").read_text():
-    raise SystemExit("Expected one positive and four compile-fail protected clients")
+if "test result: ok. 8 passed;" not in (OUT / "protected-capability-types.log").read_text():
+    raise SystemExit("Expected one positive and seven compile-fail protected clients")
 results.append(execute("element-contract-types", ["cargo", "test", "--locked", "-p", "fairing", "--no-default-features", "--doc", "elements"], environment))
 if "test result: ok. 5 passed;" not in (OUT / "element-contract-types.log").read_text():
     raise SystemExit("Expected one positive and four compile-fail element clients")
@@ -286,6 +286,9 @@ declaration = '#[path = "../crates/fairing/src/shell/input_route.rs"]\nmod input
 if input_harness.count(declaration) != 1:
     raise SystemExit("Review input Kani source binding")
 for name, old, new in [
+    ("edit-owner", "target == focus && issued == current", "issued == current"),
+    ("edit-scope", "target == focus && issued == current", "target == focus"),
+    ("edit-redirect", "active && !redirect", "active"),
     ("input-route", "geometry_changed && fresh_primary_press && region_claimed", "geometry_changed || fresh_primary_press || region_claimed"),
     ("modal-capture", "overlay_closed && !prompt_open && !overview_open", "overlay_closed && !overview_open"),
 ]:

@@ -5,56 +5,44 @@ pub(crate) use concrete::Lifetime;
 use concrete::{Pass, Session};
 use rules::Snapshot;
 
-pub(crate) fn load<T: Clone + Send + Sync + 'static>(
-    ctx: &egui::Context,
-    id: egui::Id,
-    enabled: bool,
-    lifetime: Lifetime,
-) -> Option<T> {
-    load_by(ctx, id, enabled, lifetime, concrete::restore::<T>)
-}
-
-pub(crate) fn load_capture<T: Clone + Send + Sync + 'static>(
-    ctx: &egui::Context,
-    id: egui::Id,
-    enabled: bool,
-    lifetime: Lifetime,
-) -> Option<concrete::Capture<T>> {
-    load_by(ctx, id, enabled, lifetime, concrete::restore_capture::<T>)
-}
-
-fn load_by<T: Clone + Send + Sync + 'static>(
-    ctx: &egui::Context,
-    id: egui::Id,
-    enabled: bool,
-    lifetime: Lifetime,
-    select: for<'a> fn(Option<&'a Session<T>>, Pass) -> Option<&'a T>,
-) -> Option<T> {
-    let now = ctx.cumulative_pass_nr();
-    let fresh_press = ctx.input(|i| i.pointer.primary_pressed());
-    ctx.data_mut(|data| {
-        let raw = egui::util::id_type_map::RawKey::new::<Session<T>>(id);
-        let payload = data
-            .get_temp_raw(raw)
-            .and_then(|value| value.downcast_ref::<Session<T>>())
-            .and_then(|saved| {
-                select(
-                    Some(saved),
-                    Pass {
-                        now,
-                        enabled,
-                        lifetime,
-                        fresh_press,
-                    },
-                )
+// Each loader calls its lease rule directly, so the rule is fixed at compile time.
+macro_rules! loader {
+    ($name:ident -> $payload:ty, $select:path) => {
+        pub(crate) fn $name<T: Clone + Send + Sync + 'static>(
+            ctx: &egui::Context,
+            id: egui::Id,
+            enabled: bool,
+            lifetime: Lifetime,
+        ) -> Option<$payload> {
+            let now = ctx.cumulative_pass_nr();
+            let fresh_press = ctx.input(|i| i.pointer.primary_pressed());
+            ctx.data_mut(|data| {
+                let raw = egui::util::id_type_map::RawKey::new::<Session<$payload>>(id);
+                let payload = data
+                    .get_temp_raw(raw)
+                    .and_then(|value| value.downcast_ref::<Session<$payload>>())
+                    .and_then(|saved| {
+                        $select(
+                            Some(saved),
+                            Pass {
+                                now,
+                                enabled,
+                                lifetime,
+                                fresh_press,
+                            },
+                        )
+                    })
+                    .cloned();
+                if payload.is_none() {
+                    data.remove::<Session<$payload>>(id);
+                }
+                payload
             })
-            .cloned();
-        if payload.is_none() {
-            data.remove::<Session<T>>(id);
         }
-        payload
-    })
+    };
 }
+loader!(load -> T, concrete::restore);
+loader!(load_capture -> concrete::Capture<T>, concrete::restore_capture);
 
 pub(crate) fn store<T: Clone + Send + Sync + 'static>(
     ctx: &egui::Context,

@@ -269,7 +269,7 @@ impl Workspace {
             self.quick = Some(QuickOrder::new(self.tasks_by_recency()));
         }
         let (older, newer) = self.quick.as_ref().map_or((None, None), |run| {
-            run.neighbours(|key| self.task_by_key(key).is_some())
+            run.neighbours(&crate::once(|key| self.task_by_key(key).is_some()))
         });
         if older.is_none() && newer.is_none() {
             return false;

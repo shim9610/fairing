@@ -38,11 +38,14 @@ fn button(id: &'static str, pressed: &Rc<Cell<u32>>) -> fairing::screen::ScreenD
 
 /// A shell on `config` with the screens these tests open, a frame or two in.
 fn shell(config: ShellConfig) -> fairing::Result<Harness> {
-    let mut h = test_shell(config, |sh| {
-        for id in ["a", "b", "service_menu"] {
-            sh.add(stub(id));
-        }
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            for id in ["a", "b", "service_menu"] {
+                sh.add(stub(id));
+            }
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events();
     Ok(h)
@@ -164,9 +167,12 @@ impl GestureRegion for Trackpad {
 fn a_trackpad_moves_the_apps_pointer() -> fairing::Result<()> {
     let pressed = Rc::new(Cell::new(0_u32));
     let remote = button("remote", &pressed);
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(remote);
-    })?
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(remote);
+        }),
+    )?
     .with_app(Pointer::default());
     h.frames(2);
     let content = h.shell.layout().content;
@@ -370,9 +376,12 @@ impl GestureRegion for Placed {
 fn a_region_stands_aside_where_it_says() -> fairing::Result<()> {
     let pressed = Rc::new(Cell::new(0_u32));
     let target = button("target", &pressed);
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(target);
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(target);
+        }),
+    )?;
     h.frames(2);
     let told = Told::default();
     let log = Log::default();
@@ -440,9 +449,12 @@ fn regions_rest_over_the_cards_and_with_gestures_off() -> fairing::Result<()> {
     let target = button("target", &pressed);
     let mut config = single_level_access();
     config.gesture.enabled = false;
-    let mut h = test_shell(config, move |sh| {
-        sh.add(target);
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(target);
+        }),
+    )?;
     h.frames(2);
     let log = Log::default();
     h.shell
@@ -835,16 +847,19 @@ fn a_region_guard_is_registered_before_user_widgets_are_drawn() -> fairing::Resu
     let point = Rc::new(Cell::new(egui::Pos2::ZERO));
     let read = seen.clone();
     let at = point.clone();
-    let mut h = test_shell(single_level_access(), move |shell| {
-        shell.add(screen("watch", move |ui: &mut egui::Ui, _: &mut Cx| {
-            read.set(
-                ui.ctx()
-                    .layer_id_at(at.get())
-                    .is_some_and(|id| id.order == egui::Order::Foreground),
-            );
-            ui.label("screen");
-        }));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |shell: &mut fairing::Shell| {
+            shell.add(screen("watch", move |ui: &mut egui::Ui, _: &mut Cx| {
+                read.set(
+                    ui.ctx()
+                        .layer_id_at(at.get())
+                        .is_some_and(|id| id.order == egui::Order::Foreground),
+                );
+                ui.label("screen");
+            }));
+        }),
+    )?;
     h.shell.launch(LaunchAction::open("watch"));
     h.frames(3);
     let log = Log::default();
@@ -905,12 +920,15 @@ fn a_new_region_quick_tap_cannot_activate_the_underlying_button() -> fairing::Re
     let hits = Rc::new(Cell::new(0));
     let logic = Rc::new(Cell::new(0));
     let ran = logic.clone();
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(button("under", &hits));
-        sh.add(fairing::action("during_omission", move |_| {
-            ran.set(ran.get() + 1);
-        }));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(button("under", &hits));
+            sh.add(fairing::action("during_omission", move |_| {
+                ran.set(ran.get() + 1);
+            }));
+        }),
+    )?;
     h.shell.launch(LaunchAction::open("under"));
     h.frames(4);
     let rect = middle(&h);
@@ -950,16 +968,19 @@ fn a_new_region_quick_tap_cannot_activate_the_underlying_button() -> fairing::Re
 fn a_new_region_hold_cannot_start_a_stale_widget_repeat() -> fairing::Result<()> {
     let hits = Rc::new(Cell::new(0));
     let count = hits.clone();
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(screen("under", move |ui: &mut egui::Ui, _: &mut Cx| {
-            if ui
-                .add_sized(ui.available_size(), egui::Button::new("repeat"))
-                .is_pointer_button_down_on()
-            {
-                count.set(count.get() + 1);
-            }
-        }));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen("under", move |ui: &mut egui::Ui, _: &mut Cx| {
+                if ui
+                    .add_sized(ui.available_size(), egui::Button::new("repeat"))
+                    .is_pointer_button_down_on()
+                {
+                    count.set(count.get() + 1);
+                }
+            }));
+        }),
+    )?;
     h.shell.launch(LaunchAction::open("under"));
     h.frames(4);
     let rect = middle(&h);

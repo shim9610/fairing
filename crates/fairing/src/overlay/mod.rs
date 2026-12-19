@@ -942,7 +942,8 @@ fn paint_ground(
         ground: surface,
         theme,
     };
-    painter(ui.painter(), &mut ground);
+    fairing_widgets::kernel::scoped2(painter.by_mut(), ui.painter(), &mut ground)
+        .unwrap_or_default();
     ground.ground
 }
 

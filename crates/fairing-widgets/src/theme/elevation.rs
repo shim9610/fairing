@@ -273,17 +273,21 @@ pub fn paint_elevation(
     rect: Rect,
     radius: CornerRadius,
     level: Elevation,
+    security: crate::kernel::SecurityContext<'_>,
 ) {
-    let ink = theme.elevate(level);
-    if ink.is_none() {
-        return;
-    }
-    if ink.shadow != Shadow::NONE {
-        painter.add(ink.shadow.as_shape(rect, radius));
-    }
-    if ink.rim != Stroke::NONE {
-        painter.rect_stroke(rect, radius, ink.rim, StrokeKind::Inside);
-    }
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
+        let ink = theme.elevate(level);
+        if ink.is_none() {
+            return;
+        }
+        if ink.shadow != Shadow::NONE {
+            painter.add(ink.shadow.as_shape(rect, radius));
+        }
+        if ink.rim != Stroke::NONE {
+            painter.rect_stroke(rect, radius, ink.rim, StrokeKind::Inside);
+        }
+    })
+    .unwrap_or_default();
 }
 
 #[cfg(test)]

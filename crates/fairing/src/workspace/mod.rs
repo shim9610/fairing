@@ -37,6 +37,7 @@
 //!   nothing in it and **consumes the sizing pass first** (`Workspace::warm_layer_slots`).
 mod gestures;
 mod lifecycle;
+pub use lifecycle::ClosePredicate;
 mod overview_flow;
 mod render;
 mod split_flow;
@@ -1068,9 +1069,14 @@ fn draw_instance(
                         let mut faded = painter.clone();
                         faded.set_opacity(card.icon_opacity);
                         let style = IconStyle::sized(size);
-                        draw.parts
-                            .icons
-                            .paint(&faded, icon_rect, icon, &style, draw.parts.theme);
+                        draw.parts.icons.paint(
+                            &faded,
+                            icon_rect,
+                            icon,
+                            &style,
+                            draw.parts.theme,
+                            crate::SHELL_UI,
+                        );
                     }
                 }
             }

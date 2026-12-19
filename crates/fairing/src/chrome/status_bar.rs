@@ -332,12 +332,12 @@ struct Placed {
 /// # fn main() -> fairing::Result<()> {
 /// # let (ctx, config): (egui::Context, fairing::ShellConfig) = todo!();
 /// let shell = fairing::Shell::builder(config)
-///     .status_bar_layout(|bar: &fairing::StatusLayoutCx<'_>, rects: &mut [egui::Rect]| {
+///     .status_bar_layout(fairing::once(Box::new(|bar: &fairing::StatusLayoutCx<'_>, rects: &mut [egui::Rect]| {
 ///         // The clock in the middle of the bar, whatever slot it is in.
 ///         if let Some(clock) = bar.index_of("status.clock").and_then(|i| rects.get_mut(i)) {
 ///             *clock = clock.translate(egui::vec2(bar.rect.center().x - clock.center().x, 0.0));
 ///         }
-///     })
+///     })))
 ///     .build(&ctx)?;
 /// # let _ = shell;
 /// # Ok(())
@@ -417,7 +417,8 @@ impl std::fmt::Debug for StatusLayoutCx<'_> {
 
 /// The callback that places the status bar's items. Given through
 /// [`crate::shell::ShellBuilder::status_bar_layout`].
-pub type StatusLayout = Box<dyn FnMut(&StatusLayoutCx<'_>, &mut [Rect])>;
+pub type StatusLayout =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&StatusLayoutCx<'_>, &mut [Rect])>>;
 
 /// The integrator's layout, where there is one — a box of its own so the bar stays `Debug`.
 #[derive(Default)]
@@ -554,6 +555,18 @@ impl StatusBar {
     /// is built on the render path.
     #[must_use]
     pub fn from_config(cfg: &StatusBarConfig) -> Self {
+        fn specs(ids: &[String], clock: ClockFormat) -> Vec<StatusItemSpec> {
+            ids.iter()
+                .map(|id| StatusItemSpec {
+                    id: id.clone(),
+                    item: StatusItem::from_id(id, clock)
+                        .unwrap_or_else(|| StatusItem::Text(String::new())),
+                    gate: Some(Gate::from(id)),
+                    tap_action: builtin_tap_action(id),
+                    ..StatusItemSpec::default()
+                })
+                .collect()
+        }
         let clock = match cfg.clock_format.as_str() {
             "hms" => ClockFormat::Hms,
             "hm12" => ClockFormat::Hm12,
@@ -569,27 +582,15 @@ impl StatusBar {
                 ClockFormat::Hm
             }
         };
-        let specs = |ids: &[String]| -> Vec<StatusItemSpec> {
-            ids.iter()
-                .map(|id| StatusItemSpec {
-                    id: id.clone(),
-                    item: StatusItem::from_id(id, clock)
-                        .unwrap_or_else(|| StatusItem::Text(String::new())),
-                    gate: Some(Gate::from(id)),
-                    tap_action: builtin_tap_action(id),
-                    ..StatusItemSpec::default()
-                })
-                .collect()
-        };
         Self {
             enabled: cfg.enabled,
             // `build` sets the resolved sizes straight after; these are only the start.
             height: cfg
                 .height
                 .unwrap_or(crate::theme::Metrics::default().status_bar_height),
-            left: specs(&cfg.left),
-            center: specs(&cfg.center),
-            right: specs(&cfg.right),
+            left: specs(&cfg.left, clock),
+            center: specs(&cfg.center, clock),
+            right: specs(&cfg.right, clock),
             icon: IconStyle::sized(
                 cfg.icon_size
                     .unwrap_or(crate::theme::Metrics::default().status_icon_size),
@@ -825,7 +826,7 @@ impl StatusBar {
         };
         {
             let mut cx = BarCx::new(BarKind::Status, rect, false, rows, parts.cx(pane, None));
-            painter(ui, &mut cx);
+            fairing_widgets::kernel::scoped2(painter.by_mut(), ui, &mut cx).unwrap_or_default();
         }
         bar.clicked().then_some(StatusBarAction::Tapped)
     }
@@ -1040,7 +1041,7 @@ impl StatusBar {
             slots: [left, center, right],
             custom,
         };
-        hook(&bar, cells);
+        fairing_widgets::kernel::scoped2(hook.by_mut(), &bar, cells).unwrap_or_default();
         for (placed, cell) in layout.iter_mut().zip(cells.iter()) {
             let cell = Some(*cell)
                 .filter(Rect::is_positive)
@@ -1693,9 +1694,14 @@ fn draw_builtin(
             // Use the narrow accessor to avoid cloning the owned backend snapshot.
             let wifi = &parts.services.wifi;
             fades.wifi.set((wifi.strength(), !wifi.enabled()), now);
-            fades.wifi.paint(now, &pstyle, |(level, off), s| {
-                parametric::wifi(painter, icon_rect, level, off, s);
-            });
+            fades.wifi.paint(
+                now,
+                &pstyle,
+                crate::once(|(level, off), s: &parametric::ParamStyle| {
+                    parametric::wifi(painter, icon_rect, level, off, s, crate::SHELL_UI);
+                }),
+                crate::SHELL_UI,
+            );
         }
         StatusItem::Bluetooth => {
             let bt = &parts.services.bluetooth;
@@ -1707,16 +1713,33 @@ fn draw_builtin(
                 BtIconState::On
             };
             fades.bluetooth.set(state, now);
-            fades.bluetooth.paint(now, &pstyle, |state, s| {
-                parametric::bluetooth(painter, icon_rect, state, s);
-            });
+            fades.bluetooth.paint(
+                now,
+                &pstyle,
+                crate::once(|state, s: &parametric::ParamStyle| {
+                    parametric::bluetooth(painter, icon_rect, state, s, crate::SHELL_UI);
+                }),
+                crate::SHELL_UI,
+            );
         }
         StatusItem::Battery => {
             if let Some(b) = parts.services.power.battery() {
                 fades.battery.set((b.percent, b.charging), now);
-                fades.battery.paint(now, &pstyle, |(percent, charging), s| {
-                    parametric::battery(painter, icon_rect, percent, charging, s);
-                });
+                fades.battery.paint(
+                    now,
+                    &pstyle,
+                    crate::once(|(percent, charging), s: &parametric::ParamStyle| {
+                        parametric::battery(
+                            painter,
+                            icon_rect,
+                            percent,
+                            charging,
+                            s,
+                            crate::SHELL_UI,
+                        );
+                    }),
+                    crate::SHELL_UI,
+                );
             }
         }
         StatusItem::Volume => {
@@ -1724,9 +1747,14 @@ fn draw_builtin(
                 fades
                     .volume
                     .set((volume_step(audio.level), audio.muted), now);
-                fades.volume.paint(now, &pstyle, |(step, muted), s| {
-                    parametric::volume(painter, icon_rect, step, muted, s);
-                });
+                fades.volume.paint(
+                    now,
+                    &pstyle,
+                    crate::once(|(step, muted), s: &parametric::ParamStyle| {
+                        parametric::volume(painter, icon_rect, step, muted, s, crate::SHELL_UI);
+                    }),
+                    crate::SHELL_UI,
+                );
             }
         }
         StatusItem::Ethernet => {
@@ -1742,6 +1770,7 @@ fn draw_builtin(
                     &crate::icons::builtin::ETHERNET,
                     &dimmed,
                     theme,
+                    crate::SHELL_UI,
                 );
             }
         }
@@ -1752,6 +1781,7 @@ fn draw_builtin(
                 &crate::icons::builtin::BRIGHTNESS,
                 &style,
                 theme,
+                crate::SHELL_UI,
             );
         }
         StatusItem::Lock => {
@@ -1762,6 +1792,7 @@ fn draw_builtin(
                     &crate::icons::builtin::UNLOCK,
                     &style,
                     theme,
+                    crate::SHELL_UI,
                 );
             }
         }
@@ -1770,9 +1801,14 @@ fn draw_builtin(
                 egui::pos2(rect.min.x + style.size / 2.0, rect.center().y),
                 egui::vec2(style.size, style.size),
             );
-            parts
-                .icons
-                .paint(painter, bell, &crate::icons::builtin::BELL, &style, theme);
+            parts.icons.paint(
+                painter,
+                bell,
+                &crate::icons::builtin::BELL,
+                &style,
+                theme,
+                crate::SHELL_UI,
+            );
             // From 100 the badge reads "99+", keeping the displayed digit count bounded.
             // The text buffer is reused; layout receives an owned string on each draw.
             let Some(galley) = badge_galley(&spec.id, fades.unread, painter, style.size, texts)

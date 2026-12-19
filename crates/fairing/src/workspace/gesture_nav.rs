@@ -279,21 +279,21 @@ impl QuickOrder {
     /// The nearest live task either side of where the run stands: (older, newer).
     pub(crate) fn neighbours(
         &self,
-        live: impl Fn(InstanceId) -> bool,
+        live: &fairing_widgets::kernel::Callback<impl Fn(InstanceId) -> bool>,
     ) -> (Option<InstanceId>, Option<InstanceId>) {
         let older = self
             .keys
             .iter()
             .skip(self.at + 1)
             .copied()
-            .find(|k| live(*k));
+            .find(|k| fairing_widgets::kernel::scoped(live.by_ref(), *k).unwrap_or(false));
         let newer = self
             .keys
             .iter()
             .take(self.at)
             .rev()
             .copied()
-            .find(|k| live(*k));
+            .find(|k| fairing_widgets::kernel::scoped(live.by_ref(), *k).unwrap_or(false));
         (older, newer)
     }
 
@@ -416,11 +416,11 @@ mod tests {
         let (a, b, c) = (InstanceId(1), InstanceId(2), InstanceId(3));
         let mut run = QuickOrder::new(vec![a, b, c]);
         assert_eq!(run.current(), Some(a));
-        assert_eq!(run.neighbours(|_| true), (Some(b), None));
+        assert_eq!(run.neighbours(&crate::once(|_| true)), (Some(b), None));
         run.step_to(b);
-        assert_eq!(run.neighbours(|_| true), (Some(c), Some(a)));
-        assert_eq!(run.neighbours(|k| k != c), (None, Some(a)));
+        assert_eq!(run.neighbours(&crate::once(|_| true)), (Some(c), Some(a)));
+        assert_eq!(run.neighbours(&crate::once(|k| k != c)), (None, Some(a)));
         run.step_to(c);
-        assert_eq!(run.neighbours(|k| k != b), (None, Some(a)));
+        assert_eq!(run.neighbours(&crate::once(|k| k != b)), (None, Some(a)));
     }
 }

@@ -66,54 +66,70 @@ fn gallery(state: Rc<RefCell<Displays>>) -> impl FnMut(&mut egui::Ui, &mut Cx<'_
     move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
         let mut s = state.borrow_mut();
         let mut w = cx.widgets();
-        let row = ListRow::new("Pump")
-            .subtitle("Line 2")
-            .trailing("On")
-            .trailing_switch(s.on)
-            .show(ui, &mut w);
+        let row = fairing::widgets::show(
+            ListRow::new("Pump")
+                .subtitle("Line 2")
+                .trailing("On")
+                .trailing_switch(s.on),
+            ui,
+            &mut w,
+        );
         if row.clicked() {
             s.on = !s.on;
         }
-        let _ = ProgressBar::determinate(0.4)
-            .trailing("40 %")
-            .stale_after(STALE)
-            .show(ui, &mut w);
-        let _ = ProgressBar::indeterminate()
-            .id_salt("sweep")
-            .show(ui, &mut w);
-        let _ = ProgressRing::determinate(0.25)
-            .value_text("25")
-            .label("Done")
-            .stale_after(STALE)
-            .show(ui, &mut w);
+        let _ = fairing::widgets::show(
+            ProgressBar::determinate(0.4)
+                .trailing("40 %")
+                .stale_after(STALE),
+            ui,
+            &mut w,
+        );
+        let _ = fairing::widgets::show(ProgressBar::indeterminate(), ui, &mut w);
+        let _ = fairing::widgets::show(
+            ProgressRing::determinate(0.25)
+                .value_text("25")
+                .label("Done")
+                .stale_after(STALE),
+            ui,
+            &mut w,
+        );
         let limits = [Limit::high(80.0, LampState::Fault).label("Hot")];
-        let reading = Meter::new(s.meter, 0.0..=100.0)
-            .normal(40.0..=60.0)
-            .setpoint(50.0)
-            .limits(&limits)
-            .readout("72 °C")
-            .stale_after(STALE)
-            .show(ui, &mut w);
+        let reading = fairing::widgets::show(
+            Meter::new(s.meter, 0.0..=100.0)
+                .normal(40.0..=60.0)
+                .setpoint(50.0)
+                .limits(&limits)
+                .readout("72 °C")
+                .stale_after(STALE),
+            ui,
+            &mut w,
+        );
         s.verdict = Some(reading.state);
         s.meter_stale = reading.stale;
-        let _ = StatusLamp::new(LampState::Warn, "Door").show(ui, &mut w);
-        let _ = CountBadge::count(120).show(ui, &mut w);
-        let media = MediaCard::new("Latte")
-            .subtitle("Oat")
-            .value("4.50")
-            .shape(MediaShape::Row)
-            .action(icon::PLUS, "Add")
-            .show(ui, &mut w);
+        let _ = fairing::widgets::show(StatusLamp::new(LampState::Warn, "Door"), ui, &mut w);
+        let _ = fairing::widgets::show(CountBadge::count(120), ui, &mut w);
+        let media = fairing::widgets::show(
+            MediaCard::new("Latte")
+                .subtitle("Oat")
+                .value("4.50")
+                .shape(MediaShape::Row)
+                .action(icon::PLUS, "Add"),
+            ui,
+            &mut w,
+        );
         if media.action {
             s.media_action += 1;
         } else if media.response.clicked() {
             s.media_opened += 1;
         }
-        let feature = FeatureCard::new("Rinse")
-            .body("Run the clean cycle")
-            .art(icon::REFRESH)
-            .action(icon::ARROW_RIGHT, "Start")
-            .show(ui, &mut w);
+        let feature = fairing::widgets::show(
+            FeatureCard::new("Rinse")
+                .body("Run the clean cycle")
+                .art(icon::REFRESH)
+                .action(icon::ARROW_RIGHT, "Start"),
+            ui,
+            &mut w,
+        );
         if feature.action {
             s.feature_action += 1;
         } else if feature.response.clicked() {
@@ -129,12 +145,12 @@ fn shell_with(painters: WidgetPainters) -> fairing::Result<(Harness, Rc<RefCell<
     let services = fairing::Services::builder()
         .clock(fairing::services::null::NullClock)
         .build();
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .services(services)
             .widget_painters(painters)
             .build(ctx)
-    })?
+    }))?
     .with_size(1024.0, 2400.0);
     let state = Rc::new(RefCell::new(Displays::default()));
     h.shell.add(screen("displays", gallery(Rc::clone(&state))));
@@ -676,14 +692,14 @@ fn the_shells_settings_rows_are_drawn_by_the_row_painter() -> fairing::Result<()
             painter.rect_filled(row.rect, 0.0, MARK);
             record.borrow_mut().push(row.title.to_owned());
         });
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(fairing::testing::single_level_access())
             .services(fairing::services::mock::services())
             .widget_painters(painters)
             .build(ctx)?;
         fairing::settings::add_all(&mut shell, &fairing::settings::SettingsConfig::default());
         Ok(shell)
-    })?
+    }))?
     .with_size(480.0, 800.0);
     h.shell.launch(LaunchAction::open("settings.home"));
     h.frames(3);

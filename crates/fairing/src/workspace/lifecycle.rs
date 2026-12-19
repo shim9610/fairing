@@ -6,6 +6,36 @@ use super::{
     TSTransform, Task, Tween, Workspace, WorkspaceView,
 };
 
+/// A public predicate is always checked before use. Mandatory cleanup is a
+/// closed data operation and cannot be vetoed by an unrelated UI policy.
+pub type ClosePredicate<'a> =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&Instance) -> bool + 'a>>;
+
+pub(super) enum CloseRule<'a> {
+    Predicate(ClosePredicate<'a>),
+    Instance(InstanceId),
+    Decl(&'a str),
+    Card(&'a [InstanceId]),
+    All,
+    Expired(Instant),
+    Revoked(&'a crate::access::Access),
+}
+impl CloseRule<'_> {
+    fn matches(&mut self, instance: &Instance) -> bool {
+        match self {
+            Self::Predicate(pred) => {
+                fairing_widgets::kernel::scoped(pred.by_mut(), instance).unwrap_or(false)
+            }
+            Self::Instance(id) => instance.id() == *id,
+            Self::Decl(id) => instance.decl_id() == *id,
+            Self::Card(ids) => ids.contains(&instance.id()),
+            Self::All => true,
+            Self::Expired(now) => instance.evict_due(*now),
+            Self::Revoked(access) => !access.allows(instance.gate()),
+        }
+    }
+}
+
 impl Workspace {
     /// Finish every running transition at once — called by the shell when it starts something of
     /// **higher priority** (the shade). The same thing a new launch / back / close
@@ -304,7 +334,7 @@ impl Workspace {
             return self.pop(tokens);
         }
         !self
-            .close_where(|instance| instance.id() == id, tokens)
+            .close_matching(CloseRule::Instance(id), tokens)
             .is_empty()
     }
     /// The home button: the task stays alive (`Stopped`) and can be returned to from recents. An A2
@@ -415,7 +445,7 @@ impl Workspace {
     /// `remove(id)`: end every instance of that declaration. No animation. With none at all, a
     /// transition in progress is left alone.
     pub(crate) fn close_decl(&mut self, decl_id: &str, tokens: &MotionTokens) {
-        let _closed = self.close_where(|instance| instance.decl_id() == decl_id, tokens);
+        let _closed = self.close_matching(CloseRule::Decl(decl_id), tokens);
     }
     /// End every instance matching a condition (an instance failing its gate on a session downgrade,
     /// `evict_after`). No animation. It hands back the (declaration id, instance id) pairs closed —
@@ -429,7 +459,22 @@ impl Workspace {
     /// interrupts a transition, and memory policy stays out of sight.
     pub fn close_where(
         &mut self,
-        mut pred: impl FnMut(&Instance) -> bool,
+        pred: ClosePredicate<'_>,
+        tokens: &MotionTokens,
+    ) -> Vec<(String, InstanceId)> {
+        self.close_matching(CloseRule::Predicate(pred), tokens)
+    }
+
+    pub(crate) fn close_revoked(
+        &mut self,
+        access: &crate::access::Access,
+        tokens: &MotionTokens,
+    ) -> Vec<(String, InstanceId)> {
+        self.close_matching(CloseRule::Revoked(access), tokens)
+    }
+    pub(super) fn close_matching(
+        &mut self,
+        mut rule: CloseRule<'_>,
         tokens: &MotionTokens,
     ) -> Vec<(String, InstanceId)> {
         // Of the active task only the top two are drawn — the one on show and the one a push or
@@ -439,11 +484,24 @@ impl Workspace {
             .and_then(|i| self.tasks.get(i))
             .into_iter()
             .flat_map(|task| task.iter().skip(task.len().saturating_sub(2)))
-            .any(&mut pred);
-        let in_stacks = in_active || self.tasks.iter().flat_map(Task::iter).any(&mut pred);
-        let in_transit = self.closing_task.iter().flat_map(Task::iter).any(&mut pred)
-            || self.leaving_task.iter().flat_map(Task::iter).any(&mut pred)
-            || matches!(&self.stack, StackTransition::Popping { outgoing: Some(out), .. } if pred(out));
+            .any(|v| rule.matches(v));
+        let in_stacks = in_active
+            || self
+                .tasks
+                .iter()
+                .flat_map(Task::iter)
+                .any(|v| rule.matches(v));
+        let in_transit = self
+            .closing_task
+            .iter()
+            .flat_map(Task::iter)
+            .any(|v| rule.matches(v))
+            || self
+                .leaving_task
+                .iter()
+                .flat_map(Task::iter)
+                .any(|v| rule.matches(v))
+            || matches!(&self.stack, StackTransition::Popping { outgoing: Some(out), .. } if rule.matches(out));
         if !in_stacks && !in_transit {
             return Vec::new();
         }
@@ -463,7 +521,7 @@ impl Workspace {
         let mut changed_shown: Vec<usize> = Vec::new();
         let mut buried = Vec::new();
         for (index, task) in self.tasks.iter_mut().enumerate() {
-            if !task.iter().any(&mut pred) {
+            if !task.iter().any(|v| rule.matches(v)) {
                 // A task with no match is left alone (`last_active` too).
                 continue;
             }
@@ -474,7 +532,7 @@ impl Workspace {
             }
             all.reverse();
             for mut instance in all {
-                if pred(&instance) {
+                if rule.matches(&instance) {
                     closed.push((instance.decl_id().to_owned(), instance.id()));
                     if shown.contains(&index) && was_top == Some(instance.id()) {
                         instance.queue(Lifecycle::Paused);
@@ -511,7 +569,7 @@ impl Workspace {
         now: Instant,
         tokens: &MotionTokens,
     ) -> Vec<(String, InstanceId)> {
-        self.close_where(|instance| instance.evict_due(now), tokens)
+        self.close_matching(CloseRule::Expired(now), tokens)
     }
     /// The earliest moment [`Workspace::evict_expired`] has something to end, so that an idle
     /// panel wakes for it.

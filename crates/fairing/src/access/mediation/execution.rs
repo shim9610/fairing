@@ -21,15 +21,23 @@ impl<T: ?Sized> Callback<T> {
         }
     }
 
-    // Used only to bind library-created initial declarations before publication.
+    fn operation<R, F>(operation: F) -> fairing_widgets::kernel::Callback<F>
+    where
+        F: FnOnce(&mut T, &mut Cx<'_>) -> R,
+    {
+        fairing_widgets::kernel::Callback::new(operation)
+    }
 
     fn invoke<R>(
         &mut self,
         cx: &mut Cx<'_>,
-        operation: impl FnOnce(&mut T, &mut Cx<'_>) -> R,
+        operation: fairing_widgets::kernel::Callback<impl FnOnce(&mut T, &mut Cx<'_>) -> R>,
     ) -> Option<R> {
         let Self { body, requirement } = self;
-        invoke(requirement.admission(), cx, |cx| operation(body, cx))
+        invoke(requirement.admission(), cx, |cx| {
+            operation.call2(cx.security(), body.as_mut(), cx)
+        })
+        .flatten()
     }
 }
 
@@ -42,7 +50,7 @@ protected_contract!(operation UiCallback, paint(ui: &mut egui::Ui), |body, cx| b
     ui, cx
 ));
 
-type ScreenFactory = dyn FnMut() -> Box<dyn Screen>;
+type ScreenFactory = dyn FnMut() -> Option<Box<dyn Screen>>;
 protected_contract! { carrier
 /// Shared factory storage stays inside the mediation module.
 pub(crate) struct FactoryCallback : ScreenFactory {
@@ -88,15 +96,22 @@ impl ScreenStorage {
         &mut self,
         requirement: &Requirement,
         cx: &mut Cx<'_>,
-        operation: impl FnOnce(&mut dyn Screen, &mut Cx<'_>) -> R,
+        operation: fairing_widgets::kernel::Callback<
+            impl FnOnce(&mut dyn Screen, &mut Cx<'_>) -> R,
+        >,
     ) -> Option<R> {
         let Self { body, factory } = self;
         invoke(requirement.admission(), cx, |cx| {
             if body.is_none() {
-                *body = factory.as_ref().map(|factory| (factory.borrow_mut())());
+                *body = factory
+                    .as_ref()
+                    .and_then(|factory| (factory.borrow_mut())());
             }
             body.as_mut().and_then(|body| {
-                invoke(requirement.admission(), cx, |cx| operation(&mut **body, cx))
+                invoke(requirement.admission(), cx, |cx| {
+                    operation.call2(cx.security(), &mut **body, cx)
+                })
+                .flatten()
             })
         })
         .flatten()
@@ -106,7 +121,7 @@ impl ScreenStorage {
 macro_rules! storage_method {
     ($name:ident($($arg:ident:$ty:ty),*)) => {
         pub(super) fn $name(&mut self, requirement:&Requirement, $($arg:$ty,)* cx:&mut Cx<'_>) {
-            self.invoke(requirement,cx,|body,cx|body.$name($($arg,)*cx));
+            self.invoke(requirement,cx,fairing_widgets::kernel::Callback::new(|body:&mut dyn Screen,cx:&mut Cx<'_>|body.$name($($arg,)*cx)));
         }
     };
 }
@@ -115,8 +130,14 @@ impl ScreenStorage {
     storage_method!(on_lifecycle(event: Lifecycle));
     storage_method!(on_result(from: &str, value: ScreenValue));
     pub(super) fn on_back(&mut self, requirement: &Requirement, cx: &mut Cx<'_>) -> BackAction {
-        self.invoke(requirement, cx, |body, cx| body.on_back(cx))
-            .unwrap_or(BackAction::Pop)
+        self.invoke(
+            requirement,
+            cx,
+            fairing_widgets::kernel::Callback::new(|body: &mut dyn Screen, cx: &mut Cx<'_>| {
+                body.on_back(cx)
+            }),
+        )
+        .unwrap_or(BackAction::Pop)
     }
 }
 protected_contract!(binding [T: ?Sized] Callback<T>);

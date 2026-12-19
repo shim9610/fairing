@@ -63,10 +63,10 @@ mod access {
     use session_rules::Observation;
     #[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct SessionId(pub u64);
     #[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct Gate(pub u64);
-    pub trait Permission: Copy { fn gate(self) -> Gate; }
-    impl Permission for u64 { fn gate(self)->Gate {Gate(self)} }
-    pub struct PermissionBinding<P:Permission> { required:P, gate:Gate }
-    impl<P:Permission> PermissionBinding<P> {
+    pub trait PermissionValue: Copy { fn grant(self) -> Gate; }
+    impl PermissionValue for u64 { fn grant(self)->Gate {Gate(self)} }
+    pub struct PermissionBinding<P:PermissionValue> { required:P, gate:Gate }
+    impl<P:PermissionValue> PermissionBinding<P> {
         @BIND_NEW@
         @BIND_GATE@
         @BIND_ALLOWS@

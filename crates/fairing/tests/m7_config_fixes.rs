@@ -104,12 +104,12 @@ fn root_du_is_the_root_rect_in_du() -> fairing::Result<()> {
     // 1024 x 600 px at 2 / MM_PER_DU px per mm → ppp = 2.
     let px_per_mm = 2.0 / fairing::unit::MM_PER_DU;
     let (w_mm, h_mm) = (1024.0 / px_per_mm, 600.0 / px_per_mm);
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(single_level_access())
             .scale_policy(ScalePolicy::default().with_allow_env(false))
             .physical_mm(w_mm, h_mm)
             .build(ctx)
-    })?;
+    }))?;
     h.frames(4);
     let scale = *h.shell.scale();
     assert!(
@@ -141,13 +141,13 @@ fn frac_tokens_resolve_against_the_real_root() -> fairing::Result<()> {
         icon_cell: Span::fixed(Dim::frac_w(0.25)).pinned(),
         ..MetricsSpec::default()
     };
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(single_level_access())
             .scale_policy(ScalePolicy::default().with_allow_env(false))
             .physical_mm(w_mm, h_mm)
             .metrics_spec(spec)
             .build(ctx)
-    })?;
+    }))?;
     h.frames(4);
     let cell = h.shell.theme().metrics.icon_cell;
     assert!(
@@ -164,12 +164,12 @@ fn frac_tokens_resolve_against_the_real_root() -> fairing::Result<()> {
 #[test]
 fn type_scale_tracks_the_viewing_distance_not_the_finger() -> fairing::Result<()> {
     let body = |policy: ScalePolicy| -> fairing::Result<(f32, f32)> {
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             Shell::builder(single_level_access())
                 .scale_policy(policy.with_allow_env(false))
                 .physical_mm(152.4, 89.3)
                 .build(ctx)
-        })?;
+        }))?;
         h.frames(3);
         let m = h.shell.theme().metrics;
         Ok((m.type_scale.body, m.touch_target))
@@ -285,14 +285,20 @@ fn dock_band_nan_is_refused() {
 
 /// (circles drawn, circles lit in `Primary`) for a hero showing page `current` of `count`.
 fn hero_dots(current: usize, count: usize) -> fairing::Result<(usize, usize)> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("hero", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            layout::hero(ui, cx, 16.0 / 9.0, (current, count), |_, _, _| ());
+            layout::hero(
+                ui,
+                cx,
+                16.0 / 9.0,
+                (current, count),
+                fairing::layout::banner(|_, _, _| ()),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("hero"));
         Ok(shell)
-    })?;
+    }))?;
     // Past the screen's fade-in, so `Primary` is drawn at full alpha.
     h.frames(90);
     let primary = h.shell.theme().color(ColorRole::Primary);

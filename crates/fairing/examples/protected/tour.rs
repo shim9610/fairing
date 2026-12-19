@@ -149,36 +149,39 @@ pub(super) fn run(options: runner::Options, dir: PathBuf) -> fairing::Result<()>
     let mut app = None;
     let mut tour = Tour::default();
     let mut finished = false;
-    runner::run(options, move |ui| {
-        let ctx = ui.ctx().clone();
-        if finished {
-            return;
-        }
-        let result = (|| {
-            if app.is_none() {
-                ctx.set_pixels_per_point(1.0);
-                SyntheticInput::install_tour(&ctx);
-                app = Some(build(&ctx).map_err(|err| err.to_string())?);
+    runner::run(
+        options,
+        fairing::once(Box::new(move |ui| {
+            let ctx = ui.ctx().clone();
+            if finished {
+                return;
             }
-            let (shell, state) = app.as_mut().ok_or("protected app not built")?;
-            shell.frame_with(ui, state);
-            let _ = shell.poll_events();
-            tour.tick(&ctx, shell, *state, &dir)
-        })();
-        match result {
-            Ok(false) => ctx.request_repaint(),
-            result => {
-                if let Err(err) = result {
-                    log::error!("protected tour: {err}");
-                    *reported.borrow_mut() = Some(err);
-                } else {
-                    log::info!("tour finished - {} PNGs", tour.written);
+            let result = (|| {
+                if app.is_none() {
+                    ctx.set_pixels_per_point(1.0);
+                    SyntheticInput::install_tour(&ctx);
+                    app = Some(build(&ctx).map_err(|err| err.to_string())?);
                 }
-                finished = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                let (shell, state) = app.as_mut().ok_or("protected app not built")?;
+                shell.frame_with(ui, state);
+                let _ = shell.poll_events();
+                tour.tick(&ctx, shell, *state, &dir)
+            })();
+            match result {
+                Ok(false) => ctx.request_repaint(),
+                result => {
+                    if let Err(err) = result {
+                        log::error!("protected tour: {err}");
+                        *reported.borrow_mut() = Some(err);
+                    } else {
+                        log::info!("tour finished - {} PNGs", tour.written);
+                    }
+                    finished = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
-        }
-    })?;
+        })),
+    )?;
     let error = failure.borrow_mut().take();
     error.map_or(Ok(()), |err| Err(fairing::Error::Runner(err)))
 }

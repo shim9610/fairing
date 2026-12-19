@@ -69,73 +69,114 @@ impl Bench {
 /// The screen: a card with filler rows, the two expandable rows and a row after them; a card with
 /// an accordion of two; a card with a Wi-Fi row and the Advanced rows.
 fn draw(ui: &mut egui::Ui, cx: &mut Cx<'_>, b: &mut Bench) {
-    layout::page(ui, cx, "bench", |ui, cx| {
-        layout::group(ui, cx, |ui, cx| {
-            for i in 0..b.filler {
-                layout::info_row(ui, cx, &format!("Filler {i}"), "—");
-            }
-            let [display, night] = &mut b.open;
-            let [night_on, inner_on] = &mut b.switches;
-            let out = ExpandableRow::new("display", "Display")
-                .subtitle("Resolution, scale")
-                .summary("1920 × 1080")
-                .show(ui, cx, display, |ui, cx| {
-                    layout::info_row(ui, cx, "Scale", "150 %");
-                    layout::switch_row(ui, cx, "Inner", None, inner_on, true);
-                });
-            b.header = out.header.rect;
-            b.body = out.body;
-            let out = ExpandableRow::new("night", "Night light")
-                .switch(night_on)
-                .show(ui, cx, night, |ui, cx| {
-                    layout::info_row(ui, cx, "Strength", "60 %");
-                });
-            b.night_header = out.header.rect;
-            b.after = layout::info_row(ui, cx, "After", "—").rect;
-        });
-        layout::group(ui, cx, |ui, cx| {
-            for (i, name) in ["Network", "Sound"].iter().enumerate() {
-                let mut rect = egui::Rect::NOTHING;
-                layout::accordion(&mut b.which, i, |open| {
-                    rect = ExpandableRow::new(name, name)
-                        .show(ui, cx, open, |ui, cx| {
-                            layout::info_row(ui, cx, "Inside", name);
-                        })
-                        .header
-                        .rect;
-                });
-                if let Some(slot) = b.acc.get_mut(i) {
-                    *slot = rect;
-                }
-            }
-        });
-        layout::group(ui, cx, |ui, cx| {
-            layout::info_row(ui, cx, "Wi-Fi", "fairing-lab");
-            let top = ui.cursor().min;
-            let showing = !b.revealed;
-            layout::advanced_rows(
+    layout::page(
+        ui,
+        cx,
+        "bench",
+        fairing::layout::content(|ui, cx| {
+            layout::group(
                 ui,
                 cx,
-                "adv",
-                "Advanced",
-                &["Proxy", "MAC address"],
-                &mut b.revealed,
-                |ui, cx| {
-                    layout::info_row(ui, cx, "Proxy", "None");
-                    layout::info_row(ui, cx, "MAC address", "Randomised");
-                },
+                fairing::layout::content(|ui, cx| {
+                    for i in 0..b.filler {
+                        layout::info_row(ui, cx, &format!("Filler {i}"), "—");
+                    }
+                    let [display, night] = &mut b.open;
+                    let [night_on, inner_on] = &mut b.switches;
+                    let out = ExpandableRow::new("display", "Display")
+                        .subtitle("Resolution, scale")
+                        .summary("1920 × 1080")
+                        .show(
+                            ui,
+                            cx,
+                            display,
+                            fairing::layout::content(|ui, cx| {
+                                layout::info_row(ui, cx, "Scale", "150 %");
+                                layout::switch_row(ui, cx, "Inner", None, inner_on, true);
+                            }),
+                        );
+                    b.header = out.header.rect;
+                    b.body = out.body;
+                    let out = ExpandableRow::new("night", "Night light")
+                        .switch(night_on)
+                        .show(
+                            ui,
+                            cx,
+                            night,
+                            fairing::layout::content(|ui, cx| {
+                                layout::info_row(ui, cx, "Strength", "60 %");
+                            }),
+                        );
+                    b.night_header = out.header.rect;
+                    b.after = layout::info_row(ui, cx, "After", "—").rect;
+                }),
             );
-            b.advanced = if showing {
-                egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().max.x, ui.cursor().min.y))
-            } else {
-                egui::Rect::NOTHING
-            };
-        });
-    });
+            layout::group(
+                ui,
+                cx,
+                fairing::layout::content(|ui, cx| {
+                    for (i, name) in ["Network", "Sound"].iter().enumerate() {
+                        let mut rect = egui::Rect::NOTHING;
+                        layout::accordion(
+                            &mut b.which,
+                            i,
+                            cx.security(),
+                            fairing::layout::Callback::new(|open: &mut bool| {
+                                rect = ExpandableRow::new(name, name)
+                                    .show(
+                                        ui,
+                                        cx,
+                                        open,
+                                        fairing::layout::content(|ui, cx| {
+                                            layout::info_row(ui, cx, "Inside", name);
+                                        }),
+                                    )
+                                    .header
+                                    .rect;
+                            }),
+                        );
+                        if let Some(slot) = b.acc.get_mut(i) {
+                            *slot = rect;
+                        }
+                    }
+                }),
+            );
+            layout::group(
+                ui,
+                cx,
+                fairing::layout::content(|ui, cx| {
+                    advanced(ui, cx, b);
+                }),
+            );
+        }),
+    );
+}
+
+fn advanced(ui: &mut egui::Ui, cx: &mut Cx<'_>, b: &mut Bench) {
+    layout::info_row(ui, cx, "Wi-Fi", "fairing-lab");
+    let top = ui.cursor().min;
+    let showing = !b.revealed;
+    layout::advanced_rows(
+        ui,
+        cx,
+        "adv",
+        "Advanced",
+        &["Proxy", "MAC address"],
+        &mut b.revealed,
+        fairing::layout::content(|ui, cx| {
+            layout::info_row(ui, cx, "Proxy", "None");
+            layout::info_row(ui, cx, "MAC address", "Randomised");
+        }),
+    );
+    b.advanced = if showing {
+        egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().max.x, ui.cursor().min.y))
+    } else {
+        egui::Rect::NOTHING
+    };
 }
 
 fn bench(filler: usize) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("x", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let Some(mut b) = cx.app_mut::<Bench>().map(std::mem::take) else {
@@ -148,7 +189,7 @@ fn bench(filler: usize) -> fairing::Result<Harness> {
         }));
         shell.launch(fairing::LaunchAction::open("x"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Bench {
         filler,
         ..Bench::default()

@@ -1,5 +1,90 @@
 # 10. Migration from an earlier checkout
 
+## Updating to 0.3.0-beta.1
+
+Replace `binding.run(cx, body)` with `binding.bind_once(body).execute(cx)`.
+Replace `binding.render(ui, cx, body)` with
+`binding.bind_once(|cx| body(ui, cx)).execute(cx)`. For a named action,
+implement `OnceAction` and use `binding.bind_action(action).execute(cx)`.
+Execution consumes the pending action even when it returns `None`.
+Create a new action for a retry. `Protected::run` and `Protected::render`
+already bind a fresh invocation internally.
+
+For runner and harness builders, `test_shell`, `Cx::with_app`, recovery and
+queue factories, wrap the operation with `fairing::once`. Annotate closure
+parameters when inference needs help. A zero-argument factory now takes
+unit, for example `sender.try_send_with(fairing::once(|()| 42))`.
+A denied factory returns `QueueErrorKind::Denied` and releases its reservation.
+The host must still check the eventual command at delivery.
+
+For custom shell painters, layout hooks, wallpaper, image loaders, runner
+events, recovery and the raw runner UI, pass a boxed callback. For example,
+use `builder.nav_bar_layout(fairing::once(Box::new(|bar, cells| { /* ... */ })))`.
+The box erases the implementation type. The outer carrier keeps the body
+private. A registered reusable callback borrows a new carrier on each call.
+Element painters and `ParamFade::paint` accept a generic callback directly,
+so omit the box and annotate borrowed arguments as needed.
+Check `kernel::scoped2` and `kernel::scoped3` results for denial, as for
+`kernel::scoped`. These functions do not issue permissions for new actions.
+
+For a lazy screen, pass `screen_with("details", fairing::once(|()| Details::default()))`.
+If the factory returns a closure, bind that closure as well. A bare closure
+no longer implements `Screen`. The resident `screen(id, ui)` constructor
+wraps the function during registration. A custom icon painter takes three
+arguments, with the style and resolved color in the last tuple. Use
+`fairing::once(Box::new(|painter, rect, (style, color)| { /* draw */ }))`.
+For `close_where`, wrap a boxed predicate. It may be queried more than once
+while deciding whether a transition must settle, and is checked every time.
+
+For configuration, assign fields directly on a mutable default or pass
+`cx.security()` and a wrapped callback to `configure`. Denial returns `None`.
+`Unroll::show` and `kernel::restrict` take a `kernel::Callback`. The latter
+returns `None` when the supplied policy or any ancestor denies entry.
+`kernel::scoped` uses the active synchronous scope, including its ancestors.
+Only operations that can run standalone should use this API. A protected
+action with a specific permission needs `PermissionBinding`.
+
+Layout callbacks now require an opaque wrapper. For example, write
+`layout::group(ui, cx, layout::content(|ui, cx| layout::title(ui, cx, "Status")))`.
+Use `banner` for hero content, `screen_body` for reusable pages, `tile` for grid
+cells and `transition` for transitions. Wrap grid height and fill functions
+with `layout::Callback::new`. Pass `cx.security()` before the wrapped row
+in `accordion`. Capture it before constructing a closure that borrows `cx`.
+
+Handle `None` when the policy denies a result-bearing operation, including
+headers, hero content, chip rows and action bars. Rail and page results can
+both be absent. Permission can change between cells or between the two panes.
+A wrapper created while authorized cannot retain that approval.
+
+Replace `widget.show(ui, cx)` on built-in controls with
+`fairing::widgets::show(widget, ui, cx)`. Standalone users can import
+`fairing_widgets::widgets::show`. Pass the same builder and borrows and
+handle the same result. For example, a switch now uses
+`show(Switch::new(&mut enabled), ui, cx).changed()`.
+
+The shared function requires a sealed control and a `WidgetCx` with a
+private binding. In a shell callback use `cx.widgets()`. For a helper without
+a widget context, pass `cx.security()` as its last argument, for example
+`band.show(ui, body, cx.security())`. Copy the security context before
+constructing the closure if the closure borrows `cx` mutably.
+
+Replace standalone `WidgetCx` literals with `WidgetCx::standalone(WidgetResources { … })`.
+Standalone helpers without widget resources take
+`fairing_widgets::kernel::SecurityContext::public()`. There is no default.
+When nesting a private operation, create a `Policy` from a borrowed predicate
+and use `WidgetCx::protected(policy.context(), resources)` inside `kernel::restrict(&policy, context, run)`.
+A protected context with no active scope or a different active policy
+denies execution. Public contexts still check all enclosing restrictions.
+Application-owned native egui widgets retain their existing syntax.
+
+Result semantics remain specific to the control. Use `clicked()` for a
+standalone radio or list row. A standalone radio owns no selection value.
+`RadioGroup` writes the selection through and reports the new index on
+the frame it changes. Value editors signal updates with `changed()`.
+`FeatureCard` measures its content before applying the minimum row count.
+`SegmentedControl::fits` predicts the strip or stacked layout for the
+available width each frame.
+
 ## Updating from 0.1.0-beta.1
 
 - The optional `chrono` feature and `ChronoClock` API now use `jiff` internally.
@@ -53,24 +138,20 @@ shell. See [05 Authentication](05-access-control.md#53-what-each-method-draws).
 
 ### Issuer-controlled sessions
 
-The earlier type-wide `Permission::GATE` API is replaced by value-based mapping.
-Pass values to `PermissionBinding::new`, `Protected::new`, all typed grant helpers
-and `SessionSnapshot::allows_permission`. `PermissionBound` is now an external
-metadata contract with a mandatory `required_permission` method. Fairing retains
-ownership of authorization; implementations return values rather than decisions.
-
-`ProtectedShell::add_screen` guards an external `Screen + PermissionBound`.
-`add_elements` owns an `ElementTree` and filters/measures/lays out/paints its children.
-Use these APIs instead of manually invoking a guard for every nested child. A
-registered screen's requirement stays fixed; replace it to change that declaration.
+For 0.3, define `struct App;` and `const VIEW: PermissionKey<App> = PermissionKey::new("view");`.
+Import `fairing::access::PermissionKey`. Convert application enums to keys before registration.
+Typed grants, snapshots, elements and protected declarations use these same keys.
+Pass the key separately to `add_screen(id, VIEW, screen)` and `ElementTree::leaf(VIEW, element)`.
+Use `add_tracked_screen(id, shared_key, screen)` or `tracked_leaf(shared_key, element)`
+with an `Rc<Cell<PermissionKey<App>>>` for live data. A changed screen key blocks dispatch
+until restored or re-registered. For settings, replace the mapping closure with
+a default key and `&[("screen-id", OTHER_KEY)]`. The first matching override wins.
 See [the element integration example](../session-tokens.md#typed-permission-requirements)
 for custom measurement/paint implementations and compilation contracts.
 
 `ShellBuilder::build_protected` adds an opt-in typed registration facade. Enable
 `access.session_tokens`, wrap each configured screen/action/status/nav/tile in
-`Protected::new(value, declaration)`, and implement `Permission::gate(self)` for
-your own enum or small `Copy` value struct. Different variants may name distinct
-grants. Use `SessionGrant::base_for(value)` on the issuer side. The facade does not expose
+`Protected::new(value, declaration)`, and choose a grant name for each operation. Use `SessionGrant::base_for(value)` on the issuer side. The facade does not expose
 mutable legacy registration. Protected screen/action icons are hidden on refusal;
 screen lifecycle callbacks are also denied after revocation. Factory construction
 is deferred to the first authorized hook. See [typed requirements](../session-tokens.md#typed-permission-requirements)
@@ -228,7 +309,7 @@ crate version to upgrade from yet.
 
 | Before | Current migration |
 | --- | --- |
-| External literals for shell/widget configuration, including `..Default::default()` | `Type::default().configure(\|c\| { c.field = value; })` or direct field assignment on a default value; configuration structs in the product config modules are non-exhaustive |
+| External literals for shell/widget configuration, including `..Default::default()` | `let mut c = Type::default(); c.field = value;` or direct field assignment on a default value; configuration structs in the product config modules are non-exhaustive |
 | `SessionGrant { gate, base, temporary_until }` | `SessionGrant::new(gate, base, temporary_until)`; read through `gate()`, `is_base()`, `temporary_until()` |
 | Exhaustive matches on `SessionError`, `SessionReadError`, `Decl`, `DeclKind` | Handle known cases and retain a fallback; these enums are non-exhaustive |
 | `screen::Registry`, `Shell::registry()` or `ProtectedShell::shell()` | `observe()` queries: `screen_ids`, `has_screen`, `screen_is_resident`, `nav_item_rect`, `settings`, `session_token`, `allows`, layout/time/fault/prompt state |
@@ -248,10 +329,10 @@ Recovery callbacks receive the concrete shell mode and may use its
 
 ```rust
 use fairing::{Shell, ShellConfig, ProtectedShell, testing::Harness};
-let mut harness: Harness<ProtectedShell> = Harness::from_builder(|ctx| {
-    let config = ShellConfig::default().configure(|c| c.access.session_tokens = true);
+let mut harness: Harness<ProtectedShell> = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
+    let config = { let mut c = ShellConfig::default(); c.access.session_tokens = true; c };
     Shell::builder(config).build_protected(ctx)
-})?;
+}))?;
 harness.frame();
 assert!(harness.shell.observe().session_token().is_none());
 # Ok::<(), fairing::Error>(())

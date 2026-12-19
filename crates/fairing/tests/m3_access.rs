@@ -37,11 +37,14 @@ fn pins() -> ShellConfig {
 
 /// A shell with an `admin` screen behind the `admin` gate (the top level, by `default_gate`).
 fn shell(config: ShellConfig) -> fairing::Result<Harness> {
-    let mut h = test_shell(config, |sh| {
-        sh.add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-            ui.label("calibration");
-        }));
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                ui.label("calibration");
+            }));
+        }),
+    )?;
     h.frames(2);
     Ok(h)
 }
@@ -630,8 +633,10 @@ fn the_prompt_pauses_the_screen_under_it() -> fairing::Result<()> {
     let log = Rc::new(RefCell::new(Vec::new()));
     let l = Rc::clone(&log);
     let mut h = shell(config)?;
-    h.shell
-        .add(screen_with("r", move || Recorder { log: Rc::clone(&l) }));
+    h.shell.add(screen_with(
+        "r",
+        fairing::once(move |()| Recorder { log: Rc::clone(&l) }),
+    ));
     h.frames(1);
     h.shell.launch(LaunchAction::open("r"));
     h.frames(3);
@@ -733,7 +738,7 @@ fn custom_with(
     let mut config = access_config(&["viewer", "operator", "maintainer"], Some("top"));
     config.motion.reduce = true;
     tweak(&mut config);
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         fairing::Shell::builder(config)
             .services(
                 fairing::Services::builder()
@@ -742,7 +747,7 @@ fn custom_with(
             )
             .authenticator(authenticator)
             .build(ctx)
-    })?;
+    }))?;
     h.shell
         .add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
             ui.label("calibration");
@@ -955,15 +960,18 @@ fn nothing_under_the_lock_screen_takes_a_tap() -> fairing::Result<()> {
         .access
         .gates
         .insert("open".to_owned(), "viewer".to_owned());
-    let mut h = test_shell(config, |sh| {
-        sh.add(
-            screen("open", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-                ui.label("x");
-            })
-            .icon(fairing::icon::GAUGE)
-            .desktop(),
-        );
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen("open", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                    ui.label("x");
+                })
+                .icon(fairing::icon::GAUGE)
+                .desktop(),
+            );
+        }),
+    )?;
     h.frames(2);
     let icon = h
         .shell
@@ -1111,12 +1119,12 @@ fn an_authenticator_that_manages_its_entries_gets_the_credentials_screen() -> fa
     // At the top: nothing here is above the session's own level.
     config.access.initial = Some("maintainer".to_owned());
     let authenticator = Roster(Rc::clone(&roster), Rc::default());
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         fairing::Shell::builder(config)
             .services(fairing::Services::null())
             .authenticator(authenticator)
             .build(ctx)
-    })?
+    }))?
     // Tall enough that the whole form sits above the on-screen keyboard, which comes up with the
     // first field and would otherwise take the taps meant for the fields below it.
     .with_size(1024.0, 2600.0);
@@ -1740,12 +1748,12 @@ fn credentials(
         .insert("settings.home".to_owned(), "viewer".to_owned());
     config.access.initial = Some(initial.to_owned());
     let authenticator = Roster(Rc::clone(&roster), Rc::clone(&actors));
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         fairing::Shell::builder(config)
             .services(fairing::Services::null())
             .authenticator(authenticator)
             .build(ctx)
-    })?
+    }))?
     .with_size(size.x, size.y);
     fairing::settings::add_all(&mut h.shell, &fairing::settings::SettingsConfig::default());
     h.frames(2);
@@ -2413,4 +2421,103 @@ fn first_prompt_accepts_keys_on_a_fractional_viewport() -> fairing::Result<()> {
     assert_eq!(seen.borrow().user.as_deref(), Some("ada"));
     assert!(!h.shell.unlock_prompt_visible());
     Ok(())
+}
+
+#[cfg(feature = "osk")]
+mod keyboard_audit {
+    use super::*;
+    struct PasswordOnly(Rc<RefCell<Seen>>);
+
+    impl Authenticator for PasswordOnly {
+        fn methods(&self) -> Vec<AuthMethod> {
+            vec![AuthMethod::Password {
+                needs_user: false,
+                keys: fairing::widgets::Keys::Latin,
+            }]
+        }
+
+        fn submit(
+            &mut self,
+            _request: fairing::access::AuthRequestId,
+            credential: Credential,
+            _now: Instant,
+        ) -> AuthOutcome {
+            let Credential::Password { user, secret } = credential else {
+                return AuthOutcome::Denied {
+                    message: "no".to_owned(),
+                };
+            };
+
+            *self.0.borrow_mut() = Seen { user, secret };
+            AuthOutcome::Denied {
+                message: "test".to_owned(),
+            }
+        }
+    }
+    #[test]
+    fn audit_password_replacement() -> fairing::Result<()> {
+        let first = Rc::new(RefCell::new(Seen::default()));
+        let second = Rc::new(RefCell::new(Seen::default()));
+        let mut h = custom(PasswordOnly(Rc::clone(&first)))?;
+        h.run_for(0.4);
+        for label in ["a", "b", "c"] {
+            let p = h
+                .shell
+                .osk()
+                .key_rect(label)
+                .ok_or_else(|| fail("key"))?
+                .center();
+            h.press(p);
+            h.release(p);
+        }
+        h.frame();
+        h.shell.set_authenticator(PasswordOnly(Rc::clone(&second)));
+        h.frames(8);
+        h.type_text("z");
+        h.frames(2);
+        h.key(egui::Key::Enter);
+        h.frames(3);
+        assert_eq!(first.borrow().secret, "");
+        assert_eq!(second.borrow().secret, "z");
+        Ok(())
+    }
+
+    #[test]
+    fn audit_password_key_must_not_move_to_username() -> fairing::Result<()> {
+        let seen = Rc::new(RefCell::new(Seen::default()));
+        let mut h = custom(Accounts(Rc::clone(&seen)))?;
+        h.run_for(0.4);
+        let user = h
+            .ctx
+            .memory(egui::Memory::focused)
+            .ok_or_else(|| fail("username"))?;
+        h.type_text("ada");
+        h.frames(2);
+        tap_text(&mut h, "Password")?;
+        h.frames(3);
+        let pass = h
+            .ctx
+            .memory(egui::Memory::focused)
+            .ok_or_else(|| fail("password"))?;
+        assert_ne!(user, pass);
+        let p = h
+            .shell
+            .osk()
+            .key_rect("a")
+            .ok_or_else(|| fail("key"))?
+            .center();
+        h.press(p);
+        h.release(p);
+        h.frame();
+        h.ctx.memory_mut(|m| m.request_focus(user));
+        h.frames(3);
+        h.ctx.memory_mut(|m| m.request_focus(pass));
+        h.frame();
+        h.type_text("z");
+        h.frames(2);
+        h.key(egui::Key::Enter);
+        h.frames(3);
+        assert_eq!(seen.borrow().user.as_deref(), Some("ada"));
+        Ok(())
+    }
 }

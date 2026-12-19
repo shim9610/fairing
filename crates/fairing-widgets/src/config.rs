@@ -383,11 +383,11 @@ impl Default for PressConfig {
 macro_rules! configuration_builders {
     ($($ty:ty),* $(,)?) => { $(impl $ty {
         /// Customize a configuration value without constructing an exhaustive literal.
-        /// The callback runs synchronously once during host configuration.
+        /// The callback runs once on live approval. Denial returns None.
         #[must_use]
-        pub fn configure(mut self, customize: impl FnOnce(&mut Self)) -> Self {
-            customize(&mut self);
-            self
+        pub fn configure(mut self, security: crate::kernel::SecurityContext<'_>, customize: crate::kernel::Callback<impl FnOnce(&mut Self)>) -> Option<Self> {
+            customize.call1(security, &mut self)?;
+            Some(self)
         }
     })* };
 }

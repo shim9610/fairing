@@ -13,6 +13,23 @@ use super::{
 };
 
 impl Shell {
+    fn fonts_ready(&mut self, ctx: &egui::Context) -> bool {
+        if self.frame_no == 0 && !crate::fonts::families_are_live(ctx, crate::SHELL_UI) {
+            self.font_waits = self.font_waits.saturating_add(1);
+            if self.font_waits > 1 {
+                if self.font_waits == 2 {
+                    log::warn!(
+                        "[fonts] the font definitions were replaced after ShellBuilder::build and before the first frame, which unbinds fairing's strong and display families; they are bound again with the regular faces. Pass fonts with ShellBuilder::font / ShellBuilder::fonts instead of Context::set_fonts"
+                    );
+                }
+                rebind_font_families(ctx);
+            }
+            ctx.request_repaint();
+            return false;
+        }
+        true
+    }
+
     pub(super) fn frame_inner(&mut self, ui: &mut egui::Ui, app: &mut AppRef<'_>) {
         let started = Instant::now();
         let ctx = ui.ctx().clone();
@@ -24,17 +41,7 @@ impl Shell {
         //
         // Wait only during startup. If an integrator replaced the definitions after the
         // builder, rebind our two families after the first wait instead of staying blank.
-        if self.frame_no == 0 && !crate::fonts::families_are_live(&ctx) {
-            self.font_waits = self.font_waits.saturating_add(1);
-            if self.font_waits > 1 {
-                if self.font_waits == 2 {
-                    log::warn!(
-                        "[fonts] the font definitions were replaced after ShellBuilder::build and before the first frame, which unbinds fairing's strong and display families; they are bound again with the regular faces. Pass fonts with ShellBuilder::font / ShellBuilder::fonts instead of Context::set_fonts"
-                    );
-                }
-                rebind_font_families(&ctx);
-            }
-            ctx.request_repaint();
+        if !self.fonts_ready(&ctx) {
             return;
         }
         // 0. The scale. Density → `pixels_per_point` → `Metrics`. Fixed for the whole of this frame.
@@ -56,7 +63,8 @@ impl Shell {
         let input_activity =
             ui.input(|i| i.pointer.any_down() || i.events.iter().any(is_user_input));
         #[cfg(feature = "osk")]
-        let input_activity = input_activity || crate::osk::owned_events(&ctx, |_| ()).is_some();
+        let input_activity = input_activity
+            || crate::osk::owned_events(&ctx, crate::once(|_: &[egui::Event]| ())).is_some();
         self.update_cursor(&ctx, now);
         // State processing may already have run in eframe::App::logic for this pass.
         let wake = self.frame_state(&ctx, input_activity, app);
@@ -257,7 +265,8 @@ impl Shell {
         // letters, whatever the device's layout is. Nothing focused leaves the keys as they are,
         // so a keyboard going down does not change under the finger.
         if let Some(id) = ctx.memory(egui::Memory::focused) {
-            self.osk.follow(crate::widgets::Keys::of(ctx, id));
+            self.osk
+                .follow(crate::widgets::Keys::of(ctx, id, crate::SHELL_UI));
         }
         self.osk
             .update(wants_keyboard, osk_mode, screen.height(), now, dt, &tokens);
@@ -331,7 +340,7 @@ impl Shell {
         // re-apply the theme was a palette animation — a metric or a text size changed at run time
         // never reached egui's style.
         if std::mem::take(&mut self.theme_dirty) {
-            self.theme.apply(ctx);
+            self.theme.apply(ctx, crate::SHELL_UI);
         }
         for (id, instance) in self.workspace.evict_expired(now, &tokens) {
             self.events.push(ShellEvent::ScreenClosed { id, instance });
@@ -363,12 +372,13 @@ impl Shell {
         let layout = self.current_layout(screen);
         let zones = layout.edge_zones;
         let keyboard = layout.osk.filter(|panel| {
-            ctx.input(crate::drag::press_point).is_some_and(|pos| {
-                panel.contains(pos)
-                    && ctx
-                        .layer_id_at(pos)
-                        .is_some_and(|layer| layer.id == egui::Id::unique("fairing.osk"))
-            })
+            ctx.input(|input| crate::drag::press_point(input, crate::SHELL_UI))
+                .is_some_and(|pos| {
+                    panel.contains(pos)
+                        && ctx
+                            .layer_id_at(pos)
+                            .is_some_and(|layer| layer.id == egui::Id::unique("fairing.osk"))
+                })
         });
         let blocked = PolicyDriver::blocked_edges(policy);
         let previous = self.region_zones;
@@ -381,19 +391,22 @@ impl Shell {
                 input
                     .pointer
                     .primary_pressed()
-                    .then(|| crate::drag::press_point(input))
+                    .then(|| crate::drag::press_point(input, crate::SHELL_UI))
                     .flatten()
             });
             let claimed = |at| self.region_zones.at(at).is_some();
             #[cfg(feature = "osk")]
-            let diverted = crate::osk::owned_events(ctx, |events| {
-                events.iter().find_map(|event| match event {
-                    egui::Event::PointerButton {
-                        pos, pressed: true, ..
-                    } if claimed(*pos) => Some(*pos),
-                    _ => None,
-                })
-            })
+            let diverted = crate::osk::owned_events(
+                ctx,
+                crate::once(|events: &[egui::Event]| {
+                    events.iter().find_map(|event| match event {
+                        egui::Event::PointerButton {
+                            pos, pressed: true, ..
+                        } if claimed(*pos) => Some(*pos),
+                        _ => None,
+                    })
+                }),
+            )
             .flatten();
             #[cfg(feature = "osk")]
             let primary = diverted.or(primary);
@@ -419,7 +432,7 @@ impl Shell {
         if self.gesture_nav() {
             let elsewhere = ctx.input(|i| {
                 i.pointer.any_pressed()
-                    && crate::drag::press_point(i).is_some_and(|at| {
+                    && crate::drag::press_point(i, crate::SHELL_UI).is_some_and(|at| {
                         zones
                             .get(Edge::Bottom.index())
                             .is_some_and(|z| !z.contains(at))
@@ -777,7 +790,9 @@ impl Shell {
                     ..
                 })
             ) {
-                if let Some(at) = ctx.input(crate::drag::press_point) {
+                if let Some(at) =
+                    ctx.input(|input| crate::drag::press_point(input, crate::SHELL_UI))
+                {
                     self.workspace.focus_at(ctx, at);
                 }
             }
@@ -1214,6 +1229,12 @@ impl Shell {
     }
     /// Stage 15: the repaint policy.
     pub(super) fn schedule_repaint(&mut self, ctx: &egui::Context, wake: FrameWake) {
+        fn include(after: &mut Option<Duration>, at: Option<Duration>) {
+            if let Some(d) = at {
+                let d = d.max(MIN_WAKE);
+                *after = Some(after.map_or(d, |a| a.min(d)));
+            }
+        }
         // Request an immediate update for active animation, pending commands/requests
         // or continuous mode. Otherwise choose the next clock, backend or UI deadline.
         // The host may also schedule updates independently of this shell decision.
@@ -1237,38 +1258,38 @@ impl Shell {
         } else {
             self.stale_wake_frames = 0;
         }
-        let mut deadline = |at: Option<Duration>| {
-            if let Some(d) = at {
-                let d = d.max(MIN_WAKE);
-                after = Some(after.map_or(d, |a| a.min(d)));
-            }
-        };
-        deadline(
+
+        include(
+            &mut after,
             self.toasts
                 .next_deadline()
                 .map(|t| t.saturating_duration_since(wake.now)),
         );
-        deadline(
+        include(
+            &mut after,
             self.heads_up
                 .next_deadline()
                 .map(|t| t.saturating_duration_since(wake.now)),
         );
-        deadline(self.overlay.peek_remaining(wake.now));
+        include(&mut after, self.overlay.peek_remaining(wake.now));
         // A session timer running out on a panel nobody touches — a temporary unlock, the
         // timeout, the idle lock — and the lockout's countdown.
         let at = |t: Option<Instant>| t.map(|t| t.saturating_duration_since(wake.now));
-        deadline(at(self.access.next_deadline()));
-        deadline(at(self.prompt.next_deadline(wake.now)));
+        include(&mut after, at(self.access.next_deadline()));
+        include(&mut after, at(self.prompt.next_deadline(wake.now)));
         // A stopped screen's `evict_after` running out (checked at stage 5).
-        deadline(at(self.workspace.next_eviction()));
+        include(&mut after, at(self.workspace.next_eviction()));
         if self.prompt.is_lock_screen() {
             // The lock screen's clock, at the next minute.
-            deadline(Some(Duration::from_secs(
-                self.services.clock.now().secs_to_next_minute(),
-            )));
+            include(
+                &mut after,
+                Some(Duration::from_secs(
+                    self.services.clock.now().secs_to_next_minute(),
+                )),
+            );
         }
         // An automatic keyboard counting down to hide after the focus left.
-        deadline(at(self.osk.hide_deadline(&self.theme.motion)));
+        include(&mut after, at(self.osk.hide_deadline(&self.theme.motion)));
         if self.gestures.hold().is_some()
             || self.gestures.is_active()
             || self.toasts.has_room_for_next()
@@ -1279,7 +1300,7 @@ impl Shell {
             // screens in the gesture navigation, a gesture handle's long gesture,
             // a region's own) is only seen by frames that keep coming. A waiting toast with a free
             // slot comes in on the next frame.
-            deadline(Some(Duration::from_millis(16)));
+            include(&mut after, Some(Duration::from_millis(16)));
         }
         if let Some(after) = after {
             ctx.request_repaint_after(after);
@@ -1332,11 +1353,6 @@ impl Shell {
         if !self.stale_wake_frames.is_multiple_of(STALE_WAKE_FRAMES) {
             return;
         }
-        let frames = self.stale_wake_frames;
-        self.services.for_each_stale(now, |name| {
-            log::warn!(
-                "backend `{name}` has had next_wake in the past for {frames} frames - the shell cannot go idle (guide 06 §1)"
-            );
-        });
+        self.services.for_each_stale(now, self.stale_wake_frames);
     }
 }

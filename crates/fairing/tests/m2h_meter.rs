@@ -40,7 +40,7 @@ impl Bench {
 }
 
 fn bench(bench: Bench) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("m", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let inks = (
@@ -66,7 +66,7 @@ fn bench(bench: Bench) -> fairing::Result<Harness> {
             if let Some(after) = stale_after {
                 meter = meter.stale_after(after).heartbeat(beat);
             }
-            let reading = meter.show(ui, &mut cx.widgets());
+            let reading = fairing::widgets::show(meter, ui, &mut cx.widgets());
             if let Some(b) = cx.app_mut::<Bench>() {
                 (b.on_surface, b.warning, b.danger) = inks;
                 b.state = reading.state;
@@ -75,7 +75,7 @@ fn bench(bench: Bench) -> fairing::Result<Harness> {
         }));
         shell.launch(fairing::LaunchAction::open("m"));
         Ok(shell)
-    })?
+    }))?
     .with_app(bench);
     h.frames(30);
     Ok(h)

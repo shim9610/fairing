@@ -1,79 +1,37 @@
 //! Permission-aware UI elements laid out and invoked by Fairing.
 //!
-//! Applications implement [`Element`] and return their own permission enum from
-//! [`PermissionBound::required_permission`]. Register an [`ElementTree`] using
-//! [`crate::ProtectedShell::add_elements`]; the library filters, measures, lays out
-//! and paints children. No per-child guard calls are required in application code.
-
-//!
 //! ```
-//! use fairing::{Cx, Gate, Shell, ShellConfig};
-//! use fairing::access::{Permission, PermissionBound, SessionGrant};
-//! use fairing::elements::{Element, ElementTree};
-//! #[derive(Clone, Copy)]
-//! enum AppPermission { View, Edit }
-//! impl Permission for AppPermission {
-//!     fn gate(self) -> Gate {
-//!         Gate::borrowed(match self { Self::View => "results.view", Self::Edit => "results.edit" })
-//!     }
-//! }
-//! struct Results(AppPermission);
-//! impl PermissionBound for Results {
-//!     type Required = AppPermission;
-//!     fn required_permission(&self) -> AppPermission { self.0 }
-//! }
-//! impl Element for Results {
-//!     fn measure(&mut self, _: egui::Vec2, _: &mut Cx<'_>) -> egui::Vec2 { egui::vec2(200.0, 40.0) }
-//!     fn paint(&mut self, ui: &mut egui::Ui, _: &mut Cx<'_>) { ui.label("Results"); }
-//! }
-//! let mut config = ShellConfig::default();
-//! config.access.session_tokens = true;
-//! let ctx = egui::Context::default();
-//! let mut shell = Shell::builder(config).build_protected(&ctx)?;
-//! shell.add_elements("results", ElementTree::column(AppPermission::View, 8.0, vec![
-//!     ElementTree::leaf(Results(AppPermission::View)),
-//!     ElementTree::leaf(Results(AppPermission::Edit)),
-//! ])?);
-//! // The issuer supplies corresponding values after credential verification.
-//! let _grants = [SessionGrant::base_for(AppPermission::View), SessionGrant::inactive_for(AppPermission::Edit)];
-//! # Ok::<(), fairing::Error>(())
+//! use fairing::{egui, access::PermissionKey, elements::{ElementTree, element}};
+//! struct App;
+//! const READ: PermissionKey<App> = PermissionKey::new("results.read");
+//! const EDIT: PermissionKey<App> = PermissionKey::new("results.edit");
+//! let tree = ElementTree::row(READ, 0.0, vec![
+//!     element(EDIT, egui::vec2(20.0, 20.0), fairing::once(|_: &mut fairing::egui::Ui, _: &mut fairing::Cx<'_>| {}))
+//! ]).unwrap();
 //! ```
-//!
-//! Every implementation must supply permission metadata:
+//! Leaf registration requires a key.
 //! ```compile_fail
-//! use fairing::{Cx, elements::Element};
-//! struct Missing;
-//! impl Element for Missing {
-//!     fn measure(&mut self, _: egui::Vec2, _: &mut Cx<'_>) -> egui::Vec2 { egui::Vec2::ZERO }
-//!     fn paint(&mut self, _: &mut egui::Ui, _: &mut Cx<'_>) {}
+//! fn missing(e: impl fairing::elements::Element + 'static) {
+//!     fairing::elements::ElementTree::<fairing::access::PermissionKey<()>>::leaf(e);
 //! }
 //! ```
-//!
-//! The declaration method has no default:
+//! External metadata does not authorize registration.
 //! ```compile_fail
-//! use fairing::access::{Permission, PermissionBound};
-//! #[derive(Clone, Copy)]
-//! struct View;
-//! impl Permission for View { fn gate(self) -> fairing::Gate { fairing::Gate::borrowed("view") } }
-//! struct MissingMethod;
-//! impl PermissionBound for MissingMethod { type Required = View; }
+//! fn register<P: fairing::access::Permission>(p: P) {
+//!     let _ = fairing::access::Protected::new(p, ());
+//! }
 //! ```
-//!
-//! One tree uses one application's permission type:
+//! One tree uses one application domain.
 //! ```compile_fail
-//! use fairing::access::Permission;
-//! use fairing::elements::{element, ElementTree};
-//! #[derive(Clone, Copy)] struct A;
-//! #[derive(Clone, Copy)] struct B;
-//! impl Permission for A { fn gate(self) -> fairing::Gate { fairing::Gate::borrowed("a") } }
-//! impl Permission for B { fn gate(self) -> fairing::Gate { fairing::Gate::borrowed("b") } }
-//! let other = element(B, egui::vec2(20.0, 20.0), |_, _| {});
-//! let _ = ElementTree::row(A, 0.0, vec![other]);
+//! use fairing::{egui, access::PermissionKey, elements::{element, ElementTree}};
+//! struct A;
+//! struct B;
+//! let other = element(PermissionKey::<B>::new("b"), egui::vec2(20.0,20.0), fairing::once(|_: &mut fairing::egui::Ui, _: &mut fairing::Cx<'_>| {}));
+//! let _ = ElementTree::row(PermissionKey::<A>::new("a"), 0.0, vec![other]);
 //! ```
-//!
-//! Executable tree storage cannot be extracted from a protected registration:
+//! Executable tree storage cannot be extracted.
 //! ```compile_fail
-//! fn extract<P: fairing::access::Permission>(tree: fairing::elements::ElementTree<P>) {
+//! fn extract<P: fairing::access::PermissionValue>(tree: fairing::elements::ElementTree<P>) {
 //!     let _ = tree.node;
 //! }
 //! ```
@@ -85,7 +43,7 @@ use layout_token::LayoutToken;
 mod tests;
 
 use crate::access::mediation::ElementHandle;
-use crate::access::{Permission, PermissionBound};
+use crate::access::{PermissionBound, PermissionValue as Permission};
 use crate::screen::{Cx, Screen};
 use egui::Vec2;
 
@@ -96,7 +54,7 @@ use egui::Vec2;
 /// measurement or paint. Applications can also call these trait methods directly;
 /// those calls are controlled by the application. Paint may use ordinary egui
 /// widgets and retains the original app/backend context.
-pub trait Element: PermissionBound {
+pub trait Element {
     /// Measure admitted content. Non-finite or non-positive results omit the leaf.
     fn measure(&mut self, available: Vec2, cx: &mut Cx<'_>) -> Vec2;
     /// Paint admitted content in the rectangle assigned by the library.
@@ -129,12 +87,26 @@ pub struct ElementTree<P: Permission> {
 }
 
 impl<P: Permission> ElementTree<P> {
+    pub(crate) fn root_key(&self) -> P {
+        self.required
+    }
     /// Own a custom leaf. No measurement or painting occurs during construction.
-    pub fn leaf(element: impl Element<Required = P> + 'static) -> Self {
-        let element = ElementHandle::new(element);
+    pub fn leaf(required: P, element: impl Element + 'static) -> Self {
         Self {
-            required: element.requirement(),
-            node: Node::Leaf(element),
+            required,
+            node: Node::Leaf(ElementHandle::new(required, None, element)),
+        }
+    }
+
+    /// Read a changeable key directly, without calling the element for metadata.
+    pub fn tracked_leaf(
+        key: std::rc::Rc<std::cell::Cell<P>>,
+        element: impl Element + 'static,
+    ) -> Self {
+        let required = key.get();
+        Self {
+            required,
+            node: Node::Leaf(ElementHandle::new(required, Some(key), element)),
         }
     }
 
@@ -213,18 +185,11 @@ struct ChildPlan<'tree, P: Permission> {
     plan: Plan<'tree, P>,
 }
 
-struct PainterElement<P: Permission, F> {
-    required: P,
+struct PainterElement<F> {
     size: Vec2,
-    paint: F,
+    paint: fairing_widgets::kernel::Callback<F>,
 }
-impl<P: Permission, F> PermissionBound for PainterElement<P, F> {
-    type Required = P;
-    fn required_permission(&self) -> P {
-        self.required
-    }
-}
-impl<P: Permission, F: FnMut(&mut egui::Ui, &mut Cx<'_>)> Element for PainterElement<P, F> {
+impl<F: FnMut(&mut egui::Ui, &mut Cx<'_>)> Element for PainterElement<F> {
     fn measure(&mut self, available: Vec2, _: &mut Cx<'_>) -> Vec2 {
         if valid_size(self.size) {
             self.size.min(available)
@@ -233,22 +198,21 @@ impl<P: Permission, F: FnMut(&mut egui::Ui, &mut Cx<'_>)> Element for PainterEle
         }
     }
     fn paint(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
-        (self.paint)(ui, cx);
+        self.paint
+            .by_mut()
+            .call2(cx.security(), ui, cx)
+            .unwrap_or_default();
     }
 }
 
-/// Adapt a closure to the mandatory element contract using an explicit enum value.
+/// Adapt a closure to the mandatory element contract using an explicit key.
 /// The library owns when measurement/painting occur after registration.
 pub fn element<P: Permission, F: FnMut(&mut egui::Ui, &mut Cx<'_>) + 'static>(
     required: P,
     size: Vec2,
-    paint: F,
+    paint: fairing_widgets::kernel::Callback<F>,
 ) -> ElementTree<P> {
-    ElementTree::leaf(PainterElement {
-        required,
-        size,
-        paint,
-    })
+    ElementTree::leaf(required, PainterElement { size, paint })
 }
 
 fn valid_size(size: Vec2) -> bool {

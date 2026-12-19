@@ -1,23 +1,14 @@
 //! Independent permission-set oracle against typed registration and real dispatch.
 use fairing::access::{
-    AccessEvent, AuthOutcome, Permission, Protected, SessionController, SessionGrant, Subject,
+    AccessEvent, AuthOutcome, Protected, SessionController, SessionGrant, Subject,
 };
 use fairing::{action, LaunchAction, Shell, ShellConfig, ShellEvent};
 
-#[derive(Clone, Copy)]
-enum AppPermission {
-    Read,
-    Write,
-}
-use AppPermission::{Read, Write};
-impl Permission for AppPermission {
-    fn gate(self) -> fairing::Gate {
-        fairing::Gate::borrowed(match self {
-            Self::Read => "read",
-            Self::Write => "write",
-        })
-    }
-}
+#[derive(Debug, PartialEq, Eq)]
+struct AppPermissionDomain;
+type AppPermission = fairing::access::PermissionKey<AppPermissionDomain>;
+const READ: AppPermission = AppPermission::new("read");
+const WRITE: AppPermission = AppPermission::new("write");
 
 pub fn exercise(events: &[u8]) {
     let ctx = fairing::egui::Context::default();
@@ -25,14 +16,14 @@ pub fn exercise(events: &[u8]) {
     config.access.session_tokens = true;
     let mut shell = Shell::builder(config).build_protected(&ctx).unwrap();
     shell.add(Protected::new(
-        Read,
+        READ,
         action("read-action", |cx| {
             cx.app_mut::<[usize; 2]>().unwrap()[0] += 1;
         })
         .gate("incorrect-untyped-gate"),
     ));
     shell.add(Protected::new(
-        Write,
+        WRITE,
         action("write-action", |cx| {
             cx.app_mut::<[usize; 2]>().unwrap()[1] += 1;
         }),
@@ -53,8 +44,8 @@ pub fn exercise(events: &[u8]) {
     let (mut owner, token) = SessionController::issue(
         Subject::default(),
         vec![
-            SessionGrant::base_for(Read),
-            SessionGrant::inactive_for(Write),
+            SessionGrant::base_for(READ),
+            SessionGrant::inactive_for(WRITE),
         ],
         None,
         now,
@@ -72,14 +63,14 @@ pub fn exercise(events: &[u8]) {
                 let next = (event >> 3) & 3;
                 let grants = vec![
                     if next & 1 != 0 {
-                        SessionGrant::base_for(Read)
+                        SessionGrant::base_for(READ)
                     } else {
-                        SessionGrant::inactive_for(Read)
+                        SessionGrant::inactive_for(READ)
                     },
                     if next & 2 != 0 {
-                        SessionGrant::base_for(Write)
+                        SessionGrant::base_for(WRITE)
                     } else {
-                        SessionGrant::inactive_for(Write)
+                        SessionGrant::inactive_for(WRITE)
                     },
                 ];
                 let published = owner.replace_grants(grants, None, now);

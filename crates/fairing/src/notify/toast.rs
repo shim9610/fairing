@@ -531,13 +531,15 @@ impl ToastQueue {
             ..
         } = self;
         if let Some(layout) = layout.as_mut() {
-            layout(
+            fairing_widgets::kernel::scoped2(
+                layout.by_mut(),
                 &ToastLayoutCx {
                     area: anchor,
                     theme,
                 },
                 rests,
-            );
+            )
+            .unwrap_or_default();
         }
         for (index, item) in visible.iter_mut().enumerate() {
             // A rect the layout emptied keeps its toast off the screen, still timed.
@@ -558,10 +560,12 @@ impl ToastQueue {
                     match painter.as_mut() {
                         Some(painter) => {
                             let ActiveToast { toast, height, .. } = item;
-                            painter(
+                            fairing_widgets::kernel::scoped2(
+                                painter.by_mut(),
                                 ui,
                                 &mut ToastCx::new(rect, toast, theme, icons, strings, height),
-                            );
+                            )
+                            .unwrap_or_default();
                         }
                         None => paint_toast(ui, rect, item, theme, cache, icon_size, wrap),
                     }
@@ -638,7 +642,15 @@ fn paint_toast(
             egui::pos2(rect.min.x + inset + icon_size / 2.0, rect.center().y),
             egui::vec2(icon_size, icon_size),
         );
-        crate::icons::paint(painter, icon_rect, def, accent, style.stroke_px(), icons);
+        crate::icons::paint(
+            painter,
+            icon_rect,
+            def,
+            accent,
+            style.stroke_px(),
+            icons,
+            crate::SHELL_UI,
+        );
     }
     item.wrap = wrap;
     // The galleys are not held across frames — a growing atlas throws the UVs out.
@@ -802,11 +814,11 @@ mod tests {
     /// Under `reduce` the tweens are 0 ms, so entering and leaving finish on that frame.
     #[test]
     fn reduce_settles_immediately() {
-        let t = MotionTokens::from_config(&(crate::config::MotionConfig::default()).configure(
-            |api_config_value| {
-                api_config_value.reduce = true;
-            },
-        ));
+        let t = MotionTokens::from_config(&{
+            let mut api_config_value = crate::config::MotionConfig::default();
+            api_config_value.reduce = true;
+            api_config_value
+        });
         let now = Instant::now();
         let mut q = ToastQueue::new(2, Duration::from_secs(3));
         q.push(Toast::new("a"));

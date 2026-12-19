@@ -7,7 +7,7 @@ A screen is a registered UI body: an `FnMut(&mut egui::Ui, &mut Cx)` closure or 
 
 The examples below use ordinary `Shell` registration. In a `ProtectedShell`, wrap
 declarations in `Protected::new(permission, declaration)`, or use `add_screen` for
-`Screen + PermissionBound` and `add_elements` for an owned permission-aware tree.
+`Screen` with a separate key and `add_elements` for an owned permission-aware tree.
 See [typed registration](../session-tokens.md#typed-permission-requirements).
 
 ## 1. Five kinds of declaration
@@ -22,7 +22,7 @@ All of them go in with `shell.add(..)` and come out with `shell.remove(id)`.
 | Declaration | Signature | Where it shows up |
 |---|---|---|
 | `screen(id, ui)` | `screen(impl Into<String>, impl FnMut(&mut Ui, &mut Cx) + 'static) -> ScreenDecl` | A screen (resident) + desktop/dock |
-| `screen_with(id, factory)` | `screen_with<S: Screen + 'static>(impl Into<String>, impl FnMut() -> S + 'static) -> ScreenDecl` | A screen (factory) + desktop/dock |
+| `screen_with(id, factory)` | `screen_with<S: Screen + 'static>(impl Into<String>, Callback<impl FnMut(()) -> S + 'static>) -> ScreenDecl` | A screen (factory) + desktop/dock |
 | `action(id, run)` | `action(impl Into<String>, impl FnMut(&mut Cx) + 'static) -> ActionDecl` | An icon with no screen. Tapping it runs `run` |
 | `status_item(id, slot, ui)` | `status_item(impl Into<String>, Slot, impl FnMut(&mut Ui, &mut Cx) + 'static) -> StatusItemDecl` | The status bar (`Slot::Left` · `Center` · `Right`) |
 | `nav_item(id, ui)` | `nav_item(impl Into<String>, impl FnMut(&mut Ui, &mut Cx) + 'static) -> NavItemDecl` | The nav bar, at the position that id holds in `[nav_bar] items` |
@@ -78,7 +78,7 @@ fn main() -> fairing::Result<()> {
 
     // 2) Factory screen. Each new instance constructs its body at its first dispatched hook.
     shell.add(
-        screen_with("counter", Counter::default)
+        screen_with("counter", fairing::once(|()| Counter::default()))
             .title("Counter")
             .icon(icon::ACTIVITY)
             .desktop(),
@@ -293,7 +293,7 @@ fn main() -> fairing::Result<()> {
 
     // Factory: a new Wizard per open, dropped on close.
     shell.add(
-        screen_with("wizard", || Wizard { step: 0 })
+        screen_with("wizard", fairing::once(|()| Wizard { step: 0 }))
             .launch(LaunchMode::Multi)
             .evict_after(Duration::from_secs(30)),
     );
@@ -428,7 +428,7 @@ fn main() -> fairing::Result<()> {
         ui.label(format!("resumed {} times", r.get()));
     }));
 
-    shell.add(screen_with("sensor", Sensor::default));
+    shell.add(screen_with("sensor", fairing::once(|()| Sensor::default())));
     Ok(())
 }
 ```
@@ -521,7 +521,7 @@ fn main() -> fairing::Result<()> {
     let ctx = egui::Context::default();
     let mut shell = Shell::new(ShellConfig::default(), Services::null(), &ctx)?;
 
-    shell.add(screen_with("wifi", WifiSettings::default).title("Wi-Fi"));
+    shell.add(screen_with("wifi", fairing::once(|()| WifiSettings::default())).title("Wi-Fi"));
 
     // Child: hands the value back and closes itself.
     shell.add(screen("wifi.pick", |ui: &mut egui::Ui, cx: &mut Cx| {
@@ -692,11 +692,11 @@ use fairing::{layout, screen, Cx};
 
 let mut on = true; // Owned by this resident screen, so the value survives UI passes.
 shell.add(screen("network", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-    layout::page(ui, cx, "network", |ui, cx| {
+    layout::page(ui, cx, "network", fairing::layout::content(|ui, cx| {
         layout::title(ui, cx, "Network");
 
         layout::section(ui, cx, "Wireless");
-        layout::group(ui, cx, |ui, cx| {
+        layout::group(ui, cx, fairing::layout::content(|ui, cx| {
             // (title, subtitle, value, enabled) — returns `true` on the frame it changed.
             if layout::switch_row(ui, cx, "Wi-Fi", Some("home-5g"), &mut on, true) {
                 // the value just changed
@@ -704,14 +704,14 @@ shell.add(screen("network", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             if layout::nav_row(ui, cx, "Known networks", Some("3")).clicked() {
                 cx.open("network.known");
             }
-        });
+        }));
 
-        layout::group(ui, cx, |ui, cx| {
+        layout::group(ui, cx, fairing::layout::content(|ui, cx| {
             layout::info_row(ui, cx, "IP", "192.168.0.42");
             layout::info_row(ui, cx, "MAC", "a4:5e:60:11:22:33");
-        });
+        }));
         layout::note(ui, cx, "A static IP is wired-only.");
-    });
+    }));
 }));
 # }
 ```
@@ -732,16 +732,15 @@ layout::action_bar(
     ui,
     cx,
     2.0, // bar height = row height × 2
-    |ui, cx| { /* the body — this is what scrolls */ },
-    |ui, cx| {
-        if fairing::widgets::BigButton::new("Confirm")
-            .kind(fairing::widgets::ButtonKind::Primary)
-            .show(ui, &mut cx.widgets())
+    fairing::layout::content(|ui, cx| { /* the body — this is what scrolls */ }),
+    fairing::layout::content(|ui, cx| {
+        if fairing::widgets::show(fairing::widgets::BigButton::new("Confirm")
+            .kind(fairing::widgets::ButtonKind::Primary), ui, &mut cx.widgets())
             .clicked()
         {
             cx.finish();
         }
-    },
+    }),
 );
 # }
 ```
@@ -765,7 +764,7 @@ in absolute pixels but in multiples of the row height, so it follows the finger 
 layout::Grid::new(2.2, 2.1)     // min cell width 2.2 rows, floor height 2.1 rows
     .max_columns(3)
     .fill_height(1.1)           // take the spare height, but stop at 1.1 × the width
-    .show(ui, cx, &items, |ui, cx, cell| {
+    .show(ui, cx, &items, fairing::layout::tile::<&str, _>(|ui, cx, cell| {
         // cell.rect is the logical (hit) rect; cell.visual is where you draw
         layout::fit_text(
             ui.painter(),
@@ -776,7 +775,7 @@ layout::Grid::new(2.2, 2.1)     // min cell width 2.2 rows, floor height 2.1 row
             egui::FontId::proportional(20.0),
             cx.theme.color(fairing::ColorRole::OnSurface),
         );
-    });
+    }));
 # }
 ```
 
@@ -918,10 +917,10 @@ call and puts it back:
 ```rust
 # struct Order { total: u32 }
 # fn draw(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>) {
-cx.with_app::<Order, _>(|order, cx| {
+cx.with_app::<Order, _>(fairing::once(|order: &mut Order, cx: &mut fairing::Cx<'_>| {
     fairing::layout::title(ui, cx, "Cart");
     order.total += 1;
-});
+}));
 # }
 ```
 
@@ -1011,25 +1010,25 @@ fn main() -> fairing::Result<()> {
     let mut shell = Shell::new(ShellConfig::default(), Services::null(), &ctx)?;
 
     shell.add(screen("devices", |ui: &mut egui::Ui, cx: &mut Cx| {
-        layout::page(ui, cx, "devices", |ui, cx| {
+        layout::page(ui, cx, "devices", fairing::layout::content(|ui, cx| {
             layout::title(ui, cx, "Devices");
-            layout::group(ui, cx, |ui, cx| {
+            layout::group(ui, cx, fairing::layout::content(|ui, cx| {
                 for name in ["sensor-1", "sensor-2", "pump"] {
                     if layout::nav_row(ui, cx, name, Some("OK")).clicked() {
                         cx.open("device.detail");
                     }
                 }
-            });
-        });
+            }));
+        }));
     }));
 
     shell.add(screen("device.detail", |ui: &mut egui::Ui, cx: &mut Cx| {
-        layout::page(ui, cx, "device.detail", |ui, cx| {
+        layout::page(ui, cx, "device.detail", fairing::layout::content(|ui, cx| {
             layout::title(ui, cx, "sensor-1");
-            layout::group(ui, cx, |ui, cx| {
+            layout::group(ui, cx, fairing::layout::content(|ui, cx| {
                 layout::info_row(ui, cx, "Slot", "0");
-            });
-        });
+            }));
+        }));
     }));
     Ok(())
 }

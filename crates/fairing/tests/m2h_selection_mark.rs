@@ -20,19 +20,24 @@ fn marks(row_du: f32) -> fairing::Result<Vec<egui::epaint::RectShape>> {
         row_height: Span::fixed(Dim::du(row_du)).pinned(),
         ..MetricsSpec::default()
     };
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access())
             .metrics_spec(spec)
             .build(ctx)?;
         shell.add(screen("rail", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            layout::page(ui, cx, "rail", |ui, cx| {
-                layout::list_item(ui, cx, icon::HOME, "Home", true);
-                layout::list_item(ui, cx, icon::ACTIVITY, "Run", false);
-            });
+            layout::page(
+                ui,
+                cx,
+                "rail",
+                fairing::layout::content(|ui, cx| {
+                    layout::list_item(ui, cx, icon::HOME, "Home", true);
+                    layout::list_item(ui, cx, icon::ACTIVITY, "Run", false);
+                }),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("rail"));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(3);
     Ok(h.frame_shapes()
         .into_iter()
@@ -119,18 +124,23 @@ fn icon_box(row_du: f32) -> fairing::Result<(f32, f32)> {
         row_height: Span::fixed(Dim::du(row_du)).pinned(),
         ..MetricsSpec::default()
     };
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access())
             .metrics_spec(spec)
             .build(ctx)?;
         shell.add(screen("rail", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            layout::page(ui, cx, "rail", |ui, cx| {
-                layout::list_item(ui, cx, icon::HOME, "Home", false);
-            });
+            layout::page(
+                ui,
+                cx,
+                "rail",
+                fairing::layout::content(|ui, cx| {
+                    layout::list_item(ui, cx, icon::HOME, "Home", false);
+                }),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("rail"));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(3);
     // An icon is a mesh or a path, not a rect: take the tallest non-rect shape's bounds.
     let tallest = h

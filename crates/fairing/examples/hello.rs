@@ -40,46 +40,51 @@ fn main() -> fairing::Result<()> {
     config.nav_bar.items = vec!["back".to_owned(), "home".to_owned(), "kbd".to_owned()];
 
     // A window for the desktop; `Options::default()` is the fullscreen device build.
-    let options = (fairing::runner::Options::default()).configure(|config| {
+    let options = {
+        let mut config = fairing::runner::Options::default();
         config.fullscreen = false;
         "hello".clone_into(&mut config.title);
         config.size = Some((
             fairing::testing::DEFAULT_SIZE.x,
             fairing::testing::DEFAULT_SIZE.y,
         ));
-    });
-    fairing::runner::run_shell(options, move |ctx| {
-        let mut shell = Shell::builder(config)
-            .services(Services::builder().build()) // the real clock, null everything else
-            .physical_mm(154.0, 86.0) // the panel's visible area: millimetres become real
-            .build(ctx)?;
+        config
+    };
+    fairing::runner::run_shell(
+        options,
+        fairing::once(move |ctx: &fairing::egui::Context| {
+            let mut shell = Shell::builder(config)
+                .services(Services::builder().build()) // the real clock, null everything else
+                .physical_mm(154.0, 86.0) // the panel's visible area: millimetres become real
+                .build(ctx)?;
 
-        // `settings.home` and the screens under it. Wi-Fi, Bluetooth, network and power join
-        // only when a backend has them.
-        fairing::settings::add_all(&mut shell, &fairing::settings::SettingsConfig::default());
+            // `settings.home` and the screens under it. Wi-Fi, Bluetooth, network and power join
+            // only when a backend has them.
+            fairing::settings::add_all(&mut shell, &fairing::settings::SettingsConfig::default());
 
-        shell.add(
-            screen("dashboard", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-                ui.heading("Dashboard");
-                if ui.button("Settings").clicked() {
-                    cx.open("settings.home");
-                }
-                if ui.button("Say hello").clicked() {
-                    cx.shell.toast("Hello");
-                }
-            })
-            .title("Dashboard")
-            .icon(icon::GAUGE)
-            .desktop(),
-        );
-        shell.add(status_item("temp", Slot::Right, |ui, _cx| {
-            ui.label("36.5 °C");
-        }));
-        shell.add(nav_item("kbd", |ui, _cx| {
-            let _ = ui.button("⌨");
-        }));
-        shell.remove("status.bluetooth"); // built-ins go away by id
+            shell.add(
+                screen("dashboard", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+                    ui.heading("Dashboard");
+                    if ui.button("Settings").clicked() {
+                        cx.open("settings.home");
+                    }
+                    if ui.button("Say hello").clicked() {
+                        cx.shell.toast("Hello");
+                    }
+                })
+                .title("Dashboard")
+                .icon(icon::GAUGE)
+                .desktop(),
+            );
+            shell.add(status_item("temp", Slot::Right, |ui, _cx| {
+                ui.label("36.5 °C");
+            }));
+            shell.add(nav_item("kbd", |ui, _cx| {
+                let _ = ui.button("⌨");
+            }));
+            shell.remove("status.bluetooth"); // built-ins go away by id
 
-        Ok(shell)
-    })
+            Ok(shell)
+        }),
+    )
 }

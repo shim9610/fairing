@@ -10,23 +10,15 @@ use fairing::{
         SessionController, SessionGrant, SessionId, Subject,
     },
     services::Waker,
-    Gate, LaunchAction, Shell, ShellConfig,
+    LaunchAction, Shell, ShellConfig,
 };
 use std::time::Instant;
 
-#[derive(Clone, Copy)]
-enum Access {
-    View,
-    Operate,
-}
-impl Permission for Access {
-    fn gate(self) -> Gate {
-        Gate::borrowed(match self {
-            Self::View => "demo.view",
-            Self::Operate => "demo.operate",
-        })
-    }
-}
+#[derive(Debug, PartialEq, Eq)]
+struct AccessDomain;
+type Access = fairing::access::PermissionKey<AccessDomain>;
+const VIEW: Access = Access::new("demo.view");
+const OPERATE: Access = Access::new("demo.operate");
 
 struct DemoIssuer {
     controller: Option<SessionController>,
@@ -52,8 +44,8 @@ impl Authenticator for DemoIssuer {
         match SessionController::issue(
             Subject::default(),
             vec![
-                SessionGrant::base_for(Access::View),
-                SessionGrant::base_for(Access::Operate),
+                SessionGrant::base_for(VIEW),
+                SessionGrant::base_for(OPERATE),
             ],
             None,
             request.session_time(),
@@ -80,7 +72,11 @@ impl Authenticator for DemoIssuer {
 }
 
 fn build(ctx: &egui::Context) -> fairing::Result<(fairing::ProtectedShell, usize)> {
-    let config = ShellConfig::default().configure(|c| c.access.session_tokens = true);
+    let config = {
+        let mut c = ShellConfig::default();
+        c.access.session_tokens = true;
+        c
+    };
     let mut shell = Shell::builder(config)
         .authenticator(DemoIssuer {
             controller: None,
@@ -88,7 +84,7 @@ fn build(ctx: &egui::Context) -> fairing::Result<(fairing::ProtectedShell, usize
         })
         .build_protected(ctx)?;
     shell.add(Protected::new(
-        Access::View,
+        VIEW,
         fairing::screen("dashboard", |ui, cx| {
             ui.heading("Protected application");
             ui.label("This example uses a public marker, not production authentication.");
@@ -104,7 +100,7 @@ fn build(ctx: &egui::Context) -> fairing::Result<(fairing::ProtectedShell, usize
             if ui.button("Log out and request a new session").clicked() {
                 cx.shell.logout();
                 cx.shell
-                    .request_unlock(Access::View.gate(), Some(LaunchAction::open("dashboard")));
+                    .request_unlock(VIEW.gate(), Some(LaunchAction::open("dashboard")));
             }
         })
         .title("Protected application")
@@ -112,7 +108,7 @@ fn build(ctx: &egui::Context) -> fairing::Result<(fairing::ProtectedShell, usize
         .desktop(),
     ));
     shell.add(Protected::new(
-        Access::Operate,
+        OPERATE,
         fairing::action("operate", |cx| {
             if let Some(count) = cx.app_mut::<usize>() {
                 *count += 1;
@@ -123,11 +119,12 @@ fn build(ctx: &egui::Context) -> fairing::Result<(fairing::ProtectedShell, usize
     fairing::settings::add_all_protected(
         &mut shell,
         &fairing::settings::SettingsConfig::default(),
-        |_| Access::View,
+        VIEW,
+        &[],
     );
     shell
         .handle()
-        .request_unlock(Access::View.gate(), Some(LaunchAction::open("dashboard")));
+        .request_unlock(VIEW.gate(), Some(LaunchAction::open("dashboard")));
     Ok((shell, 0usize))
 }
 
@@ -138,6 +135,6 @@ fn main() -> fairing::Result<()> {
     options.size = common::arg_size(&args);
     match common::arg_tour(&args) {
         Some(dir) => tour::run(options, dir),
-        None => fairing::runner::run_app(options, build),
+        None => fairing::runner::run_app(options, fairing::once(build)),
     }
 }

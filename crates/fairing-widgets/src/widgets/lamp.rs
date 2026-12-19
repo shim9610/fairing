@@ -109,12 +109,15 @@ impl<'a> StatusLamp<'a> {
     /// The size this lamp will take, without drawing it — what a strip needs to lay equal cells out.
     #[must_use]
     pub fn measure(&self, ui: &egui::Ui, cx: &Cx<'_>) -> Vec2 {
-        let d = lamp_size(&cx.theme.metrics, &cx.theme.control);
-        let galley = self.galley(ui, cx, Color32::PLACEHOLDER);
-        Vec2::new(
-            d + cx.theme.control.gap + galley.rect.width(),
-            d.max(galley.rect.height()),
-        )
+        crate::kernel::dispatch(cx.security, self, |widget| {
+            let d = lamp_size(&cx.theme.metrics, &cx.theme.control);
+            let galley = widget.galley(ui, cx, Color32::PLACEHOLDER);
+            Vec2::new(
+                d + cx.theme.control.gap + galley.rect.width(),
+                d.max(galley.rect.height()),
+            )
+        })
+        .unwrap_or(Vec2::ZERO)
     }
 
     /// The label, laid out.
@@ -123,13 +126,19 @@ impl<'a> StatusLamp<'a> {
         ui.painter()
             .layout_no_wrap(self.label.to_owned(), font, color)
     }
+}
 
-    /// Draw it.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        let ink = Ink::of(cx, self.state, self.enabled);
+impl crate::kernel::Control for StatusLamp<'_> {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let ink = Ink::of(cx, widget.state, widget.enabled);
         let d = lamp_size(&cx.theme.metrics, &cx.theme.control);
         let gap = cx.theme.control.gap;
-        let galley = self.galley(ui, cx, ink.label);
+        let galley = widget.galley(ui, cx, ink.label);
         let size = Vec2::new(d + gap + galley.rect.width(), d.max(galley.rect.height()));
         let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
 
@@ -139,22 +148,23 @@ impl<'a> StatusLamp<'a> {
             rect.center().y - galley.rect.height() * 0.5,
         );
         if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.lamp.as_mut()) {
-            custom(
+            custom.invoke(
                 ui.painter(),
                 &mut LampLook {
                     rect,
                     lens: Rect::from_center_size(centre, Vec2::splat(d)),
                     word: Rect::from_min_size(at, galley.rect.size()),
-                    label: self.label,
-                    state: self.state,
-                    enabled: self.enabled,
+                    label: widget.label,
+                    state: widget.state,
+                    enabled: widget.enabled,
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return response;
         }
-        paint_lens(ui.painter(), cx, centre, d, ink, self.state);
+        paint_lens(ui.painter(), cx, centre, d, ink, widget.state);
         ui.painter().galley(at, galley, ink.label);
         response
     }

@@ -19,16 +19,19 @@ fn fail(what: impl Into<String>) -> fairing::Error {
 
 /// A shell with screens `a`, `b` and `c`.
 fn shell(config: ShellConfig) -> fairing::Result<Harness> {
-    let mut h = test_shell(config, |sh| {
-        for id in ["a", "b", "c"] {
-            sh.add(
-                screen(id, move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-                    ui.label(id);
-                })
-                .title(id.to_uppercase()),
-            );
-        }
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            for id in ["a", "b", "c"] {
+                sh.add(
+                    screen(id, move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                        ui.label(id);
+                    })
+                    .title(id.to_uppercase()),
+                );
+            }
+        }),
+    )?;
     h.frames(2);
     Ok(h)
 }
@@ -288,22 +291,25 @@ fn short_of_the_split_gate_the_cards_have_no_split_button() -> fairing::Result<(
 
 /// A shell with `a`, `b`, `c` and `solo` — a screen that never shares the content.
 fn with_solo() -> fairing::Result<Harness> {
-    let mut h = test_shell(ShellConfig::default(), |sh| {
-        for id in ["a", "b", "c"] {
+    let mut h = test_shell(
+        ShellConfig::default(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            for id in ["a", "b", "c"] {
+                sh.add(
+                    screen(id, move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                        ui.label(id);
+                    })
+                    .title(id.to_uppercase()),
+                );
+            }
             sh.add(
-                screen(id, move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-                    ui.label(id);
+                screen("solo", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                    ui.label("solo");
                 })
-                .title(id.to_uppercase()),
+                .split(SplitSupport::No),
             );
-        }
-        sh.add(
-            screen("solo", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-                ui.label("solo");
-            })
-            .split(SplitSupport::No),
-        );
-    })?;
+        }),
+    )?;
     h.frames(2);
     Ok(h)
 }
@@ -581,9 +587,15 @@ fn a_screen_under_the_cards_stays_paused_when_the_prompt_goes() -> fairing::Resu
         .insert("operator".to_owned(), "1234".to_owned());
     let told: Told = Rc::default();
     let t = Rc::clone(&told);
-    let mut h = test_shell(config, move |sh| {
-        sh.add(fairing::screen_with("watch", move || Watch(Rc::clone(&t))));
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(fairing::screen_with(
+                "watch",
+                fairing::once(move |()| Watch(Rc::clone(&t))),
+            ));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("watch"));
     h.frames(3);

@@ -8,25 +8,45 @@
 use super::layouts::KeyAction;
 use egui::{Event, Id, Key, Modifiers, RawInput, Rect};
 
-/// Where the injection queue lives (`ctx.data`).
-fn queue_id() -> Id {
-    Id::unique("fairing.osk.inject.queue")
-}
-
-fn delete_queue_id() -> Id {
-    Id::unique("fairing.osk.delete.queue")
-}
-
-#[derive(Clone, Default)]
-struct DeleteQueue {
-    target: Option<(Id, Rect)>,
+#[derive(Default)]
+struct Edits {
+    target: Option<Id>,
+    issued: u64,
     events: Vec<Event>,
+    delete_panel: Option<Rect>,
 }
 
-/// Divert OSK button edges before egui constructs its pointer state.
-#[derive(Debug, Default)]
+/// Only the input hook can commit edits to egui. The generation belongs to
+/// the context and is advanced before replacing a prompt or session.
+#[derive(Default)]
 pub(super) struct InjectPlugin {
     pub(super) route: super::route::Route,
+    pub(super) generation: u64,
+    edits: egui::ViewportIdMap<Edits>,
+}
+
+impl std::fmt::Debug for InjectPlugin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InjectPlugin").finish_non_exhaustive()
+    }
+}
+
+pub(super) fn admits(
+    target: Option<Id>,
+    focus: Option<Id>,
+    issued: u64,
+    current: u64,
+    active: bool,
+    redirect: bool,
+) -> bool {
+    crate::shell::input_route::admits_edit(
+        target.map_or(0, |id| id.value()),
+        focus.map_or(0, |id| id.value()),
+        issued,
+        current,
+        active,
+        redirect,
+    )
 }
 
 impl egui::Plugin for InjectPlugin {
@@ -40,45 +60,95 @@ impl egui::Plugin for InjectPlugin {
         // Only releases reaching egui can surrender focus. Waiting on an OSK
         // release would move an earlier delete behind the next text batch.
         self.route.filter(ctx, input);
-        ctx.data_mut(|data| {
-            let deletes: &mut DeleteQueue =
-                data.get_temp_mut_or_default(delete_queue_id().with(viewport));
-            if let Some((target, panel)) = deletes.target.filter(|_| !deletes.events.is_empty()) {
-                let changes_focus = input
-                    .events
-                    .iter()
-                    .chain(self.route.events_for(viewport))
-                    .any(|event| match event {
-                        Event::PointerButton {
-                            pressed: true, pos, ..
-                        } => !panel.contains(*pos),
-                        Event::WindowFocused(false)
-                        | Event::Key {
-                            key: Key::Tab,
-                            pressed: true,
-                            ..
-                        } => true,
-                        _ => false,
-                    });
-                let pointer_release = input
-                    .events
-                    .iter()
-                    .any(|event| matches!(event, Event::PointerButton { pressed: false, .. }));
-                if !input.focused || focus != Some(target) || changes_focus {
-                    deletes.events.clear();
-                } else if !pointer_release {
-                    input.events.append(&mut deletes.events);
-                }
-            }
-            let queue: &mut Vec<Event> = data.get_temp_mut_or_default(queue_id().with(viewport));
-            input.events.append(queue);
+        let Some(edits) = self.edits.get_mut(&viewport) else {
+            return;
+        };
+        if edits.events.is_empty() {
+            return;
+        }
+        let redirect = input.events.iter().any(|event| {
+            matches!(
+                event,
+                Event::WindowFocused(false)
+                    | Event::PointerButton { .. }
+                    | Event::Key {
+                        key: Key::Tab,
+                        pressed: true,
+                        ..
+                    }
+            )
+        }) || edits.delete_panel.is_some_and(|panel| {
+            self.route.events_for(viewport).iter().any(|e|
+            matches!(e, Event::PointerButton { pressed: true, pos, .. } if !panel.contains(*pos)))
         });
+        if admits(
+            edits.target,
+            focus,
+            edits.issued,
+            self.generation,
+            input.focused,
+            redirect,
+        ) {
+            input.events.append(&mut edits.events);
+        } else {
+            edits.events.clear();
+        }
+        edits.delete_panel = None;
     }
 }
 
-/// The panel can already have installed the plugin before the first key.
-fn install(ctx: &egui::Context) {
-    let _ = ctx.plugin_or_default::<InjectPlugin>();
+enum Edit {
+    Keys([Option<Event>; 2]),
+    Replace {
+        erase: usize,
+        text: String,
+        tail: usize,
+    },
+}
+
+fn enqueue(ctx: &egui::Context, target: Option<Id>, panel: Option<Rect>, edit: Edit) {
+    let viewport = ctx.viewport_id();
+    let handle = ctx.plugin_or_default::<InjectPlugin>();
+    let mut plugin = handle.lock();
+    let generation = plugin.generation;
+    let edits = plugin.edits.entry(viewport).or_default();
+    if edits.target != target || edits.issued != generation {
+        edits.events.clear();
+        edits.delete_panel = None;
+    }
+    edits.target = target;
+    edits.issued = generation;
+    edits.delete_panel = panel.or(edits.delete_panel);
+    let queue = &mut edits.events;
+    match edit {
+        Edit::Keys(events) => queue.extend(events.into_iter().flatten()),
+        Edit::Replace { erase, text, tail } => {
+            fn backspace() -> impl Iterator<Item = Event> {
+                key_pair(Key::Backspace, Modifiers::NONE)
+                    .into_iter()
+                    .flatten()
+            }
+            for _ in 0..erase {
+                queue.extend(backspace());
+            }
+            if !text.is_empty() {
+                queue.push(Event::Text(text));
+            }
+            for _ in 0..tail {
+                queue.extend(backspace());
+            }
+        }
+    }
+}
+
+pub(super) fn revoke(ctx: &egui::Context) {
+    if let Some(handle) = ctx.plugin_opt::<InjectPlugin>() {
+        let mut plugin = handle.lock();
+        plugin.edits.clear();
+        // All outstanding hits and events have been destroyed before reuse.
+        plugin.generation = plugin.generation.wrapping_add(1);
+        plugin.route = super::route::Route::default();
+    }
 }
 
 /// Forward queued input events and request an egui repaint.
@@ -96,14 +166,12 @@ pub fn inject(ctx: &egui::Context, action: &KeyAction) -> bool {
         KeyAction::Right => key_pair(Key::ArrowRight, Modifiers::NONE),
         KeyAction::Face(_) | KeyAction::Lang | KeyAction::Hide => return false,
     };
-    install(ctx);
-    let viewport = ctx.viewport_id();
-    ctx.data_mut(|data| {
-        let queue: &mut Vec<Event> = data.get_temp_mut_or_default(queue_id().with(viewport));
-        for event in events.into_iter().flatten() {
-            queue.push(event);
-        }
-    });
+    enqueue(
+        ctx,
+        ctx.memory(egui::Memory::focused),
+        None,
+        Edit::Keys(events),
+    );
     ctx.request_repaint();
     true
 }
@@ -119,22 +187,16 @@ pub fn inject_compose(ctx: &egui::Context, erase: usize, text: &str) -> bool {
     if erase == 0 && text.is_empty() {
         return false;
     }
-    install(ctx);
-    let viewport = ctx.viewport_id();
-    ctx.data_mut(|data| {
-        let queue: &mut Vec<Event> = data.get_temp_mut_or_default(queue_id().with(viewport));
-        for _ in 0..erase {
-            for event in key_pair(Key::Backspace, Modifiers::NONE)
-                .into_iter()
-                .flatten()
-            {
-                queue.push(event);
-            }
-        }
-        if !text.is_empty() {
-            queue.push(Event::Text(text.to_owned()));
-        }
-    });
+    enqueue(
+        ctx,
+        ctx.memory(egui::Memory::focused),
+        None,
+        Edit::Replace {
+            erase,
+            text: text.to_owned(),
+            tail: 0,
+        },
+    );
     ctx.request_repaint();
     true
 }
@@ -149,52 +211,41 @@ pub(super) fn delete(
     text: String,
     tail: usize,
 ) {
-    install(ctx);
-    let viewport = ctx.viewport_id();
-    ctx.data_mut(|data| {
-        let queue: &mut DeleteQueue =
-            data.get_temp_mut_or_default(delete_queue_id().with(viewport));
-        if queue.target.is_some_and(|(id, _)| id != target) {
-            queue.events.clear();
-        }
-        queue.target = Some((target, panel));
-        let backspace = || {
-            key_pair(Key::Backspace, Modifiers::NONE)
-                .into_iter()
-                .flatten()
-        };
-        for _ in 0..erase {
-            queue.events.extend(backspace());
-        }
-        if !text.is_empty() {
-            queue.events.push(Event::Text(text));
-        }
-        for _ in 0..tail {
-            queue.events.extend(backspace());
-        }
-    });
+    enqueue(
+        ctx,
+        Some(target),
+        Some(panel),
+        Edit::Replace { erase, text, tail },
+    );
     ctx.request_repaint();
 }
 
 pub(super) fn cancel_delete(ctx: &egui::Context) {
     let viewport = ctx.viewport_id();
-    ctx.data_mut(|data| {
-        data.get_temp_mut_or_default::<DeleteQueue>(delete_queue_id().with(viewport))
-            .events
-            .clear();
-    });
+    if let Some(handle) = ctx.plugin_opt::<InjectPlugin>() {
+        if let Some(edits) = handle.lock().edits.get_mut(&viewport) {
+            if edits.delete_panel.take().is_some() {
+                edits.events.clear();
+            }
+        }
+    }
 }
 
 /// A press and release pair (widgets respond to `pressed: true`).
 fn key_pair(key: Key, modifiers: Modifiers) -> [Option<Event>; 2] {
-    let make = |pressed: bool| Event::Key {
-        key,
-        physical_key: None,
-        pressed,
-        repeat: false,
-        modifiers,
-    };
-    [Some(make(true)), Some(make(false))]
+    fn make(key: Key, modifiers: Modifiers, pressed: bool) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        }
+    }
+    [
+        Some(make(key, modifiers, true)),
+        Some(make(key, modifiers, false)),
+    ]
 }
 
 #[cfg(test)]

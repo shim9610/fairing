@@ -93,14 +93,16 @@ fn main() -> fairing::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let size = common::arg_size(&args);
     let tour = common::arg_tour(&args);
-    let options = (Options::default()).configure(|config| {
+    let options = {
+        let mut config = Options::default();
         config.fullscreen = tour.is_none() && size.is_none();
         "fairing custom chrome".clone_into(&mut config.title);
         config.size = Some(size.unwrap_or(SIZE));
-    });
+        config
+    };
     match tour {
         Some(dir) => common::run_tour(options, dir, PLAN, |ctx| Ok((build(ctx)?, ()))),
-        None => runner::run_shell(options, build),
+        None => runner::run_shell(options, fairing::once(build)),
     }
 }
 
@@ -138,23 +140,31 @@ fn metrics() -> MetricsSpec {
 
 /// Configuration settled in code, with no file. No dock, no nav bar.
 fn config() -> ShellConfig {
-    (ShellConfig::default()).configure(|api_config_value| {
-        api_config_value.status_bar = (StatusBarConfig::default()).configure(|api_config_value| {
+    {
+        let mut api_config_value = ShellConfig::default();
+        api_config_value.status_bar = {
+            let mut api_config_value = StatusBarConfig::default();
             // Slot lists choose what to show; the painter owns layout/drawing,
             // while gate decisions arrive through BarCx::items().
             api_config_value.left = Vec::new();
             api_config_value.center = Vec::new();
             api_config_value.right = vec!["status.clock".to_owned(), "status.wifi".to_owned()];
-        });
-        api_config_value.nav_bar = (NavBarConfig::default()).configure(|api_config_value| {
+            api_config_value
+        };
+        api_config_value.nav_bar = {
+            let mut api_config_value = NavBarConfig::default();
             api_config_value.enabled = false;
-        });
-        api_config_value.desktop = (DesktopConfig::default()).configure(|api_config_value| {
+            api_config_value
+        };
+        api_config_value.desktop = {
+            let mut api_config_value = DesktopConfig::default();
             api_config_value.columns = 4;
             api_config_value.rows = 2;
             api_config_value.dock = Vec::new();
-        });
-        api_config_value.overlay = (OverlayConfig::default()).configure(|api_config_value| {
+            api_config_value
+        };
+        api_config_value.overlay = {
+            let mut api_config_value = OverlayConfig::default();
             // Application tiles mix with built-ins; omitted built-ins stay absent.
             api_config_value.tiles = vec![
                 "tile.wifi".to_owned(),
@@ -163,8 +173,10 @@ fn config() -> ShellConfig {
                 "tile.brightness".to_owned(),
             ];
             api_config_value.tile_columns = 4;
-        });
-    })
+            api_config_value
+        };
+        api_config_value
+    }
 }
 
 /// The Mock backends (unlike the demo, with no scenario thread — for the tour's reproducibility).
@@ -193,8 +205,8 @@ fn build(ctx: &egui::Context) -> fairing::Result<fairing::Shell> {
         .theme(theme)
         .metrics_spec(metrics())
         .services(services())
-        .status_bar_painter(status_bar_painter())
-        .slot_painter(slot_painter)
+        .status_bar_painter(fairing::once(Box::new(status_bar_painter())))
+        .slot_painter(fairing::once(Box::new(slot_painter)))
         .build(ctx)?;
     shell.set_wallpaper(wallpaper);
     add_screens(&mut shell);
@@ -294,9 +306,14 @@ fn slot_painter(ui: &mut egui::Ui, slot: SlotCx<'_>) {
     let style = IconStyle::sized(inner.width())
         .color(IconColor::Role(ColorRole::OnSurface))
         .enabled(slot.allowed);
-    let _ = slot
-        .icons
-        .paint(&painter, inner, &slot.slot.icon, &style, theme);
+    let _ = slot.icons.paint(
+        &painter,
+        inner,
+        &slot.slot.icon,
+        &style,
+        theme,
+        fairing_widgets::kernel::SecurityContext::public(),
+    );
     // Lay out the translated label below the badge using egui's text layout API.
     painter.text(
         egui::pos2(center.x, slot.cell.max.y - 14.0),
@@ -316,21 +333,23 @@ fn slot_painter(ui: &mut egui::Ui, slot: SlotCx<'_>) {
 fn grid_wallpaper(theme: &Theme) -> Wallpaper {
     let background = theme.color(ColorRole::Background);
     let line = theme.color(ColorRole::SurfaceVariant);
-    Wallpaper::Painter(Box::new(move |painter: &egui::Painter, rect: Rect| {
-        painter.rect_filled(rect, 0.0, background);
-        let step = 44.0;
-        let stroke = Stroke::new(1.0, line);
-        let mut x = rect.min.x;
-        while x <= rect.max.x {
-            painter.vline(x, rect.y_range(), stroke);
-            x += step;
-        }
-        let mut y = rect.min.y;
-        while y <= rect.max.y {
-            painter.hline(rect.x_range(), y, stroke);
-            y += step;
-        }
-    }))
+    Wallpaper::Painter(fairing::once(Box::new(
+        move |painter: &egui::Painter, rect: Rect| {
+            painter.rect_filled(rect, 0.0, background);
+            let step = 44.0;
+            let stroke = Stroke::new(1.0, line);
+            let mut x = rect.min.x;
+            while x <= rect.max.x {
+                painter.vline(x, rect.y_range(), stroke);
+                x += step;
+            }
+            let mut y = rect.min.y;
+            while y <= rect.max.y {
+                painter.hline(rect.x_range(), y, stroke);
+                y += step;
+            }
+        },
+    )))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

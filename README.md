@@ -93,7 +93,7 @@ use fairing::{egui, icon, screen, Cx, Services, Shell, ShellConfig};
 struct AppState { completed: usize }
 
 fn main() -> fairing::Result<()> {
-    fairing::runner::run_app(fairing::runner::Options::default(), |ctx| {
+    fairing::runner::run_app(fairing::runner::Options::default(), fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(ShellConfig::default())
             .services(Services::builder().build())
             .physical_mm(154.0, 86.0)
@@ -117,7 +117,7 @@ fn main() -> fairing::Result<()> {
             .desktop(),
         );
         Ok((shell, AppState::default()))
-    })
+    }))
 }
 ```
 
@@ -167,34 +167,27 @@ Use separate controller/token pairs for device and web login state.
 `PinTable` is a plaintext reference authenticator for the legacy flow; use your
 own `Authenticator` for production credential verification.
 
-Define your own permission enum and map its values to token grant identifiers:
+The development version (0.3.0-beta.1) uses static grant names scoped by an application type. The following example targets the checkout.
 
 ```rust
 use fairing::{action, egui, screen, Gate, ProtectedShell, Shell, ShellConfig};
 use fairing::access::{Permission, Protected};
 
-#[derive(Clone, Copy)]
-enum PermissionId { ViewResults, ExportResults }
-
-impl Permission for PermissionId {
-    fn gate(self) -> Gate {
-        Gate::borrowed(match self {
-            Self::ViewResults => "results.view",
-            Self::ExportResults => "results.export",
-        })
-    }
-}
+struct App;
+type Right = fairing::access::PermissionKey<App>;
+const VIEW: Right = Right::new("results.view");
+const EXPORT: Right = Right::new("results.export");
 
 fn build(
     ctx: &egui::Context,
     authenticator: impl fairing::access::Authenticator + 'static,
 ) -> fairing::Result<ProtectedShell> {
-    let config = ShellConfig::default().configure(|c| c.access.session_tokens = true);
+    let config = { let mut c = ShellConfig::default(); c.access.session_tokens = true; c };
     let mut shell = Shell::builder(config)
         .authenticator(authenticator)
         .build_protected(ctx)?;
     shell.add(Protected::new(
-        PermissionId::ViewResults,
+        VIEW,
         screen("results", |ui, cx| {
             ui.heading("Results");
             if ui.button("Export results").clicked() {
@@ -205,11 +198,11 @@ fn build(
             .desktop(),
     ));
     shell.add(Protected::new(
-        PermissionId::ExportResults,
+        EXPORT,
         action("export", |cx| { cx.shell.toast("Export requested"); }),
     ));
     shell.handle().request_unlock(
-        PermissionId::ViewResults.gate(),
+        VIEW.gate(),
         Some(fairing::LaunchAction::open("results")),
     );
     Ok(shell)
@@ -222,10 +215,9 @@ matching grants with `SessionGrant::base_for(value)` after authentication; the
 [session guide](docs/session-tokens.md) covers issuance, asynchronous request
 correlation, role expansion, expiry and logout.
 
-For permission-dependent content inside a screen, implement `PermissionBound` and
-`elements::Element`, then register an `ElementTree` with `add_elements`. Fairing
+For permission-dependent content inside a screen, implement `elements::Element` and supply a key to each leaf, then register an `ElementTree` with `add_elements`. Fairing
 omits denied children before measurement/layout and rechecks authority before
-paint. Custom `Screen + PermissionBound` implementations use `add_screen`.
+paint. Custom screens use `add_screen(id, key, screen)`.
 A protected screen requirement guards that screen callback; it does not assign
 separate permissions to arbitrary `ui.button` calls inside it. Register a protected
 `action` for an independently authorized operation, or use permission-bound elements

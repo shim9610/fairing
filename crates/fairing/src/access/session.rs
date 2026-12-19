@@ -116,18 +116,18 @@ impl SessionGrant {
 
     /// A base grant for the same application value used by a protected element.
     #[must_use]
-    pub fn base_for<P: super::Permission>(permission: P) -> Self {
-        Self::base(permission.gate())
+    pub fn base_for<P: super::PermissionValue>(permission: P) -> Self {
+        Self::base(permission.grant())
     }
     /// A temporary grant for an application permission value.
     #[must_use]
-    pub fn temporary_for<P: super::Permission>(permission: P, until: SessionDeadline) -> Self {
-        Self::temporary(permission.gate(), until)
+    pub fn temporary_for<P: super::PermissionValue>(permission: P, until: SessionDeadline) -> Self {
+        Self::temporary(permission.grant(), until)
     }
     /// Reserve an application permission value for later issuance.
     #[must_use]
-    pub fn inactive_for<P: super::Permission>(permission: P) -> Self {
-        Self::inactive(permission.gate())
+    pub fn inactive_for<P: super::PermissionValue>(permission: P) -> Self {
+        Self::inactive(permission.grant())
     }
     /// A base permission.
     #[must_use]
@@ -283,8 +283,8 @@ pub struct SessionSnapshot<'a> {
 impl SessionSnapshot<'_> {
     /// Check the application permission value used by a protected element.
     #[must_use]
-    pub fn allows_permission<P: super::Permission>(&self, permission: P) -> bool {
-        self.allows(&permission.gate())
+    pub fn allows_permission<P: super::PermissionValue>(&self, permission: P) -> bool {
+        self.allows(&permission.grant())
     }
     /// Immutable identity metadata; level is a display/legacy-policy attribute, not a grant.
     #[must_use]
@@ -595,17 +595,14 @@ mod tests {
             lists: Rc::new(Cell::new(0)),
         }));
         assert!(access.install_session(token, crate::access::SessionClock::TEST.sample(now)));
-        access.apply_admin(
-            vec![
-                CredentialOp::SetSecret {
-                    id: "one".into(),
-                    secret: Secret::Pin("1234".into()),
-                },
-                CredentialOp::Remove { id: "two".into() },
-            ],
-            true,
-            None,
-        );
+        let request = access.admin_request(vec![
+            CredentialOp::SetSecret {
+                id: "one".into(),
+                secret: Secret::Pin("1234".into()),
+            },
+            CredentialOp::Remove { id: "two".into() },
+        ]);
+        access.apply_admin(request, &Gate::borrowed("settings.credentials"));
         assert_eq!(
             calls.get(),
             1,
@@ -645,17 +642,14 @@ mod tests {
             lists: Rc::new(Cell::new(0)),
         }));
         assert!(access.install_session(token, crate::access::SessionClock::TEST.sample(now)));
-        access.apply_admin(
-            vec![
-                CredentialOp::Remove { id: "one".into() },
-                CredentialOp::SetLevel {
-                    id: "one".into(),
-                    level: super::super::Level(0),
-                },
-            ],
-            true,
-            None,
-        );
+        let request = access.admin_request(vec![
+            CredentialOp::Remove { id: "one".into() },
+            CredentialOp::SetLevel {
+                id: "one".into(),
+                level: super::super::Level(0),
+            },
+        ]);
+        access.apply_admin(request, &Gate::borrowed("settings.credentials"));
         assert_eq!(
             calls.get(),
             0,
@@ -713,12 +707,65 @@ mod tests {
         assert_eq!(lists.get(), 1, "revoked session fetched account entries");
         Ok(())
     }
+    /// Token mode has no fallback: a request without retained authority, or one whose session
+    /// was revoked while it waited, is not released, and an unreleased request changes nothing.
+    #[test]
+    fn a_queued_batch_is_released_only_by_a_live_matching_session() -> crate::Result<()> {
+        use crate::access::credential_kernel::CredentialBatch;
+        use crate::access::operation_admission::{OperationAdmission, Queued};
+        let ctx = egui::Context::default();
+        let now = Instant::now();
+        let (controller, token) = SessionController::issue(
+            Subject::default(),
+            vec![
+                SessionGrant::base("settings.credentials"),
+                SessionGrant::base("settings.credentials.remove"),
+            ],
+            None,
+            crate::access::SessionClock::TEST.sample(now),
+            Waker::new(&ctx),
+        )
+        .map_err(|e| crate::Error::Config(e.to_string()))?;
+        let owner = Rc::new(RefCell::new(controller));
+        let calls = Rc::new(Cell::new(0));
+        let config = crate::config::AccessConfig {
+            session_tokens: true,
+            ..crate::config::AccessConfig::default()
+        };
+        let mut access = Access::from_config(&config)?;
+        access.install_authenticator(Box::new(Admin {
+            owner: Rc::clone(&owner),
+            calls: Rc::clone(&calls),
+            lists: Rc::new(Cell::new(0)),
+        }));
+        assert!(access.install_session(token, crate::access::SessionClock::TEST.sample(now)));
+        let batch = || CredentialBatch::new(vec![CredentialOp::Remove { id: "one".into() }]);
+        assert!(
+            Queued::new(batch(), None).redeem(&access).is_none(),
+            "a request without retained authority was released"
+        );
+        let stamp = access.authority_stamp();
+        let waiting = Queued::new(
+            batch(),
+            stamp.map(|stamp| OperationAdmission::new(stamp, None)),
+        );
+        owner.borrow_mut().revoke();
+        let released = waiting.redeem(&access);
+        assert!(released.is_none(), "a revoked session released its request");
+        access.apply_admin(released, &Gate::borrowed("settings.credentials"));
+        assert_eq!(calls.get(), 0);
+        Ok(())
+    }
+
     #[test]
     fn credential_policy_revocation_is_rechecked_before_dispatch() -> crate::Result<()> {
         struct RevokePolicy(Rc<RefCell<SessionController>>);
         impl crate::access::AccessPolicy for RevokePolicy {
-            fn allows(&self, _: &Subject, _: &Gate) -> bool {
-                self.0.borrow_mut().revoke();
+            fn allows(&self, _: &Subject, gate: &Gate) -> bool {
+                // The screen gate passes. The operation grant is revoked while it is checked.
+                if gate.as_str() == "settings.credentials.remove" {
+                    self.0.borrow_mut().revoke();
+                }
                 true
             }
         }
@@ -726,7 +773,10 @@ mod tests {
         let now = Instant::now();
         let (controller, token) = SessionController::issue(
             Subject::default(),
-            vec![SessionGrant::base("settings.credentials.remove")],
+            vec![
+                SessionGrant::base("settings.credentials"),
+                SessionGrant::base("settings.credentials.remove"),
+            ],
             None,
             crate::access::SessionClock::TEST.sample(now),
             Waker::new(&ctx),
@@ -746,7 +796,9 @@ mod tests {
         }));
         assert!(access.install_session(token, crate::access::SessionClock::TEST.sample(now)));
         access.set_policy(Box::new(RevokePolicy(owner)));
-        access.apply_admin(vec![CredentialOp::Remove { id: "one".into() }], true, None);
+        let request = access.admin_request(vec![CredentialOp::Remove { id: "one".into() }]);
+        assert!(request.is_some(), "the session was live when released");
+        access.apply_admin(request, &Gate::borrowed("settings.credentials"));
         assert_eq!(
             calls.get(),
             0,

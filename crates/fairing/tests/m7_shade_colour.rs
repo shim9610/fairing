@@ -15,11 +15,11 @@ fn fail(what: impl Into<String>) -> fairing::Error {
 
 /// A shell with the shade pulled fully open.
 fn open_shade(config: ShellConfig) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .services(fairing::Services::null())
             .build(ctx)
-    })?;
+    }))?;
     h.frames(2);
     h.shell.launch(LaunchAction::OpenOverlay);
     for _ in 0..90 {

@@ -1,6 +1,8 @@
 //! Plans borrow their actual opaque receivers; no index-to-body reconciliation.
 use super::{valid_size, Axis, ChildPlan, ElementTree, LayoutToken, Node, Plan, PlanNode};
-use crate::access::{mediation::invoke_requirement, Permission, PermissionBinding, SessionId};
+use crate::access::{
+    mediation::invoke_requirement, PermissionBinding, PermissionValue as Permission, SessionId,
+};
 use crate::screen::Cx;
 use egui::{Rect, Vec2};
 

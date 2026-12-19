@@ -56,16 +56,19 @@ fn nav_item_closure_draws_in_its_cell_and_records_the_rect() -> fairing::Result<
     let mut config = single_level_access();
     config.nav_bar.items = vec!["back".to_owned(), "home".to_owned(), "kbd".to_owned()];
     let (calls_in, seen_in) = (Rc::clone(&calls), Rc::clone(&seen));
-    let mut h = test_shell(config, move |shell| {
-        shell.add(nav_item(
-            "kbd",
-            move |ui: &mut egui::Ui, _cx: &mut Cx<'_>| {
-                calls_in.set(calls_in.get() + 1);
-                seen_in.set(ui.max_rect());
-                ui.painter().rect_filled(ui.max_rect(), 0.0, MARK);
-            },
-        ));
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(move |shell: &mut fairing::Shell| {
+            shell.add(nav_item(
+                "kbd",
+                move |ui: &mut egui::Ui, _cx: &mut Cx<'_>| {
+                    calls_in.set(calls_in.get() + 1);
+                    seen_in.set(ui.max_rect());
+                    ui.painter().rect_filled(ui.max_rect(), 0.0, MARK);
+                },
+            ));
+        }),
+    )?;
     h.frames(2);
     assert!(
         calls.get() >= 2,
@@ -105,15 +108,18 @@ fn nav_item_is_skipped_when_its_gate_fails() -> fairing::Result<()> {
     let mut config = access_config(&["viewer", "maintainer"], Some("top"));
     config.nav_bar.items = vec!["home".to_owned(), "kbd".to_owned()];
     let calls_in = Rc::clone(&calls);
-    let mut h = test_shell(config, move |shell| {
-        shell.add(nav_item(
-            "kbd",
-            move |ui: &mut egui::Ui, _cx: &mut Cx<'_>| {
-                calls_in.set(calls_in.get() + 1);
-                ui.label("K");
-            },
-        ));
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(move |shell: &mut fairing::Shell| {
+            shell.add(nav_item(
+                "kbd",
+                move |ui: &mut egui::Ui, _cx: &mut Cx<'_>| {
+                    calls_in.set(calls_in.get() + 1);
+                    ui.label("K");
+                },
+            ));
+        }),
+    )?;
     h.frames(2);
     assert_eq!(
         calls.get(),
@@ -141,7 +147,10 @@ fn nav_item_is_skipped_when_its_gate_fails() -> fairing::Result<()> {
 #[test]
 fn status_bar_painter_replaces_the_builtin_render() -> fairing::Result<()> {
     // The baseline: with no painter the built-in render records the clock's Rect.
-    let mut plain = test_shell(single_level_access(), |_| {})?;
+    let mut plain = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     plain.frames(2);
     assert!(
         plain.shell.status_bar().item_rect("status.clock").is_some(),
@@ -153,18 +162,20 @@ fn status_bar_painter_replaces_the_builtin_render() -> fairing::Result<()> {
     let (items_in, rect_in) = (Rc::clone(&items), Rc::clone(&rect));
     let mut config = single_level_access();
     config.motion.reduce = true;
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .services(Services::null())
-            .status_bar_painter(move |ui: &mut egui::Ui, bar: &mut fairing::BarCx<'_>| {
-                rect_in.set(bar.rect);
-                let mut list = items_in.borrow_mut();
-                list.clear();
-                list.extend(bar.items().map(|item| (item.id.to_owned(), item.live())));
-                ui.painter().rect_filled(bar.rect, 0.0, MARK);
-            })
+            .status_bar_painter(fairing::once(Box::new(
+                move |ui: &mut egui::Ui, bar: &mut fairing::BarCx<'_>| {
+                    rect_in.set(bar.rect);
+                    let mut list = items_in.borrow_mut();
+                    list.clear();
+                    list.extend(bar.items().map(|item| (item.id.to_owned(), item.live())));
+                    ui.painter().rect_filled(bar.rect, 0.0, MARK);
+                },
+            )))
             .build(ctx)
-    })?;
+    }))?;
     h.frames(2);
     assert!(
         h.shell.status_bar().item_rect("status.clock").is_none(),
@@ -201,7 +212,10 @@ fn status_bar_painter_replaces_the_builtin_render() -> fairing::Result<()> {
 /// The nav bar painter is the same — the shell keeps only the Rects and the enabled judgements (the rule as it is).
 #[test]
 fn nav_bar_painter_replaces_the_builtin_render() -> fairing::Result<()> {
-    let mut plain = test_shell(single_level_access(), |_| {})?;
+    let mut plain = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     plain.frames(2);
     assert!(plain.shell.nav_bar().item_rect(&NavItem::Home).is_some());
 
@@ -210,18 +224,20 @@ fn nav_bar_painter_replaces_the_builtin_render() -> fairing::Result<()> {
     let (items_in, back_in) = (Rc::clone(&items), Rc::clone(&back_enabled));
     let mut config = single_level_access();
     config.motion.reduce = true;
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .services(Services::null())
-            .nav_bar_painter(move |ui: &mut egui::Ui, bar: &mut fairing::BarCx<'_>| {
-                back_in.set(bar.back_enabled);
-                let mut list = items_in.borrow_mut();
-                list.clear();
-                list.extend(bar.items().map(|item| (item.id.to_owned(), item.live())));
-                ui.painter().rect_filled(bar.rect, 0.0, MARK);
-            })
+            .nav_bar_painter(fairing::once(Box::new(
+                move |ui: &mut egui::Ui, bar: &mut fairing::BarCx<'_>| {
+                    back_in.set(bar.back_enabled);
+                    let mut list = items_in.borrow_mut();
+                    list.clear();
+                    list.extend(bar.items().map(|item| (item.id.to_owned(), item.live())));
+                    ui.painter().rect_filled(bar.rect, 0.0, MARK);
+                },
+            )))
             .build(ctx)
-    })?;
+    }))?;
     h.frames(2);
     assert_eq!(
         h.shell.nav_bar().item_rect(&NavItem::Home),
@@ -272,28 +288,30 @@ fn slot_painter_gets_the_cell_gate_and_press_state() -> fairing::Result<()> {
         .access
         .gates
         .insert("open".to_owned(), "viewer".to_owned());
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(config)
             .services(Services::null())
-            .slot_painter(move |ui: &mut egui::Ui, slot: SlotCx<'_>| {
-                seen_in.borrow_mut().push((
-                    slot.slot.id.clone(),
-                    Seen {
-                        cell: slot.cell,
-                        icon: slot.icon,
-                        scale: slot.scale,
-                        pressed: slot.pressed,
-                        allowed: slot.allowed,
-                        in_dock: slot.in_dock,
-                    },
-                ));
-                ui.painter().rect_filled(slot.cell, 0.0, MARK);
-            })
+            .slot_painter(fairing::once(Box::new(
+                move |ui: &mut egui::Ui, slot: SlotCx<'_>| {
+                    seen_in.borrow_mut().push((
+                        slot.slot.id.clone(),
+                        Seen {
+                            cell: slot.cell,
+                            icon: slot.icon,
+                            scale: slot.scale,
+                            pressed: slot.pressed,
+                            allowed: slot.allowed,
+                            in_dock: slot.in_dock,
+                        },
+                    ));
+                    ui.painter().rect_filled(slot.cell, 0.0, MARK);
+                },
+            )))
             .build(ctx)?;
         shell.add(icon_screen("open"));
         shell.add(icon_screen("locked"));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(2);
     assert!(marks(&h.frame_shapes()) >= 2, "the painter draws per cell");
 
@@ -400,7 +418,9 @@ background = "#101112"
 
 /// The bars' heights and the status icons' size on a plain shell, after a few frames.
 fn bar_sizes(config: ShellConfig) -> fairing::Result<(f32, f32, f32)> {
-    let mut h = Harness::from_builder(move |ctx| Shell::builder(config).build(ctx))?;
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
+        Shell::builder(config).build(ctx)
+    }))?;
     h.frames(3);
     let status = h
         .shell
@@ -459,11 +479,11 @@ fn unset_bar_sizes_stay_physical() -> fairing::Result<()> {
 fn a_metrics_spec_wins_over_the_toml_bar_sizes() -> fairing::Result<()> {
     let mut config = single_level_access();
     config.status_bar.height = Some(48.0);
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .metrics_spec(fairing::theme::MetricsSpec::legacy_du())
             .build(ctx)
-    })?;
+    }))?;
     h.frames(3);
     let status = h
         .shell
@@ -485,8 +505,9 @@ fn an_injected_theme_wins_over_the_toml_bar_sizes() -> fairing::Result<()> {
     config.status_bar.height = Some(48.0);
     let mut injected = Theme::dark();
     injected.metrics.status_bar_height = 44.0;
-    let mut h =
-        Harness::from_builder(move |ctx| Shell::builder(config).theme(injected).build(ctx))?;
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
+        Shell::builder(config).theme(injected).build(ctx)
+    }))?;
     h.frames(3);
     let status = h
         .shell
@@ -539,12 +560,12 @@ fn injected_theme_wins_over_the_config_theme() -> fairing::Result<()> {
     injected.metrics.nav_bar_height = 72.0;
     let want = injected.clone();
 
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .theme(injected)
             .services(Services::null())
             .build(ctx)
-    })?;
+    }))?;
     h.frames(2);
     assert!(h.shell.theme().dark, "the injected dark theme wins");
     assert_eq!(
@@ -582,9 +603,9 @@ fn theme_toggle_keeps_preset_and_overrides() -> fairing::Result<()> {
         .insert("primary".to_owned(), "#ff7a00".to_owned());
     let orange = egui::Color32::from_rgb(0xff, 0x7a, 0x00);
 
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config).services(Services::null()).build(ctx)
-    })?;
+    }))?;
     h.frames(2);
     assert_eq!(h.shell.theme().color(ColorRole::Primary), orange);
     // The preset really is Abyss — checked through a role that is not overridden.
@@ -624,20 +645,20 @@ fn injected_theme_survives_theme_toggle() -> fairing::Result<()> {
             primary: purple,
             ..Palette::dark()
         },
-        motion: fairing::theme::MotionTokens::from_config(
-            &(fairing::config::MotionConfig::default()).configure(|api_config_value| {
-                api_config_value.reduce = true;
-            }),
-        ),
+        motion: fairing::theme::MotionTokens::from_config(&{
+            let mut api_config_value = fairing::config::MotionConfig::default();
+            api_config_value.reduce = true;
+            api_config_value
+        }),
         ..Theme::dark()
     };
 
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .theme(injected)
             .services(Services::null())
             .build(ctx)
-    })?;
+    }))?;
     h.frames(2);
     assert_eq!(h.shell.theme().color(ColorRole::Primary), purple);
 
@@ -677,12 +698,12 @@ fn builder_palettes_win_over_the_config() -> fairing::Result<()> {
         ..Palette::light()
     };
 
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .palettes(mine_dark, mine_light)
             .services(Services::null())
             .build(ctx)
-    })?;
+    }))?;
     h.frames(2);
     let (dark, light) = h.shell.palettes();
     assert_eq!(*dark, mine_dark);
@@ -703,7 +724,7 @@ fn builder_palettes_win_over_the_config() -> fairing::Result<()> {
 fn nav_bar_can_be_switched_off_in_config() -> fairing::Result<()> {
     let mut config = single_level_access();
     config.nav_bar.enabled = false;
-    let mut h = test_shell(config, |_| {})?;
+    let mut h = test_shell(config, fairing::once(|_: &mut fairing::Shell| {}))?;
     h.frames(2);
     assert_eq!(h.shell.layout().nav, None);
     assert!(

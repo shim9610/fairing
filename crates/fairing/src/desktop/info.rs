@@ -488,9 +488,14 @@ fn paint(painter: &egui::Painter, card: &Card, slot: &IconSlot, cx: &mut Desktop
         stroke: Some(m.desktop_icon_stroke),
         ..IconStyle::sized(card.icon.width()).enabled(card.allowed)
     };
-    let _ = cx
-        .icons
-        .paint(painter, card.icon, &slot.icon, &style, theme);
+    let _ = cx.icons.paint(
+        painter,
+        card.icon,
+        &slot.icon,
+        &style,
+        theme,
+        crate::SHELL_UI,
+    );
     let (at, galley) = &card.title;
     painter.galley(*at, Arc::clone(galley), theme.color(ColorRole::OnSurface));
     if let Some((lock, at, galley)) = &card.level {
@@ -500,7 +505,9 @@ fn paint(painter: &egui::Painter, card: &Card, slot: &IconSlot, cx: &mut Desktop
             (&builtin::LOCK, ColorRole::Warning)
         };
         let style = IconStyle::sized(lock.width()).color(crate::icons::IconColor::Role(role));
-        let _ = cx.icons.paint(painter, *lock, icon, &style, theme);
+        let _ = cx
+            .icons
+            .paint(painter, *lock, icon, &style, theme, crate::SHELL_UI);
         painter.galley(*at, Arc::clone(galley), theme.color(ColorRole::Muted));
     }
     if let Some((at, galley)) = &card.description {

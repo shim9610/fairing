@@ -49,9 +49,8 @@ identity, screen metadata and nav placement. Each must fail its real regression 
 
 ## Value-based dispatch architecture
 
-The protected execution path uses application-owned enum values and their mapping to
-issuer grants. `PermissionBound::required_permission` is mandatory. `add_screen`
-creates the guarded adapter for external screens; `add_elements` owns a typed tree
+The protected execution path reads a sealed `PermissionKey<Domain>`.
+`add_screen(id, key, screen)` creates the guarded adapter for external screens; `add_elements` owns a typed tree
 and invokes measurement/paint after live checks. Denied children have no plan entry,
 space or gap. Authority revisions and metadata identity invalidate prepared geometry.
 Stable structural paths namespace widget IDs independently of visible sibling order.

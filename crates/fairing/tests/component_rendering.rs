@@ -26,7 +26,7 @@ fn render(
     let out = Rc::clone(&bounds);
     let mut config = single_level_access();
     config.motion.reduce = true;
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(config)
             .control_spec(control)
             .component_spec(component)
@@ -38,21 +38,28 @@ fn render(
                 let mut on = true;
                 let mut value = 0.5;
                 let response = match widget {
-                    Widget::Switch => Switch::new(&mut on).show(ui, &mut cx.widgets()),
-                    Widget::Slider => {
-                        TouchSlider::new(&mut value, 0.0..=1.0).show(ui, &mut cx.widgets())
+                    Widget::Switch => {
+                        fairing::widgets::show(Switch::new(&mut on), ui, &mut cx.widgets())
                     }
-                    Widget::Row => ListRow::new("row")
-                        .trailing_icon(fairing::icon::GAUGE)
-                        .trailing("rendered-value")
-                        .show(ui, &mut cx.widgets()),
+                    Widget::Slider => fairing::widgets::show(
+                        TouchSlider::new(&mut value, 0.0..=1.0),
+                        ui,
+                        &mut cx.widgets(),
+                    ),
+                    Widget::Row => fairing::widgets::show(
+                        ListRow::new("row")
+                            .trailing_icon(fairing::icon::GAUGE)
+                            .trailing("rendered-value"),
+                        ui,
+                        &mut cx.widgets(),
+                    ),
                 };
                 out.set(response.rect);
             },
         ));
         shell.launch(fairing::LaunchAction::open("widget"));
         Ok(shell)
-    })?
+    }))?
     .with_size(900.0, 640.0);
     h.frames(4);
     let shapes = h.frame_shapes();
@@ -148,7 +155,7 @@ fn lock_ring_padding_reaches_the_painted_badge() -> fairing::Result<()> {
         theme.metrics.desktop_lock_ring_pad = pad;
         let mut config = fairing::testing::access_config(&["viewer", "admin"], Some("top"));
         config.motion.reduce = true;
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             let mut shell = Shell::builder(config)
                 .theme(theme)
                 .services(fairing::Services::null())
@@ -160,7 +167,7 @@ fn lock_ring_padding_reaches_the_painted_badge() -> fairing::Result<()> {
                     .desktop(),
             );
             Ok(shell)
-        })?
+        }))?
         .with_size(900.0, 640.0);
         h.frames(3);
         let icon = h
@@ -193,13 +200,13 @@ fn shade_padding_moves_the_rendered_tile_row() -> fairing::Result<()> {
         spec.shade.pad = pad;
         let mut config = single_level_access();
         config.motion.reduce = true;
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             Shell::builder(config)
                 .theme(theme)
                 .component_spec(spec)
                 .services(fairing::Services::null())
                 .build(ctx)
-        })?
+        }))?
         .with_size(900.0, 640.0);
         h.frames(2);
         h.shell.launch(fairing::LaunchAction::OpenOverlay);

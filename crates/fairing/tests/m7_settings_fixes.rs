@@ -56,14 +56,14 @@ fn the_sound_screen_clamps_a_stored_volume_like_the_shell() -> fairing::Result<(
         let painters = WidgetPainters::new().slider(move |_, look| {
             *sink.borrow_mut() = Some(look.value);
         });
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             let mut shell = Shell::builder(single_level_access())
                 .services(Services::null())
                 .widget_painters(painters)
                 .build(ctx)?;
             add_all(&mut shell, &SettingsConfig::default());
             Ok(shell)
-        })?
+        }))?
         .with_size(1024.0, 1400.0);
         h.shell
             .restore_settings([(keys::AUDIO_VOLUME, SettingValue::Int(stored))]);
@@ -84,13 +84,13 @@ fn the_sound_screen_clamps_a_stored_volume_like_the_shell() -> fairing::Result<(
 /// A pending restart confirmation is gone when the power screen is left and opened again.
 #[test]
 fn the_power_confirmation_does_not_survive_leaving_the_screen() -> fairing::Result<()> {
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access())
             .services(fairing::services::mock::services())
             .build(ctx)?;
         add_all(&mut shell, &SettingsConfig::default());
         Ok(shell)
-    })?
+    }))?
     .with_size(1024.0, 1400.0);
     h.shell.launch(LaunchAction::open("settings.power"));
     settle(&mut h);

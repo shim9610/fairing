@@ -16,7 +16,7 @@
 //!
 //! let shell = fairing::Shell::builder(config)
 //!     // The tiles in one column down the left of the panel.
-//!     .shade_tile_layout(|tiles: &ShadeTileLayoutCx<'_>, rects: &mut [egui::Rect]| {
+//!     .shade_tile_layout(fairing::once(Box::new(|tiles: &ShadeTileLayoutCx<'_>, rects: &mut [egui::Rect]| {
 //!         let mut top = tiles.area.top();
 //!         for rect in rects.iter_mut() {
 //!             *rect = egui::Rect::from_min_size(
@@ -25,9 +25,9 @@
 //!             );
 //!             top += rect.height() + 8.0;
 //!         }
-//!     })
+//!     })))
 //!     // Square tiles: the state is the fill, the label goes inside.
-//!     .shade_tile_painter(|painter: &egui::Painter, tile: &mut ShadeTileCx<'_>| {
+//!     .shade_tile_painter(fairing::once(Box::new(|painter: &egui::Painter, tile: &mut ShadeTileCx<'_>| {
 //!         let theme = tile.theme;
 //!         let fill = if tile.lit { ColorRole::Primary } else { ColorRole::SurfaceVariant };
 //!         painter.rect_filled(tile.rect, 4.0, theme.color(fill).gamma_multiply(tile.fade));
@@ -45,13 +45,13 @@
 //!             );
 //!             painter.rect_filled(bar, 0.0, theme.color(ColorRole::Primary));
 //!         }
-//!     })
+//!     })))
 //!     // A flat panel in the theme's background colour, no corners.
-//!     .shade_panel_painter(|painter: &egui::Painter, panel: &mut ShadePanelCx<'_>| {
+//!     .shade_panel_painter(fairing::once(Box::new(|painter: &egui::Painter, panel: &mut ShadePanelCx<'_>| {
 //!         let ground = panel.theme.color(ColorRole::Background).gamma_multiply(panel.alpha);
 //!         painter.rect_filled(panel.rect, 0.0, ground);
 //!         panel.ground = ground; // the list fades into this where it overflows
-//!     })
+//!     })))
 //!     .build(&ctx)?;
 //! # let _ = shell;
 //! # Ok(())
@@ -156,7 +156,8 @@ impl std::fmt::Debug for ShadeTileLayoutCx<'_> {
 
 /// The callback that places the shade's tiles. Given through
 /// [`crate::shell::ShellBuilder::shade_tile_layout`].
-pub type ShadeTileLayout = Box<dyn FnMut(&ShadeTileLayoutCx<'_>, &mut [Rect])>;
+pub type ShadeTileLayout =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&ShadeTileLayoutCx<'_>, &mut [Rect])>>;
 
 /// What a shade tile painter draws one quick-settings tile with (rung 5).
 ///
@@ -218,7 +219,8 @@ impl std::fmt::Debug for ShadeTileCx<'_> {
 
 /// The callback that draws one quick-settings tile. Given through
 /// [`crate::shell::ShellBuilder::shade_tile_painter`].
-pub type ShadeTilePainter = Box<dyn FnMut(&egui::Painter, &mut ShadeTileCx<'_>)>;
+pub type ShadeTilePainter =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&egui::Painter, &mut ShadeTileCx<'_>)>>;
 
 /// What a shade panel painter draws the panel's ground with (rung 5).
 ///
@@ -271,4 +273,5 @@ impl std::fmt::Debug for ShadePanelCx<'_> {
 
 /// The callback that draws the shade panel's ground. Given through
 /// [`crate::shell::ShellBuilder::shade_panel_painter`].
-pub type ShadePanelPainter = Box<dyn FnMut(&egui::Painter, &mut ShadePanelCx<'_>)>;
+pub type ShadePanelPainter =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&egui::Painter, &mut ShadePanelCx<'_>)>>;

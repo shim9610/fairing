@@ -39,11 +39,11 @@ type Stamp = (u64, u64);
 struct Gate { ghost key: int }
 struct Cx<'a> { token: bool, first: Option<Stamp>, last: Option<Stamp>, grants: &'a Ghost<Set<int>> }
 impl Cx<'_> {
-    fn token_mode(&self) -> (r: bool) ensures r == self.token, { self.token }
+    fn uses_session_tokens(&self) -> (r: bool) ensures r == self.token, { self.token }
     fn first_authority_stamp(&self) -> (r: Option<Stamp>) ensures r == self.first, { self.first }
     fn last_authority_stamp(&self) -> (r: Option<Stamp>) ensures r == self.last, { self.last }
     #[verifier::external_body]
-    fn allows_gate(&self, gate: &Gate) -> (r: bool)
+    fn allows(&self, gate: &Gate) -> (r: bool)
         ensures r && self.first.is_some() && self.first == self.last
             ==> self.grants@.contains(gate.key),
     { unimplemented!() }
@@ -77,8 +77,8 @@ def generate(text):
     require(constructor.startswith(signature_new), 'Assurance condition failed: constructor.startswith(signature_new)')
     checked_constructor = constructor.replace(signature_new, contract_new, 1)
     require(checked_constructor.replace(contract_new, signature_new, 1) == constructor, 'Assurance condition failed: checked_constructor.replace(contract_new, signature_new, 1) == constructor')
-    original = function(text, 'pub(crate) fn allows(&self, cx: &Cx')
-    signature = "pub(crate) fn allows(&self, cx: &Cx<'_>) -> bool"
+    original = function(text, 'pub(crate) fn allows_access(&self, cx: &super::Access')
+    signature = "pub(crate) fn allows_access(&self, cx: &super::Access) -> bool"
     require(original.startswith(signature), 'Assurance condition failed: original.startswith(signature)')
     contract = '''fn allows(&self, cx: &Cx<'_>) -> (allowed: bool)
         ensures allowed ==> cx.token && cx.first == Some(self.stamp) && cx.last == cx.first
@@ -144,15 +144,15 @@ def main():
     for label, old, new in [
         ('omit-parent-at-construction', '            parent,', '            parent: None,'),
         ('skip-ancestor', 'next = path.parent;', 'next = None;'),
-        ('omit-grant', 'path.stamp != self.stamp || !cx.allows_gate(path.gate)', 'path.stamp != self.stamp'),
-        ('omit-ancestor-revision', 'path.stamp != self.stamp || !cx.allows_gate(path.gate)', '!cx.allows_gate(path.gate)'),
-        ('omit-token-mode', '!cx.token_mode() || cx.authority_stamp() != Some(self.stamp)', 'cx.authority_stamp() != Some(self.stamp)'),
-        ('omit-first-path-observation', '!cx.token_mode() || cx.authority_stamp() != Some(self.stamp)', '!cx.token_mode()'),
+        ('omit-grant', 'path.stamp != self.stamp || !cx.allows(path.gate)', 'path.stamp != self.stamp'),
+        ('omit-ancestor-revision', 'path.stamp != self.stamp || !cx.allows(path.gate)', '!cx.allows(path.gate)'),
+        ('omit-token-mode', '!cx.uses_session_tokens() || cx.authority_stamp() != Some(self.stamp)', 'cx.authority_stamp() != Some(self.stamp)'),
+        ('omit-first-path-observation', '!cx.uses_session_tokens() || cx.authority_stamp() != Some(self.stamp)', '!cx.uses_session_tokens()'),
         ('omit-last-path-observation', '        cx.authority_stamp() == Some(self.stamp)', '        true'),
     ]:
         # Target the production function under proof. Other permission walks
         # may legitimately have the same traversal statement.
-        marker = "fn new(gate: &'a Gate" if label == 'omit-parent-at-construction' else 'pub(crate) fn allows(&self, cx: &Cx'
+        marker = "fn new(gate: &'a Gate" if label == 'omit-parent-at-construction' else 'pub(crate) fn allows_access(&self, cx: &super::Access'
         body_to_mutate = function(source, marker)
         require(source.count(body_to_mutate) == 1 and body_to_mutate.count(old) == 1,
                 f'Control no longer names one statement in its production function: {label}')

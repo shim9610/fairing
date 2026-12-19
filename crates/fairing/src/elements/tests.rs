@@ -11,19 +11,11 @@ use std::{
     rc::Rc,
 };
 
-#[derive(Clone, Copy)]
-enum Rights {
-    View,
-    Edit,
-}
-impl Permission for Rights {
-    fn gate(self) -> crate::Gate {
-        crate::Gate::borrowed(match self {
-            Self::View => "view",
-            Self::Edit => "edit",
-        })
-    }
-}
+#[derive(Debug, PartialEq, Eq)]
+struct RightsDomain;
+type Rights = crate::access::PermissionKey<RightsDomain>;
+const VIEW: Rights = Rights::new("view");
+const EDIT: Rights = Rights::new("edit");
 
 fn fixture() -> crate::Result<(Fixture, SessionController)> {
     fixture_with_policy(None)
@@ -43,8 +35,8 @@ fn fixture_with_policy(
     let (owner, token) = SessionController::issue(
         Subject::default(),
         vec![
-            SessionGrant::base_for(Rights::View),
-            SessionGrant::inactive_for(Rights::Edit),
+            SessionGrant::base_for(VIEW),
+            SessionGrant::inactive_for(EDIT),
         ],
         None,
         crate::access::SessionClock::TEST.sample(runtime.now),
@@ -135,13 +127,13 @@ fn draw(tree: &mut ElementTree<Rights>, runtime: &mut Fixture) -> Vec2 {
 #[test]
 fn denied_elements_run_no_measure_or_paint_and_allocate_nothing() -> crate::Result<()> {
     let (mut runtime, mut owner) = fixture()?;
-    let (leaf, seen) = probe(Rights::Edit, egui::vec2(100.0, 80.0));
-    let mut tree = ElementTree::leaf(leaf);
+    let (leaf, seen) = probe(EDIT, egui::vec2(100.0, 80.0));
+    let mut tree = ElementTree::tracked_leaf(Rc::clone(&leaf.required), leaf);
     assert_eq!(draw(&mut tree, &mut runtime), Vec2::ZERO);
     assert_eq!((seen.measures.get(), seen.paints.get()), (0, 0));
     owner.revoke();
-    let (leaf, seen) = probe(Rights::View, egui::vec2(100.0, 80.0));
-    let mut tree = ElementTree::leaf(leaf);
+    let (leaf, seen) = probe(VIEW, egui::vec2(100.0, 80.0));
+    let mut tree = ElementTree::tracked_leaf(Rc::clone(&leaf.required), leaf);
     assert_eq!(draw(&mut tree, &mut runtime), Vec2::ZERO);
     assert_eq!((seen.measures.get(), seen.paints.get()), (0, 0));
     Ok(())
@@ -151,19 +143,26 @@ fn denied_elements_run_no_measure_or_paint_and_allocate_nothing() -> crate::Resu
 fn nested_layout_excludes_denied_sizes_and_gaps_and_reflows_after_grant_changes(
 ) -> crate::Result<()> {
     let (mut runtime, mut owner) = fixture()?;
-    let (first, first_seen) = probe(Rights::View, egui::vec2(30.0, 10.0));
-    let (hidden, hidden_seen) = probe(Rights::Edit, egui::vec2(100.0, 80.0));
-    let (nested_hidden, nested_hidden_seen) = probe(Rights::Edit, egui::vec2(100.0, 80.0));
-    let (last, last_seen) = probe(Rights::View, egui::vec2(20.0, 10.0));
+    let (first, first_seen) = probe(VIEW, egui::vec2(30.0, 10.0));
+    let (hidden, hidden_seen) = probe(EDIT, egui::vec2(100.0, 80.0));
+    let (nested_hidden, nested_hidden_seen) = probe(EDIT, egui::vec2(100.0, 80.0));
+    let (last, last_seen) = probe(VIEW, egui::vec2(20.0, 10.0));
     let nested = ElementTree::column(
-        Rights::View,
+        VIEW,
         9.0,
-        vec![ElementTree::leaf(nested_hidden), ElementTree::leaf(last)],
+        vec![
+            ElementTree::tracked_leaf(Rc::clone(&nested_hidden.required), nested_hidden),
+            ElementTree::tracked_leaf(Rc::clone(&last.required), last),
+        ],
     )?;
     let mut tree = ElementTree::row(
-        Rights::View,
+        VIEW,
         5.0,
-        vec![ElementTree::leaf(first), ElementTree::leaf(hidden), nested],
+        vec![
+            ElementTree::tracked_leaf(Rc::clone(&first.required), first),
+            ElementTree::tracked_leaf(Rc::clone(&hidden.required), hidden),
+            nested,
+        ],
     )?;
     draw(&mut tree, &mut runtime);
     let first = first_seen
@@ -196,10 +195,7 @@ fn nested_layout_excludes_denied_sizes_and_gaps_and_reflows_after_grant_changes(
     let stable_ids = (first_seen.id.get(), last_seen.id.get());
     owner
         .replace_grants(
-            vec![
-                SessionGrant::base_for(Rights::View),
-                SessionGrant::base_for(Rights::Edit),
-            ],
+            vec![SessionGrant::base_for(VIEW), SessionGrant::base_for(EDIT)],
             None,
             crate::access::SessionClock::TEST.sample(runtime.now),
         )
@@ -218,7 +214,7 @@ fn nested_layout_excludes_denied_sizes_and_gaps_and_reflows_after_grant_changes(
     assert!(expanded.min.x > last.min.x && expanded.min.y > last.min.y);
     owner
         .replace_grants(
-            vec![SessionGrant::base_for(Rights::View)],
+            vec![SessionGrant::base_for(VIEW)],
             None,
             crate::access::SessionClock::TEST.sample(runtime.now),
         )
@@ -246,13 +242,16 @@ fn nested_layout_excludes_denied_sizes_and_gaps_and_reflows_after_grant_changes(
 #[test]
 fn revocation_during_measurement_discards_all_prepared_paint_and_geometry() -> crate::Result<()> {
     let (mut runtime, mut owner) = fixture()?;
-    let (first, first_seen) = probe(Rights::View, egui::vec2(30.0, 10.0));
-    let (mut revoker, last_seen) = probe(Rights::View, egui::vec2(30.0, 10.0));
+    let (first, first_seen) = probe(VIEW, egui::vec2(30.0, 10.0));
+    let (mut revoker, last_seen) = probe(VIEW, egui::vec2(30.0, 10.0));
     revoker.on_measure = Some(Box::new(move || owner.revoke()));
     let mut tree = ElementTree::row(
-        Rights::View,
+        VIEW,
         5.0,
-        vec![ElementTree::leaf(first), ElementTree::leaf(revoker)],
+        vec![
+            ElementTree::tracked_leaf(Rc::clone(&first.required), first),
+            ElementTree::tracked_leaf(Rc::clone(&revoker.required), revoker),
+        ],
     )?;
     assert_eq!(draw(&mut tree, &mut runtime), Vec2::ZERO);
     assert!(first_seen.measures.get() > 0 && last_seen.measures.get() > 0);
@@ -271,21 +270,18 @@ fn publication_during_measurement_invalidates_layout_even_if_the_gate_stays_allo
     let now = crate::access::SessionClock::TEST.sample(runtime.now);
     let owner = Rc::new(RefCell::new(owner));
     let issuer = Rc::clone(&owner);
-    let (mut leaf, seen) = probe(Rights::View, egui::vec2(30.0, 10.0));
+    let (mut leaf, seen) = probe(VIEW, egui::vec2(30.0, 10.0));
     leaf.on_measure = Some(Box::new(move || {
         assert!(issuer
             .borrow_mut()
             .replace_grants(
-                vec![
-                    SessionGrant::base_for(Rights::View),
-                    SessionGrant::base_for(Rights::Edit)
-                ],
+                vec![SessionGrant::base_for(VIEW), SessionGrant::base_for(EDIT)],
                 None,
                 now
             )
             .is_ok());
     }));
-    let mut tree = ElementTree::leaf(leaf);
+    let mut tree = ElementTree::tracked_leaf(Rc::clone(&leaf.required), leaf);
     assert_eq!(
         draw(&mut tree, &mut runtime),
         Vec2::ZERO,
@@ -307,10 +303,10 @@ fn publication_during_measurement_invalidates_layout_even_if_the_gate_stays_allo
 #[test]
 fn changed_requirement_between_measure_and_paint_discards_the_plan() -> crate::Result<()> {
     let (mut runtime, _owner) = fixture()?;
-    let (mut leaf, seen) = probe(Rights::View, egui::vec2(30.0, 10.0));
+    let (mut leaf, seen) = probe(VIEW, egui::vec2(30.0, 10.0));
     let metadata = Rc::clone(&leaf.required);
-    leaf.on_measure = Some(Box::new(move || metadata.set(Rights::Edit)));
-    let mut tree = ElementTree::leaf(leaf);
+    leaf.on_measure = Some(Box::new(move || metadata.set(EDIT)));
+    let mut tree = ElementTree::tracked_leaf(Rc::clone(&leaf.required), leaf);
     assert_eq!(draw(&mut tree, &mut runtime), Vec2::ZERO);
     assert_eq!(
         seen.paints.get(),
@@ -323,13 +319,16 @@ fn changed_requirement_between_measure_and_paint_discards_the_plan() -> crate::R
 #[test]
 fn revocation_in_one_painter_prevents_later_sibling_callbacks() -> crate::Result<()> {
     let (mut runtime, mut owner) = fixture()?;
-    let (mut first, first_seen) = probe(Rights::View, egui::vec2(30.0, 10.0));
+    let (mut first, first_seen) = probe(VIEW, egui::vec2(30.0, 10.0));
     first.on_paint = Some(Box::new(move || owner.revoke()));
-    let (last, last_seen) = probe(Rights::View, egui::vec2(30.0, 10.0));
+    let (last, last_seen) = probe(VIEW, egui::vec2(30.0, 10.0));
     let mut tree = ElementTree::row(
-        Rights::View,
+        VIEW,
         5.0,
-        vec![ElementTree::leaf(first), ElementTree::leaf(last)],
+        vec![
+            ElementTree::tracked_leaf(Rc::clone(&first.required), first),
+            ElementTree::tracked_leaf(Rc::clone(&last.required), last),
+        ],
     )?;
     draw(&mut tree, &mut runtime);
     assert!(first_seen.paints.get() > 0);
@@ -350,8 +349,8 @@ fn invalid_measurements_do_not_paint_or_reserve_space() -> crate::Result<()> {
         egui::vec2(-1.0, 20.0),
         Vec2::ZERO,
     ] {
-        let (leaf, seen) = probe(Rights::View, size);
-        let mut tree = ElementTree::leaf(leaf);
+        let (leaf, seen) = probe(VIEW, size);
+        let mut tree = ElementTree::tracked_leaf(Rc::clone(&leaf.required), leaf);
         assert_eq!(draw(&mut tree, &mut runtime), Vec2::ZERO);
         assert_eq!(seen.paints.get(), 0);
     }
@@ -361,8 +360,15 @@ fn invalid_measurements_do_not_paint_or_reserve_space() -> crate::Result<()> {
 #[test]
 fn an_authorized_parent_does_not_authorize_child_measurement() -> crate::Result<()> {
     let (mut runtime, _owner) = fixture()?;
-    let (hidden, seen) = probe(Rights::Edit, egui::vec2(100.0, 80.0));
-    let mut tree = ElementTree::row(Rights::View, 5.0, vec![ElementTree::leaf(hidden)])?;
+    let (hidden, seen) = probe(EDIT, egui::vec2(100.0, 80.0));
+    let mut tree = ElementTree::row(
+        VIEW,
+        5.0,
+        vec![ElementTree::tracked_leaf(
+            Rc::clone(&hidden.required),
+            hidden,
+        )],
+    )?;
     let consumed = draw(&mut tree, &mut runtime);
     assert_eq!(
         seen.measures.get(),
@@ -388,29 +394,29 @@ fn ancestor_policy_changes_block_later_children_without_an_issuer_revision() -> 
             fixture_with_policy(Some(Box::new(ParentPolicy(Rc::clone(&parent_allowed)))))?;
         owner
             .replace_grants(
-                vec![
-                    SessionGrant::base_for(Rights::View),
-                    SessionGrant::base_for(Rights::Edit),
-                ],
+                vec![SessionGrant::base_for(VIEW), SessionGrant::base_for(EDIT)],
                 None,
                 crate::access::SessionClock::TEST.sample(runtime.now),
             )
             .map_err(|error| crate::Error::Config(error.to_string()))?;
         let stamp = runtime.parts().access.authority_stamp();
-        let (mut first, first_seen) = probe(Rights::View, egui::vec2(30.0, 10.0));
+        let (mut first, first_seen) = probe(VIEW, egui::vec2(30.0, 10.0));
         let change = Box::new(move || parent_allowed.set(false));
         if during_paint {
             first.on_paint = Some(change);
         } else {
             first.on_measure = Some(change);
         }
-        let (second, second_seen) = probe(Rights::View, egui::vec2(30.0, 10.0));
+        let (second, second_seen) = probe(VIEW, egui::vec2(30.0, 10.0));
         let nested = ElementTree::column(
-            Rights::Edit,
+            EDIT,
             5.0,
-            vec![ElementTree::leaf(first), ElementTree::leaf(second)],
+            vec![
+                ElementTree::tracked_leaf(Rc::clone(&first.required), first),
+                ElementTree::tracked_leaf(Rc::clone(&second.required), second),
+            ],
         )?;
-        let mut tree = ElementTree::row(Rights::View, 5.0, vec![nested])?;
+        let mut tree = ElementTree::row(VIEW, 5.0, vec![nested])?;
         let consumed = draw(&mut tree, &mut runtime);
         assert_eq!(runtime.parts().access.authority_stamp(), stamp);
         assert_eq!(first_seen.measures.get(), 1);
@@ -440,7 +446,7 @@ fn layout_token_reuses_data_only_in_the_same_frame_time_and_revision() -> crate:
         let stamp = cx
             .authority_stamp()
             .ok_or_else(|| crate::Error::Config("installed authority missing".into()))?;
-        layout_token::LayoutToken::new(PermissionBinding::new(Rights::View), stamp, &cx)
+        layout_token::LayoutToken::new(PermissionBinding::new(VIEW), stamp, &cx)
             .ok_or_else(|| crate::Error::Config("view layout denied".into()))?
     };
     let valid = |runtime: &mut Fixture| {
@@ -458,7 +464,7 @@ fn layout_token_reuses_data_only_in_the_same_frame_time_and_revision() -> crate:
     runtime.now -= std::time::Duration::from_nanos(1);
     owner
         .replace_grants(
-            vec![SessionGrant::base_for(Rights::View)],
+            vec![SessionGrant::base_for(VIEW)],
             None,
             crate::access::SessionClock::TEST.sample(runtime.now),
         )
@@ -468,7 +474,7 @@ fn layout_token_reuses_data_only_in_the_same_frame_time_and_revision() -> crate:
         let mut parts = runtime.parts();
         let cx = parts.cx(pane(InstanceId::NONE), None);
         layout_token::LayoutToken::new(
-            PermissionBinding::new(Rights::View),
+            PermissionBinding::new(VIEW),
             cx.authority_stamp()
                 .ok_or_else(|| crate::Error::Config("new authority missing".into()))?,
             &cx,
@@ -479,5 +485,49 @@ fn layout_token_reuses_data_only_in_the_same_frame_time_and_revision() -> crate:
     let mut parts = runtime.parts();
     let cx = parts.cx(pane(InstanceId::NONE), None);
     assert!(!token.valid(&cx), "revocation retained layout permission");
+    Ok(())
+}
+
+#[test]
+fn policy_cannot_retarget_a_tracked_leaf_during_admission() -> crate::Result<()> {
+    struct Retarget(Rc<Cell<Rights>>);
+    impl crate::access::AccessPolicy for Retarget {
+        fn allows(&self, _: &Subject, gate: &crate::Gate) -> bool {
+            if gate.as_str() == "view" {
+                self.0.set(EDIT);
+            }
+            true
+        }
+    }
+    let (leaf, seen) = probe(VIEW, egui::vec2(24.0, 24.0));
+    let key = Rc::clone(&leaf.required);
+    let (mut runtime, _owner) = fixture_with_policy(Some(Box::new(Retarget(Rc::clone(&key)))))?;
+    let mut handle = ElementHandle::new(VIEW, Some(Rc::clone(&key)), leaf);
+    let mut parts = runtime.parts();
+    let mut cx = parts.cx(pane(InstanceId::NONE), None);
+    let stamp = cx
+        .authority_stamp()
+        .ok_or_else(|| crate::Error::Config("test requires a live session".into()))?;
+    key.set(VIEW);
+    assert!(handle
+        .measure(egui::vec2(100.0, 100.0), &mut cx, stamp)
+        .is_none());
+    assert!(key.get() == EDIT);
+    assert_eq!(seen.measures.get(), 0);
+    egui::Context::default()
+        .run_ui(egui::RawInput::default(), |ui| {
+            key.set(VIEW);
+            assert!(!handle.paint(
+                ui,
+                &mut cx,
+                ui.max_rect(),
+                egui::Id::unique("tracked"),
+                &crate::Gate::borrowed("view"),
+                stamp
+            ));
+            assert!(key.get() == EDIT);
+        })
+        .drop_without_applying_deltas();
+    assert_eq!(seen.paints.get(), 0);
     Ok(())
 }

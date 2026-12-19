@@ -178,7 +178,7 @@ pub(super) fn paint_tile_with(
         theme: parts.theme,
         icons: &mut *parts.icons,
     };
-    painter(ui.painter(), &mut tile);
+    fairing_widgets::kernel::scoped2(painter.by_mut(), ui.painter(), &mut tile).unwrap_or_default();
 }
 /// Draw a built-in quick tile as an icon disc with its label below on the panel ground.
 pub(super) fn draw_builtin_tile(
@@ -261,6 +261,7 @@ pub(super) fn draw_builtin_tile(
         &quick.icon,
         &icon_style,
         theme,
+        crate::SHELL_UI,
     );
 
     if let Some(label) = label {
@@ -290,9 +291,14 @@ pub(super) fn draw_builtin_tile(
             color: IconColor::Role(ColorRole::Warning),
             ..IconStyle::sized(lock)
         };
-        parts
-            .icons
-            .paint(ui.painter(), badge, &builtin::LOCK, &lock_style, theme);
+        parts.icons.paint(
+            ui.painter(),
+            badge,
+            &builtin::LOCK,
+            &lock_style,
+            theme,
+            crate::SHELL_UI,
+        );
     }
 }
 /// Where each tile rests, into `spots.homes`, when an integrator's layout places them:
@@ -329,10 +335,12 @@ pub(super) fn place_tiles(
         ),
     );
     let expanded = row.expanded.filter(|i| *i < count);
-    layout(
+    fairing_widgets::kernel::scoped2(
+        layout.by_mut(),
         &ShadeTileLayoutCx::new(rect, area, cols, expanded, theme, row.tiles),
         homes,
-    );
+    )
+    .unwrap_or_default();
     Some(
         homes
             .iter()
@@ -663,7 +671,7 @@ pub(super) fn draw_gauge(
         },
     );
     // It follows the finger, and says so: the page under the shade reads no swipe off this drag.
-    crate::drag::claim_if_held(&resp);
+    crate::drag::claim_if_held(&resp, crate::SHELL_UI);
     let axis = track.shrink2(Vec2::new(base_track / 2.0, 0.0));
     let pressed = !gauge.read_only && resp.is_pointer_button_down_on();
     let mut value = current;
@@ -705,6 +713,7 @@ pub(super) fn draw_gauge(
                 crate::widgets::swollen(theme, base_track, grow),
             )
         },
+        crate::SHELL_UI,
     );
     action
 }
@@ -827,7 +836,7 @@ pub(super) fn draw_slider_row(
         Sense::click_and_drag(),
     );
     // It follows the finger, and says so: the page under the shade reads no swipe off this drag.
-    crate::drag::claim_if_held(&resp);
+    crate::drag::claim_if_held(&resp, crate::SHELL_UI);
     let base_track = crate::widgets::base_thickness(theme);
     let axis = track_rect.shrink2(Vec2::new(base_track / 2.0, 0.0));
     let pressed = current.is_some() && resp.is_pointer_button_down_on();
@@ -884,6 +893,7 @@ pub(super) fn draw_slider_row(
             handle,
             ..crate::widgets::TrackPaint::from_theme(theme, base_track, track_h)
         },
+        crate::SHELL_UI,
     );
 
     // The value goes above the track, only while it is held. The same convention as `TouchSlider`

@@ -58,6 +58,7 @@ pub(super) fn footer_icon_button(
         icon,
         &icon_style,
         theme,
+        crate::SHELL_UI,
     );
     resp.clicked()
 }

@@ -94,7 +94,10 @@ fn open_shade(h: &mut Harness) -> fairing::Result<()> {
 /// allows it, and `back()` closes the shade first.
 #[test]
 fn open_overlay_respects_the_overlay_open_gate() -> fairing::Result<()> {
-    let mut h = test_shell(access_config(&["viewer", "admin"], Some("top")), |_| {})?;
+    let mut h = test_shell(
+        access_config(&["viewer", "admin"], Some("top")),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::OpenOverlay);
     h.frames(2);
@@ -105,7 +108,10 @@ fn open_overlay_respects_the_overlay_open_gate() -> fairing::Result<()> {
         ShellEvent::Access(AccessEvent::UnlockRequested { gate, then })
             if gate.as_str() == "overlay.open" && *then == Some(LaunchAction::OpenOverlay)
     )));
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::OpenOverlay);
     h.frames(2);
@@ -137,7 +143,10 @@ fn open_overlay_respects_the_overlay_open_gate() -> fairing::Result<()> {
 /// again opens it once more. The tap is inside the top edge zone but does not cross the slop, so it is not a gesture.
 #[test]
 fn status_bar_tap_toggles_shade() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.frames(2);
     let status = need(h.shell.layout().status, "Layout.status")?;
     // Tap a place with no item on it (the middle) — this is a tap on the bar itself, not an `ItemTapped`.
@@ -156,7 +165,7 @@ fn status_bar_tap_toggles_shade() -> fairing::Result<()> {
     // With `tap_opens_shade = false` a bar tap does nothing.
     let mut cfg = single_level_access();
     cfg.status_bar.tap_opens_shade = false;
-    let mut h = test_shell(cfg, |_| {})?;
+    let mut h = test_shell(cfg, fairing::once(|_: &mut fairing::Shell| {}))?;
     h.frames(2);
     let status = need(h.shell.layout().status, "Layout.status")?;
     h.tap(status.center());
@@ -170,22 +179,25 @@ fn status_bar_tap_toggles_shade() -> fairing::Result<()> {
 #[cfg(feature = "osk")]
 #[test]
 fn custom_osk_nav_item_toggles_the_osk() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |shell| {
-        shell.add(nav_item("osk", |ui, _cx| {
-            // A selectable label takes the click (egui's `selectable_labels`), so it is turned off — a tap the
-            // closure does not consume comes to the shell as `NavAction::Custom("osk")`.
-            ui.add(egui::Label::new("kbd").selectable(false));
-        }));
-        shell.add(
-            screen("manual", |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("manual");
-            })
-            .chrome(ChromePolicy {
-                osk: fairing::screen::OskMode::Manual,
-                ..ChromePolicy::default()
-            }),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|shell: &mut fairing::Shell| {
+            shell.add(nav_item("osk", |ui, _cx| {
+                // A selectable label takes the click (egui's `selectable_labels`), so it is turned off — a tap the
+                // closure does not consume comes to the shell as `NavAction::Custom("osk")`.
+                ui.add(egui::Label::new("kbd").selectable(false));
+            }));
+            shell.add(
+                screen("manual", |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("manual");
+                })
+                .chrome(ChromePolicy {
+                    osk: fairing::screen::OskMode::Manual,
+                    ..ChromePolicy::default()
+                }),
+            );
+        }),
+    )?;
     h.shell.set_nav_style(NavStyle::Buttons {
         items: vec![
             NavItem::Back,
@@ -226,13 +238,16 @@ fn custom_osk_nav_item_toggles_the_osk() -> fairing::Result<()> {
 /// `SettingChanged { app.heater, true }`; `remove("heater")` → no Rect plus `DeclRemoved`.
 #[test]
 fn tile_decl_add_remove_and_events() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |shell| {
-        shell.add(
-            tile("heater", TileKind::Toggle(SettingKey::from("app.heater")))
-                .icon(fairing::icon::THERMOMETER)
-                .label("Heater"),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|shell: &mut fairing::Shell| {
+            shell.add(
+                tile("heater", TileKind::Toggle(SettingKey::from("app.heater")))
+                    .icon(fairing::icon::THERMOMETER)
+                    .label("Heater"),
+            );
+        }),
+    )?;
     h.frames(2);
     open_shade(&mut h)?;
     h.frames(2);
@@ -430,14 +445,17 @@ fn reduce_settles_shade_and_page_immediately_but_drag_still_follows() -> fairing
 fn reduce_shows_the_osk_at_full_height_immediately() -> fairing::Result<()> {
     let rect = Rc::new(Cell::new(egui::Rect::NOTHING));
     let seen = Rc::clone(&rect);
-    let mut h = test_shell(single_level_access(), move |shell| {
-        let text = Rc::new(RefCell::new(String::new()));
-        shell.add(screen("form", move |ui: &mut egui::Ui, _: &mut Cx| {
-            let mut s = text.borrow_mut();
-            let r = ui.add_sized([300.0, 48.0], egui::TextEdit::singleline(&mut *s));
-            seen.set(r.rect);
-        }));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |shell: &mut fairing::Shell| {
+            let text = Rc::new(RefCell::new(String::new()));
+            shell.add(screen("form", move |ui: &mut egui::Ui, _: &mut Cx| {
+                let mut s = text.borrow_mut();
+                let r = ui.add_sized([300.0, 48.0], egui::TextEdit::singleline(&mut *s));
+                seen.set(r.rect);
+            }));
+        }),
+    )?;
     h.shell.launch(LaunchAction::open("form"));
     h.frames(3);
     let field = rect.get();
@@ -499,15 +517,21 @@ impl Screen for Consumer {
 #[cfg(feature = "osk")]
 #[test]
 fn back_priority_is_overlay_then_osk_then_on_back_then_pop() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |shell| {
-        shell.add(screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
-            ui.label("a");
-        }));
-        shell.add(screen_with("b", || Consumer {
-            left: 1,
-            text: String::new(),
-        }));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|shell: &mut fairing::Shell| {
+            shell.add(screen("a", |ui: &mut egui::Ui, _: &mut Cx| {
+                ui.label("a");
+            }));
+            shell.add(screen_with(
+                "b",
+                fairing::once(|()| Consumer {
+                    left: 1,
+                    text: String::new(),
+                }),
+            ));
+        }),
+    )?;
     h.shell.launch(LaunchAction::open("a"));
     h.frames(3);
     h.shell.launch(LaunchAction::open("b"));
@@ -810,7 +834,10 @@ fn gesture_back_regrab_confirms_with_the_combined_progress() -> fairing::Result<
 #[test]
 #[cfg(feature = "mock")]
 fn toggle_uses_the_backend_state_for_builtin_keys() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.shell
         .set_wifi_backend(fairing::services::mock::MockWifi::new());
     h.frames(2);

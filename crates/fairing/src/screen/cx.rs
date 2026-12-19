@@ -1,5 +1,15 @@
 //! `Cx` — the handle a screen uses to ask the shell for services and navigation.
 
+// Only this module can bind a command to its admission. No Clone or Copy.
+#[cfg(feature = "settings")]
+pub(crate) struct SettingsCommand<'a>(crate::services::ServiceRequest<'a>);
+#[cfg(feature = "settings")]
+impl<'a> SettingsCommand<'a> {
+    pub(crate) fn take(self) -> crate::services::ServiceRequest<'a> {
+        self.0
+    }
+}
+
 use super::{ChromePolicy, LaunchAction, Lifecycle, Registry, ScreenValue};
 use crate::access::{Access, Gate, LevelTable, Session};
 use crate::i18n::Strings;
@@ -35,10 +45,54 @@ pub struct PaneInfo {
 }
 
 type OperationStamp = Option<(crate::access::SessionId, u64)>;
-use crate::access::operation_admission::OperationAdmission;
+use crate::access::operation_admission::{OperationAdmission, Queued, QueuedOperation};
+
+/// `cx.set_setting(key, value)` as queued.
+#[derive(Debug, PartialEq)]
+pub(crate) struct SettingChange {
+    /// The key.
+    pub(crate) key: crate::settings::SettingKey,
+    /// The new value.
+    pub(crate) value: crate::settings::SettingValue,
+}
+impl QueuedOperation for SettingChange {
+    // The grant belongs to the key and is checked where the write is applied.
+    const GRANT: Option<&'static str> = None;
+}
+impl QueuedOperation for crate::services::PowerRequest {
+    const GRANT: Option<&'static str> = Some(crate::settings::keys::POWER_REQUEST);
+}
+/// A tap on a network row of `settings.wifi` as queued.
+#[cfg(feature = "settings")]
+#[derive(Debug, PartialEq)]
+pub(crate) struct WifiTap {
+    /// The SSID.
+    pub(crate) ssid: String,
+    /// Secured.
+    pub(crate) secured: bool,
+    /// A saved profile exists.
+    pub(crate) known: bool,
+}
+#[cfg(feature = "settings")]
+impl QueuedOperation for WifiTap {
+    const GRANT: Option<&'static str> = Some(crate::settings::keys::WIFI_CONNECT);
+}
+/// A hold on a network row of `settings.wifi` as queued.
+#[cfg(feature = "settings")]
+#[derive(Debug, PartialEq)]
+pub(crate) struct WifiHold {
+    /// The SSID.
+    pub(crate) ssid: String,
+    /// A saved profile exists.
+    pub(crate) known: bool,
+}
+#[cfg(feature = "settings")]
+impl QueuedOperation for WifiHold {
+    const GRANT: Option<&'static str> = Some(crate::settings::keys::WIFI_MANAGE);
+}
 
 /// A request `Cx` leaves for the shell. Handled in stage 14 of the frame.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub(crate) enum CxRequest {
     /// `cx.open(id)` — push onto the same pane (the shell checks the gate).
     Open {
@@ -74,7 +128,7 @@ pub(crate) enum CxRequest {
     /// authenticator is the shell's, so the screen leaves the calls here and the shell makes them
     /// in stage 14.
     #[cfg(feature = "settings")]
-    Credentials(Vec<crate::access::CredentialOp>, Option<OperationAdmission>),
+    Credentials(Queued<crate::access::credential_kernel::CredentialBatch>),
     /// `settings.credentials` came into view: list the entries again before the next frame —
     /// something outside the shell may have changed them, and on the settings home's right it
     /// is drawn without ever being opened.
@@ -83,41 +137,18 @@ pub(crate) enum CxRequest {
     /// `cx.request_power(req)` — **request** a power action. The shell does not
     /// carry it out; it only emits
     /// [`ShellEvent::PowerRequest`](crate::ShellEvent::PowerRequest).
-    Power(crate::services::PowerRequest, Option<OperationAdmission>),
+    Power(Queued<crate::services::PowerRequest>),
     /// A network row on `settings.wifi` was tapped. Like [`CxRequest::Power`] the shell does not
     /// carry it out — it only emits
     /// [`ShellEvent::WifiNetworkTapped`](crate::ShellEvent::WifiNetworkTapped).
     #[cfg(feature = "settings")]
-    WifiNetworkTapped {
-        /// Authority observed on the originating callback.
-        admission: Option<OperationAdmission>,
-        /// The SSID.
-        ssid: String,
-        /// Secured.
-        secured: bool,
-        /// A saved profile exists.
-        known: bool,
-    },
+    WifiNetworkTapped(Queued<WifiTap>),
     /// A network row on `settings.wifi` was held. Reported, not acted on — see
     /// [`CxRequest::WifiNetworkTapped`].
     #[cfg(feature = "settings")]
-    WifiNetworkLongPressed {
-        /// Authority observed on the originating callback.
-        admission: Option<OperationAdmission>,
-        /// The SSID.
-        ssid: String,
-        /// A saved profile exists.
-        known: bool,
-    },
+    WifiNetworkLongPressed(Queued<WifiHold>),
     /// `cx.set_setting(key, value)` — change a setting.
-    SetSetting {
-        /// Authority observed on the originating callback.
-        admission: Option<OperationAdmission>,
-        /// The key.
-        key: crate::settings::SettingKey,
-        /// The new value.
-        value: crate::settings::SettingValue,
-    },
+    SetSetting(Queued<SettingChange>),
 }
 
 /// The pieces of the shell needed to build a [`Cx`]. `Shell::frame` splits its own fields into
@@ -171,7 +202,7 @@ impl CxParts<'_> {
         registry: Option<&'a mut Registry>,
     ) -> Cx<'a> {
         Cx {
-            authority_path: None,
+            binding: None,
             registry,
             shell: self.shell,
             session: self.access.session(),
@@ -215,7 +246,7 @@ fn guest_pane(host: &PaneInfo, rect: egui::Rect) -> PaneInfo {
 
 /// The handle to reach for when you need it.
 pub struct Cx<'a> {
-    authority_path: Option<&'a crate::access::mediation::AuthorityPath<'a>>,
+    binding: Option<ProtectedBinding<'a>>,
     /// notify / toast / launch / close … from any thread.
     pub shell: &'a ShellHandle,
     /// The current subject and level (read-only).
@@ -250,9 +281,18 @@ pub struct Cx<'a> {
     frame: u64,
 }
 
+// Path and policy are issued together. A protected path cannot carry public authority.
+struct ProtectedBinding<'a> {
+    security: fairing_widgets::kernel::ProtectedContext<'a>,
+    path: &'a crate::access::mediation::AuthorityPath<'a>,
+}
+
 impl<'a> Cx<'a> {
     pub(crate) fn authority_path(&self) -> Option<&'a crate::access::mediation::AuthorityPath<'a>> {
-        self.authority_path
+        match &self.binding {
+            Some(binding) => Some(binding.path),
+            None => None,
+        }
     }
     /// Lend callback-local extension stores. A permitted callback may customize its
     /// own controls, but cannot leave an unguarded painter in the shell for later
@@ -261,10 +301,10 @@ impl<'a> Cx<'a> {
     pub(crate) fn with_protected_resources<R>(
         &mut self,
         path: &crate::access::mediation::AuthorityPath<'_>,
-        callback: impl FnOnce(&mut Cx<'_>) -> R,
-    ) -> R {
+        callback: fairing_widgets::kernel::Callback<impl FnOnce(&mut Cx<'_>) -> R>,
+    ) -> Option<R> {
         let Self {
-            authority_path: _,
+            binding: _,
             shell,
             session,
             services,
@@ -286,8 +326,13 @@ impl<'a> Cx<'a> {
         } = self;
         let mut icons = IconSet::new();
         let mut painters = fairing_widgets::widgets::WidgetPainters::new();
+        let check = || path.allows_access(access) && crate::access::tracked::current();
+        let policy = fairing_widgets::kernel::Policy::new(&check);
         let mut scoped = Cx {
-            authority_path: Some(path),
+            binding: Some(ProtectedBinding {
+                security: policy.context(),
+                path,
+            }),
             shell,
             session,
             services,
@@ -307,7 +352,7 @@ impl<'a> Cx<'a> {
             hidden,
             frame: *frame,
         };
-        callback(&mut scoped)
+        fairing_widgets::kernel::restrict(&policy, &mut scoped, callback)
     }
 
     /// **The app's own state** — whatever it handed to
@@ -383,10 +428,10 @@ impl<'a> Cx<'a> {
     /// ```no_run
     /// # struct Order { total: u32 }
     /// # fn draw(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>) {
-    /// cx.with_app::<Order, _>(|order, cx| {
+    /// cx.with_app::<Order, _>(fairing::once(|order: &mut Order, cx: &mut fairing::Cx<'_>| {
     ///     fairing::layout::title(ui, cx, "Cart");
     ///     order.total += 1;
-    /// });
+    /// }));
     /// # }
     /// ```
     ///
@@ -397,16 +442,18 @@ impl<'a> Cx<'a> {
     /// panic hook still runs before the unwind is caught.
     pub fn with_app<T: std::any::Any, R>(
         &mut self,
-        f: impl FnOnce(&mut T, &mut Self) -> R,
+        f: fairing_widgets::kernel::Callback<impl FnOnce(&mut T, &mut Self) -> R>,
     ) -> Option<R> {
         let app = self.app.take()?;
         let Some(value) = app.downcast_mut::<T>() else {
             self.app = Some(app);
             return None;
         };
-        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(value, self)));
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            f.call2(self.security(), value, &mut *self)
+        }));
         self.app = Some(app);
-        Some(crate::runtime::propagate(out))
+        crate::runtime::propagate(out)
     }
 
     /// **Whether a screen is declared under this id.**
@@ -514,7 +561,14 @@ impl<'a> Cx<'a> {
         let host_event = self.event.take();
         self.pane = guest_pane(&host_pane, ui.available_rect_before_wrap());
         let drew = self
-            .with_resident(id, |screen, cx| screen.ui(ui, cx))
+            .with_resident(
+                id,
+                crate::once(
+                    |screen: &mut crate::screen::ScreenHandle, cx: &mut crate::Cx<'_>| {
+                        screen.ui(ui, cx);
+                    },
+                ),
+            )
             .is_some();
         self.pane = host_pane;
         self.event = host_event;
@@ -533,16 +587,18 @@ impl<'a> Cx<'a> {
     pub(crate) fn with_resident<R>(
         &mut self,
         id: &str,
-        f: impl FnOnce(&mut super::ScreenHandle, &mut Self) -> R,
+        f: fairing_widgets::kernel::Callback<impl FnOnce(&mut super::ScreenHandle, &mut Self) -> R>,
     ) -> Option<R> {
         let mut screen = self.registry.as_mut()?.take_resident(id)?;
-        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut screen, self)));
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            f.call2(self.security(), &mut screen, &mut *self)
+        }));
         // put_resident drops the screen if its declaration no longer exists. Commands posted
         // through ShellHandle during ui are queued rather than removing the declaration here.
         if let Some(registry) = self.registry.as_mut() {
             registry.put_resident(id, screen);
         }
-        Some(crate::runtime::propagate(out))
+        crate::runtime::propagate(out)
     }
 
     /// Push onto the same pane (the shell checks the gate).
@@ -661,11 +717,13 @@ impl<'a> Cx<'a> {
         if !self.can_queue_operation(stamp) {
             return;
         }
-        self.requests.push(CxRequest::SetSetting {
-            admission: self.operation_admission(stamp),
-            key: key.into(),
-            value,
-        });
+        self.requests.push(CxRequest::SetSetting(Queued::new(
+            SettingChange {
+                key: key.into(),
+                value,
+            },
+            self.operation_admission(stamp),
+        )));
     }
 
     /// **Request a power action**: restart, shutdown, suspend.
@@ -695,8 +753,10 @@ impl<'a> Cx<'a> {
         if (!self.token_mode() || self.allows(crate::settings::keys::POWER_REQUEST))
             && self.can_queue_operation(stamp)
         {
-            self.requests
-                .push(CxRequest::Power(request, self.operation_admission(stamp)));
+            self.requests.push(CxRequest::Power(Queued::new(
+                request,
+                self.operation_admission(stamp),
+            )));
         }
     }
 
@@ -709,12 +769,14 @@ impl<'a> Cx<'a> {
         if !self.allows_settings_operation(crate::settings::keys::WIFI_CONNECT, stamp) {
             return;
         }
-        self.requests.push(CxRequest::WifiNetworkTapped {
-            admission: self.operation_admission(stamp),
-            ssid: ssid.to_owned(),
-            secured,
-            known,
-        });
+        self.requests.push(CxRequest::WifiNetworkTapped(Queued::new(
+            WifiTap {
+                ssid: ssid.to_owned(),
+                secured,
+                known,
+            },
+            self.operation_admission(stamp),
+        )));
     }
 
     /// Report that a Wi-Fi network row was held, and **do nothing else** — the shell turns it into
@@ -726,11 +788,14 @@ impl<'a> Cx<'a> {
         if !self.allows_settings_operation(crate::settings::keys::WIFI_MANAGE, stamp) {
             return;
         }
-        self.requests.push(CxRequest::WifiNetworkLongPressed {
-            admission: self.operation_admission(stamp),
-            ssid: ssid.to_owned(),
-            known,
-        });
+        self.requests
+            .push(CxRequest::WifiNetworkLongPressed(Queued::new(
+                WifiHold {
+                    ssid: ssid.to_owned(),
+                    known,
+                },
+                self.operation_admission(stamp),
+            )));
     }
 
     /// Ask the shell to make the management calls of one Apply on the authenticator's entries —
@@ -740,8 +805,10 @@ impl<'a> Cx<'a> {
     pub(crate) fn credential_ops(&mut self, ops: Vec<crate::access::CredentialOp>) {
         let stamp = self.authority_stamp();
         if self.can_queue_operation(stamp) {
-            self.requests
-                .push(CxRequest::Credentials(ops, self.operation_admission(stamp)));
+            self.requests.push(CxRequest::Credentials(Queued::new(
+                crate::access::credential_kernel::CredentialBatch::new(ops),
+                self.operation_admission(stamp),
+            )));
         }
     }
 
@@ -801,9 +868,8 @@ impl<'a> Cx<'a> {
     #[cfg(feature = "settings")]
     fn allows_settings_operation(&self, gate: &str, stamp: OperationStamp) -> bool {
         if !self.token_mode() {
-            // Preserve the existing edit policy for ordinary shells.
-            return !self.requires_mediation()
-                && (gate != crate::settings::keys::NETWORK_EDIT || self.allows(gate));
+            // Without session tokens the operation's own gate decides.
+            return !self.requires_mediation() && self.allows(gate);
         }
         self.allows(gate) && self.can_queue_operation(stamp)
     }
@@ -823,7 +889,7 @@ impl<'a> Cx<'a> {
                 "device operation denied",
             ));
         }
-        self.services.execute(request)
+        self.services.submit_settings(SettingsCommand(request))
     }
 
     /// Observe the current access decision for conditional content. Token mode checks
@@ -831,6 +897,10 @@ impl<'a> Cx<'a> {
     #[must_use]
     pub fn allows(&self, gate: impl Into<Gate>) -> bool {
         self.access.allows(&gate.into())
+    }
+
+    pub(crate) fn access_ref(&self) -> &Access {
+        self.access
     }
 
     pub(crate) fn allows_gate(&self, gate: &Gate) -> bool {
@@ -899,13 +969,22 @@ impl<'a> Cx<'a> {
         self.animations.keep_animating();
     }
 
+    /// Borrow the authority of this callback for a drawing or input helper.
+    #[must_use]
+    pub fn security(&self) -> fairing_widgets::kernel::SecurityContext<'a> {
+        match &self.binding {
+            Some(binding) => binding.security.security(),
+            None => crate::SHELL_UI,
+        }
+    }
+
     /// Lend a [`WidgetCx`](fairing_widgets::WidgetCx) for a widget call.
     ///
     /// It supplies theme, icon, animation and painting context without exposing the
     /// shell registry or backends through that value. Application widget code can
     /// still use references it obtains independently.
     pub fn widgets(&mut self) -> fairing_widgets::WidgetCx<'_> {
-        fairing_widgets::WidgetCx {
+        let resources = fairing_widgets::WidgetResources {
             theme: self.theme,
             icons: &mut *self.icons,
             anims: &mut *self.animations,
@@ -913,6 +992,10 @@ impl<'a> Cx<'a> {
             frame: self.frame,
             inset_bottom: self.pane.inset_bottom,
             painters: Some(&mut *self.widget_painters),
+        };
+        match &self.binding {
+            Some(binding) => fairing_widgets::WidgetCx::protected(binding.security, resources),
+            None => fairing_widgets::WidgetCx::standalone(resources),
         }
     }
 }
@@ -1044,13 +1127,16 @@ mod tests {
             parts.app = Some(&mut app);
             let mut cx = parts.cx(pane(InstanceId(1)), None);
             let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                cx.with_app::<u32, ()>(|value, _| {
+                cx.with_app::<u32, ()>(crate::once(|value: &mut u32, _: &mut crate::Cx<'_>| {
                     *value = 7;
                     panic!("synthetic app callback failure");
-                })
+                }))
             }));
             assert!(failed.is_err());
-            assert_eq!(cx.with_app::<u32, _>(|value, _| *value), Some(7));
+            assert_eq!(
+                cx.with_app::<u32, _>(crate::once(|value: &mut u32, _: &mut crate::Cx<'_>| *value)),
+                Some(7)
+            );
         }
         let mut registry = crate::screen::Registry::new();
         registry.add(
@@ -1059,12 +1145,23 @@ mod tests {
         let mut parts = fixture.parts();
         let mut cx = parts.cx_in(pane(InstanceId(1)), None, Some(&mut registry));
         let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            cx.with_resident::<()>("loan", |_, _| {
-                panic!("synthetic resident callback failure");
-            })
+            cx.with_resident::<()>(
+                "loan",
+                crate::once(
+                    |_: &mut crate::screen::ScreenHandle, _: &mut crate::Cx<'_>| {
+                        panic!("synthetic resident callback failure");
+                    },
+                ),
+            )
         }));
         assert!(failed.is_err());
-        assert_eq!(cx.with_resident("loan", |_, _| true), Some(true));
+        assert_eq!(
+            cx.with_resident(
+                "loan",
+                crate::once(|_: &mut crate::screen::ScreenHandle, _: &mut crate::Cx<'_>| true)
+            ),
+            Some(true)
+        );
         Ok(())
     }
 

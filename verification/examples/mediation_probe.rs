@@ -26,14 +26,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let denied = Rc::new(Cell::new(true));
     let (observed, permission) = (Rc::clone(&calls), Rc::clone(&denied));
     let candidate = Shell::builder(config)
-        .status_bar_painter(move |ui, bar| {
+        .status_bar_painter(fairing::once(Box::new(move |ui, bar| {
             observed.set(observed.get() + 1);
             permission.set(permission.get() && !bar.cx.allows("probe.private-result"));
             if let Some(state) = bar.cx.app_mut::<State>() {
                 state.writes += 1;
                 ui.label(&state.secret);
             }
-        })
+        })))
         .build_protected(&ctx);
     let mut shell = match candidate {
         Ok(shell) => shell,

@@ -250,7 +250,7 @@ impl Default for IconStyle {
 }
 
 /// A custom painter callback (`register_icon_painter`).
-pub type IconPainter = Box<dyn Fn(&Painter, Rect, &IconStyle, Color32)>;
+pub type IconPainter = crate::kernel::Callback<Box<dyn Fn(&Painter, Rect, (&IconStyle, Color32))>>;
 
 /// The icon set the shell owns: the built-in table, the integrator's registrations, and the polyline cache.
 #[derive(Default)]
@@ -297,87 +297,93 @@ impl IconSet {
         icon: &IconRef,
         style: &IconStyle,
         theme: &Theme,
+        security: crate::kernel::SecurityContext<'_>,
     ) -> bool {
-        let color = style.resolve_color(theme);
-        match icon {
-            IconRef::Builtin(name) => {
-                let Some(def) = find(name) else {
-                    // Omit invalid optional display work without allocating diagnostics.
-                    // The caller can observe false and decide how/when to report it.
-                    return false;
-                };
-                paint(
-                    painter,
-                    rect,
-                    def,
-                    color,
-                    style.stroke_px(),
-                    &mut self.cache,
-                );
-                true
-            }
-            IconRef::Custom(id) => {
-                if id.0 & PAINTER_BIT != 0 {
-                    let index = (id.0 & !PAINTER_BIT) as usize;
-                    match self.painters.get(index) {
-                        Some(callback) => {
-                            callback(painter, rect, style, color);
-                            true
+        crate::kernel::dispatch(security, self, |widget| {
+            let color = style.resolve_color(theme);
+            match icon {
+                IconRef::Builtin(name) => {
+                    let Some(def) = find(name) else {
+                        // Omit invalid optional display work without allocating diagnostics.
+                        // The caller can observe false and decide how/when to report it.
+                        return false;
+                    };
+                    paint(
+                        painter,
+                        rect,
+                        def,
+                        color,
+                        style.stroke_px(),
+                        &mut widget.cache,
+                        security,
+                    );
+                    true
+                }
+                IconRef::Custom(id) => {
+                    if id.0 & PAINTER_BIT != 0 {
+                        let index = (id.0 & !PAINTER_BIT) as usize;
+                        match widget.painters.get(index) {
+                            Some(callback) => callback
+                                .by_ref()
+                                .call3(security, painter, rect, (style, color))
+                                .is_some(),
+                            None => false,
                         }
-                        None => false,
-                    }
-                } else {
-                    match self.custom.get(id.0 as usize) {
-                        Some(def) => {
-                            paint(
-                                painter,
-                                rect,
-                                def,
-                                color,
-                                style.stroke_px(),
-                                &mut self.cache,
-                            );
-                            true
+                    } else {
+                        match widget.custom.get(id.0 as usize) {
+                            Some(def) => {
+                                paint(
+                                    painter,
+                                    rect,
+                                    def,
+                                    color,
+                                    style.stroke_px(),
+                                    &mut widget.cache,
+                                    security,
+                                );
+                                true
+                            }
+                            None => false,
                         }
-                        None => false,
                     }
                 }
-            }
-            IconRef::Texture { id, tint } => {
-                // A tint takes the icon's colour, otherwise the original's. Disabled flattens both cases
-                // by the same alpha. The `WHITE` here is not a role colour but **the
-                // multiplicative identity** — it passes the texture's original colours straight
-                // through.
-                let tint = if *tint {
-                    color
-                } else if style.enabled {
-                    Color32::WHITE
-                } else {
-                    Color32::WHITE.gamma_multiply(DISABLED_ALPHA)
-                };
-                painter.image(*id, rect, UV_FULL, tint);
-                true
-            }
-            IconRef::Glyph(text) => {
-                if text.is_empty() {
-                    return false;
+                IconRef::Texture { id, tint } => {
+                    // A tint takes the icon's colour, otherwise the original's. Disabled flattens both cases
+                    // by the same alpha. The `WHITE` here is not a role colour but **the
+                    // multiplicative identity** — it passes the texture's original colours straight
+                    // through.
+                    let tint = if *tint {
+                        color
+                    } else if style.enabled {
+                        Color32::WHITE
+                    } else {
+                        Color32::WHITE.gamma_multiply(DISABLED_ALPHA)
+                    };
+                    painter.image(*id, rect, UV_FULL, tint);
+                    true
                 }
-                // A glyph is fitted to the smaller of `rect` and the style's size. Building the galley is
-                // egui's font cache's job.
-                let size = rect.width().min(rect.height()).min(style.size);
-                if size <= 0.0 {
-                    return false;
+                IconRef::Glyph(text) => {
+                    if text.is_empty() {
+                        return false;
+                    }
+                    // A glyph is fitted to the smaller of `rect` and the style's size. Building the galley is
+                    // egui's font cache's job.
+                    let size = rect.width().min(rect.height()).min(style.size);
+                    if size <= 0.0 {
+                        return false;
+                    }
+                    painter.text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        text,
+                        egui::FontId::proportional(size * 0.85),
+                        color,
+                    );
+                    true
                 }
-                painter.text(
-                    rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    text,
-                    egui::FontId::proportional(size * 0.85),
-                    color,
-                );
-                true
             }
-        }
+        })
+        .unwrap_or(false)
     }
 }
 
@@ -497,7 +503,8 @@ mod tests {
     fn custom_ids_do_not_collide_with_painter_ids() {
         let mut set = IconSet::new();
         let vector = set.register(BOX);
-        let painter = set.register_painter(Box::new(|_, _, _, _| {}));
+        let painter =
+            set.register_painter(crate::kernel::Callback::new(Box::new(|_, _, (_, _)| {})));
         assert_ne!(vector, painter);
         assert_eq!(vector.0 & super::PAINTER_BIT, 0);
         assert_ne!(painter.0 & super::PAINTER_BIT, 0);

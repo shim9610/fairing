@@ -101,20 +101,30 @@ impl<T: Copy + PartialEq> ParamFade<T> {
         &mut self,
         now: Instant,
         style: &ParamStyle,
-        mut draw: impl FnMut(T, &ParamStyle),
+        mut draw: crate::kernel::Callback<impl FnMut(T, &ParamStyle)>,
+        security: crate::kernel::SecurityContext<'_>,
     ) {
-        let t = self.progress(now);
-        if let Some(prev) = self.prev {
-            if t < 1.0 {
-                let alpha = Easing::CubicOut.apply(t);
-                draw(prev, &style.with_alpha(1.0 - alpha));
-                draw(self.cur, &style.with_alpha(alpha));
-                return;
+        crate::kernel::dispatch(security, self, move |widget| {
+            let t = widget.progress(now);
+            if let Some(prev) = widget.prev {
+                if t < 1.0 {
+                    let alpha = Easing::CubicOut.apply(t);
+                    draw.by_mut()
+                        .call2(security, prev, &style.with_alpha(1.0 - alpha))
+                        .unwrap_or_default();
+                    draw.by_mut()
+                        .call2(security, widget.cur, &style.with_alpha(alpha))
+                        .unwrap_or_default();
+                    return;
+                }
+                widget.prev = None;
+                widget.since = None;
             }
-            self.prev = None;
-            self.since = None;
-        }
-        draw(self.cur, style);
+            draw.by_mut()
+                .call2(security, widget.cur, style)
+                .unwrap_or_default();
+        })
+        .unwrap_or_default();
     }
 }
 
@@ -139,7 +149,12 @@ mod tests {
     /// The (value, main colour alpha) pairs that were drawn.
     fn painted(fade: &mut ParamFade<u8>, now: Instant) -> Vec<(u8, u8)> {
         let mut out = Vec::new();
-        fade.paint(now, &style(), |value, s| out.push((value, s.color.a())));
+        fade.paint(
+            now,
+            &style(),
+            crate::kernel::Callback::new(|value, s: &ParamStyle| out.push((value, s.color.a()))),
+            crate::kernel::SecurityContext::public(),
+        );
         out
     }
 

@@ -376,10 +376,14 @@ impl Instance {
     fn with_screen(
         &mut self,
         cx: &mut Cx<'_>,
-        f: impl FnOnce(&mut crate::screen::ScreenHandle, &mut Cx<'_>),
+        f: fairing_widgets::kernel::Callback<
+            impl FnOnce(&mut crate::screen::ScreenHandle, &mut Cx<'_>),
+        >,
     ) {
         match &mut self.screen {
-            InstanceScreen::Owned(screen) => f(screen, cx),
+            InstanceScreen::Owned(screen) => {
+                let _ = f.call2(cx.security(), screen, cx);
+            }
             InstanceScreen::Resident => {
                 cx.with_resident(&self.decl_id, f);
             }
@@ -397,7 +401,14 @@ impl Instance {
                 Lifecycle::Resumed | Lifecycle::Paused => self.stopped_at = None,
                 _ => {}
             }
-            self.with_screen(cx, |screen, cx| screen.on_lifecycle(event, cx));
+            self.with_screen(
+                cx,
+                crate::once(
+                    |screen: &mut crate::screen::ScreenHandle, cx: &mut crate::Cx<'_>| {
+                        screen.on_lifecycle(event, cx);
+                    },
+                ),
+            );
         }
     }
 
@@ -414,19 +425,40 @@ impl Instance {
     pub fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         self.flush_lifecycle(cx);
         self.last_ui = Some(cx.now);
-        self.with_screen(cx, |screen, cx| screen.ui(ui, cx));
+        self.with_screen(
+            cx,
+            crate::once(
+                |screen: &mut crate::screen::ScreenHandle, cx: &mut crate::Cx<'_>| {
+                    screen.ui(ui, cx);
+                },
+            ),
+        );
     }
 
     /// Back.
     pub fn on_back(&mut self, cx: &mut Cx<'_>) -> BackAction {
         let mut action = BackAction::Pop;
-        self.with_screen(cx, |screen, cx| action = screen.on_back(cx));
+        self.with_screen(
+            cx,
+            crate::once(
+                |screen: &mut crate::screen::ScreenHandle, cx: &mut crate::Cx<'_>| {
+                    action = screen.on_back(cx);
+                },
+            ),
+        );
         action
     }
 
     /// Deliver a child's result.
     pub fn on_result(&mut self, from: &str, value: crate::screen::ScreenValue, cx: &mut Cx<'_>) {
-        self.with_screen(cx, |screen, cx| screen.on_result(from, value, cx));
+        self.with_screen(
+            cx,
+            crate::once(
+                |screen: &mut crate::screen::ScreenHandle, cx: &mut crate::Cx<'_>| {
+                    screen.on_result(from, value, cx);
+                },
+            ),
+        );
     }
 }
 
@@ -467,7 +499,10 @@ mod tests {
     }
 
     fn generated_decl(id: &str) -> ScreenDecl {
-        screen_with(id, || Recorder(Rc::new(RefCell::new(Vec::new()))))
+        screen_with(
+            id,
+            crate::once(|()| Recorder(Rc::new(RefCell::new(Vec::new())))),
+        )
     }
 
     fn resident_decl(id: &str) -> ScreenDecl {

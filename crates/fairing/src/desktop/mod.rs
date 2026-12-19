@@ -354,7 +354,7 @@ impl Dock {
 }
 
 /// A procedural wallpaper callback.
-pub type WallpaperPainter = Box<dyn Fn(&egui::Painter, Rect)>;
+pub type WallpaperPainter = fairing_widgets::kernel::Callback<Box<dyn Fn(&egui::Painter, Rect)>>;
 
 /// A procedural wallpaper callback **that receives the theme**.
 ///
@@ -362,7 +362,8 @@ pub type WallpaperPainter = Box<dyn Fn(&egui::Painter, Rect)>;
 /// overrides — do not capture the colours; read them from `theme` every frame. It is called every
 /// frame, so **do not make a heap allocation inside the callback** (put any internal cache in a
 /// `RefCell`).
-pub type ThemedWallpaperPainter = Box<dyn Fn(&egui::Painter, Rect, &Theme)>;
+pub type ThemedWallpaperPainter =
+    fairing_widgets::kernel::Callback<Box<dyn Fn(&egui::Painter, Rect, &Theme)>>;
 
 /// How a raster wallpaper is fitted.
 ///
@@ -541,11 +542,11 @@ pub enum Wallpaper {
     /// use fairing::desktop::Wallpaper;
     /// use fairing::{ColorRole, Theme};
     ///
-    /// let wallpaper = Wallpaper::ThemedPainter(Box::new(
+    /// let wallpaper = Wallpaper::ThemedPainter(fairing::once(Box::new(
     ///     |painter: &egui::Painter, rect: egui::Rect, theme: &Theme| {
     ///         painter.rect_filled(rect, 0.0, theme.color(ColorRole::Background));
     ///     },
-    /// ));
+    /// )));
     /// assert_eq!(format!("{wallpaper:?}"), "ThemedPainter(..)");
     /// ```
     ThemedPainter(ThemedWallpaperPainter),
@@ -672,7 +673,7 @@ impl LabelLegibility {
 /// use fairing::desktop::ImageLoader;
 ///
 /// // Decoded with an integrator dependency. The crate takes no part in it.
-/// let loader: ImageLoader = Box::new(|ctx: &egui::Context, path: &std::path::Path| {
+/// let loader: ImageLoader = fairing::once(Box::new(|ctx: &egui::Context, path: &std::path::Path| {
 ///     let bytes = std::fs::read(path).map_err(|e| fairing::Error::Io {
 ///         path: path.display().to_string(),
 ///         message: e.to_string(),
@@ -680,17 +681,17 @@ impl LabelLegibility {
 ///     let rgba = decode(&bytes).ok_or_else(|| fairing::Error::Image("decode failed".into()))?;
 ///     let image = egui::ColorImage::from_rgba_unmultiplied(rgba.0, &rgba.1);
 ///     Ok(ctx.load_texture(path.to_string_lossy(), image, egui::TextureOptions::LINEAR))
-/// });
+/// }));
 /// # fn decode(_: &[u8]) -> Option<([usize; 2], Vec<u8>)> { None }
 /// # let _ = loader;
 /// ```
-pub type ImageLoader = Box<ImageLoaderFn>;
+pub type ImageLoader = fairing_widgets::kernel::Callback<Box<ImageLoaderFn>>;
 
-/// The inside of [`ImageLoader`]'s box. Needed to borrow it as an `Option<&ImageLoaderFn>`.
+/// The function signature stored inside [`ImageLoader`].
 pub type ImageLoaderFn = dyn Fn(&egui::Context, &Path) -> crate::Result<egui::TextureHandle>;
 
 /// The callback that draws one desktop cell.
-pub type SlotPainter = Box<dyn FnMut(&mut egui::Ui, SlotCx<'_>)>;
+pub type SlotPainter = fairing_widgets::kernel::Callback<Box<dyn FnMut(&mut egui::Ui, SlotCx<'_>)>>;
 
 /// The per-cell context a [`SlotPainter`] receives. It hands over the geometry and state the shell
 /// settled, and leaves **only the drawing** — the hit test (`ui.interact`), the press decision, the

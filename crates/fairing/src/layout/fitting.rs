@@ -71,7 +71,7 @@ pub fn fit_size(
 /// icon set (guide 09 §6's pitfall) — the colour is a role, so the palette does follow.
 pub fn wifi_icon(cx: &Cx<'_>, painter: &egui::Painter, rect: egui::Rect, level: u8, off: bool) {
     let style = crate::icons::IconStyle::sized(rect.width()).param_style(cx.theme);
-    crate::icons::parametric::wifi(painter, rect, level, off, &style);
+    crate::icons::parametric::wifi(painter, rect, level, off, &style, cx.security());
 }
 /// The rounding for a slider's value display. The track's range is `f32`, so it is shown as an integer.
 #[expect(

@@ -25,13 +25,13 @@ const PX_PER_MM: f32 = 10.0;
 
 /// A shell at a fixed root size, with the policy the phase wants.
 fn shell(policy: ScalePolicy, pin_mm: Option<(f32, f32)>) -> fairing::Result<Harness> {
-    Harness::from_builder(move |ctx| {
+    Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut b = Shell::builder(single_level_access()).scale_policy(policy);
         if let Some((w, h)) = pin_mm {
             b = b.physical_mm(w, h);
         }
         b.build(ctx)
-    })
+    }))
     .map(|mut h| {
         h.frames(2);
         h

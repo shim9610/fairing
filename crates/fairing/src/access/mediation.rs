@@ -2,7 +2,9 @@
 #[macro_use]
 pub(crate) mod contract;
 
-use super::{protected_dispatch, Gate, Permission, PermissionBinding, Visibility};
+use super::{
+    protected_dispatch, Gate, PermissionBinding, PermissionValue as Permission, Visibility,
+};
 use crate::screen::{BackAction, Cx, Lifecycle, Screen, ScreenDecl, ScreenValue};
 
 #[derive(Clone)]
@@ -35,13 +37,16 @@ impl<'a> AuthorityPath<'a> {
         }
     }
     pub(crate) fn allows(&self, cx: &Cx<'_>) -> bool {
-        if !cx.token_mode() || cx.authority_stamp() != Some(self.stamp) {
+        self.allows_access(cx.access_ref())
+    }
+    pub(crate) fn allows_access(&self, cx: &super::Access) -> bool {
+        if !cx.uses_session_tokens() || cx.authority_stamp() != Some(self.stamp) {
             return false;
         }
         let mut next = Some(self);
         while next.is_some() {
             let Some(path) = next else { return false };
-            if path.stamp != self.stamp || !cx.allows_gate(path.gate) {
+            if path.stamp != self.stamp || !cx.allows(path.gate) {
                 return false;
             }
             next = path.parent;
@@ -79,11 +84,12 @@ fn invoke<R>(
     let allowed = admission.allows(cx);
     protected_dispatch::invoke(allowed, || {
         if let Admission::Path(path) = admission {
-            cx.with_protected_resources(path, operation)
+            cx.with_protected_resources(path, fairing_widgets::kernel::Callback::new(operation))
         } else {
-            operation(cx)
+            fairing_widgets::kernel::Callback::new(operation).call1(cx.security(), cx)
         }
     })
+    .flatten()
 }
 // Cx supplies the inherited chain. Callers cannot omit or replace its ancestors.
 fn invoke_bound<R>(
@@ -108,7 +114,7 @@ pub(crate) fn invoke_requirement<R>(
 ) -> Option<R> {
     invoke_bound(gate, Some(stamp), cx, operation)
 }
-pub(super) fn invoke_gate<R>(
+fn invoke_gate<R>(
     gate: &Gate,
     cx: &mut Cx<'_>,
     operation: impl FnOnce(&mut Cx<'_>) -> R,
@@ -242,6 +248,54 @@ mod device_operation_tests {
             })
         });
         assert_eq!(checked, Some(Some(())));
+        Ok(())
+    }
+
+    /// Without session tokens each settings operation still needs its own gate.
+    #[test]
+    fn a_level_session_needs_the_gate_of_each_settings_operation() -> crate::Result<()> {
+        struct ScanOnly(Rc<Cell<bool>>);
+        impl AccessPolicy for ScanOnly {
+            fn allows(&self, _: &Subject, gate: &Gate) -> bool {
+                gate.as_str() == keys::WIFI_SCAN && self.0.get()
+            }
+        }
+        let mut fixture = Fixture::new()?;
+        let mut access = Access::from_config(&AccessConfig {
+            levels: vec!["user".into(), "admin".into()],
+            default_gate: Some("top".into()),
+            ..Default::default()
+        })?;
+        let scan = Rc::new(Cell::new(false));
+        access.set_policy(Box::new(ScanOnly(Rc::clone(&scan))));
+        fixture.set_access(access);
+        let mut parts = fixture.parts();
+        parts.services.wifi = Box::new(crate::services::mock::MockWifi::new());
+        parts
+            .services
+            .wifi
+            .set_enabled(true)
+            .map_err(|error| crate::Error::Config(error.to_string()))?;
+        let mut cx = parts.cx(pane(InstanceId(1)), None);
+        for request in [
+            ServiceRequest::WifiScan,
+            ServiceRequest::BluetoothDiscovering(true),
+            ServiceRequest::BluetoothPair("test-device"),
+        ] {
+            assert!(
+                matches!(cx.request_settings_service(request), Err(error) if error.kind == ErrorKind::Denied)
+            );
+        }
+        assert_eq!(cx.services.wifi.snapshot().state, WifiState::Idle);
+        scan.set(true);
+        assert!(cx
+            .request_settings_service(ServiceRequest::WifiScan)
+            .is_ok());
+        assert_eq!(cx.services.wifi.snapshot().state, WifiState::Scanning);
+        assert!(matches!(
+            cx.request_settings_service(ServiceRequest::BluetoothDiscovering(true)),
+            Err(error) if error.kind == ErrorKind::Denied
+        ));
         Ok(())
     }
 

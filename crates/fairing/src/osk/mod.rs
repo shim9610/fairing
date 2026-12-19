@@ -770,7 +770,7 @@ impl Osk {
         // frame pressed the panel, not the page.
         let outside = ctx.input(|i| {
             i.pointer.primary_pressed()
-                && crate::drag::press_point(i)
+                && crate::drag::press_point(i, crate::SHELL_UI)
                     .or(i.pointer.interact_pos())
                     .is_none_or(|p| !osk_rect.contains(p))
         });
@@ -933,7 +933,8 @@ impl Osk {
                                 theme,
                                 icons: set,
                             };
-                            paint(ui.painter(), &mut cx);
+                            fairing_widgets::kernel::scoped2(paint.by_mut(), ui.painter(), &mut cx)
+                                .unwrap_or_default();
                         } else {
                             let glyph = match special_icon(def.label.as_ref()) {
                                 Some(icon) => Glyph::Icon(icon),
@@ -1005,6 +1006,15 @@ impl Osk {
     }
 
     /// While out of sight, the press counts as released.
+    pub(crate) fn revoke_edits(&mut self) {
+        self.release_press();
+        self.flush_composer();
+        self.last_focus = None;
+        if let Some(ctx) = &self.ctx {
+            inject::revoke(ctx);
+        }
+    }
+
     fn release_press(&mut self) {
         self.pending.clear();
         if let Some(ctx) = &self.ctx {
@@ -1194,7 +1204,12 @@ fn place_keys(
         }
     }
     if let Some(layout) = layout {
-        layout(&OskKeyLayoutCx::new(panel, face_index, face, theme), places);
+        fairing_widgets::kernel::scoped2(
+            layout.by_mut(),
+            &OskKeyLayoutCx::new(panel, face_index, face, theme),
+            places,
+        )
+        .unwrap_or_default();
     }
 }
 
@@ -1239,7 +1254,15 @@ fn paint_key(
             let size = (theme.metrics.icon_size * 0.5).min(draw_rect.height() * 0.6);
             let icon_rect = Rect::from_center_size(draw_rect.center(), egui::vec2(size, size));
             let style = IconStyle::sized(size);
-            crate::icons::paint(painter, icon_rect, def, color, style.stroke_px(), icons);
+            crate::icons::paint(
+                painter,
+                icon_rect,
+                def,
+                color,
+                style.stroke_px(),
+                icons,
+                crate::SHELL_UI,
+            );
         }
     }
 }
@@ -1293,10 +1316,11 @@ mod tests {
     /// frame `wants` turns false → true. `Manual` closes on `hide()` too.
     #[test]
     fn hide_sticks_until_focus_is_regained() {
-        let tokens =
-            MotionTokens::from_config(&(MotionConfig::default()).configure(|api_config_value| {
-                api_config_value.reduce = true;
-            }));
+        let tokens = MotionTokens::from_config(&{
+            let mut api_config_value = MotionConfig::default();
+            api_config_value.reduce = true;
+            api_config_value
+        });
         let mut osk = qwerty();
         let t0 = Instant::now();
         let step = Duration::from_millis(16);
@@ -1381,10 +1405,11 @@ mod tests {
     /// The height target follows a growing screen (A5, "the interruption rule").
     #[test]
     fn height_follows_the_screen() {
-        let tokens =
-            MotionTokens::from_config(&(MotionConfig::default()).configure(|api_config_value| {
-                api_config_value.reduce = true;
-            }));
+        let tokens = MotionTokens::from_config(&{
+            let mut api_config_value = MotionConfig::default();
+            api_config_value.reduce = true;
+            api_config_value
+        });
         let mut osk = qwerty();
         let t0 = Instant::now();
         osk.update(true, OskMode::Auto, 600.0, t0, 0.016, &tokens);

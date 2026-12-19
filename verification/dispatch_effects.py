@@ -8,7 +8,59 @@ violations, even on nonreturning paths. Fixed points include recursive helpers.
 from collections import defaultdict, deque
 
 
+
+def scope_calls(bodies, calls, sinks, guards, clobbers):
+    """Keep each concrete instantiation of the scoped TLS reader distinct.
+
+    The reader is generic over F. Combining its callers would splice the
+    observer from allowed into restrict before the protected payload. Only
+    specialize the uniquely forwarded FnOnce argument. Keep every other
+    edge, including cleanups. The independent effect inventory is unchanged.
+    """
+    from contract_types import Values
+    from validation import require
+
+    reader = "fairing_widgets::kernel::_::<impl kernel::POLICY<'static>>::with"
+    if reader not in bodies:
+        return bodies, calls
+    body = bodies[reader]
+    forwarding = [q for q in body['blocks'] if q.get('callable_trait')]
+    require(len(forwarding) == 1, 'Ambiguous scope reader dispatch')
+    invoke = forwarding[0]
+    site = reader, invoke['block']
+    require(invoke.get('canonical_callee') == 'core::ops::function::FnOnce::call_once'
+            and Values(body).operand(invoke['argument_values'][0]) == ('parameter', 2)
+            and invoke['argument_objects'][0] == [{'kind': 'parameter', 'index': 0, 'name': 'F'}],
+            'Scope reader does not forward F directly')
+    require(all((reader, q['block']) not in sinks and (reader, q['block']) not in guards
+                and (reader, q['block']) not in clobbers for q in body['blocks']),
+            'Scope reader has independent effects')
+    result, edges = dict(bodies), dict(calls)
+    for caller, targets in calls.items():
+        if (reader, 0) not in targets:
+            continue
+        name, index = caller
+        block = bodies[name]['blocks'][index]
+        if block.get('callee') != reader.removeprefix('fairing_widgets::') or not block['local_callee']:
+            continue
+        objects = block['argument_objects'][1]
+        require(len(objects) == 1 and objects[0]['kind'] == 'definition'
+                and [g['objects'] for g in block['generic_objects'] if g['index'] == 0] == [objects],
+                'No unique concrete scope reader argument')
+        target = objects[0]['id']
+        require((target, 0) in calls[site] and bodies[target]['closure']
+                and block['closure_arguments'] == [target], 'Missing scope reader closure')
+        instance = (reader, name, index)
+        result[instance] = body
+        edges[caller] = (targets - {(reader, 0)}) | {(instance, 0)}
+        for q in body['blocks']:
+            key = reader, q['block']
+            edges[instance, q['block']] = {(target, 0)} if key == site else calls.get(key, set())
+    return result, edges
+
+
 def check(bodies, calls, sinks, guards, bridge_roots, clobbers=frozenset()):
+    bodies, calls = scope_calls(bodies, calls, sinks, guards, clobbers)
     owners = defaultdict(set)
     callers = defaultdict(set)
     eventful = set()

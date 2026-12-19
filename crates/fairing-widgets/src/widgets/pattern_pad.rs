@@ -74,7 +74,7 @@ impl PatternPadResponse {
 /// # fn ui(ui: &mut egui::Ui, cx: &mut fairing_widgets::WidgetCx<'_>, path: &mut Vec<u8>) {
 /// use fairing_widgets::widgets::PatternPad;
 ///
-/// let pad = PatternPad::new(path).grid(3).min_points(4).show(ui, cx);
+/// let pad = fairing_widgets::widgets::show(PatternPad::new(path).grid(3).min_points(4), ui, cx);
 /// if pad.submitted {
 ///     let drawn = std::mem::take(path);
 ///     // hand `drawn` to whatever checks it
@@ -192,108 +192,19 @@ impl<'a> PatternPad<'a> {
     }
 
     /// **The size the pad takes in `room`** with `grid` dots a side, without drawing it — for a
-    /// caller laying a card out around it. [`PatternPad::show`] allocates exactly this in
+    /// caller laying a card out around it. [`crate::widgets::show`] allocates exactly this in
     /// `ui.available_size()`.
     #[must_use]
     pub fn measure(cx: &Cx<'_>, room: Vec2, grid: u8) -> Vec2 {
-        Geometry::of(cx, room, grid.clamp(MIN_GRID, MAX_GRID)).size()
+        crate::kernel::dispatch(cx.security, crate::kernel::Primitive, |_| {
+            Geometry::of(cx, room, grid.clamp(MIN_GRID, MAX_GRID)).size()
+        })
+        .unwrap_or(Vec2::ZERO)
     }
 
     /// The fewest dots that submit, inside what the grid holds.
     fn min_points_in_grid(&self) -> usize {
         usize::from(self.min_points).clamp(1, usize::from(self.grid * self.grid))
-    }
-
-    /// Draw it.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> PatternPadResponse {
-        let geometry = Geometry::of(cx, ui.available_size(), self.grid);
-        let sense = if self.enabled {
-            Sense::click_and_drag()
-        } else {
-            Sense::hover()
-        };
-        let (rect, response) = ui.allocate_exact_size(geometry.size(), sense);
-        // The path follows the finger, and says so: the rail's page swipe leaves this drag alone.
-        crate::drag::claim_if_held(&response);
-        let centers = geometry.centers(rect);
-        let hit = geometry.cell * HIT_RATIO;
-        let trace_id = response.id.with("pattern.trace");
-        let mut trace: Trace = crate::interaction::load(
-            ui.ctx(),
-            trace_id,
-            self.enabled && ui.is_enabled(),
-            crate::interaction::Lifetime::Press,
-        )
-        .unwrap_or_default();
-        let before = self.path.len();
-        let mut cleared = false;
-        let (mut submitted, mut too_short) = (false, false);
-        if self.enabled {
-            let held = response.is_pointer_button_down_on();
-            // The events are in screen space, and the pad may sit in a scaled or shaken layer —
-            // the unlock card does.
-            let to_local = ui
-                .ctx()
-                .layer_transform_from_global(ui.layer_id())
-                .unwrap_or(TSTransform::IDENTITY);
-            let pass = ui.input(Pass::read);
-            if !trace.drawing && (pass.press.is_some() || response.clicked()) {
-                let start = pass
-                    .press
-                    .map(|p| to_local * p)
-                    .or_else(|| response.interact_pointer_pos());
-                if let Some(start) = start {
-                    cleared = !self.path.is_empty();
-                    self.path.clear();
-                    trace = Trace {
-                        drawing: crate::interaction::rules::step(
-                            crate::interaction::snapshot(false),
-                            crate::interaction::rules::Operation::Start,
-                        )
-                        .active,
-                        last: start,
-                    };
-                    sweep(self.path, start, start, &centers, hit, self.grid);
-                }
-            }
-            if trace.drawing {
-                trace.drawing = crate::interaction::rules::step(
-                    crate::interaction::snapshot(trace.drawing),
-                    crate::interaction::rules::Operation::Continue,
-                )
-                .active;
-                for point in pass.points.iter().map(|p| to_local * *p) {
-                    sweep(self.path, trace.last, point, &centers, hit, self.grid);
-                    trace.last = point;
-                }
-                if !held {
-                    trace.drawing = crate::interaction::rules::step(
-                        crate::interaction::snapshot(trace.drawing),
-                        crate::interaction::rules::Operation::Finish,
-                    )
-                    .active;
-                    let len = self.path.len();
-                    submitted = len >= self.min_points_in_grid();
-                    too_short = !submitted && len > 0;
-                }
-            }
-        } else {
-            trace.drawing = crate::interaction::rules::step(
-                crate::interaction::snapshot(trace.drawing),
-                crate::interaction::rules::Operation::Cancel,
-            )
-            .active;
-        }
-        crate::interaction::store(ui.ctx(), trace_id, trace);
-        let changed = cleared || self.path.len() != before;
-        self.paint(ui, cx, response.id, (rect, &centers), hit, trace);
-        PatternPadResponse {
-            response,
-            changed,
-            submitted,
-            too_short,
-            centers,
-        }
     }
 
     /// The halos, the line, then the dots over it — or a painter's drawing. `pad` is
@@ -346,7 +257,7 @@ impl<'a> PatternPad<'a> {
             } else {
                 (&[], None)
             };
-            custom(
+            custom.invoke(
                 ui.painter(),
                 &mut PatternPadLook {
                     rect: pad,
@@ -361,6 +272,7 @@ impl<'a> PatternPad<'a> {
                     theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return;
         }
@@ -389,6 +301,115 @@ impl<'a> PatternPad<'a> {
         for (centre, t) in centers.iter().zip(&taken) {
             let r = dot / 2.0 * (1.0 + (TAKEN_GROW - 1.0) * t);
             painter.circle_filled(*centre, r, rest.lerp_to_gamma(ink, *t));
+        }
+    }
+}
+
+impl crate::kernel::Control for PatternPad<'_> {
+    type Output = PatternPadResponse;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let geometry = Geometry::of(cx, ui.available_size(), widget.grid);
+        let sense = if widget.enabled {
+            Sense::click_and_drag()
+        } else {
+            Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(geometry.size(), sense);
+        // The path follows the finger, and says so: the rail's page swipe leaves this drag alone.
+        crate::drag::claim_if_held(&response, cx.security);
+        let centers = geometry.centers(rect);
+        let hit = geometry.cell * HIT_RATIO;
+        let trace_id = response.id.with("pattern.trace");
+        let mut trace: Trace = crate::interaction::load(
+            ui.ctx(),
+            trace_id,
+            widget.enabled && ui.is_enabled(),
+            crate::interaction::Lifetime::Press,
+        )
+        .unwrap_or_default();
+        let before = widget.path.len();
+        let mut cleared = false;
+        let (mut submitted, mut too_short) = (false, false);
+        if widget.enabled {
+            let held = response.is_pointer_button_down_on();
+            // The events are in screen space, and the pad may sit in a scaled or shaken layer —
+            // the unlock card does.
+            let to_local = ui
+                .ctx()
+                .layer_transform_from_global(ui.layer_id())
+                .unwrap_or(TSTransform::IDENTITY);
+            let pass = ui.input(Pass::read);
+            if !trace.drawing && (pass.press.is_some() || response.clicked()) {
+                let start = pass
+                    .press
+                    .map(|p| to_local * p)
+                    .or_else(|| response.interact_pointer_pos());
+                if let Some(start) = start {
+                    cleared = !widget.path.is_empty();
+                    widget.path.clear();
+                    trace = Trace {
+                        drawing: crate::interaction::rules::step(
+                            crate::interaction::snapshot(false),
+                            crate::interaction::rules::Operation::Start,
+                        )
+                        .active,
+                        last: start,
+                    };
+                    sweep(widget.path, start, start, &centers, hit, widget.grid);
+                }
+            }
+            if trace.drawing {
+                trace.drawing = crate::interaction::rules::step(
+                    crate::interaction::snapshot(trace.drawing),
+                    crate::interaction::rules::Operation::Continue,
+                )
+                .active;
+                for point in pass.points.iter().map(|p| to_local * *p) {
+                    sweep(widget.path, trace.last, point, &centers, hit, widget.grid);
+                    trace.last = point;
+                }
+                if !held {
+                    trace.drawing = crate::interaction::rules::step(
+                        crate::interaction::snapshot(trace.drawing),
+                        crate::interaction::rules::Operation::Finish,
+                    )
+                    .active;
+                    let len = widget.path.len();
+                    submitted = len >= widget.min_points_in_grid();
+                    too_short = !submitted && len > 0;
+                }
+            }
+        } else {
+            trace.drawing = crate::interaction::rules::step(
+                crate::interaction::snapshot(trace.drawing),
+                crate::interaction::rules::Operation::Cancel,
+            )
+            .active;
+        }
+        crate::interaction::store(ui.ctx(), trace_id, trace);
+        let changed = cleared || widget.path.len() != before;
+        widget.paint(ui, cx, response.id, (rect, &centers), hit, trace);
+        PatternPadResponse {
+            response,
+            changed,
+            submitted,
+            too_short,
+            centers,
+        }
+    }
+}
+impl crate::kernel::ControlOutput for PatternPadResponse {
+    fn denied(response: egui::Response) -> Self {
+        PatternPadResponse {
+            response,
+            changed: false,
+            submitted: false,
+            too_short: false,
+            centers: Vec::new(),
         }
     }
 }
@@ -436,7 +457,7 @@ impl Pass {
 }
 
 /// The pad's lengths in a given room — read by [`PatternPad::measure`] and
-/// [`PatternPad::show`] alike.
+/// [`crate::widgets::show`] alike.
 #[derive(Debug, Clone, Copy)]
 struct Geometry {
     cell: f32,

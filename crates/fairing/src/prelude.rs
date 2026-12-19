@@ -38,7 +38,9 @@
 //! two-parameter `Result` in every module that imports this; write `fairing::Result` where you
 //! want it.
 
-pub use crate::access::{Permission, PermissionBinding, PermissionBound, Protected};
+pub use crate::access::{
+    Permission, PermissionBinding, PermissionBound, PermissionKey, PermissionValue, Protected,
+};
 pub use crate::egui;
 pub use crate::shell::ProtectedShell;
 pub use crate::{

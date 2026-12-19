@@ -174,10 +174,14 @@ impl Shell {
     /// [`cancel`](Authenticator::cancel) first. Where the new one offers nothing, the prompt goes,
     /// as in `routing`.
     pub fn set_authenticator(&mut self, authenticator: impl Authenticator + 'static) {
-        self.contain_fault(|shell| shell.set_authenticator_in(authenticator));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.set_authenticator_in(authenticator);
+        }));
     }
 
     fn set_authenticator_in(&mut self, authenticator: impl Authenticator + 'static) {
+        #[cfg(feature = "osk")]
+        self.osk.0.revoke_edits();
         self.pending_auth = None;
         if self.access.uses_session_tokens() {
             let from = self
@@ -213,17 +217,14 @@ impl Shell {
             }
             return;
         };
-        let (gate, hint) = match &purpose {
-            Purpose::Unlock { gate, .. } => (gate.clone(), self.access.hint(gate)),
-            Purpose::Lock => (crate::access::prompt::LOCK_GATE, None),
+        let hint = match &purpose {
+            Purpose::Unlock { gate, .. } => self.access.hint(gate),
+            Purpose::Lock => None,
         };
         let target = AuthorizationTarget::Prompt(purpose.clone());
-        let Some(request) = self.new_auth_request(target) else {
+        let Some(request) = self.begin_auth_request(target) else {
             return;
         };
-        if let Some(auth) = self.access.authenticator_mut() {
-            auth.begin(request, &gate, now);
-        }
         self.prompt.open(purpose, methods, hint, now);
         self.prompt.bind_request(request);
     }
@@ -246,8 +247,7 @@ impl Shell {
             events,
             ..
         } = self;
-        let closed =
-            workspace.close_where(|instance| !access.allows(instance.gate()), &theme.motion);
+        let closed = workspace.close_revoked(access, &theme.motion);
         for (id, instance) in closed {
             events.push(ShellEvent::ScreenClosed { id, instance });
         }
@@ -331,13 +331,8 @@ impl Shell {
             }
             // Whatever was being dragged ends here (A9).
             self.gestures.cancel_held_over();
-            let now = self.mono;
-            let auth_gate = target.gate();
-            let Some(request) = self.new_auth_request(target) else {
+            if self.begin_auth_request(target).is_none() {
                 return;
-            };
-            if let Some(auth) = self.access.authenticator_mut() {
-                auth.begin(request, &auth_gate, now);
             }
         }
         self.prompt.open(purpose, methods, hint, self.mono);
@@ -383,9 +378,9 @@ impl Shell {
     /// Clock-driven hosts sample elapsed time on entry. Frame-only hosts use the latest
     /// supplied frame time. Due expiry and idle lock are processed before the result.
     pub fn accept_auth_response(&mut self, response: crate::access::AuthResponse) {
-        self.contain_fault(|shell| {
-            shell.receive_timed_auth_response(response, &mut None, Instant::now);
-        });
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.receive_timed_auth_response(response, &mut None, Instant::now());
+        }));
     }
 
     /// Deliver a host-owned authentication result with state available to its continuation.
@@ -394,21 +389,21 @@ impl Shell {
         response: AuthResponse,
         app: &mut dyn std::any::Any,
     ) {
-        self.contain_fault(|shell| {
-            shell.receive_timed_auth_response(response, &mut Some(app), Instant::now);
-        });
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.receive_timed_auth_response(response, &mut Some(app), Instant::now());
+        }));
     }
 
     /// Cancel either a built-in prompt or a host-owned token authentication challenge.
     pub fn cancel_authentication(&mut self) {
-        self.contain_fault(Self::cancel_prompt);
+        self.contain_fault(crate::once(Self::cancel_prompt));
     }
 
     fn receive_timed_auth_response(
         &mut self,
         response: crate::access::AuthResponse,
         app: &mut AppRef<'_>,
-        wall: impl FnOnce() -> Instant,
+        wall: Instant,
     ) {
         self.advance_auth_time(wall);
         let ready = authorization::Ready::prepare(self, app);
@@ -448,13 +443,15 @@ impl Shell {
                 .authenticator_mut()
                 .and_then(|auth| auth.poll(now));
             if let Some(response) = outcome {
-                self.receive_timed_auth_response(response, app, Instant::now);
+                self.receive_timed_auth_response(response, app, Instant::now());
             }
         }
     }
     /// Announce a change of subject and pass it on: `SessionChanged`, the screens that no longer
     /// pass closed, and — on the way down — the shade and an unlock prompt closed too.
     pub(super) fn session_changed(&mut self, change: SessionChange) {
+        #[cfg(feature = "osk")]
+        self.osk.0.revoke_edits();
         self.events
             .push(ShellEvent::Access(AccessEvent::SessionChanged {
                 from: change.from,
@@ -527,6 +524,8 @@ impl Shell {
     /// comes up. Idle locks and token-mode locks still reset authority and invalidate pending
     /// authentication without an internal prompt.
     pub(super) fn lock_now(&mut self, idle: bool) {
+        #[cfg(feature = "osk")]
+        self.osk.0.revoke_edits();
         self.events.push(ShellEvent::LockRequested);
         let methods = self.prompt_methods();
         let can_prompt = methods.is_some();
@@ -559,6 +558,8 @@ impl Shell {
     }
     /// Start a fresh lock challenge; repeated explicit locks revoke the old check too.
     pub(super) fn show_lock(&mut self, methods: Vec<AuthMethod>) {
+        #[cfg(feature = "osk")]
+        self.osk.0.revoke_edits();
         let already_locked = self.prompt.is_lock_screen();
         // An unlock under way gives way to the lock, and so does the shade.
         if self.prompt.is_open() || self.pending_auth.is_some() {
@@ -568,13 +569,10 @@ impl Shell {
             self.overlay.close(&self.theme.motion);
         }
         self.gestures.cancel_held_over();
-        let Some(request) = self.new_auth_request(AuthorizationTarget::Prompt(Purpose::Lock))
+        let Some(request) = self.begin_auth_request(AuthorizationTarget::Prompt(Purpose::Lock))
         else {
             return;
         };
-        if let Some(auth) = self.access.authenticator_mut() {
-            auth.begin(request, &crate::access::prompt::LOCK_GATE, self.mono);
-        }
         // A new lock starts with nothing waiting behind it.
         self.after_lock = None;
         self.prompt.open(Purpose::Lock, methods, None, self.mono);
@@ -653,7 +651,7 @@ impl Shell {
             auth.submit(request, credential, now)
         });
         if let Some(outcome) = outcome {
-            self.receive_timed_auth_response(request.respond(outcome), app, Instant::now);
+            self.receive_timed_auth_response(request.respond(outcome), app, Instant::now());
         }
     }
     fn receive_auth_response(
@@ -677,14 +675,10 @@ impl Shell {
         if self.pending_auth.is_none() && !self.faulted {
             if let Some(purpose) = self.prompt.purpose() {
                 let target = AuthorizationTarget::Prompt(purpose);
-                let gate = target.gate();
-                let Some(request) = self.new_auth_request(target) else {
+                let Some(request) = self.begin_auth_request(target) else {
                     return;
                 };
                 self.prompt.bind_request(request);
-                if let Some(auth) = self.access.authenticator_mut() {
-                    auth.begin(request, &gate, self.mono);
-                }
             }
         }
     }
@@ -828,6 +822,8 @@ impl Shell {
         &mut self,
         target: AuthorizationTarget,
     ) -> Option<crate::access::AuthRequestId> {
+        #[cfg(feature = "osk")]
+        self.osk.0.revoke_edits();
         let request = crate::access::AuthRequestId::issue(self.session_time());
         self.pending_auth = request.map(|request| PendingAuthorization { request, target });
         if request.is_none() {
@@ -836,8 +832,24 @@ impl Shell {
         }
         request
     }
+    /// Issue a request for `target` and announce it to the authenticator, if installed, under
+    /// the gate of that same target.
+    fn begin_auth_request(
+        &mut self,
+        target: AuthorizationTarget,
+    ) -> Option<crate::access::AuthRequestId> {
+        let gate = target.gate();
+        let request = self.new_auth_request(target)?;
+        let now = self.mono;
+        if let Some(auth) = self.access.authenticator_mut() {
+            auth.begin(request, &gate, now);
+        }
+        Some(request)
+    }
     /// Close the prompt without an answer and notify the authenticator, if installed.
     pub(super) fn cancel_prompt(&mut self) {
+        #[cfg(feature = "osk")]
+        self.osk.0.revoke_edits();
         self.pending_auth = None;
         if let Some(auth) = self.access.authenticator_mut() {
             auth.cancel();
@@ -935,7 +947,7 @@ mod tests {
             shell.receive_timed_auth_response(
                 request.respond(AuthOutcome::Session(token)),
                 &mut None,
-                || wall + Duration::from_secs(1),
+                wall + Duration::from_secs(1),
             );
             assert_eq!(shell.access().session_token().is_some(), runs);
             assert_eq!(calls.get(), usize::from(runs));

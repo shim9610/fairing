@@ -204,17 +204,27 @@ impl<'a> Dropdown<'a> {
         self
     }
 
-    /// Draw it. On the frame a new option was picked, `response.changed()`.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        let t = Tokens::read(ui, cx);
-        let id = ui.scope_id().with(self.id_salt);
-        let mut open = crate::interaction::load::<bool>(
+    fn is_open(&self, ui: &egui::Ui, id: egui::Id) -> bool {
+        crate::interaction::load::<bool>(
             ui.ctx(),
             id,
             self.enabled && ui.is_enabled(),
             crate::interaction::Lifetime::Mounted,
         )
-        .unwrap_or(false);
+        .unwrap_or(false)
+    }
+}
+
+impl crate::kernel::Control for Dropdown<'_> {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let t = Tokens::read(ui, cx);
+        let id = ui.scope_id().with(widget.id_salt);
+        let mut open = widget.is_open(ui, id);
         let was_open = open;
         // The bound the list is placed inside and clipped to: where this was called, not the
         // window. Inside a screen that is the screen's own pane — less whatever lies over the
@@ -223,8 +233,8 @@ impl<'a> Dropdown<'a> {
         bounds.max.y = (bounds.max.y - cx.inset_bottom).max(bounds.min.y);
 
         let (rect, mut response) = ui.allocate_exact_size(
-            self.trigger_size(ui, &t),
-            if self.enabled {
+            widget.trigger_size(ui, &t),
+            if widget.enabled {
                 Sense::click()
             } else {
                 Sense::hover()
@@ -239,7 +249,7 @@ impl<'a> Dropdown<'a> {
             open = crate::interaction::rules::step(crate::interaction::snapshot(open), operation)
                 .active;
         }
-        let ink = Ink::of(cx, self.enabled);
+        let ink = Ink::of(cx, widget.enabled);
         let face = Face {
             rect,
             open,
@@ -252,11 +262,11 @@ impl<'a> Dropdown<'a> {
             pressed: face.pressed,
             head: false,
         };
-        if !self.painted(ui.painter(), cx, closed, rect, &mut ink.list.clone()) {
-            self.paint_trigger(ui, cx, &t, face, ink);
+        if !widget.painted(ui.painter(), cx, closed, rect, &mut ink.list.clone()) {
+            widget.paint_trigger(ui, cx, &t, face, ink);
         }
 
-        if open && self.enabled {
+        if open && widget.enabled {
             // A trigger the keyboard has come up over is scrolled clear of it by its own page,
             // to the top of the view so the rows have the most room under it.
             if cx.inset_bottom > 0.0 && rect.max.y > bounds.max.y {
@@ -272,11 +282,11 @@ impl<'a> Dropdown<'a> {
                 bounds,
                 unroll,
             };
-            let picked = match self.opener {
-                Opener::Anchored => self.list(ui, cx, &t, id, place, ink),
-                Opener::Grid => self.grid(ui, cx, &t, id, place, ink),
-                Opener::Sheet => self.sheet(ui, cx, &t, id, place, ink),
-                Opener::Search => self.search(ui, cx, &t, id, place, ink),
+            let picked = match widget.opener {
+                Opener::Anchored => widget.list(ui, cx, &t, id, place, ink),
+                Opener::Grid => widget.grid(ui, cx, &t, id, place, ink),
+                Opener::Sheet => widget.sheet(ui, cx, &t, id, place, ink),
+                Opener::Search => widget.search(ui, cx, &t, id, place, ink),
             };
             match picked {
                 Pick::None => {}
@@ -293,14 +303,14 @@ impl<'a> Dropdown<'a> {
                         crate::interaction::rules::Operation::Finish,
                     )
                     .active;
-                    if index != *self.selected {
-                        *self.selected = index;
+                    if index != *widget.selected {
+                        *widget.selected = index;
                         response.mark_changed();
                     }
                 }
             }
         }
-        let open = open && self.enabled;
+        let open = open && widget.enabled;
         if !open {
             // A closed search forgets what was typed: reopening it shows the whole list again.
             let _ = crate::interaction::take::<String>(ui.ctx(), id.with("query"));
@@ -547,7 +557,14 @@ struct ValueSlot {
 /// Create the panel area without egui's screen-position constraint. Its size is
 /// known, so the initial sizing pass does not lay out rows. Place the panel as the
 /// shield's sublayer so an outside press does not raise the shield over its rows.
-fn panel(ui: &egui::Ui, id: egui::Id, rect: Rect, clip: Rect, add: impl FnOnce(&mut egui::Ui)) {
+fn panel(
+    ui: &egui::Ui,
+    id: egui::Id,
+    rect: Rect,
+    clip: Rect,
+    security: crate::kernel::SecurityContext<'_>,
+    add: crate::kernel::Callback<impl FnOnce(&mut egui::Ui)>,
+) {
     ui.ctx().set_sublayer(
         egui::LayerId::new(LAYER, id.with("shield")),
         egui::LayerId::new(LAYER, id.with("list")),
@@ -561,7 +578,7 @@ fn panel(ui: &egui::Ui, id: egui::Id, rect: Rect, clip: Rect, add: impl FnOnce(&
             ui.set_min_size(rect.size());
             ui.set_max_size(rect.size());
             if !ui.is_sizing_pass() {
-                add(ui);
+                let _ = add.call1(security, ui);
             }
         });
 }
@@ -581,7 +598,8 @@ fn scroll_rows(
     id: egui::Id,
     rect: Rect,
     scrolls: bool,
-    add: impl FnOnce(&mut egui::Ui),
+    security: crate::kernel::SecurityContext<'_>,
+    add: crate::kernel::Callback<impl FnOnce(&mut egui::Ui)>,
 ) -> (f32, f32) {
     // Every source, as `layout::page` has it: egui's default drag-scrolls on touch
     // alone, and a panel driven by a trackball or a mouse could not scroll the list at all — the
@@ -599,7 +617,7 @@ fn scroll_rows(
                 // Rows abut: a gap between them is a gap in the list's own ground, and the
                 // pressed fill would leave it unfilled.
                 ui.spacing_mut().item_spacing.y = 0.0;
-                add(ui);
+                let _ = add.call1(security, ui);
             })
         })
         .inner;
@@ -614,8 +632,8 @@ fn search_edit(
     id: egui::Id,
     edit: Rect,
     query: &mut String,
-    hint: &str,
-    colour: Color32,
+    (hint, colour): (&str, Color32),
+    security: crate::kernel::SecurityContext<'_>,
 ) {
     let field = ui
         .scope_builder(
@@ -637,7 +655,7 @@ fn search_edit(
         )
         .inner;
     // Selecting the query is a drag the field owns, and it says so.
-    crate::drag::claim_if_held(&field);
+    crate::drag::claim_if_held(&field, security);
 }
 
 /// The one row a search with nothing found shows. Not a row that can be picked.
@@ -690,7 +708,13 @@ fn shield(ui: &egui::Ui, id: egui::Id, bounds: Rect, dim: Option<Color32>) -> bo
 /// content beyond the bound — another pane, the desktop — closes the list. (The keyboard's
 /// keys reaching the search at all is the keyboard's doing: it claims its panel as a widget
 /// and keeps its layer on top of the order, see `osk`.)
-fn dismissed(ui: &egui::Ui, pick: Pick, shield_tapped: bool, place: &Placement) -> Pick {
+fn dismissed(
+    ui: &egui::Ui,
+    pick: Pick,
+    shield_tapped: bool,
+    place: &Placement,
+    security: crate::kernel::SecurityContext<'_>,
+) -> Pick {
     if !matches!(pick, Pick::None) {
         return pick;
     }
@@ -700,7 +724,7 @@ fn dismissed(ui: &egui::Ui, pick: Pick, shield_tapped: bool, place: &Placement) 
     let pressed_at = ctx.input(|i| {
         i.pointer
             .any_pressed()
-            .then(|| crate::drag::press_point(i).or(i.pointer.interact_pos()))
+            .then(|| crate::drag::press_point(i, security).or(i.pointer.interact_pos()))
             .flatten()
     });
     let outside_bound = pressed_at.is_some_and(|p| {
@@ -819,18 +843,11 @@ impl Ink {
 }
 
 /// The pressed tint laid over a face while it is held.
-trait PressedIf {
-    fn pressed_if(self, pressed: bool, ink: Ink) -> Self;
-}
-
-impl PressedIf for Color32 {
-    fn pressed_if(self, pressed: bool, ink: Ink) -> Self {
-        if pressed {
-            // `blend`'s receiver is the layer **behind**.
-            self.blend(ink.pressed)
-        } else {
-            self
-        }
+fn pressed_if(fill: Color32, pressed: bool, ink: Ink) -> Color32 {
+    if pressed {
+        fill.blend(ink.pressed)
+    } else {
+        fill
     }
 }
 

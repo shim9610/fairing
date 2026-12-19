@@ -91,7 +91,40 @@ impl ServiceRequest<'_> {
 }
 
 impl super::Services {
-    pub(crate) fn execute(&mut self, request: ServiceRequest<'_>) -> super::ServiceResult {
+    pub(crate) fn submit_host(
+        &mut self,
+        command: crate::shell::HostCommand<'_>,
+    ) -> super::ServiceResult {
+        self.execute(command.take())
+    }
+
+    #[cfg(feature = "settings")]
+    pub(crate) fn submit_settings(
+        &mut self,
+        command: crate::screen::cx::SettingsCommand<'_>,
+    ) -> super::ServiceResult {
+        self.execute(command.take())
+    }
+
+    pub(crate) fn submit_write(
+        &mut self,
+        command: crate::shell::WriteCommand,
+    ) -> super::ServiceResult {
+        self.execute(command.take())
+    }
+    pub(crate) fn submit_power(
+        &mut self,
+        command: crate::shell::PowerCommand,
+    ) -> super::ServiceResult {
+        self.execute(ServiceRequest::Power(command.take()))
+    }
+    pub(crate) fn submit_notification(
+        &mut self,
+        _: crate::shell::NotificationCommand,
+    ) -> super::ServiceResult {
+        self.execute(ServiceRequest::AudioCue(super::Cue::Notify))
+    }
+    fn execute(&mut self, request: ServiceRequest<'_>) -> super::ServiceResult {
         use ServiceRequest as R;
         match request {
             R::SetTime(seconds) => self.clock.set_time(seconds),

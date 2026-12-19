@@ -27,7 +27,7 @@ use std::path::Path;
 /// Configuration sections are extensible: construct through `Default` and customize fields.
 ///
 /// ```
-/// let config = fairing::ShellConfig::default().configure(|c| c.access.session_tokens = true);
+/// let config = { let mut c = fairing::ShellConfig::default(); c.access.session_tokens = true; c };
 /// assert!(config.access.session_tokens);
 /// ```
 /// ```compile_fail
@@ -1338,11 +1338,11 @@ lock_secs = 60
 macro_rules! configuration_builders {
     ($($ty:ty),* $(,)?) => { $(impl $ty {
         /// Customize a configuration value without constructing an exhaustive literal.
-        /// The callback runs synchronously once during host configuration.
+        /// The callback runs once on live approval. Denial returns None.
         #[must_use]
-        pub fn configure(mut self, customize: impl FnOnce(&mut Self)) -> Self {
-            customize(&mut self);
-            self
+        pub fn configure(mut self, security: fairing_widgets::kernel::SecurityContext<'_>, customize: fairing_widgets::kernel::Callback<impl FnOnce(&mut Self)>) -> Option<Self> {
+            customize.call1(security, &mut self)?;
+            Some(self)
         }
     })* };
 }

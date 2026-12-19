@@ -344,7 +344,9 @@ fn hidden_eviction_flushes_destroyed_requests_with_the_app_state() -> crate::Res
     let mut cfg = single_level_access();
     cfg.motion.reduce = true;
     let mut shell = Shell::builder(cfg).build(&ctx)?;
-    shell.add(crate::screen_with("saver", || Saver).evict_after(Duration::from_secs(1)));
+    shell.add(
+        crate::screen_with("saver", crate::once(|()| Saver)).evict_after(Duration::from_secs(1)),
+    );
     let wall = shell.clock_wall;
     let mut saved = false;
     shell.handle().launch(LaunchAction::open("saver"));
@@ -397,10 +399,13 @@ fn background_created_has_a_viewport_and_later_resize_is_delivered() -> crate::R
     let seen = Rc::clone(&sizes);
     let drawn = Rc::new(Cell::new(egui::Vec2::ZERO));
     let body_size = Rc::clone(&drawn);
-    shell.add(crate::screen_with("sized", move || SizedScreen {
-        events: Rc::clone(&seen),
-        drawn: Rc::clone(&body_size),
-    }));
+    shell.add(crate::screen_with(
+        "sized",
+        crate::once(move |()| SizedScreen {
+            events: Rc::clone(&seen),
+            drawn: Rc::clone(&body_size),
+        }),
+    ));
     shell.handle().launch(LaunchAction::open("sized"));
     let mut input = RawInput::default();
     input
@@ -475,9 +480,10 @@ fn a_backend_deadline_armed_by_a_lifecycle_callback_is_not_stranded() -> crate::
         .services(services)
         .build(&ctx)?;
     let factory_deadline = Rc::clone(&armed);
-    shell.add(crate::screen_with("armer", move || {
-        Armer(Rc::clone(&factory_deadline))
-    }));
+    shell.add(crate::screen_with(
+        "armer",
+        crate::once(move |()| Armer(Rc::clone(&factory_deadline))),
+    ));
     shell.handle().launch(LaunchAction::open("armer"));
     for _ in 0..4 {
         let _ = ctx.run_logic(&RawInput::default(), |_| {});

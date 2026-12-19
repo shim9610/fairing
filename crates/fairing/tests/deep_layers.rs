@@ -23,7 +23,7 @@ fn setup() -> fairing::Result<Fixture> {
     let (left_out, right_out, seen) = (Rc::clone(&left), Rc::clone(&right), Rc::clone(&clicks));
     let mut config = single_level_access();
     config.motion.reduce = false;
-    let h = Harness::from_builder(move |ctx| {
+    let h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(config)
             .services(fairing::Services::null())
             .build(ctx)?;
@@ -49,7 +49,7 @@ fn setup() -> fairing::Result<Fixture> {
             }
         }));
         Ok(shell)
-    })?
+    }))?
     .with_size(1200.0, 800.0);
     Ok(Fixture {
         h,

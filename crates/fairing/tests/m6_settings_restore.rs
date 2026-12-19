@@ -11,11 +11,11 @@ use fairing::{Shell, ShellConfig, ShellEvent};
 
 /// A shell on the mock services, two frames in.
 fn shell(config: ShellConfig) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .services(fairing::services::mock::services())
             .build(ctx)
-    })?;
+    }))?;
     h.frames(2);
     Ok(h)
 }

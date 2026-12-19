@@ -10,21 +10,26 @@ use fairing::{icon, screen, Cx, Shell};
 
 /// The filled rects one row paints, selected with `mark` (or not selected at all for `None`).
 fn marks(mark: Option<SelectMark>) -> fairing::Result<Vec<egui::Rect>> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("rail", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            layout::page(ui, cx, "rail", |ui, cx| match mark {
-                Some(mark) => {
-                    let _ = layout::list_item_with(ui, cx, mark, icon::HOME, "Home", true);
-                }
-                None => {
-                    let _ = layout::list_item(ui, cx, icon::HOME, "Home", false);
-                }
-            });
+            layout::page(
+                ui,
+                cx,
+                "rail",
+                fairing::layout::content(|ui, cx| match mark {
+                    Some(mark) => {
+                        let _ = layout::list_item_with(ui, cx, mark, icon::HOME, "Home", true);
+                    }
+                    None => {
+                        let _ = layout::list_item(ui, cx, icon::HOME, "Home", false);
+                    }
+                }),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("rail"));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(3);
     Ok(h.frame_shapes()
         .into_iter()

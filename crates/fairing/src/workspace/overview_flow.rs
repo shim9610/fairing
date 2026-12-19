@@ -170,7 +170,7 @@ impl Workspace {
             .map(|task| task.iter().map(Instance::id).collect())
             .unwrap_or_default();
         let tokens = self.tokens;
-        let closed = self.close_where(|instance| ids.contains(&instance.id()), &tokens);
+        let closed = self.close_matching(super::lifecycle::CloseRule::Card(&ids), &tokens);
         let left = self.tasks.len();
         if let Some(overview) = self.overview.as_mut() {
             overview.forget_current(key);
@@ -189,7 +189,7 @@ impl Workspace {
             Picked::Close(key) => self.close_card(key),
             Picked::CloseAll => {
                 let tokens = self.tokens;
-                let closed = self.close_where(|_| true, &tokens);
+                let closed = self.close_matching(super::lifecycle::CloseRule::All, &tokens);
                 self.drop_overview();
                 closed
             }

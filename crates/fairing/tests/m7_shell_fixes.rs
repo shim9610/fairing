@@ -77,11 +77,11 @@ fn settled_delay(h: &mut Harness) -> Duration {
 }
 
 fn reduced_motion() -> MotionTokens {
-    MotionTokens::from_config(&(fairing::config::MotionConfig::default()).configure(
-        |api_config_value| {
-            api_config_value.reduce = true;
-        },
-    ))
+    MotionTokens::from_config(&{
+        let mut api_config_value = fairing::config::MotionConfig::default();
+        api_config_value.reduce = true;
+        api_config_value
+    })
 }
 
 /// Toggling an injected theme (equal sides of the palette pair) still moves egui's `Visuals`.
@@ -93,12 +93,12 @@ fn injected_theme_toggle_reaches_egui_visuals() -> fairing::Result<()> {
         motion: reduced_motion(),
         ..Theme::light()
     };
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .theme(injected)
             .services(Services::null())
             .build(ctx)
-    })?;
+    }))?;
     h.frames(3);
     assert_eq!(h.ctx.theme(), egui::Theme::Light, "precondition: light");
     h.shell.set_theme_dark(true);
@@ -121,9 +121,9 @@ fn theme_switch_keeps_a_custom_palette() -> fairing::Result<()> {
         .theme
         .palette
         .insert("primary".to_owned(), "#ff7a00".to_owned());
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config).services(Services::null()).build(ctx)
-    })?;
+    }))?;
     h.frames(2);
     let custom = h.shell.theme().color(ColorRole::Primary);
     assert_ne!(custom, Palette::dark().primary, "precondition: overridden");
@@ -145,17 +145,20 @@ fn theme_switch_keeps_a_custom_palette() -> fairing::Result<()> {
 #[test]
 fn manual_osk_at_rest_idles() -> fairing::Result<()> {
     use fairing::screen::{ChromePolicy, OskMode};
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            fairing::screen("manual", |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("manual");
-            })
-            .chrome(ChromePolicy {
-                osk: OskMode::Manual,
-                ..ChromePolicy::default()
-            }),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                fairing::screen("manual", |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("manual");
+                })
+                .chrome(ChromePolicy {
+                    osk: OskMode::Manual,
+                    ..ChromePolicy::default()
+                }),
+            );
+        }),
+    )?;
     h.shell.launch(LaunchAction::open("manual"));
     h.frames(3);
     h.shell.toggle_osk();
@@ -207,7 +210,10 @@ fn stale_wake_of_a_custom_backend_is_reported() -> fairing::Result<()> {
 #[test]
 fn fonts_replaced_before_first_frame_recover_and_are_logged_once() -> fairing::Result<()> {
     capture_logs();
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.ctx.set_fonts(egui::FontDefinitions::default());
     // What `build` itself logged (the missing bold face, the assumed density) is not the point.
     clear_logs();
@@ -233,7 +239,10 @@ fn fonts_replaced_before_first_frame_recover_and_are_logged_once() -> fairing::R
 #[test]
 fn exactly_256_commands_are_not_over_the_limit() -> fairing::Result<()> {
     capture_logs();
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.frames(10);
     let handle = h.shell.handle();
     for _ in 0..256 {
@@ -258,7 +267,10 @@ fn exactly_256_commands_are_not_over_the_limit() -> fairing::Result<()> {
 #[test]
 fn commands_past_the_cap_run_next_frame() -> fairing::Result<()> {
     capture_logs();
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.frames(10);
     let handle = h.shell.handle();
     for _ in 0..256 {
@@ -306,7 +318,7 @@ fn walltime_with_huge_utc_secs_does_not_overflow() {
 fn waiting_toast_does_not_render_every_frame() -> fairing::Result<()> {
     let mut config = single_level_access();
     config.notify.max_visible = 1;
-    let mut h = test_shell(config, |_| {})?;
+    let mut h = test_shell(config, fairing::once(|_: &mut fairing::Shell| {}))?;
     h.frames(5);
     h.shell
         .toast(fairing::Toast::new("first").duration(Duration::from_secs(30)));
@@ -334,9 +346,12 @@ fn evict_after_fires_on_an_idle_panel() -> fairing::Result<()> {
     }
     let mut config = single_level_access();
     config.status_bar.enabled = false;
-    let mut h = test_shell(config, |sh| {
-        sh.add(screen_with("big", || Big).evict_after(Duration::from_secs(2)));
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen_with("big", fairing::once(|()| Big)).evict_after(Duration::from_secs(2)));
+        }),
+    )?;
     h.shell.launch(LaunchAction::open("big"));
     h.frames(10);
     h.shell.home();
@@ -370,9 +385,14 @@ fn request_from_destroyed_on_eviction_is_not_stranded() -> fairing::Result<()> {
     }
     let mut config = single_level_access();
     config.status_bar.enabled = false;
-    let mut h = test_shell(config, |sh| {
-        sh.add(screen_with("saver", || Saver).evict_after(Duration::from_secs(1)));
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                screen_with("saver", fairing::once(|()| Saver)).evict_after(Duration::from_secs(1)),
+            );
+        }),
+    )?;
     h.shell.launch(LaunchAction::open("saver"));
     h.frames(10);
     h.shell.home();

@@ -1,5 +1,7 @@
 //! Rows.
 
+use super::Callback;
+
 use super::{
     card_divider, card_radius, paint_dots, paint_scrim, round_u8, rounded, unroll, ColorRole, Cx,
     FoldFrame, IconRef, ListRow, MarkGeometry, Response, SelectMark, Tab, TouchSlider, Ui,
@@ -15,7 +17,7 @@ pub fn nav_row(ui: &mut Ui, cx: &mut Cx<'_>, title: &str, value: Option<&str>) -
     if let Some(value) = value {
         row = row.trailing(value);
     }
-    row.show(ui, &mut cx.widgets())
+    crate::widgets::show(row, ui, &mut cx.widgets())
 }
 /// Image band with overlaid content and optional page indicators.
 ///
@@ -29,8 +31,8 @@ pub fn hero<R>(
     cx: &mut Cx<'_>,
     aspect: f32,
     pages: (usize, usize),
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>, egui::Rect) -> R,
-) -> R {
+    body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>, egui::Rect) -> R>,
+) -> Option<R> {
     let m = &cx.theme.metrics;
     let width = ui.available_width();
     let aspect = if aspect.is_finite() && aspect > 0.0 {
@@ -47,7 +49,7 @@ pub fn hero<R>(
     // The band's own ground, for the frames before a picture has arrived.
     ui.painter()
         .rect_filled(rect, radius, cx.theme.color(ColorRole::SurfaceVariant));
-    let out = body(ui, cx, rect);
+    let out = body.call3(cx.security(), ui, cx, rect);
     paint_scrim(ui, cx, rect);
     paint_dots(ui, cx, rect, pages);
     ui.add_space(m.row_height * CARD_GAP);
@@ -150,9 +152,14 @@ pub fn tab_bar(
         };
         {
             let widgets = cx.widgets();
-            widgets
-                .icons
-                .paint(ui.painter(), at, &tab.icon, &style, widgets.theme);
+            widgets.icons.paint(
+                ui.painter(),
+                at,
+                &tab.icon,
+                &style,
+                widgets.theme,
+                widgets.security(),
+            );
         }
         ui.painter().galley(
             egui::pos2(
@@ -187,11 +194,11 @@ pub fn tab_bar(
 /// # fn draw(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>) {
 /// use fairing::layout::{group, info_row, total_row};
 ///
-/// group(ui, cx, |ui, cx| {
+/// group(ui, cx, fairing::layout::content(|ui, cx| {
 ///     info_row(ui, cx, "Subtotal", "€ 34,00");
 ///     info_row(ui, cx, "Service charge", "€ 1,70");
 ///     total_row(ui, cx, "Total", "€ 35,70");
-/// });
+/// }));
 /// # }
 /// ```
 pub fn total_row(ui: &mut Ui, cx: &mut Cx<'_>, title: &str, value: &str) -> Response {
@@ -271,7 +278,7 @@ pub fn advanced_rows(
     title: &str,
     hidden: &[&str],
     revealed: &mut bool,
-    body: impl FnOnce(&mut Ui, &mut Cx<'_>),
+    body: Callback<impl FnOnce(&mut Ui, &mut Cx<'_>)>,
 ) -> bool {
     let id = ui.scope_id().with(id_salt);
     let mut tapped = false;
@@ -282,7 +289,7 @@ pub fn advanced_rows(
         if !names.is_empty() {
             row = row.subtitle(&names);
         }
-        if row.show(ui, &mut cx.widgets()).clicked() {
+        if crate::widgets::show(row, ui, &mut cx.widgets()).clicked() {
             *revealed = true;
             tapped = true;
         }
@@ -290,7 +297,14 @@ pub fn advanced_rows(
     if *revealed {
         // No indent: these are the group's own rows, not a body under a header.
         if let Some(band) = unroll(ui, &mut cx.widgets(), id, true, 0.0) {
-            let _ = band.show(ui, |ui| body(ui, cx));
+            let security = cx.security();
+            let _ = band.show(
+                ui,
+                crate::once(|ui: &mut egui::Ui| {
+                    let _ = body.call2(cx.security(), ui, cx);
+                }),
+                security,
+            );
         }
     }
     tapped
@@ -304,31 +318,40 @@ pub fn advanced_rows(
 /// ```no_run
 /// # fn body(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>, which: &mut Option<usize>) {
 /// use fairing::layout::{self, ExpandableRow};
-/// layout::accordion(which, 0, |open| {
-///     ExpandableRow::new("net", "Network").show(ui, cx, open, |ui, cx| {
+/// layout::accordion(which, 0, cx.security(), fairing::layout::Callback::new(|open: &mut bool| {
+///     ExpandableRow::new("net", "Network").show(ui, cx, open, fairing::layout::content(|ui, cx| {
 ///         layout::info_row(ui, cx, "Wi-Fi", "fairing-lab");
-///     });
-/// });
+///     }));
+/// }));
 /// # }
 /// ```
-pub fn accordion(open: &mut Option<usize>, index: usize, row: impl FnOnce(&mut bool)) {
+pub fn accordion(
+    open: &mut Option<usize>,
+    index: usize,
+    security: fairing_widgets::kernel::SecurityContext<'_>,
+    row: Callback<impl FnOnce(&mut bool)>,
+) -> Option<()> {
     let mut this = *open == Some(index);
-    row(&mut this);
+    row.call1(security, &mut this)?;
     if this {
         *open = Some(index);
     } else if *open == Some(index) {
         *open = None;
     }
+    Some(())
 }
 /// A read-only row. Neither a tap nor a chevron.
 pub fn info_row(ui: &mut Ui, cx: &mut Cx<'_>, title: &str, value: &str) -> Response {
     card_divider(ui, cx);
-    ListRow::new(title)
-        .trailing(value)
-        .chevron(false)
-        .separator(false)
-        .enabled(false)
-        .show(ui, &mut cx.widgets())
+    crate::widgets::show(
+        ListRow::new(title)
+            .trailing(value)
+            .chevron(false)
+            .separator(false)
+            .enabled(false),
+        ui,
+        &mut cx.widgets(),
+    )
 }
 /// Toggle row, returning `true` when the value changes.
 /// Pressing the row toggles the value, not just pressing the painted switch.
@@ -359,7 +382,7 @@ pub fn switch_row(
     if let Some(subtitle) = subtitle {
         row = row.subtitle(subtitle);
     }
-    let response = row.show(ui, &mut cx.widgets());
+    let response = crate::widgets::show(row, ui, &mut cx.widgets());
     if response.clicked() {
         *on = !*on;
         return true;
@@ -370,13 +393,7 @@ pub fn switch_row(
 /// advances the cursor only by the content's size, so content narrower than requested pulls the next
 /// column forward — where a layout is built out of column widths, that is a collapse of the
 /// alignment. This one consumes the place it asked for as it stands.
-pub(super) fn column(
-    ui: &mut Ui,
-    width: f32,
-    height: f32,
-    align: egui::Align,
-    add: impl FnOnce(&mut Ui),
-) {
+fn column(ui: &mut Ui, width: f32, height: f32, align: egui::Align) -> Ui {
     let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width.max(0.0), height));
     let layout = match align {
         egui::Align::Max => egui::Layout::right_to_left(egui::Align::Center),
@@ -384,9 +401,20 @@ pub(super) fn column(
     };
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
     child.set_clip_rect(child.clip_rect().intersect(rect));
-    add(&mut child);
     ui.advance_cursor_after_rect(rect);
+    child
 }
+fn slider_label(cx: &Cx<'_>, title: &str, text: ColorRole) -> egui::RichText {
+    egui::RichText::new(title)
+        .size(cx.theme.metrics.type_scale.body)
+        .color(cx.theme.color(text))
+}
+fn slider_reading(cx: &Cx<'_>, v: f32, suffix: &str) -> egui::RichText {
+    egui::RichText::new(format!("{}{suffix}", rounded(v)))
+        .size(cx.theme.metrics.type_scale.body)
+        .color(cx.theme.color(ColorRole::Primary))
+}
+
 /// A slider row. `true` if the value changed.
 ///
 /// **The layout divides by width.** With more than 240 du left for the track, the title, the track
@@ -419,17 +447,6 @@ pub fn slider_row(
     } else {
         ColorRole::Muted
     };
-    let label = |cx: &Cx<'_>| {
-        egui::RichText::new(title)
-            .size(cx.theme.metrics.type_scale.body)
-            .color(cx.theme.color(text))
-    };
-    let reading = |cx: &Cx<'_>, v: f32| {
-        egui::RichText::new(format!("{}{suffix}", rounded(v)))
-            .size(cx.theme.metrics.type_scale.body)
-            .color(cx.theme.color(ColorRole::Primary))
-    };
-
     let inner = (ui.available_width() - inset * 2.0).max(m);
     let gap = m * SLIDER_COL_GAP;
     let value_w = m * SLIDER_VALUE_WIDTH;
@@ -463,20 +480,25 @@ pub fn slider_row(
             // top, the three columns exceed the card's width and the value is pushed off to the right.
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.add_space(inset);
-            column(ui, label_w, touch, egui::Align::Min, |ui| {
-                ui.add(egui::Label::new(label(cx)).truncate());
-            });
+            {
+                let ui = &mut column(ui, label_w, touch, egui::Align::Min);
+                ui.add(egui::Label::new(slider_label(cx, title, text)).truncate());
+            }
             ui.add_space(gap);
-            column(ui, track_w, touch, egui::Align::Min, |ui| {
-                changed = TouchSlider::new(value, range)
-                    .enabled(enabled)
-                    .show(ui, &mut cx.widgets())
-                    .changed();
-            });
+            {
+                let ui = &mut column(ui, track_w, touch, egui::Align::Min);
+                changed = crate::widgets::show(
+                    TouchSlider::new(value, range).enabled(enabled),
+                    ui,
+                    &mut cx.widgets(),
+                )
+                .changed();
+            }
             ui.add_space(gap);
-            column(ui, value_w, touch, egui::Align::Max, |ui| {
-                ui.label(reading(cx, *value));
-            });
+            {
+                let ui = &mut column(ui, value_w, touch, egui::Align::Max);
+                ui.label(slider_reading(cx, *value, suffix));
+            }
             ui.add_space(inset);
         }
         return changed;
@@ -491,10 +513,10 @@ pub fn slider_row(
     ui.add_space(m * SLIDER_PAD);
     ui.horizontal(|ui| {
         ui.add_space(inset);
-        ui.label(label(cx));
+        ui.label(slider_label(cx, title, text));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(inset);
-            ui.label(reading(cx, *value));
+            ui.label(slider_reading(cx, *value, suffix));
         });
     });
     // The title and the track are **one lump**; with `item_spacing.y` zeroed above there is nothing
@@ -510,10 +532,12 @@ pub fn slider_row(
                 ))
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        changed = TouchSlider::new(value, range)
-            .enabled(enabled)
-            .show(&mut child, &mut cx.widgets())
-            .changed();
+        changed = crate::widgets::show(
+            TouchSlider::new(value, range).enabled(enabled),
+            &mut child,
+            &mut cx.widgets(),
+        )
+        .changed();
         ui.advance_cursor_after_rect(child.min_rect());
     });
     ui.add_space(m * SLIDER_PAD);
@@ -541,7 +565,7 @@ pub fn choice_rows(
         // is what a pick-one list is. The crate ships the control - this is the screen that was
         // still drawing its own mark instead of using it.
         row = row.trailing_radio(index == selected);
-        if row.show(ui, &mut cx.widgets()).clicked() && index != selected {
+        if crate::widgets::show(row, ui, &mut cx.widgets()).clicked() && index != selected {
             picked = Some(index);
         }
     }
@@ -633,7 +657,7 @@ pub fn icon_row(
     if let Some(trailing) = trailing {
         row = row.trailing(trailing);
     }
-    row.show(ui, &mut cx.widgets())
+    crate::widgets::show(row, ui, &mut cx.widgets())
 }
 /// [`icon_row`] that times a long press as well — for a list where holding a row means something
 /// (forgetting a saved network, a context menu). See [`ListRow::show_with_long_press`] for why the
@@ -853,6 +877,7 @@ pub(super) fn folding_item(
         icon,
         &style,
         cx.theme,
+        cx.security(),
     );
     // The words, where the row had them, fading over the first stretch of the fold.
     let fade = 1.0 - (k / LABEL_FADE).min(1.0);
@@ -928,31 +953,34 @@ pub fn list_item_with(
             ui.painter().add(egui::Shape::Noop),
         ]
     });
-    let response = ListRow::new(title)
-        .icon(icon)
-        // **The selected row carries the accent; the rest are quiet.** A rail is a list of places,
-        // and the one you are in is the only thing on it with a state — so it takes the colour and
-        // the others take `Muted`, rather than every glyph being accented and the selection having
-        // to find some other way to stand out.
-        .icon_color(if selected {
-            ColorRole::Primary
-        } else {
-            ColorRole::Muted
-        })
-        .title_role(if selected {
-            ColorRole::Primary
-        } else {
-            ColorRole::OnSurface
-        })
-        // **No badge.** An earlier version put one behind every sidebar glyph, following One UI's
-        // settings sidebar. An instrument rail is not that: its icons are bare line marks, and a
-        // tinted disc behind each one competes with the pill that is already marking the selection.
-        .icon_badge(false)
-        // Nor bold. The accent says which row it is, and weight on top of colour says it twice.
-        .strong(false)
-        .chevron(false)
-        .separator(false)
-        .show(ui, &mut cx.widgets());
+    let response = crate::widgets::show(
+        ListRow::new(title)
+            .icon(icon)
+            // **The selected row carries the accent; the rest are quiet.** A rail is a list of places,
+            // and the one you are in is the only thing on it with a state — so it takes the colour and
+            // the others take `Muted`, rather than every glyph being accented and the selection having
+            // to find some other way to stand out.
+            .icon_color(if selected {
+                ColorRole::Primary
+            } else {
+                ColorRole::Muted
+            })
+            .title_role(if selected {
+                ColorRole::Primary
+            } else {
+                ColorRole::OnSurface
+            })
+            // **No badge.** An earlier version put one behind every sidebar glyph, following One UI's
+            // settings sidebar. An instrument rail is not that: its icons are bare line marks, and a
+            // tinted disc behind each one competes with the pill that is already marking the selection.
+            .icon_badge(false)
+            // Nor bold. The accent says which row it is, and weight on top of colour says it twice.
+            .strong(false)
+            .chevron(false)
+            .separator(false),
+        ui,
+        &mut cx.widgets(),
+    );
     if let Some([pill_slot, bar_slot]) = slots {
         let (pill, bar) = selection_shapes(cx, response.rect, mark);
         if let Some(pill) = pill {

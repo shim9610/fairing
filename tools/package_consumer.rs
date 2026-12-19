@@ -28,19 +28,12 @@ impl UpdateSource<Vec<u8>> for Slot {
 }
 
 // A downstream crate owns its permission vocabulary and element implementation.
-#[derive(Clone, Copy)]
-enum ConsumerPermission {
-    View,
-    Edit,
-}
-impl fairing::access::Permission for ConsumerPermission {
-    fn gate(self) -> fairing::Gate {
-        fairing::Gate::borrowed(match self {
-            Self::View => "consumer.view",
-            Self::Edit => "consumer.edit",
-        })
-    }
-}
+#[derive(Debug, PartialEq, Eq)]
+struct ConsumerPermissionDomain;
+type ConsumerPermission = fairing::access::PermissionKey<ConsumerPermissionDomain>;
+const VIEW: ConsumerPermission = ConsumerPermission::new("consumer.view");
+const EDIT: ConsumerPermission = ConsumerPermission::new("consumer.edit");
+
 struct ConsumerElement(ConsumerPermission);
 impl fairing::access::PermissionBound for ConsumerElement {
     type Required = ConsumerPermission;
@@ -81,31 +74,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         read_error_kind(fairing::access::SessionReadError::Updating),
         "updating"
     );
-    let mut protected_host = Harness::from_builder(|ctx| {
-        let protected_config =
-            fairing::ShellConfig::default().configure(|c| c.access.session_tokens = true);
-        let mut protected = fairing::Shell::builder(protected_config).build_protected(ctx)?;
-        protected.add_elements(
-            "consumer-tree",
-            fairing::elements::ElementTree::row(
-                ConsumerPermission::View,
-                4.0,
-                vec![
-                    fairing::elements::ElementTree::leaf(ConsumerElement(ConsumerPermission::View)),
-                    fairing::elements::ElementTree::leaf(ConsumerElement(ConsumerPermission::Edit)),
-                ],
-            )?,
-        );
-        Ok(protected)
-    })?;
+    let mut protected_host =
+        Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
+            let protected_config = {
+                let mut c = fairing::ShellConfig::default();
+                c.access.session_tokens = true;
+                c
+            };
+            let mut protected = fairing::Shell::builder(protected_config).build_protected(ctx)?;
+            protected.add_elements(
+                "consumer-tree",
+                fairing::elements::ElementTree::row(
+                    VIEW,
+                    4.0,
+                    vec![
+                        fairing::elements::ElementTree::leaf(VIEW, ConsumerElement(VIEW)),
+                        fairing::elements::ElementTree::leaf(EDIT, ConsumerElement(EDIT)),
+                    ],
+                )?,
+            );
+            Ok(protected)
+        }))?;
     protected_host.frame();
     assert!(protected_host.shell.observe().has_screen("consumer-tree"));
     assert!(protected_host.shell.observe().session_token().is_none());
     let old = protected_host.shell.handle();
-    protected_host.shell.restart_with(|| {
-        let config = fairing::ShellConfig::default().configure(|c| c.access.session_tokens = true);
+    protected_host.shell.restart_with(fairing::once(|()| {
+        let config = {
+            let mut c = fairing::ShellConfig::default();
+            c.access.session_tokens = true;
+            c
+        };
         fairing::Shell::builder(config).build_protected(&protected_host.ctx)
-    })?;
+    }))?;
     assert!(old.try_send(fairing::shell::Command::Home).is_err());
     assert!(!protected_host.shell.is_faulted());
     let grant = fairing::access::SessionGrant::new("consumer.view", true, None);
@@ -113,8 +114,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(grant.is_base());
     assert_eq!(grant.temporary_until(), None);
     let _grants = [
-        fairing::access::SessionGrant::base_for(ConsumerPermission::View),
-        fairing::access::SessionGrant::inactive_for(ConsumerPermission::Edit),
+        fairing::access::SessionGrant::base_for(VIEW),
+        fairing::access::SessionGrant::inactive_for(EDIT),
     ];
     let mut port = Slot(None);
     let buffer = vec![1, 2, 3];

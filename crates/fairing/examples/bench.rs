@@ -75,47 +75,67 @@ fn measure(
 /// Its timing includes the configured layout helpers, backgrounds and tokens.
 fn layout_screen(ui: &mut egui::Ui, cx: &mut Cx<'_>, state: &std::cell::Cell<(bool, f32)>) {
     let (mut on, mut value) = state.get();
-    fairing::layout::page(ui, cx, "bench.layout", |ui, cx| {
-        fairing::layout::title(ui, cx, "Layout bench");
-        fairing::layout::status_card(ui, cx, "Connected", Some("Wi-Fi 4/4"), None);
-        for g in 0..5 {
-            fairing::layout::section(ui, cx, "Group");
-            fairing::layout::group(ui, cx, |ui, cx| {
-                let _ =
-                    fairing::layout::switch_row(ui, cx, "Toggle", Some("Subtitle"), &mut on, true);
-                let _ = fairing::layout::slider_row(
+    fairing::layout::page(
+        ui,
+        cx,
+        "bench.layout",
+        fairing::layout::content(|ui, cx| {
+            fairing::layout::title(ui, cx, "Layout bench");
+            fairing::layout::status_card(ui, cx, "Connected", Some("Wi-Fi 4/4"), None);
+            for g in 0..5 {
+                fairing::layout::section(ui, cx, "Group");
+                fairing::layout::group(
                     ui,
                     cx,
-                    "Values",
-                    &mut value,
-                    0.0..=100.0,
-                    " %",
-                    true,
+                    fairing::layout::content(|ui, cx| {
+                        let _ = fairing::layout::switch_row(
+                            ui,
+                            cx,
+                            "Toggle",
+                            Some("Subtitle"),
+                            &mut on,
+                            true,
+                        );
+                        let _ = fairing::layout::slider_row(
+                            ui,
+                            cx,
+                            "Values",
+                            &mut value,
+                            0.0..=100.0,
+                            " %",
+                            true,
+                        );
+                        let _ = fairing::layout::info_row(ui, cx, "Read only", "Values");
+                        let _ = fairing::layout::nav_row(ui, cx, "Enter", Some("Right"));
+                    }),
                 );
-                let _ = fairing::layout::info_row(ui, cx, "Read only", "Values");
-                let _ = fairing::layout::nav_row(ui, cx, "Enter", Some("Right"));
-            });
-            if g == 0 {
-                fairing::layout::note(
-                    ui,
-                    cx,
-                    "One line of caption under the card. It wraps to two when narrow.",
-                );
+                if g == 0 {
+                    fairing::layout::note(
+                        ui,
+                        cx,
+                        "One line of caption under the card. It wraps to two when narrow.",
+                    );
+                }
             }
-        }
-        fairing::layout::section(ui, cx, "Grid");
-        fairing::layout::Grid::new(2.0, 2.0)
-            .deco(fairing::layout::Deco::new().visual_inset(3.0))
-            .show(ui, cx, &GRID_ITEMS, |ui, cx, cell| {
-                ui.painter().text(
-                    cell.visual.center(),
-                    egui::Align2::CENTER_CENTER,
-                    cell.item,
-                    egui::FontId::proportional(cx.theme.metrics.row_height * 0.24),
-                    cx.theme.color(fairing::ColorRole::Muted),
+            fairing::layout::section(ui, cx, "Grid");
+            fairing::layout::Grid::new(2.0, 2.0)
+                .deco(fairing::layout::Deco::new().visual_inset(3.0))
+                .show(
+                    ui,
+                    cx,
+                    &GRID_ITEMS,
+                    fairing::layout::tile(|ui, cx, cell| {
+                        ui.painter().text(
+                            cell.visual.center(),
+                            egui::Align2::CENTER_CENTER,
+                            cell.item,
+                            egui::FontId::proportional(cx.theme.metrics.row_height * 0.24),
+                            cx.theme.color(fairing::ColorRole::Muted),
+                        );
+                    }),
                 );
-            });
-    });
+        }),
+    );
     state.set((on, value));
 }
 

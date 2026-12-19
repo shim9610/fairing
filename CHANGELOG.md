@@ -4,6 +4,41 @@ Notable changes to the fairing crates are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). From 0.1.0 the crates follow
 [Semantic Versioning](https://semver.org/). APIs may change between beta releases.
 
+## 0.3.0-beta.1 (unreleased)
+
+### Breaking changes
+
+- Use `PermissionKey<Domain>` for protected registration and typed grants. Supply the key
+  explicitly to `add_screen(id, key, screen)` and `ElementTree::leaf(key, element)`.
+  Use `add_tracked_screen` or `tracked_leaf` with `Rc<Cell<_>>` for changing requirements.
+  The shell reads the value without running application metadata callbacks.
+- Settings registration takes a default key and a slice of screen ID overrides.
+  See the [migration guide](docs/guide/10-migration.md#issuer-controlled-sessions).
+
+### Security
+
+- Confine backend command dispatch to private execution with separate consumable
+  commands for trusted hosts, settings, notification sounds and power operations.
+  Recheck pending setting authority before issuing a command.
+- Queued protected requests are released only by a check of the live session. Their
+  payload cannot be read before that check, and a request is released at most once.
+- Credential administration runs in a dedicated kernel that reads the session again for
+  every operation. Under a level ceiling an ID that is not in the current list is refused
+  before the authenticator is called, a new ID cannot shadow an entry above the ceiling,
+  and the list is read again after each accepted change. Token mode refuses a batch
+  that has no retained admission.
+- Without session tokens, a Wi-Fi scan and Bluetooth discovery, connection, pairing and
+  pairing replies now require the gate of that operation at the current level. They
+  were previously issued without a check of that gate.
+- A quarantined shell commits no power request and plays no notification cue.
+- Without session tokens, the credential entries are no longer listed from the
+  authenticator while the session is below the gate of `settings.credentials`. They are
+  listed again once the session passes that gate.
+- A built-in setting write is built from its key after the live session is read again.
+  Without session tokens, a radio or mute target that waited behind an unacknowledged
+  command is no longer sent after the session drops below the setting's gate, and
+  airplane mode is refused when the session may not switch both radios.
+
 ## 0.2.0-beta.4 — 2026-12-14
 
 ### Fixed

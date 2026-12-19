@@ -25,7 +25,10 @@ fn animated() -> fairing::Result<Harness> {
 /// The skeleton smoke test: a `notify` from another thread lands in the centre on the next frame and the heads-up shows.
 #[test]
 fn notify_from_thread_lands_in_center_and_heads_up() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.frames(2);
     let handle = h.shell.handle();
     std::thread::scope(|s| {
@@ -310,7 +313,7 @@ fn status_notifications_badge_tracks_unread() -> fairing::Result<()> {
         .gates
         .insert("secret".to_owned(), "admin".to_owned());
     cfg.status_bar.right.push("status.notifications".to_owned());
-    let mut h = test_shell(cfg, |_| {})?;
+    let mut h = test_shell(cfg, fairing::once(|_: &mut fairing::Shell| {}))?;
     h.frames(2);
     let empty = h
         .shell
@@ -364,7 +367,7 @@ fn notifications_item_tap_opens_the_shade_and_clears_the_badge() -> fairing::Res
     cfg.status_bar.right.push("status.notifications".to_owned());
     // The whole-bar tap is turned off, leaving the **item tap** (`tap_action`) path alone.
     cfg.status_bar.tap_opens_shade = false;
-    let mut h = test_shell(cfg, |_| {})?;
+    let mut h = test_shell(cfg, fairing::once(|_: &mut fairing::Shell| {}))?;
     h.frames(2);
     h.shell
         .notify(Notification::new(NotificationId::of("t"), "Title"));
@@ -394,7 +397,7 @@ fn overflowing_notifications_cap_the_badge() -> fairing::Result<()> {
     let mut cfg = single_level_access();
     cfg.notify.max_items = 100;
     cfg.status_bar.right.push("status.notifications".to_owned());
-    let mut h = test_shell(cfg, |_| {})?;
+    let mut h = test_shell(cfg, fairing::once(|_: &mut fairing::Shell| {}))?;
     h.frames(2);
     let width = |h: &mut Harness| -> fairing::Result<f32> {
         h.frames(2);

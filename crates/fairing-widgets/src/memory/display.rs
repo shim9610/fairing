@@ -254,20 +254,24 @@ pub fn paint_display_warning(
     rgba: &mut [u8],
     size: [usize; 2],
     max_pixels: usize,
+    security: crate::kernel::SecurityContext<'_>,
 ) -> Result<(), WarningSurfaceError> {
-    let [w, h] = size;
-    let pixels = w
-        .checked_mul(h)
-        .filter(|&p| p != 0 && p <= max_pixels)
-        .ok_or(WarningSurfaceError)?;
-    if pixels.checked_mul(4) != Some(rgba.len()) {
-        return Err(WarningSurfaceError);
-    }
-    for pixel in rgba.as_chunks_mut::<4>().0.iter_mut() {
-        pixel.copy_from_slice(&[24, 24, 24, 255]);
-    }
-    draw_notice(rgba, size);
-    Ok(())
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
+        let [w, h] = size;
+        let pixels = w
+            .checked_mul(h)
+            .filter(|&p| p != 0 && p <= max_pixels)
+            .ok_or(WarningSurfaceError)?;
+        if pixels.checked_mul(4) != Some(rgba.len()) {
+            return Err(WarningSurfaceError);
+        }
+        for pixel in rgba.as_chunks_mut::<4>().0.iter_mut() {
+            pixel.copy_from_slice(&[24, 24, 24, 255]);
+        }
+        draw_notice(rgba, size);
+        Ok(())
+    })
+    .unwrap_or(Err(WarningSurfaceError))
 }
 
 // Caller validated the surface once. On tiny targets, use one warning-colour pixel.
@@ -313,43 +317,47 @@ pub fn paint_image_preview(
     target: &mut [u8],
     target_size: [usize; 2],
     max_pixels: usize,
+    security: crate::kernel::SecurityContext<'_>,
 ) -> Result<DisplayStatus, WarningSurfaceError> {
-    let [sw, sh] = source_size;
-    let [tw, th] = target_size;
-    let source_pixels = sw
-        .checked_mul(sh)
-        .filter(|&n| n != 0)
-        .ok_or(WarningSurfaceError)?;
-    let target_pixels = tw
-        .checked_mul(th)
-        .filter(|&n| n != 0 && n <= max_pixels)
-        .ok_or(WarningSurfaceError)?;
-    if source_pixels.checked_mul(4) != Some(source.len())
-        || target_pixels.checked_mul(4) != Some(target.len())
-        || sw.checked_mul(tw).is_none()
-        || sh.checked_mul(th).is_none()
-    {
-        return Err(WarningSurfaceError);
-    }
-    for (y, row) in target.chunks_exact_mut(tw * 4).enumerate() {
-        let sy = y * sh / th;
-        for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let sx = x * sw / tw;
-            let at = (sy * sw + sx) * 4;
-            let color = source.get(at..at + 4).ok_or(WarningSurfaceError)?;
-            pixel.copy_from_slice(color);
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
+        let [sw, sh] = source_size;
+        let [tw, th] = target_size;
+        let source_pixels = sw
+            .checked_mul(sh)
+            .filter(|&n| n != 0)
+            .ok_or(WarningSurfaceError)?;
+        let target_pixels = tw
+            .checked_mul(th)
+            .filter(|&n| n != 0 && n <= max_pixels)
+            .ok_or(WarningSurfaceError)?;
+        if source_pixels.checked_mul(4) != Some(source.len())
+            || target_pixels.checked_mul(4) != Some(target.len())
+            || sw.checked_mul(tw).is_none()
+            || sh.checked_mul(th).is_none()
+        {
+            return Err(WarningSurfaceError);
         }
-    }
-    // Resampling can discard information on one axis while enlarging the other.
-    let sampled = sw.min(tw) * sh.min(th);
-    let status = DisplayStatus {
-        discarded: source_pixels.saturating_sub(sampled),
-        allocation_failed: false,
-    };
-    if status.is_reduced() {
-        draw_notice(target, target_size);
-    }
-    Ok(status)
+        for (y, row) in target.chunks_exact_mut(tw * 4).enumerate() {
+            let sy = y * sh / th;
+            for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let sx = x * sw / tw;
+                let at = (sy * sw + sx) * 4;
+                let color = source.get(at..at + 4).ok_or(WarningSurfaceError)?;
+                pixel.copy_from_slice(color);
+            }
+        }
+        // Resampling can discard information on one axis while enlarging the other.
+        let sampled = sw.min(tw) * sh.min(th);
+        let status = DisplayStatus {
+            discarded: source_pixels.saturating_sub(sampled),
+            allocation_failed: false,
+        };
+        if status.is_reduced() {
+            draw_notice(target, target_size);
+        }
+        Ok(status)
+    })
+    .unwrap_or(Err(WarningSurfaceError))
 }
 
 #[cfg(test)]
@@ -411,7 +419,13 @@ mod tests {
     #[test]
     fn warning_uses_only_the_provided_pixels_and_rejects_bad_geometry_before_writing() {
         let mut pixels = [0u8; 96 * 12 * 4];
-        paint_display_warning(&mut pixels, [96, 12], 96 * 12).unwrap();
+        paint_display_warning(
+            &mut pixels,
+            [96, 12],
+            96 * 12,
+            crate::kernel::SecurityContext::public(),
+        )
+        .unwrap();
         assert!(pixels
             .as_chunks::<4>()
             .0
@@ -423,28 +437,63 @@ mod tests {
         let before = pixels;
         for size in [[usize::MAX, 2], [0, 1], [96, 13]] {
             assert_eq!(
-                paint_display_warning(&mut pixels, size, usize::MAX),
+                paint_display_warning(
+                    &mut pixels,
+                    size,
+                    usize::MAX,
+                    crate::kernel::SecurityContext::public()
+                ),
                 Err(WarningSurfaceError)
             );
             assert_eq!(pixels, before);
         }
-        assert!(paint_display_warning(&mut pixels, [96, 12], 1).is_err());
+        assert!(paint_display_warning(
+            &mut pixels,
+            [96, 12],
+            1,
+            crate::kernel::SecurityContext::public()
+        )
+        .is_err());
         assert_eq!(pixels, before);
     }
     #[test]
     fn large_preview_samples_the_source_without_constructing_another_image() {
         let source: Vec<_> = (0..32u8).flat_map(|v| [v, v, v, 255]).collect();
         let mut target = [0u8; 4 * 4];
-        let status = paint_image_preview(&source, [8, 4], &mut target, [2, 2], 4).unwrap();
+        let status = paint_image_preview(
+            &source,
+            [8, 4],
+            &mut target,
+            [2, 2],
+            4,
+            crate::kernel::SecurityContext::public(),
+        )
+        .unwrap();
         assert_eq!(status.discarded, 28);
         assert_eq!(
             target,
             [0, 0, 0, 255, 4, 4, 4, 255, 16, 16, 16, 255, 255, 208, 64, 255]
         );
-        let transpose = paint_image_preview(&source[..16], [4, 1], &mut target, [1, 4], 4).unwrap();
+        let transpose = paint_image_preview(
+            &source[..16],
+            [4, 1],
+            &mut target,
+            [1, 4],
+            4,
+            crate::kernel::SecurityContext::public(),
+        )
+        .unwrap();
         assert_eq!(transpose.discarded, 3);
         let before = target;
-        assert!(paint_image_preview(&source, [usize::MAX, 2], &mut target, [2, 2], 4).is_err());
+        assert!(paint_image_preview(
+            &source,
+            [usize::MAX, 2],
+            &mut target,
+            [2, 2],
+            4,
+            crate::kernel::SecurityContext::public()
+        )
+        .is_err());
         assert_eq!(target, before);
     }
 }

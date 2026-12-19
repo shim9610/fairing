@@ -742,8 +742,11 @@ impl Services {
     /// Name every backend whose `next_wake` is at or before `now` — a built-in one by its field,
     /// a custom one by its type — for the shell's warning about a backend that keeps it from
     /// going idle. Visits backends without building a temporary list; backend deadline
-    /// methods and the supplied callback determine their own allocation behavior.
-    pub(crate) fn for_each_stale(&self, now: Instant, mut name: impl FnMut(&str)) {
+    /// methods determine their own allocation behavior.
+    pub(crate) fn for_each_stale(&self, now: Instant, frames: u64) {
+        fn warn(name: &str, frames: u64) {
+            log::warn!("backend `{name}` has had next_wake in the past for {frames} frames - the shell cannot go idle (guide 06 §1)");
+        }
         let builtin: [(&str, &dyn Backend); 8] = [
             ("clock", &*self.clock),
             ("power", &*self.power),
@@ -757,12 +760,12 @@ impl Services {
         let stale = |backend: &dyn Backend| backend.next_wake().is_some_and(|at| at <= now);
         for (label, backend) in builtin {
             if stale(backend) {
-                name(label);
+                warn(label, frames);
             }
         }
         for backend in &self.custom {
             if stale(&**backend) {
-                name((**backend).type_name());
+                warn((**backend).type_name(), frames);
             }
         }
     }

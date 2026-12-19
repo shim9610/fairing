@@ -13,7 +13,7 @@ use fairing::{Error, Shell};
 
 /// The settings list on the Mock backends at `policy`'s finger, with the home screen open.
 fn settings_at(policy: ScalePolicy) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access())
             .physical_mm(200.0, 120.0)
             .scale_policy(policy)
@@ -22,7 +22,7 @@ fn settings_at(policy: ScalePolicy) -> fairing::Result<Harness> {
         add_all(&mut shell, &SettingsConfig::default());
         shell.launch(fairing::LaunchAction::open("settings.home"));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(30);
     Ok(h)
 }

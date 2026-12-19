@@ -158,7 +158,7 @@ mod tests {
     }
 
     fn decl(id: &str) -> ScreenDecl {
-        screen_with(id, || Blank)
+        screen_with(id, crate::once(|()| Blank))
     }
 
     fn instance(decl: &ScreenDecl, id: u64) -> Instance {

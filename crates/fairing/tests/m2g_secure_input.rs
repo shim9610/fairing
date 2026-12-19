@@ -32,7 +32,7 @@ fn type_into_a_field(mask_input: bool, sensitive: bool, input: &str) -> fairing:
     let place = Rc::new(Cell::new(None::<(egui::Id, egui::Rect)>));
     let (buffer, sink) = (Rc::clone(&text), Rc::clone(&place));
 
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access())
             .services(fairing::services::Services::null())
             .build(ctx)?;
@@ -40,15 +40,18 @@ fn type_into_a_field(mask_input: bool, sensitive: bool, input: &str) -> fairing:
             "field",
             move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
                 let mut held = buffer.borrow_mut();
-                let response = TextField::new(&mut held)
-                    .password(mask_input)
-                    .sensitive(sensitive)
-                    .show(ui, &mut cx.widgets());
+                let response = fairing::widgets::show(
+                    TextField::new(&mut held)
+                        .password(mask_input)
+                        .sensitive(sensitive),
+                    ui,
+                    &mut cx.widgets(),
+                );
                 sink.set(Some((response.id, response.rect)));
             },
         ));
         Ok(shell)
-    })?;
+    }))?;
 
     h.shell.launch(LaunchAction::open("field"));
     // The open transition shields the pane, so the tap has to wait for it.

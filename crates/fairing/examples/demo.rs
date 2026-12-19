@@ -161,7 +161,12 @@ fn percent(v: f32) -> String {
 /// A group whose free content is inset like a list row's text, so the captions line up with the
 /// row titles above them and the bars stop short of the card's edge.
 fn inset_group(ui: &mut egui::Ui, cx: &mut Cx<'_>, body: impl FnOnce(&mut egui::Ui, &mut Cx<'_>)) {
-    layout::group_with(ui, cx, layout::Deco::new().pad_content(), body);
+    layout::group_with(
+        ui,
+        cx,
+        layout::Deco::new().pad_content(),
+        fairing::layout::content(body),
+    );
 }
 
 /// A caption over a bar that takes the whole width.
@@ -177,7 +182,7 @@ fn bar_row(
             .size(m.type_scale.small)
             .color(cx.theme.color(ColorRole::Muted)),
     );
-    let _ = bar.show(ui, &mut cx.widgets());
+    let _ = fairing::widgets::show(bar, ui, &mut cx.widgets());
     ui.add_space(cx.theme.control.gap);
 }
 
@@ -193,36 +198,45 @@ impl Screen for ProgressDemo {
         let mut reporting = self.reporting;
         let beats = self.beats;
 
-        layout::page(ui, cx, "progress", |ui, cx| {
-            layout::title(ui, cx, "Progress");
-            layout::note(
+        layout::page(
+            ui,
+            cx,
+            "progress",
+            fairing::layout::content(|ui, cx| {
+                layout::title(ui, cx, "Progress");
+                layout::note(
                 ui,
                 cx,
                 "Simulated workers at their own paces. Every bar eases towards what it is told \
                  and holds its high-water mark unless a rewind is meant; the ones that report a \
                  stall are told what silence means.",
             );
-            layout::group(ui, cx, |ui, cx| {
-                let _ = layout::switch_row(
+                layout::group(
                     ui,
                     cx,
-                    "Workers reporting",
-                    Some(if reporting {
-                        "Every value moves"
-                    } else {
-                        "Silent — the stall reports go off in turn"
+                    fairing::layout::content(|ui, cx| {
+                        let _ = layout::switch_row(
+                            ui,
+                            cx,
+                            "Workers reporting",
+                            Some(if reporting {
+                                "Every value moves"
+                            } else {
+                                "Silent — the stall reports go off in turn"
+                            }),
+                            &mut reporting,
+                            true,
+                        );
                     }),
-                    &mut reporting,
-                    true,
                 );
-            });
-            progress_paces(ui, cx, t);
-            progress_arrival(ui, cx, t);
-            progress_silence(ui, cx, t, beats);
-            progress_looks(ui, cx, t);
-            progress_rings(ui, cx, t);
-            progress_meters(ui, cx, t);
-        });
+                progress_paces(ui, cx, t);
+                progress_arrival(ui, cx, t);
+                progress_silence(ui, cx, t, beats);
+                progress_looks(ui, cx, t);
+                progress_rings(ui, cx, t);
+                progress_meters(ui, cx, t);
+            }),
+        );
 
         if reporting != self.reporting {
             self.reporting = reporting;
@@ -394,38 +408,53 @@ fn progress_rings(ui: &mut egui::Ui, cx: &mut Cx<'_>, t: f64) {
         let quiet_text = format!("{:.0}%", quiet * 100.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            let _ = ProgressRing::determinate(sweep)
-                .allow_rewind(true)
-                .value_text(&sweep_text)
-                .label("Sweep")
-                .diameter(diameter)
-                .show(ui, &mut cx.widgets());
-            let _ = ProgressRing::determinate(flat)
-                .allow_rewind(true)
-                .style(RingStyle::Flat)
-                .value_text(&flat_text)
-                .label("Flat")
-                .diameter(diameter)
-                .show(ui, &mut cx.widgets());
-            let _ = ProgressRing::determinate(gauge)
-                .allow_rewind(true)
-                .gap_degrees(75.0)
-                .tone(ColorRole::Success)
-                .value_text(&gauge_text)
-                .label("Gauge")
-                .diameter(diameter)
-                .show(ui, &mut cx.widgets());
-            let _ = ProgressRing::indeterminate()
-                .label("Working")
-                .diameter(diameter)
-                .show(ui, &mut cx.widgets());
-            let _ = ProgressRing::determinate(quiet)
-                .allow_rewind(true)
-                .stale_after(STALE_AFTER)
-                .value_text(&quiet_text)
-                .label("Stalls")
-                .diameter(diameter)
-                .show(ui, &mut cx.widgets());
+            let _ = fairing::widgets::show(
+                ProgressRing::determinate(sweep)
+                    .allow_rewind(true)
+                    .value_text(&sweep_text)
+                    .label("Sweep")
+                    .diameter(diameter),
+                ui,
+                &mut cx.widgets(),
+            );
+            let _ = fairing::widgets::show(
+                ProgressRing::determinate(flat)
+                    .allow_rewind(true)
+                    .style(RingStyle::Flat)
+                    .value_text(&flat_text)
+                    .label("Flat")
+                    .diameter(diameter),
+                ui,
+                &mut cx.widgets(),
+            );
+            let _ = fairing::widgets::show(
+                ProgressRing::determinate(gauge)
+                    .allow_rewind(true)
+                    .gap_degrees(75.0)
+                    .tone(ColorRole::Success)
+                    .value_text(&gauge_text)
+                    .label("Gauge")
+                    .diameter(diameter),
+                ui,
+                &mut cx.widgets(),
+            );
+            let _ = fairing::widgets::show(
+                ProgressRing::indeterminate()
+                    .label("Working")
+                    .diameter(diameter),
+                ui,
+                &mut cx.widgets(),
+            );
+            let _ = fairing::widgets::show(
+                ProgressRing::determinate(quiet)
+                    .allow_rewind(true)
+                    .stale_after(STALE_AFTER)
+                    .value_text(&quiet_text)
+                    .label("Stalls")
+                    .diameter(diameter),
+                ui,
+                &mut cx.widgets(),
+            );
         });
     });
 }
@@ -483,7 +512,7 @@ fn meter_row(
             .size(m.type_scale.small)
             .color(cx.theme.color(ColorRole::Muted)),
     );
-    let _ = meter.show(ui, &mut cx.widgets());
+    let _ = fairing::widgets::show(meter, ui, &mut cx.widgets());
     ui.add_space(cx.theme.control.gap);
 }
 
@@ -512,11 +541,13 @@ fn main() -> fairing::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let size = common::arg_size(&args);
     let tour = common::arg_tour(&args);
-    let options = (Options::default()).configure(|config| {
+    let options = {
+        let mut config = Options::default();
         config.fullscreen = tour.is_none() && size.is_none();
         "fairing demo".clone_into(&mut config.title);
         config.size = Some(size.unwrap_or(SIZE));
-    });
+        config
+    };
     // `--nav=gesture` tours the gesture navigation instead.
     let plan = if nav_arg().as_deref() == Some("gesture") {
         GESTURE_PLAN
@@ -525,7 +556,7 @@ fn main() -> fairing::Result<()> {
     };
     match tour {
         Some(dir) => common::run_tour(options, dir, plan, |ctx| Ok((build_tour(ctx)?, ()))),
-        None => runner::run_shell(options, build),
+        None => runner::run_shell(options, fairing::once(build)),
     }
 }
 
@@ -552,7 +583,7 @@ fn build(ctx: &egui::Context) -> fairing::Result<fairing::Shell> {
     let mut builder = panel_scale(fairing::Shell::builder(config))
         .services(services)
         .fonts(common::korean_fonts())
-        .image_loader(common::image_loader);
+        .image_loader(fairing::once(Box::new(common::image_loader)));
     if let Some(wallpaper) = default_wallpaper(ctx) {
         builder = builder.wallpaper(wallpaper);
     }
@@ -656,7 +687,7 @@ fn add_hidden_entries(shell: &mut fairing::Shell) {
                 ui,
                 cx,
                 BAR_ROWS,
-                |ui, cx| {
+                fairing::layout::content(|ui, cx| {
                     layout::title(ui, cx, "Service menu");
                     layout::status_card(
                         ui,
@@ -666,9 +697,9 @@ fn add_hidden_entries(shell: &mut fairing::Shell) {
                         Some(ColorRole::Warning),
                     );
                     layout::section(ui, cx, "Session");
-                    layout::group(ui, cx, |ui, cx| {
+                    layout::group(ui, cx, fairing::layout::content(|ui, cx| {
                         layout::info_row(ui, cx, "Subject", &subject_line(cx));
-                    });
+                    }));
                     layout::note(
                         ui,
                         cx,
@@ -677,16 +708,15 @@ fn add_hidden_entries(shell: &mut fairing::Shell) {
                          or press F1 F2 F1. The crate does not pick the trigger for \
                          you.",
                     );
-                },
-                |ui, cx| {
-                    if BigButton::new("Close")
-                        .icon(icon::ARROW_LEFT)
-                        .show(ui, &mut cx.widgets())
+                }),
+                fairing::layout::content(|ui, cx| {
+                    if fairing::widgets::show(BigButton::new("Close")
+                        .icon(icon::ARROW_LEFT), ui, &mut cx.widgets())
                         .clicked()
                     {
                         cx.finish();
                     }
-                },
+                }),
             );
         })
         .title("Service"),
@@ -770,96 +800,141 @@ fn add_screens(shell: &mut fairing::Shell) {
             if cx.event == Some(fairing::Lifecycle::Created) {
                 opened_in.set(opened_in.get() + 1);
             }
-            layout::page(ui, cx, "dashboard", |ui, cx| {
-                // The full header anatomy — a name, what the page is, and the page's own action on
-                // the title's line. `layout::title` is this call with the last two left out.
-                layout::header(ui, cx, "Dashboard", Some("Device overview"), |ui, cx| {
-                    let _ = CountBadge::new(BadgeValue::Text("Demo"))
-                        .tone(BadgeTone::Neutral)
-                        .show(ui, &mut cx.widgets());
-                });
-                // On the render path, narrow accessors rather than cloning the snapshot (zero heap allocation).
-                let (online, level) = (cx.services.wifi.enabled(), cx.services.wifi.strength());
-                layout::status_card(
-                    ui,
-                    cx,
-                    if online { "Connected" } else { "Offline" },
-                    Some(&format!("Wi-Fi {level}/4 · fairing-lab")),
-                    Some(if online {
-                        ColorRole::Primary
-                    } else {
-                        ColorRole::Danger
-                    }),
-                );
-
-                layout::section(ui, cx, "Device");
-                // **A read-only row gets no chevron.** `layout::icon_row` is a pressable row and always
-                // brings one — here a `ListRow` is used directly.
-                layout::group(ui, cx, |ui, cx| {
-                    let _ = ListRow::new("Wi-Fi")
-                        .icon(icon::WIFI)
-                        .icon_color(ColorRole::Primary)
-                        .subtitle(if online { "fairing-lab" } else { "Off" })
-                        .trailing(format!("{level}/4"))
-                        .chevron(false)
-                        .separator(false)
-                        .show(ui, &mut cx.widgets());
-                    if let Some(b) = cx.services.power.battery() {
-                        let _ = ListRow::new("Battery")
-                            .icon(icon::BATTERY)
-                            .icon_color(ColorRole::Primary)
-                            .subtitle(if b.charging {
-                                "Charging"
-                            } else {
-                                "Discharging"
-                            })
-                            .trailing(format!("{} %", b.percent))
-                            .chevron(false)
-                            .separator(false)
-                            .show(ui, &mut cx.widgets());
-                    }
-                });
-
-                layout::section(ui, cx, "Shortcuts");
-                layout::group(ui, cx, |ui, cx| {
-                    if layout::nav_row(ui, cx, "Progress", Some("Stateful screen")).clicked() {
-                        cx.open("progress");
-                    }
-                    if layout::nav_row(ui, cx, "Dropdowns", Some("Five triggers, four openers"))
-                        .clicked()
-                    {
-                        cx.open("dropdowns");
-                    }
-                    if layout::nav_row(ui, cx, "Admin", Some("Gated")).clicked() {
-                        cx.open("admin");
-                    }
-                });
-
-                layout::section(ui, cx, "About");
-                layout::group(ui, cx, |ui, cx| {
-                    layout::info_row(
+            layout::page(
+                ui,
+                cx,
+                "dashboard",
+                fairing::layout::content(|ui, cx| {
+                    // The full header anatomy — a name, what the page is, and the page's own action on
+                    // the title's line. `layout::title` is this call with the last two left out.
+                    layout::header(
                         ui,
                         cx,
-                        "Screen builds",
-                        &format!("{} (resident, so the state survives)", opened_in.get()),
+                        "Dashboard",
+                        Some("Device overview"),
+                        fairing::layout::content(|ui, cx| {
+                            let _ = fairing::widgets::show(
+                                CountBadge::new(BadgeValue::Text("Demo")).tone(BadgeTone::Neutral),
+                                ui,
+                                &mut cx.widgets(),
+                            );
+                        }),
                     );
-                    // The hidden entry point — Android's "the build number seven times" slot.
-                    // The shell does not know where was pressed; the screen knocks from its own secret spot.
-                    let model = ListRow::new("Model")
-                        .trailing("FAIRING-DEMO / rev A")
-                        .separator(false)
-                        .show(ui, &mut cx.widgets());
-                    if model.clicked() {
-                        cx.knock("service");
+                    // On the render path, narrow accessors rather than cloning the snapshot (zero heap allocation).
+                    let (online, level) = (cx.services.wifi.enabled(), cx.services.wifi.strength());
+                    layout::status_card(
+                        ui,
+                        cx,
+                        if online { "Connected" } else { "Offline" },
+                        Some(&format!("Wi-Fi {level}/4 · fairing-lab")),
+                        Some(if online {
+                            ColorRole::Primary
+                        } else {
+                            ColorRole::Danger
+                        }),
+                    );
+
+                    layout::section(ui, cx, "Device");
+                    // **A read-only row gets no chevron.** `layout::icon_row` is a pressable row and always
+                    // brings one — here a `ListRow` is used directly.
+                    layout::group(
+                        ui,
+                        cx,
+                        fairing::layout::content(|ui, cx| {
+                            let _ = fairing::widgets::show(
+                                ListRow::new("Wi-Fi")
+                                    .icon(icon::WIFI)
+                                    .icon_color(ColorRole::Primary)
+                                    .subtitle(if online { "fairing-lab" } else { "Off" })
+                                    .trailing(format!("{level}/4"))
+                                    .chevron(false)
+                                    .separator(false),
+                                ui,
+                                &mut cx.widgets(),
+                            );
+                            if let Some(b) = cx.services.power.battery() {
+                                let _ = fairing::widgets::show(
+                                    ListRow::new("Battery")
+                                        .icon(icon::BATTERY)
+                                        .icon_color(ColorRole::Primary)
+                                        .subtitle(if b.charging {
+                                            "Charging"
+                                        } else {
+                                            "Discharging"
+                                        })
+                                        .trailing(format!("{} %", b.percent))
+                                        .chevron(false)
+                                        .separator(false),
+                                    ui,
+                                    &mut cx.widgets(),
+                                );
+                            }
+                        }),
+                    );
+
+                    layout::section(ui, cx, "Shortcuts");
+                    layout::group(
+                        ui,
+                        cx,
+                        fairing::layout::content(|ui, cx| {
+                            if layout::nav_row(ui, cx, "Progress", Some("Stateful screen"))
+                                .clicked()
+                            {
+                                cx.open("progress");
+                            }
+                            if layout::nav_row(
+                                ui,
+                                cx,
+                                "Dropdowns",
+                                Some("Five triggers, four openers"),
+                            )
+                            .clicked()
+                            {
+                                cx.open("dropdowns");
+                            }
+                            if layout::nav_row(ui, cx, "Admin", Some("Gated")).clicked() {
+                                cx.open("admin");
+                            }
+                        }),
+                    );
+
+                    layout::section(ui, cx, "About");
+                    layout::group(
+                        ui,
+                        cx,
+                        fairing::layout::content(|ui, cx| {
+                            layout::info_row(
+                                ui,
+                                cx,
+                                "Screen builds",
+                                &format!("{} (resident, so the state survives)", opened_in.get()),
+                            );
+                            // The hidden entry point — Android's "the build number seven times" slot.
+                            // The shell does not know where was pressed; the screen knocks from its own secret spot.
+                            let model = fairing::widgets::show(
+                                ListRow::new("Model")
+                                    .trailing("FAIRING-DEMO / rev A")
+                                    .separator(false),
+                                ui,
+                                &mut cx.widgets(),
+                            );
+                            if model.clicked() {
+                                cx.knock("service");
+                            }
+                        }),
+                    );
+                    if let Some(left) = cx.knock_remaining("service") {
+                        // Like Android, it says so only near the end — before that it is quiet.
+                        if (1..=3).contains(&left) {
+                            layout::note(
+                                ui,
+                                cx,
+                                &format!("{left} more taps opens the service menu"),
+                            );
+                        }
                     }
-                });
-                if let Some(left) = cx.knock_remaining("service") {
-                    // Like Android, it says so only near the end — before that it is quiet.
-                    if (1..=3).contains(&left) {
-                        layout::note(ui, cx, &format!("{left} more taps opens the service menu"));
-                    }
-                }
-            });
+                }),
+            );
         })
         .title("Dashboard")
         .description("Live readings at a glance: the backends, the clock and the panel.")
@@ -868,7 +943,7 @@ fn add_screens(shell: &mut fairing::Shell) {
         .dock(),
     );
     shell.add(
-        screen_with("progress", ProgressDemo::new)
+        screen_with("progress", fairing::once(|()| ProgressDemo::new()))
             .title("Progress")
             .icon(icon::ACTIVITY)
             .desktop()
@@ -876,29 +951,38 @@ fn add_screens(shell: &mut fairing::Shell) {
     );
     shell.add(
         screen("admin", |ui: &mut egui::Ui, cx: &mut Cx| {
-            layout::page(ui, cx, "admin", |ui, cx| {
-                layout::title(ui, cx, "Admin");
-                layout::status_card(
-                    ui,
-                    cx,
-                    "Unlocked",
-                    Some("maintainer-level gate"),
-                    Some(ColorRole::Success),
-                );
-                layout::note(
-                    ui,
-                    cx,
-                    "You came in through the shell's own prompt: the reference \
+            layout::page(
+                ui,
+                cx,
+                "admin",
+                fairing::layout::content(|ui, cx| {
+                    layout::title(ui, cx, "Admin");
+                    layout::status_card(
+                        ui,
+                        cx,
+                        "Unlocked",
+                        Some("maintainer-level gate"),
+                        Some(ColorRole::Success),
+                    );
+                    layout::note(
+                        ui,
+                        cx,
+                        "You came in through the shell's own prompt: the reference \
                      `PinTable` checked the PIN or the pattern from demo.toml. The unlock is \
                      temporary - in two minutes the session drops back to viewer \
                      and this screen closes by itself. The padlock in the status \
                      bar drops it now.",
-                );
-                layout::section(ui, cx, "Session");
-                layout::group(ui, cx, |ui, cx| {
-                    layout::info_row(ui, cx, "Subject", &subject_line(cx));
-                });
-            });
+                    );
+                    layout::section(ui, cx, "Session");
+                    layout::group(
+                        ui,
+                        cx,
+                        fairing::layout::content(|ui, cx| {
+                            layout::info_row(ui, cx, "Subject", &subject_line(cx));
+                        }),
+                    );
+                }),
+            );
         })
         .title("Admin")
         .description("The session: who is at the panel and for how long the unlock holds.")
@@ -913,7 +997,7 @@ fn add_screens(shell: &mut fairing::Shell) {
                 ui,
                 cx,
                 BAR_ROWS,
-                |ui, cx| {
+                fairing::layout::content(|ui, cx| {
                     layout::title(ui, cx, "Fullscreen");
                     layout::note(
                         ui,
@@ -929,16 +1013,18 @@ fn add_screens(shell: &mut fairing::Shell) {
                         Some("No status bar, no nav bar"),
                         None,
                     );
-                },
-                |ui, cx| {
-                    if BigButton::new("Close")
-                        .icon(icon::ARROW_LEFT)
-                        .show(ui, &mut cx.widgets())
-                        .clicked()
+                }),
+                fairing::layout::content(|ui, cx| {
+                    if fairing::widgets::show(
+                        BigButton::new("Close").icon(icon::ARROW_LEFT),
+                        ui,
+                        &mut cx.widgets(),
+                    )
+                    .clicked()
                     {
                         cx.finish();
                     }
-                },
+                }),
             );
         })
         .title("Fullscreen")
@@ -947,62 +1033,69 @@ fn add_screens(shell: &mut fairing::Shell) {
         .fullscreen(),
     );
     // The integrator icon extension: an arbitrary drawing-callback icon (it really walks the `register_icon_painter` path).
-    let ring = shell.register_icon_painter(Box::new(|painter, rect, style, color| {
-        let r = rect.width() / 2.0 - 2.0;
-        painter.circle_stroke(
-            rect.center(),
-            r,
-            egui::Stroke::new(style.stroke_px(), color),
-        );
-        painter.circle_filled(rect.center(), r * 0.35, color);
-    }));
+    let ring =
+        shell.register_icon_painter(fairing::once(Box::new(|painter, rect, (style, color)| {
+            let r = rect.width() / 2.0 - 2.0;
+            painter.circle_stroke(
+                rect.center(),
+                r,
+                egui::Stroke::new(style.stroke_px(), color),
+            );
+            painter.circle_filled(rect.center(), r * 0.35, color);
+        })));
     shell.add(
         screen("painter", move |ui: &mut egui::Ui, cx: &mut Cx| {
-            layout::page(ui, cx, "painter", |ui, cx| {
-                layout::title(ui, cx, "Custom painter");
-                layout::note(
-                    ui,
-                    cx,
-                    "The desktop icon for this screen is neither an SVG nor a glyph \
+            layout::page(
+                ui,
+                cx,
+                "painter",
+                fairing::layout::content(|ui, cx| {
+                    layout::title(ui, cx, "Custom painter");
+                    layout::note(
+                        ui,
+                        cx,
+                        "The desktop icon for this screen is neither an SVG nor a glyph \
                      - it is a draw callback registered with `register_icon_painter`.",
-                );
-                // Use an outlined group around the icon samples.
-                layout::section_card_with(
-                    ui,
-                    cx,
-                    "One callback, many sizes",
-                    layout::Deco::new().container(layout::Container::Outlined),
-                    |ui, cx| {
-                        let m = cx.theme.metrics;
-                        let (rect, _) = ui.allocate_exact_size(
-                            egui::vec2(ui.available_width(), m.row_height * 2.4),
-                            egui::Sense::hover(),
-                        );
-                        let mut x = rect.left() + m.screen_inset * 2.0;
-                        for side in [m.icon_size * 1.6, m.icon_size, m.icon_size * 0.6] {
-                            let at = egui::Rect::from_center_size(
-                                egui::pos2(x + side / 2.0, rect.center().y),
-                                egui::Vec2::splat(side),
+                    );
+                    // Use an outlined group around the icon samples.
+                    layout::section_card_with(
+                        ui,
+                        cx,
+                        "One callback, many sizes",
+                        layout::Deco::new().container(layout::Container::Outlined),
+                        fairing::layout::content(|ui, cx| {
+                            let m = cx.theme.metrics;
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), m.row_height * 2.4),
+                                egui::Sense::hover(),
                             );
-                            cx.icons.paint(
-                                ui.painter(),
-                                at,
-                                &IconRef::Custom(ring),
-                                &IconStyle::sized(side)
-                                    .color(fairing::icons::IconColor::Role(ColorRole::Primary)),
-                                cx.theme,
-                            );
-                            x += side + m.screen_inset * 2.0;
-                        }
-                    },
-                );
-                layout::note(
-                    ui,
-                    cx,
-                    "`IconStyle::stroke_px` derives the stroke width from the size, \
+                            let mut x = rect.left() + m.screen_inset * 2.0;
+                            for side in [m.icon_size * 1.6, m.icon_size, m.icon_size * 0.6] {
+                                let at = egui::Rect::from_center_size(
+                                    egui::pos2(x + side / 2.0, rect.center().y),
+                                    egui::Vec2::splat(side),
+                                );
+                                cx.icons.paint(
+                                    ui.painter(),
+                                    at,
+                                    &IconRef::Custom(ring),
+                                    &IconStyle::sized(side)
+                                        .color(fairing::icons::IconColor::Role(ColorRole::Primary)),
+                                    cx.theme,
+                                    fairing_widgets::kernel::SecurityContext::public(),
+                                );
+                                x += side + m.screen_inset * 2.0;
+                            }
+                        }),
+                    );
+                    layout::note(
+                        ui,
+                        cx,
+                        "`IconStyle::stroke_px` derives the stroke width from the size, \
                      so the lines stay apart even when the icon is drawn small.",
-                );
-            });
+                    );
+                }),
+            );
         })
         .title("Painter")
         .icon(IconRef::Custom(ring))
@@ -1038,9 +1131,13 @@ fn add_m2_screens(shell: &mut fairing::Shell) {
 fn add_m2_icons_screen(shell: &mut fairing::Shell) {
     shell.add(
         screen("icons2", |ui: &mut egui::Ui, cx: &mut Cx| {
-            layout::page(ui, cx, "icons2", |ui, cx| {
-                layout::title(ui, cx, "Icons");
-                layout::note(
+            layout::page(
+                ui,
+                cx,
+                "icons2",
+                fairing::layout::content(|ui, cx| {
+                    layout::title(ui, cx, "Icons");
+                    layout::note(
                     ui,
                     cx,
                     "The built-in set is 80 icons; the 27 below were added in M2. Every one of \
@@ -1048,39 +1145,46 @@ fn add_m2_icons_screen(shell: &mut fairing::Shell) {
                      from a palette role and the stroke width is derived from the \
                      size.",
                 );
-                layout::section(ui, cx, "Added in M2");
-                // **The icon display is laid out by `Grid` too.** Writing a line break into `egui::Grid`
-                // as `i % 7 == 6` sent seven cells off the edge of a narrow panel — the column count has
-                // to be settled by the width.
-                let row = cx.theme.metrics.row_height;
-                layout::Grid::new(2.0, 2.0)
-                    .deco(layout::Deco::new().visual_inset(3.0))
-                    .show(ui, cx, &M2_ICONS, |ui, cx, cell| {
-                        let v = cell.visual;
-                        let side = (v.height() * ICON_TILE).min(v.width() * ICON_TILE);
-                        cx.icons.paint(
-                            ui.painter(),
-                            egui::Rect::from_center_size(
-                                egui::pos2(v.center().x, v.top() + v.height() * 0.38),
-                                egui::Vec2::splat(side),
-                            ),
-                            &IconRef::Builtin(cell.item),
-                            &IconStyle::sized(side),
-                            cx.theme,
+                    layout::section(ui, cx, "Added in M2");
+                    // **The icon display is laid out by `Grid` too.** Writing a line break into `egui::Grid`
+                    // as `i % 7 == 6` sent seven cells off the edge of a narrow panel — the column count has
+                    // to be settled by the width.
+                    let row = cx.theme.metrics.row_height;
+                    layout::Grid::new(2.0, 2.0)
+                        .deco(layout::Deco::new().visual_inset(3.0))
+                        .show(
+                            ui,
+                            cx,
+                            &M2_ICONS,
+                            fairing::layout::tile::<&str, _>(|ui, cx, cell| {
+                                let v = cell.visual;
+                                let side = (v.height() * ICON_TILE).min(v.width() * ICON_TILE);
+                                cx.icons.paint(
+                                    ui.painter(),
+                                    egui::Rect::from_center_size(
+                                        egui::pos2(v.center().x, v.top() + v.height() * 0.38),
+                                        egui::Vec2::splat(side),
+                                    ),
+                                    &IconRef::Builtin(cell.item),
+                                    &IconStyle::sized(side),
+                                    cx.theme,
+                                    fairing_widgets::kernel::SecurityContext::public(),
+                                );
+                                // The names vary in length (`hard-drive` against `sd-card`), so they are shrunk
+                                // to the cell's width — at a fixed size they intrude on the neighbour.
+                                layout::fit_text(
+                                    ui.painter(),
+                                    egui::pos2(v.center().x, v.bottom() - v.height() * 0.18),
+                                    egui::Align2::CENTER_CENTER,
+                                    cell.item,
+                                    v.width() * 0.92,
+                                    egui::FontId::proportional(row * ICON_LABEL),
+                                    cx.theme.color(ColorRole::Muted),
+                                );
+                            }),
                         );
-                        // The names vary in length (`hard-drive` against `sd-card`), so they are shrunk
-                        // to the cell's width — at a fixed size they intrude on the neighbour.
-                        layout::fit_text(
-                            ui.painter(),
-                            egui::pos2(v.center().x, v.bottom() - v.height() * 0.18),
-                            egui::Align2::CENTER_CENTER,
-                            cell.item,
-                            v.width() * 0.92,
-                            egui::FontId::proportional(row * ICON_LABEL),
-                            cx.theme.color(ColorRole::Muted),
-                        );
-                    });
-            });
+                }),
+            );
         })
         .title("Icons+")
         .icon(icon::GRID)
@@ -1136,21 +1240,28 @@ fn add_form_screen(shell: &mut fairing::Shell) {
             // **No size is written as a number.** Pinned at `360 × 48`, it stayed that way however the
             // panel changed, and only the field grew while the text clung to the top. `TextField` takes
             // its height from `touch_target` and its corners, hint colour and focus ring from the theme.
-            let a = TextField::new(&mut f.0)
-                .id_salt("name")
-                .hint("device name")
-                .show(ui, &mut cx.widgets());
-            TextField::new(&mut f.2)
-                .id_salt("secret")
-                .hint("password")
-                .password(true)
-                .keys(fairing::widgets::Keys::Latin)
-                .show(ui, &mut cx.widgets());
-            TextField::new(&mut f.1)
-                .id_salt("note")
-                .hint("note")
-                .multiline(true)
-                .show(ui, &mut cx.widgets());
+            let a = fairing::widgets::show(
+                TextField::new(&mut f.0).id_salt("name").hint("device name"),
+                ui,
+                &mut cx.widgets(),
+            );
+            fairing::widgets::show(
+                TextField::new(&mut f.2)
+                    .id_salt("secret")
+                    .hint("password")
+                    .password(true)
+                    .keys(fairing::widgets::Keys::Latin),
+                ui,
+                &mut cx.widgets(),
+            );
+            fairing::widgets::show(
+                TextField::new(&mut f.1)
+                    .id_salt("note")
+                    .hint("note")
+                    .multiline(true),
+                ui,
+                &mut cx.widgets(),
+            );
             // The tour's reproducibility: on the frame it opens the first field takes focus, so the OSK comes up by itself.
             if matches!(cx.event, Some(Lifecycle::Created | Lifecycle::Resumed)) {
                 a.request_focus();
@@ -1170,63 +1281,83 @@ fn add_form_screen(shell: &mut fairing::Shell) {
 /// radio group, which `layout::choice_rows` now is - see the Locale settings screen.
 fn choice_card(ui: &mut egui::Ui, cx: &mut Cx<'_>, checked: &mut bool, segment: &mut usize) {
     layout::section(ui, cx, "Choice");
-    layout::group(ui, cx, |ui, cx| {
-        let inset = cx.theme.metrics.content_inset;
-        ui.horizontal(|ui| {
-            ui.add_space(inset);
-            let _ = Checkbox::new(checked).show(ui, &mut cx.widgets());
-            // No gap of its own: the box sits inside a whole `touch_target` slot, so the slot's
-            // own margin is already the space before the label. `control.gap` on top of it left
-            // the label visibly adrift.
-            ui.label("Repeat on failure");
-        });
-        ui.add_space(inset * 0.5);
-        ui.horizontal(|ui| {
-            ui.add_space(inset);
-            let width = (ui.available_width() - inset).max(inset);
-            ui.allocate_ui_with_layout(
-                egui::vec2(width, ui.available_height()),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    if let Some(i) = SegmentedControl::new(&["Auto", "On", "Off"], *segment)
-                        .show(ui, &mut cx.widgets())
+    layout::group(
+        ui,
+        cx,
+        fairing::layout::content(|ui, cx| {
+            let inset = cx.theme.metrics.content_inset;
+            ui.horizontal(|ui| {
+                ui.add_space(inset);
+                let _ = fairing::widgets::show(Checkbox::new(checked), ui, &mut cx.widgets());
+                // No gap of its own: the box sits inside a whole `touch_target` slot, so the slot's
+                // own margin is already the space before the label. `control.gap` on top of it left
+                // the label visibly adrift.
+                ui.label("Repeat on failure");
+            });
+            ui.add_space(inset * 0.5);
+            ui.horizontal(|ui| {
+                ui.add_space(inset);
+                let width = (ui.available_width() - inset).max(inset);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(width, ui.available_height()),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        if let Some(i) = fairing::widgets::show(
+                            SegmentedControl::new(&["Auto", "On", "Off"], *segment),
+                            ui,
+                            &mut cx.widgets(),
+                        )
                         .picked
-                    {
-                        *segment = i;
-                    }
-                },
-            );
-        });
-        ui.add_space(inset * 0.5);
-    });
+                        {
+                            *segment = i;
+                        }
+                    },
+                );
+            });
+            ui.add_space(inset * 0.5);
+        }),
+    );
 }
 
 /// The Widgets screen's Lists card: three settings rows.
 fn lists_card(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
     layout::section(ui, cx, "Lists");
-    layout::group(ui, cx, |ui, cx| {
-        let _ = ListRow::new("Ethernet")
-            .subtitle("192.168.0.20")
-            .icon(icon::ETHERNET)
-            .icon_color(ColorRole::Primary)
-            .trailing("up")
-            .chevron(true)
-            .separator(false)
-            .show(ui, &mut cx.widgets());
-        let _ = ListRow::new("Printer")
-            .subtitle("Idle")
-            .icon(icon::PRINTER)
-            .icon_color(ColorRole::Primary)
-            .chevron(true)
-            .separator(false)
-            .show(ui, &mut cx.widgets());
-        let _ = ListRow::new("Storage")
-            .subtitle("Unavailable")
-            .icon(icon::HARD_DRIVE)
-            .enabled(false)
-            .separator(false)
-            .show(ui, &mut cx.widgets());
-    });
+    layout::group(
+        ui,
+        cx,
+        fairing::layout::content(|ui, cx| {
+            let _ = fairing::widgets::show(
+                ListRow::new("Ethernet")
+                    .subtitle("192.168.0.20")
+                    .icon(icon::ETHERNET)
+                    .icon_color(ColorRole::Primary)
+                    .trailing("up")
+                    .chevron(true)
+                    .separator(false),
+                ui,
+                &mut cx.widgets(),
+            );
+            let _ = fairing::widgets::show(
+                ListRow::new("Printer")
+                    .subtitle("Idle")
+                    .icon(icon::PRINTER)
+                    .icon_color(ColorRole::Primary)
+                    .chevron(true)
+                    .separator(false),
+                ui,
+                &mut cx.widgets(),
+            );
+            let _ = fairing::widgets::show(
+                ListRow::new("Storage")
+                    .subtitle("Unavailable")
+                    .icon(icon::HARD_DRIVE)
+                    .enabled(false)
+                    .separator(false),
+                ui,
+                &mut cx.widgets(),
+            );
+        }),
+    );
 }
 
 /// The Widgets screen's Expandable card: which rows are open, the header switch, the slider
@@ -1244,45 +1375,59 @@ struct Expand {
 /// The Expandable card and the accordion under it.
 fn expandable_card(ui: &mut egui::Ui, cx: &mut Cx<'_>, e: &mut Expand) {
     layout::section(ui, cx, "Expandable");
-    layout::group(ui, cx, |ui, cx| {
-        let [display, night] = &mut e.open;
-        let _ = ExpandableRow::new("display", "Display")
-            .icon(icon::DISPLAY)
-            .subtitle("Resolution, scale")
-            .summary("1920 × 1080")
-            .show(ui, cx, display, |ui, cx| {
-                layout::info_row(ui, cx, "Scale", "150 %");
-                layout::info_row(ui, cx, "Orientation", "Landscape");
-            });
-        let _ = ExpandableRow::new("night", "Night light")
-            .icon(icon::MOON)
-            .subtitle("Warmer colours after dark")
-            .switch(&mut e.night_on)
-            .show(ui, cx, night, |ui, cx| {
-                let _ = layout::slider_row(
+    layout::group(
+        ui,
+        cx,
+        fairing::layout::content(|ui, cx| {
+            let [display, night] = &mut e.open;
+            let _ = ExpandableRow::new("display", "Display")
+                .icon(icon::DISPLAY)
+                .subtitle("Resolution, scale")
+                .summary("1920 × 1080")
+                .show(
                     ui,
                     cx,
-                    "Strength",
-                    &mut e.strength,
-                    0.0..=100.0,
-                    " %",
-                    true,
+                    display,
+                    fairing::layout::content(|ui, cx| {
+                        layout::info_row(ui, cx, "Scale", "150 %");
+                        layout::info_row(ui, cx, "Orientation", "Landscape");
+                    }),
                 );
-                let _ = layout::nav_row(ui, cx, "Schedule", Some("Sunset to sunrise"));
-            });
-        let _ = layout::advanced_rows(
-            ui,
-            cx,
-            "advanced",
-            "Advanced",
-            &["Proxy", "MAC address"],
-            &mut e.revealed,
-            |ui, cx| {
-                layout::info_row(ui, cx, "Proxy", "None");
-                layout::info_row(ui, cx, "MAC address", "Randomised");
-            },
-        );
-    });
+            let _ = ExpandableRow::new("night", "Night light")
+                .icon(icon::MOON)
+                .subtitle("Warmer colours after dark")
+                .switch(&mut e.night_on)
+                .show(
+                    ui,
+                    cx,
+                    night,
+                    fairing::layout::content(|ui, cx| {
+                        let _ = layout::slider_row(
+                            ui,
+                            cx,
+                            "Strength",
+                            &mut e.strength,
+                            0.0..=100.0,
+                            " %",
+                            true,
+                        );
+                        let _ = layout::nav_row(ui, cx, "Schedule", Some("Sunset to sunrise"));
+                    }),
+                );
+            let _ = layout::advanced_rows(
+                ui,
+                cx,
+                "advanced",
+                "Advanced",
+                &["Proxy", "MAC address"],
+                &mut e.revealed,
+                fairing::layout::content(|ui, cx| {
+                    layout::info_row(ui, cx, "Proxy", "None");
+                    layout::info_row(ui, cx, "MAC address", "Randomised");
+                }),
+            );
+        }),
+    );
     layout::note(
         ui,
         cx,
@@ -1290,109 +1435,148 @@ fn expandable_card(ui: &mut egui::Ui, cx: &mut Cx<'_>, e: &mut Expand) {
          keeps its own patch and does not open the row. Advanced goes away once tapped.",
     );
     layout::section(ui, cx, "One at a time");
-    layout::group(ui, cx, |ui, cx| {
-        for (i, (name, inside)) in [("Network", "Wi-Fi, Proxy"), ("Sound", "Volume, Alerts")]
-            .into_iter()
-            .enumerate()
-        {
-            layout::accordion(&mut e.which, i, |open| {
-                let _ =
-                    ExpandableRow::new(name, name)
-                        .summary(inside)
-                        .show(ui, cx, open, |ui, cx| {
-                            layout::info_row(ui, cx, "Inside", inside);
-                        });
-            });
-        }
-    });
+    layout::group(
+        ui,
+        cx,
+        fairing::layout::content(|ui, cx| {
+            for (i, (name, inside)) in [("Network", "Wi-Fi, Proxy"), ("Sound", "Volume, Alerts")]
+                .into_iter()
+                .enumerate()
+            {
+                layout::accordion(
+                    &mut e.which,
+                    i,
+                    cx.security(),
+                    fairing::layout::Callback::new(|open: &mut bool| {
+                        let _ = ExpandableRow::new(name, name).summary(inside).show(
+                            ui,
+                            cx,
+                            open,
+                            fairing::layout::content(|ui, cx| {
+                                layout::info_row(ui, cx, "Inside", inside);
+                            }),
+                        );
+                    }),
+                );
+            }
+        }),
+    );
 }
 
-fn add_widgets_screen(shell: &mut fairing::Shell) {
-    let widgets = Rc::new(Cell::new((false, 40.0_f32, 0u32, true, 1usize)));
-    let expand = Rc::new(Cell::new(Expand {
+fn widget_state() -> Rc<Cell<Expand>> {
+    Rc::new(Cell::new(Expand {
         open: [false; 2],
         night_on: true,
         strength: 60.0,
         which: None,
         revealed: false,
-    }));
+    }))
+}
+
+fn add_widgets_screen(shell: &mut fairing::Shell) {
+    let widgets = Rc::new(Cell::new((false, 40.0_f32, 0u32, true, 1usize)));
+    let expand = widget_state();
     shell.add(
         screen("widgets", move |ui: &mut egui::Ui, cx: &mut Cx| {
             let (mut on, mut value, mut done, mut checked, mut segment) = widgets.get();
             let mut e = expand.get();
-            layout::page(ui, cx, "widgets", |ui, cx| {
-                layout::title(ui, cx, "Widgets");
+            layout::page(
+                ui,
+                cx,
+                "widgets",
+                fairing::layout::content(|ui, cx| {
+                    layout::title(ui, cx, "Widgets");
 
-                layout::section(ui, cx, "Buttons");
-                // **The buttons are inside the card.** They were outside it for a while — because
-                // `ButtonKind::Normal` is `SurfaceVariant` and vanished whole on a card of the same
-                // colour. Now that `Normal` carries an `Outline` border, they are back in place.
-                // Free content in a card: `pad_content` keeps the buttons clear of the card's
-                // corner, and the row wraps within that inset on a narrow panel.
-                layout::group_with(ui, cx, layout::Deco::new().pad_content(), |ui, cx| {
-                    ui.horizontal_wrapped(|ui| {
-                        let hold = BigButton::new("Power off")
-                            .icon(icon::POWER)
-                            .kind(ButtonKind::Danger)
-                            .long_press(Duration::from_secs(1))
-                            .show(ui, &mut cx.widgets());
-                        if hold.completed {
-                            done += 1;
-                        }
-                        let _ = BigButton::new("OK")
-                            .icon(icon::CHECK)
-                            .kind(ButtonKind::Primary)
-                            .show(ui, &mut cx.widgets());
-                        let _ = BigButton::new("Cancel").show(ui, &mut cx.widgets());
-                    });
-                });
-                layout::note(
-                    ui,
-                    cx,
-                    &format!(
-                        "The red button is a one-second long press - let go while \
+                    layout::section(ui, cx, "Buttons");
+                    // **The buttons are inside the card.** They were outside it for a while — because
+                    // `ButtonKind::Normal` is `SurfaceVariant` and vanished whole on a card of the same
+                    // colour. Now that `Normal` carries an `Outline` border, they are back in place.
+                    // Free content in a card: `pad_content` keeps the buttons clear of the card's
+                    // corner, and the row wraps within that inset on a narrow panel.
+                    layout::group_with(
+                        ui,
+                        cx,
+                        layout::Deco::new().pad_content(),
+                        fairing::layout::content(|ui, cx| {
+                            ui.horizontal_wrapped(|ui| {
+                                let hold = fairing::widgets::show(
+                                    BigButton::new("Power off")
+                                        .icon(icon::POWER)
+                                        .kind(ButtonKind::Danger)
+                                        .long_press(Duration::from_secs(1)),
+                                    ui,
+                                    &mut cx.widgets(),
+                                );
+                                if hold.completed {
+                                    done += 1;
+                                }
+                                let _ = fairing::widgets::show(
+                                    BigButton::new("OK")
+                                        .icon(icon::CHECK)
+                                        .kind(ButtonKind::Primary),
+                                    ui,
+                                    &mut cx.widgets(),
+                                );
+                                let _ = fairing::widgets::show(
+                                    BigButton::new("Cancel"),
+                                    ui,
+                                    &mut cx.widgets(),
+                                );
+                            });
+                        }),
+                    );
+                    layout::note(
+                        ui,
+                        cx,
+                        &format!(
+                            "The red button is a one-second long press - let go while \
                          the ring is filling and it cancels. An irreversible action \
                          never gets a single tap. {done} completed so far."
-                    ),
-                );
+                        ),
+                    );
 
-                layout::section(ui, cx, "Values");
-                layout::group(ui, cx, |ui, cx| {
-                    let _ = layout::switch_row(
+                    layout::section(ui, cx, "Values");
+                    layout::group(
                         ui,
                         cx,
-                        "Auto brightness",
-                        Some(if on { "On" } else { "Off" }),
-                        &mut on,
-                        true,
+                        fairing::layout::content(|ui, cx| {
+                            let _ = layout::switch_row(
+                                ui,
+                                cx,
+                                "Auto brightness",
+                                Some(if on { "On" } else { "Off" }),
+                                &mut on,
+                                true,
+                            );
+                            let _ = layout::slider_row(
+                                ui,
+                                cx,
+                                "Brightness",
+                                &mut value,
+                                0.0..=100.0,
+                                " %",
+                                true,
+                            );
+                        }),
                     );
-                    let _ = layout::slider_row(
+                    layout::note(
                         ui,
                         cx,
-                        "Brightness",
-                        &mut value,
-                        0.0..=100.0,
-                        " %",
-                        true,
-                    );
-                });
-                layout::note(
-                    ui,
-                    cx,
-                    "Tap the row or the switch to toggle it. The default slider \
+                        "Tap the row or the switch to toggle it. The default slider \
                      paints its press feedback on the track.",
-                );
+                    );
 
-                // **The rest of the control set, on a screen.** `Checkbox` and `SegmentedControl`
-                // shipped with the vocabulary and nothing in the crate or this demo drew one, so a
-                // change to either reached no screenshot and no eye. A pick-one list is a radio
-                // group, and `layout::choice_rows` is that - see the Locale settings screen.
-                choice_card(ui, cx, &mut checked, &mut segment);
+                    // **The rest of the control set, on a screen.** `Checkbox` and `SegmentedControl`
+                    // shipped with the vocabulary and nothing in the crate or this demo drew one, so a
+                    // change to either reached no screenshot and no eye. A pick-one list is a radio
+                    // group, and `layout::choice_rows` is that - see the Locale settings screen.
+                    choice_card(ui, cx, &mut checked, &mut segment);
 
-                lists_card(ui, cx);
+                    lists_card(ui, cx);
 
-                expandable_card(ui, cx, &mut e);
-            });
+                    expandable_card(ui, cx, &mut e);
+                }),
+            );
             widgets.set((on, value, done, checked, segment));
             expand.set(e);
         })
@@ -1487,42 +1671,62 @@ fn add_dropdowns_screen(shell: &mut fairing::Shell) {
     shell.add(
         screen("dropdowns", move |ui: &mut egui::Ui, cx: &mut Cx| {
             let p = &mut picks;
-            layout::page(ui, cx, "dropdowns", |ui, cx| {
-                layout::title(ui, cx, "Dropdowns");
-                layout::section(ui, cx, "Triggers");
-                layout::group_with(ui, cx, layout::Deco::new().pad_content(), |ui, cx| {
-                    dropdown_triggers(ui, cx, p);
-                });
-                layout::note(
-                    ui,
-                    cx,
-                    "Five closed forms, one contract: a tap opens, a row picks, a tap outside \
+            layout::page(
+                ui,
+                cx,
+                "dropdowns",
+                fairing::layout::content(|ui, cx| {
+                    layout::title(ui, cx, "Dropdowns");
+                    layout::section(ui, cx, "Triggers");
+                    layout::group_with(
+                        ui,
+                        cx,
+                        layout::Deco::new().pad_content(),
+                        fairing::layout::content(|ui, cx| {
+                            dropdown_triggers(ui, cx, p);
+                        }),
+                    );
+                    layout::note(
+                        ui,
+                        cx,
+                        "Five closed forms, one contract: a tap opens, a row picks, a tap outside \
                      closes without landing on what is under it. The sort button carries its \
                      shortcuts at the right of its rows — shown, not bound.",
-                );
-                layout::section(ui, cx, "Openers");
-                layout::group_with(ui, cx, layout::Deco::new().pad_content(), |ui, cx| {
-                    dropdown_openers(ui, cx, p);
-                });
-                layout::note(
-                    ui,
-                    cx,
-                    "These examples select each presentation explicitly: an anchored list, \
+                    );
+                    layout::section(ui, cx, "Openers");
+                    layout::group_with(
+                        ui,
+                        cx,
+                        layout::Deco::new().pad_content(),
+                        fairing::layout::content(|ui, cx| {
+                            dropdown_openers(ui, cx, p);
+                        }),
+                    );
+                    layout::note(
+                        ui,
+                        cx,
+                        "These examples select each presentation explicitly: an anchored list, \
                      a grid, a bottom sheet or search. Choose the presentation for your \
                      options when building the dropdown.",
-                );
-                layout::section(ui, cx, "Ordered values");
-                layout::group_with(ui, cx, layout::Deco::new().pad_content(), |ui, cx| {
-                    wheels(ui, cx, p);
-                });
-                layout::note(
+                    );
+                    layout::section(ui, cx, "Ordered values");
+                    layout::group_with(
+                        ui,
+                        cx,
+                        layout::Deco::new().pad_content(),
+                        fairing::layout::content(|ui, cx| {
+                            wheels(ui, cx, p);
+                        }),
+                    );
+                    layout::note(
                     ui,
                     cx,
                     "A value with an order is a drum, not a list: flick it and it carries, let \
                      go and it lands on a row, and the hour rolls from 23 into 00. A tap on a \
                      row under the window turns to it.",
                 );
-            });
+                }),
+            );
         })
         .title("Dropdowns")
         .icon(icon::LIST)
@@ -1534,44 +1738,65 @@ fn add_dropdowns_screen(shell: &mut fairing::Shell) {
 /// value beside a chip, and a tile.
 fn dropdown_triggers(ui: &mut egui::Ui, cx: &mut Cx<'_>, p: &mut Picks) {
     let gap = cx.theme.control.gap;
-    let _ = Dropdown::new("dd.sort", &SORT_BY, &mut p.sort)
-        .label("Sort by")
-        .hints(&SORT_KEYS)
-        .show(ui, &mut cx.widgets());
+    let _ = fairing::widgets::show(
+        Dropdown::new("dd.sort", &SORT_BY, &mut p.sort)
+            .label("Sort by")
+            .hints(&SORT_KEYS),
+        ui,
+        &mut cx.widgets(),
+    );
     ui.add_space(gap);
     ui.columns(3, |cols| {
         if let [a, b, c] = cols {
-            let _ = Dropdown::new("dd.lock", &LOCK_MODES, &mut p.lock)
-                .label("Lock mode")
-                .trigger(Trigger::Field(FieldLook::Outlined))
-                .show(a, &mut cx.widgets());
-            let _ = Dropdown::new("dd.input", &INPUTS, &mut p.input)
-                .label("Input")
-                .trigger(Trigger::Field(FieldLook::Filled))
-                .show(b, &mut cx.widgets());
-            let _ = Dropdown::new("dd.range", &RANGES, &mut p.range)
-                .label("Range")
-                .trigger(Trigger::Field(FieldLook::Underlined))
-                .show(c, &mut cx.widgets());
+            let _ = fairing::widgets::show(
+                Dropdown::new("dd.lock", &LOCK_MODES, &mut p.lock)
+                    .label("Lock mode")
+                    .trigger(Trigger::Field(FieldLook::Outlined)),
+                a,
+                &mut cx.widgets(),
+            );
+            let _ = fairing::widgets::show(
+                Dropdown::new("dd.input", &INPUTS, &mut p.input)
+                    .label("Input")
+                    .trigger(Trigger::Field(FieldLook::Filled)),
+                b,
+                &mut cx.widgets(),
+            );
+            let _ = fairing::widgets::show(
+                Dropdown::new("dd.range", &RANGES, &mut p.range)
+                    .label("Range")
+                    .trigger(Trigger::Field(FieldLook::Underlined)),
+                c,
+                &mut cx.widgets(),
+            );
         }
     });
     ui.add_space(gap);
     ui.horizontal(|ui| {
-        let _ = Dropdown::new("dd.unit", &UNITS, &mut p.unit)
-            .label("Units")
-            .trigger(Trigger::Inline)
-            .show(ui, &mut cx.widgets());
+        let _ = fairing::widgets::show(
+            Dropdown::new("dd.unit", &UNITS, &mut p.unit)
+                .label("Units")
+                .trigger(Trigger::Inline),
+            ui,
+            &mut cx.widgets(),
+        );
         ui.add_space(gap);
-        let _ = Dropdown::new("dd.show", &SHOW, &mut p.show)
-            .label("Show")
-            .trigger(Trigger::Chip)
-            .show(ui, &mut cx.widgets());
+        let _ = fairing::widgets::show(
+            Dropdown::new("dd.show", &SHOW, &mut p.show)
+                .label("Show")
+                .trigger(Trigger::Chip),
+            ui,
+            &mut cx.widgets(),
+        );
     });
     ui.add_space(gap);
-    let _ = Dropdown::new("dd.mode", &MODES, &mut p.mode)
-        .label("Mode")
-        .trigger(Trigger::Tile)
-        .show(ui, &mut cx.widgets());
+    let _ = fairing::widgets::show(
+        Dropdown::new("dd.mode", &MODES, &mut p.mode)
+            .label("Mode")
+            .trigger(Trigger::Tile),
+        ui,
+        &mut cx.widgets(),
+    );
 }
 
 /// The Ordered values card: an hour and a minute drum that roll round, and a quantity that stops
@@ -1579,14 +1804,21 @@ fn dropdown_triggers(ui: &mut egui::Ui, cx: &mut Cx<'_>, p: &mut Picks) {
 fn wheels(ui: &mut egui::Ui, cx: &mut Cx<'_>, p: &mut Picks) {
     ui.columns(3, |cols| {
         if let [a, b, c] = cols {
-            let _ = WheelPicker::new("dd.hour", &HOURS, &mut p.hour)
-                .wrap(true)
-                .show(a, &mut cx.widgets());
-            let _ = WheelPicker::new("dd.minute", &MINUTES, &mut p.minute)
-                .wrap(true)
-                .show(b, &mut cx.widgets());
-            let _ = WheelPicker::new("dd.quantity", &QUANTITY, &mut p.quantity)
-                .show(c, &mut cx.widgets());
+            let _ = fairing::widgets::show(
+                WheelPicker::new("dd.hour", &HOURS, &mut p.hour).wrap(true),
+                a,
+                &mut cx.widgets(),
+            );
+            let _ = fairing::widgets::show(
+                WheelPicker::new("dd.minute", &MINUTES, &mut p.minute).wrap(true),
+                b,
+                &mut cx.widgets(),
+            );
+            let _ = fairing::widgets::show(
+                WheelPicker::new("dd.quantity", &QUANTITY, &mut p.quantity),
+                c,
+                &mut cx.widgets(),
+            );
         }
     });
 }
@@ -1597,27 +1829,39 @@ fn dropdown_openers(ui: &mut egui::Ui, cx: &mut Cx<'_>, p: &mut Picks) {
     let gap = cx.theme.control.gap;
     ui.columns(2, |cols| {
         if let [a, b] = cols {
-            let _ = Dropdown::new("dd.edit", &EDIT, &mut p.edit)
-                .label("Edit")
-                .hints(&EDIT_KEYS)
-                .show(a, &mut cx.widgets());
-            let _ = Dropdown::new("dd.grid", &UNIT_GRID, &mut p.unit_grid)
-                .label("Unit")
-                .opener(Opener::Grid)
-                .show(b, &mut cx.widgets());
+            let _ = fairing::widgets::show(
+                Dropdown::new("dd.edit", &EDIT, &mut p.edit)
+                    .label("Edit")
+                    .hints(&EDIT_KEYS),
+                a,
+                &mut cx.widgets(),
+            );
+            let _ = fairing::widgets::show(
+                Dropdown::new("dd.grid", &UNIT_GRID, &mut p.unit_grid)
+                    .label("Unit")
+                    .opener(Opener::Grid),
+                b,
+                &mut cx.widgets(),
+            );
         }
     });
     ui.add_space(gap);
     ui.columns(2, |cols| {
         if let [a, b] = cols {
-            let _ = Dropdown::new("dd.source", &SOURCES, &mut p.source)
-                .label("Source")
-                .opener(Opener::Sheet)
-                .show(a, &mut cx.widgets());
-            let _ = Dropdown::new("dd.device", &DEVICES, &mut p.device)
-                .label("Device")
-                .opener(Opener::Search)
-                .show(b, &mut cx.widgets());
+            let _ = fairing::widgets::show(
+                Dropdown::new("dd.source", &SOURCES, &mut p.source)
+                    .label("Source")
+                    .opener(Opener::Sheet),
+                a,
+                &mut cx.widgets(),
+            );
+            let _ = fairing::widgets::show(
+                Dropdown::new("dd.device", &DEVICES, &mut p.device)
+                    .label("Device")
+                    .opener(Opener::Search),
+                b,
+                &mut cx.widgets(),
+            );
         }
     });
 }
@@ -1627,73 +1871,82 @@ fn add_notify_screen(shell: &mut fairing::Shell) {
     let sent = Rc::new(Cell::new(0u32));
     shell.add(
         screen("notify", move |ui: &mut egui::Ui, cx: &mut Cx| {
-            layout::page(ui, cx, "notify", |ui, cx| {
-                layout::title(ui, cx, "Notifications");
-                layout::status_card(
-                    ui,
-                    cx,
-                    &format!("{} sent", sent.get()),
-                    Some("Pull the shade down to see what piled up"),
-                    Some(ColorRole::Primary),
-                );
+            layout::page(
+                ui,
+                cx,
+                "notify",
+                fairing::layout::content(|ui, cx| {
+                    layout::title(ui, cx, "Notifications");
+                    layout::status_card(
+                        ui,
+                        cx,
+                        &format!("{} sent", sent.get()),
+                        Some("Pull the shade down to see what piled up"),
+                        Some(ColorRole::Primary),
+                    );
 
-                layout::section(ui, cx, "Send");
-                layout::group(ui, cx, |ui, cx| {
-                    if layout::icon_row(
+                    layout::section(ui, cx, "Send");
+                    layout::group(
                         ui,
                         cx,
-                        icon::BELL,
-                        "Notification",
-                        Some("Pops up as heads-up, then piles into the shade"),
-                        None,
-                    )
-                    .clicked()
-                    {
-                        let n = sent.get() + 1;
-                        sent.set(n);
-                        cx.shell.notify(
-                            Notification::new(
-                                NotificationId(u64::from(n)),
-                                format!("Job {n} finished"),
+                        fairing::layout::content(|ui, cx| {
+                            if layout::icon_row(
+                                ui,
+                                cx,
+                                icon::BELL,
+                                "Notification",
+                                Some("Pops up as heads-up, then piles into the shade"),
+                                None,
                             )
-                            .body("3 files exported")
-                            .source("notify")
-                            .icon(icon::DOWNLOAD),
-                        );
-                    }
-                    if layout::icon_row(
+                            .clicked()
+                            {
+                                let n = sent.get() + 1;
+                                sent.set(n);
+                                cx.shell.notify(
+                                    Notification::new(
+                                        NotificationId(u64::from(n)),
+                                        format!("Job {n} finished"),
+                                    )
+                                    .body("3 files exported")
+                                    .source("notify")
+                                    .icon(icon::DOWNLOAD),
+                                );
+                            }
+                            if layout::icon_row(
+                                ui,
+                                cx,
+                                icon::INFO,
+                                "Toast",
+                                Some("Shows for a moment and goes - never piles up"),
+                                None,
+                            )
+                            .clicked()
+                            {
+                                cx.shell.toast("Saved");
+                            }
+                            if layout::icon_row(
+                                ui,
+                                cx,
+                                icon::ARROW_DOWN,
+                                "Open the shade",
+                                Some("Same as pulling from the top edge"),
+                                None,
+                            )
+                            .clicked()
+                            {
+                                cx.shell.toggle_overlay();
+                            }
+                        }),
+                    );
+                    layout::note(
                         ui,
                         cx,
-                        icon::INFO,
-                        "Toast",
-                        Some("Shows for a moment and goes - never piles up"),
-                        None,
-                    )
-                    .clicked()
-                    {
-                        cx.shell.toast("Saved");
-                    }
-                    if layout::icon_row(
-                        ui,
-                        cx,
-                        icon::ARROW_DOWN,
-                        "Open the shade",
-                        Some("Same as pulling from the top edge"),
-                        None,
-                    )
-                    .clicked()
-                    {
-                        cx.shell.toggle_overlay();
-                    }
-                });
-                layout::note(
-                    ui,
-                    cx,
-                    "A notification and a toast are different things. A notification \
+                        "A notification and a toast are different things. A notification \
                      is a fact you may need to look up later, so it stays in the \
                      shade; a toast is a receipt for what you just did.",
-                );
-            });
+                    );
+                }),
+            );
         })
         .title("Notify")
         .icon(icon::BELL)
@@ -1733,14 +1986,53 @@ enum Param {
 impl Param {
     fn draw(self, painter: &egui::Painter, rect: egui::Rect, style: &parametric::ParamStyle) {
         match self {
-            Self::Wifi(level, off) => parametric::wifi(painter, rect, level, off, style),
+            Self::Wifi(level, off) => parametric::wifi(
+                painter,
+                rect,
+                level,
+                off,
+                style,
+                fairing_widgets::kernel::SecurityContext::public(),
+            ),
             Self::Battery(percent, charging) => {
-                parametric::battery(painter, rect, percent, charging, style);
+                parametric::battery(
+                    painter,
+                    rect,
+                    percent,
+                    charging,
+                    style,
+                    fairing_widgets::kernel::SecurityContext::public(),
+                );
             }
-            Self::Volume(level, muted) => parametric::volume(painter, rect, level, muted, style),
-            Self::Bluetooth(state) => parametric::bluetooth(painter, rect, state, style),
-            Self::Signal(bars) => parametric::signal(painter, rect, bars, style),
-            Self::Ring(t) => parametric::progress_ring(painter, rect, t, style),
+            Self::Volume(level, muted) => parametric::volume(
+                painter,
+                rect,
+                level,
+                muted,
+                style,
+                fairing_widgets::kernel::SecurityContext::public(),
+            ),
+            Self::Bluetooth(state) => parametric::bluetooth(
+                painter,
+                rect,
+                state,
+                style,
+                fairing_widgets::kernel::SecurityContext::public(),
+            ),
+            Self::Signal(bars) => parametric::signal(
+                painter,
+                rect,
+                bars,
+                style,
+                fairing_widgets::kernel::SecurityContext::public(),
+            ),
+            Self::Ring(t) => parametric::progress_ring(
+                painter,
+                rect,
+                t,
+                style,
+                fairing_widgets::kernel::SecurityContext::public(),
+            ),
         }
     }
 }
@@ -2564,7 +2856,7 @@ fn build_tour(ctx: &egui::Context) -> fairing::Result<fairing::Shell> {
     let mut builder = panel_scale(fairing::Shell::builder(config))
         .services(services)
         .fonts(common::korean_fonts())
-        .image_loader(common::image_loader);
+        .image_loader(fairing::once(Box::new(common::image_loader)));
     if let Some(wallpaper) = default_wallpaper(ctx) {
         builder = builder.wallpaper(wallpaper);
     }

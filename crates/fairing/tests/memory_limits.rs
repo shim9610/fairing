@@ -169,27 +169,27 @@ fn fallible_shell_factory_releases_reservation_and_skips_closed_or_full_work() -
         .build(&ctx)?;
     let handle = shell.handle();
     assert!(matches!(
-        handle.try_send_fallible_with(|| Err("cannot allocate payload")),
+        handle.try_send_fallible_with(fairing::once(|()| Err("cannot allocate payload"))),
         Err(TryBuildSendError::Build("cannot allocate payload"))
     ));
     assert_eq!(handle.queue_stats().outstanding, 0);
     handle
-        .try_send_fallible_with(|| Ok::<_, ()>(Command::Home))
+        .try_send_fallible_with(fairing::once(|()| Ok::<_, ()>(Command::Home)))
         .unwrap();
     let calls = std::cell::Cell::new(0);
     assert!(matches!(
-        handle.try_send_fallible_with(|| {
+        handle.try_send_fallible_with(fairing::once(|()| {
             calls.set(calls.get() + 1);
             Ok::<_, ()>(Command::Back)
-        }),
+        })),
         Err(TryBuildSendError::Queue(QueueErrorKind::Full))
     ));
     drop(shell);
     assert!(matches!(
-        handle.try_send_fallible_with(|| {
+        handle.try_send_fallible_with(fairing::once(|()| {
             calls.set(calls.get() + 1);
             Ok::<_, ()>(Command::Back)
-        }),
+        })),
         Err(TryBuildSendError::Queue(QueueErrorKind::Disconnected))
     ));
     assert_eq!(calls.get(), 0);

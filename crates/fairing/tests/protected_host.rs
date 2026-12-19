@@ -3,32 +3,29 @@
     clippy::unwrap_used,
     reason = "public integration regression assertions"
 )]
+#[cfg(feature = "settings")]
+use fairing::{access::Permission, Gate};
 use fairing::{
-    access::{
-        AccessEvent, AuthOutcome, Permission, Protected, SessionController, SessionGrant, Subject,
-    },
+    access::{AccessEvent, AuthOutcome, Protected, SessionController, SessionGrant, Subject},
     egui,
     testing::Harness,
-    Gate, LaunchAction, ProtectedShell, Shell, ShellConfig, ShellEvent,
+    LaunchAction, ProtectedShell, Shell, ShellConfig, ShellEvent,
 };
 use std::time::Duration;
 
-#[derive(Clone, Copy)]
-struct Operate;
-impl Permission for Operate {
-    fn gate(self) -> Gate {
-        Gate::borrowed("device.operate")
-    }
-}
+const OPERATE: fairing::access::PermissionKey<()> =
+    fairing::access::PermissionKey::new("device.operate");
 
 fn build(ctx: &egui::Context) -> fairing::Result<ProtectedShell> {
-    let config = ShellConfig::default().configure(|c| {
+    let config = {
+        let mut c = ShellConfig::default();
         c.access.session_tokens = true;
         c.motion.reduce = true;
-    });
+        c
+    };
     let mut shell = Shell::builder(config).build_protected(ctx)?;
     shell.add(Protected::new(
-        Operate,
+        OPERATE,
         fairing::action("work", |cx| {
             if let Some(count) = cx.app_mut::<usize>() {
                 *count += 1;
@@ -54,7 +51,7 @@ fn login(h: &mut Harness<ProtectedShell>, expires: bool) -> SessionController {
     let now = h.shell.session_time();
     let (owner, token) = SessionController::issue(
         Subject::default(),
-        vec![SessionGrant::base_for(Operate)],
+        vec![SessionGrant::base_for(OPERATE)],
         expires.then(|| now.checked_add(Duration::from_secs(1)).unwrap()),
         now,
         fairing::services::Waker::new(&h.ctx),
@@ -67,7 +64,7 @@ fn login(h: &mut Harness<ProtectedShell>, expires: bool) -> SessionController {
 
 #[test]
 fn protected_harness_lends_app_state_and_revocation_blocks_later_work() -> fairing::Result<()> {
-    let mut h = Harness::from_builder(build)?.with_app(0usize);
+    let mut h = Harness::from_builder(fairing::once(build))?.with_app(0usize);
     h.frame();
     h.shell.handle().launch(LaunchAction::run("work"));
     h.frame();
@@ -88,15 +85,17 @@ fn protected_harness_lends_app_state_and_revocation_blocks_later_work() -> fairi
 #[allow(clippy::panic, reason = "inject a replacement factory unwind")]
 fn replacement_closes_old_handles_and_failures_leave_protected_dispatch_blocked(
 ) -> fairing::Result<()> {
-    let mut h = Harness::from_builder(build)?;
+    let mut h = Harness::from_builder(fairing::once(build))?;
     let old = h.shell.handle();
-    h.shell.restart_with(|| build(&h.ctx)).unwrap();
+    h.shell
+        .restart_with(fairing::once(|()| build(&h.ctx)))
+        .unwrap();
     assert!(old.try_send(fairing::shell::Command::Home).is_err());
     assert!(!h.shell.observe().is_faulted());
     let current = h.shell.handle();
-    let result = h
-        .shell
-        .restart_with(|| Err(fairing::Error::Config("synthetic factory failure".into())));
+    let result = h.shell.restart_with(fairing::once(|()| {
+        Err(fairing::Error::Config("synthetic factory failure".into()))
+    }));
     assert!(matches!(
         result,
         Err(fairing::recovery::RestartError::Build(_))
@@ -105,10 +104,12 @@ fn replacement_closes_old_handles_and_failures_leave_protected_dispatch_blocked(
     assert!(current.try_send(fairing::shell::Command::Home).is_err());
     assert!(h
         .shell
-        .restart_with(|| panic!("synthetic factory unwind"))
+        .restart_with(fairing::once(|()| panic!("synthetic factory unwind")))
         .is_err());
     assert!(h.shell.is_faulted());
-    h.shell.restart_with(|| build(&h.ctx)).unwrap();
+    h.shell
+        .restart_with(fairing::once(|()| build(&h.ctx)))
+        .unwrap();
     h.frame();
     assert!(!h.shell.is_faulted());
     assert!(h.shell.observe().session_token().is_none());
@@ -119,16 +120,17 @@ fn replacement_closes_old_handles_and_failures_leave_protected_dispatch_blocked(
 #[test]
 fn protected_settings_register_with_application_values_without_implying_write_grants(
 ) -> fairing::Result<()> {
-    let mut h = Harness::from_builder(build)?;
+    let mut h = Harness::from_builder(fairing::once(build))?;
     fairing::settings::add_all_protected(
         &mut h.shell,
         &fairing::settings::SettingsConfig::default().ignoring_capabilities(),
-        |_| Operate,
+        OPERATE,
+        &[],
     );
     assert!(h.shell.observe().has_screen("settings.display"));
     assert!(h.shell.observe().has_screen("settings.credentials"));
     let _owner = login(&mut h, false);
-    assert!(h.shell.observe().allows(&Operate.gate()));
+    assert!(h.shell.observe().allows(&OPERATE.gate()));
     assert!(!h
         .shell
         .observe()
@@ -143,7 +145,7 @@ fn protected_settings_register_with_application_values_without_implying_write_gr
 
 #[test]
 fn virtual_deadline_is_enforced_before_queued_protected_work() -> fairing::Result<()> {
-    let mut h = Harness::from_builder(build)?.with_app(0usize);
+    let mut h = Harness::from_builder(fairing::once(build))?.with_app(0usize);
     h.frame();
     let _owner = login(&mut h, true);
     h.sleep(2.0);
@@ -156,7 +158,7 @@ fn virtual_deadline_is_enforced_before_queued_protected_work() -> fairing::Resul
 
 #[test]
 fn protected_hosts_register_vector_icons() -> fairing::Result<()> {
-    let mut h = Harness::from_builder(build)?;
+    let mut h = Harness::from_builder(fairing::once(build))?;
     let def = |name| fairing::icons::IconDef {
         name,
         segs: &[],
@@ -172,7 +174,7 @@ fn protected_hosts_register_vector_icons() -> fairing::Result<()> {
 #[test]
 fn protected_hosts_choose_the_keyboard_per_field() -> fairing::Result<()> {
     use fairing::osk::OskLayout;
-    let mut h = Harness::from_builder(build)?;
+    let mut h = Harness::from_builder(fairing::once(build))?;
     let pad = OskLayout::NumPad {
         decimal: true,
         sign: false,

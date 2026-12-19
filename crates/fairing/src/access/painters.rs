@@ -15,7 +15,7 @@
 //!
 //! let shell = fairing::Shell::builder(config)
 //!     // A plain ground and the time, large, in the accent colour.
-//!     .lock_screen_painter(|painter: &egui::Painter, lock: &mut LockScreenCx<'_>| {
+//!     .lock_screen_painter(fairing::once(Box::new(|painter: &egui::Painter, lock: &mut LockScreenCx<'_>| {
 //!         let theme = lock.theme;
 //!         let ground = theme.color(ColorRole::Background).gamma_multiply(lock.alpha);
 //!         painter.rect_filled(lock.screen, 0.0, ground);
@@ -26,9 +26,9 @@
 //!             egui::FontId::proportional(theme.metrics.type_scale.heading * 4.0),
 //!             theme.color(ColorRole::Primary).gamma_multiply(lock.alpha),
 //!         );
-//!     })
+//!     })))
 //!     // A dark veil, and a square card with a hairline round it.
-//!     .unlock_prompt_painter(|painter: &egui::Painter, prompt: &mut UnlockPromptCx<'_>| {
+//!     .unlock_prompt_painter(fairing::once(Box::new(|painter: &egui::Painter, prompt: &mut UnlockPromptCx<'_>| {
 //!         let theme = prompt.theme;
 //!         match prompt.piece {
 //!             PromptPiece::Backdrop => {
@@ -48,7 +48,7 @@
 //!             }
 //!             _ => {}
 //!         }
-//!     })
+//!     })))
 //!     .build(&ctx)?;
 //! # let _ = shell;
 //! # Ok(())
@@ -107,7 +107,8 @@ impl std::fmt::Debug for LockScreenCx<'_> {
 
 /// The callback that draws the lock screen. Given through
 /// [`crate::shell::ShellBuilder::lock_screen_painter`].
-pub type LockScreenPainter = Box<dyn FnMut(&egui::Painter, &mut LockScreenCx<'_>)>;
+pub type LockScreenPainter =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&egui::Painter, &mut LockScreenCx<'_>)>>;
 
 /// Which piece of the unlock prompt a painter is drawing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,4 +157,5 @@ impl std::fmt::Debug for UnlockPromptCx<'_> {
 
 /// The callback that draws the unlock prompt's backdrop and card. Given through
 /// [`crate::shell::ShellBuilder::unlock_prompt_painter`].
-pub type UnlockPromptPainter = Box<dyn FnMut(&egui::Painter, &mut UnlockPromptCx<'_>)>;
+pub type UnlockPromptPainter =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&egui::Painter, &mut UnlockPromptCx<'_>)>>;

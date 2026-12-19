@@ -39,46 +39,6 @@ impl Radio {
         self
     }
 
-    /// Draw it standing on its own, allocating a full touch target.
-    ///
-    /// A tap is `response.clicked()`. There is deliberately no `changed()`: the radio holds no
-    /// value to change, and reporting one would invite a caller to read a tap on an
-    /// already-selected radio as a deselection.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        let ms = cx.theme.control.box_size();
-        // Rule 1.1: the slot is a full target on **both** axes; `max` so a device that sets a mark
-        // larger than its target still gets a slot that holds the drawing.
-        let side = crate::theme::control_height(&cx.theme.metrics, &cx.theme.control).max(ms);
-        let sense = if self.enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), sense);
-        let held = self.enabled && response.is_pointer_button_down_on();
-        // The press runs on its own clock (80 ms out, 120 ms back) so a tap part-way through the
-        // selection crossfade does not restart it.
-        let t_press = cx.animate(
-            response.id.with("press"),
-            if held { 1.0 } else { 0.0 },
-            if held {
-                cx.theme.motion.press
-            } else {
-                cx.theme.motion.press_release
-            },
-        );
-        // Rule 1.5: the growth is on the **painted** rect only. `rect` is already allocated and
-        // does not move, so a pressed row never reflows.
-        let press = Press {
-            held,
-            t: t_press,
-            grow: cx.theme.control.press_grow * t_press,
-            focused: response.has_focus(),
-        };
-        self.paint(ui.painter(), cx, response.id, rect, press);
-        response
-    }
-
     /// Draw it **into a rect somebody else owns**, sensing nothing (rule 1.3).
     ///
     /// This is the composition path: a [`ListRow`](super::ListRow) carrying a leading radio, or one
@@ -90,7 +50,10 @@ impl Radio {
     /// every frame. The mark is centred in `rect` on both axes at `control.mark_size`, whatever size
     /// `rect` is.
     pub fn draw(self, painter: &egui::Painter, cx: &mut Cx<'_>, id: Id, rect: Rect) {
-        self.paint(painter, cx, id, rect, Press::default());
+        crate::kernel::dispatch(cx.security, self, |widget| {
+            widget.paint(painter, cx, id, rect, Press::default());
+        })
+        .unwrap_or_default();
     }
 
     /// The shared paint path: the selection's crossfade, then a painter's drawing where one is
@@ -113,7 +76,7 @@ impl Radio {
         );
         let center = rect.center();
         if let Some(paint) = cx.painters.as_deref_mut().and_then(|p| p.radio.as_mut()) {
-            paint(
+            paint.invoke(
                 painter,
                 &mut RadioLook {
                     rect,
@@ -127,6 +90,7 @@ impl Radio {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return;
         }
@@ -175,6 +139,53 @@ impl Radio {
         } else {
             color.gamma_multiply(cx.theme.control.disabled_alpha)
         }
+    }
+}
+
+impl crate::kernel::Control for Radio {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let ms = cx.theme.control.box_size();
+        // Rule 1.1: the slot is a full target on **both** axes; `max` so a device that sets a mark
+        // larger than its target still gets a slot that holds the drawing.
+        let side = crate::theme::control_height(&cx.theme.metrics, &cx.theme.control).max(ms);
+        let sense = if widget.enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), sense);
+        let held = widget.enabled && response.is_pointer_button_down_on();
+        // The press runs on its own clock (80 ms out, 120 ms back) so a tap part-way through the
+        // selection crossfade does not restart it.
+        let t_press = cx.animate(
+            response.id.with("press"),
+            if held { 1.0 } else { 0.0 },
+            if held {
+                cx.theme.motion.press
+            } else {
+                cx.theme.motion.press_release
+            },
+        );
+        // Rule 1.5: the growth is on the **painted** rect only. `rect` is already allocated and
+        // does not move, so a pressed row never reflows.
+        let press = Press {
+            held,
+            t: t_press,
+            grow: cx.theme.control.press_grow * t_press,
+            focused: response.has_focus(),
+        };
+        widget.paint(ui.painter(), cx, response.id, rect, press);
+        response
+    }
+}
+impl crate::kernel::ControlOutput for Response {
+    fn denied(response: egui::Response) -> Self {
+        response
     }
 }
 
@@ -282,26 +293,41 @@ impl<'a> RadioGroup<'a> {
         self
     }
 
-    /// Draw it. Returns the index just chosen, on the frame it changed, and writes it through — the
-    /// same shape `fairing::layout::choice_rows` already reports, so a screen can move a setting
-    /// between the two forms without touching its own state.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Option<usize> {
+    /// The label colour: `OnSurface`, through the one disabled multiply. Split out so `show`
+    /// reads as layout rather than as colour arithmetic.
+    fn label_color(&self, cx: &Cx<'_>) -> Color32 {
+        let color = cx.theme.color(ColorRole::OnSurface);
+        if self.enabled {
+            color
+        } else {
+            color.gamma_multiply(cx.theme.control.disabled_alpha)
+        }
+    }
+}
+
+impl crate::kernel::Control for RadioGroup<'_> {
+    type Output = Option<usize>;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
         let m = &cx.theme.metrics;
         let (height, inset) = (m.row_height.max(m.touch_target), m.content_inset);
         let (ms, gap) = (cx.theme.control.box_size(), cx.theme.control.gap);
         let font = egui::TextStyle::Body.resolve(ui.style());
-        let label_ink = self.label_color(cx);
-        let sense = if self.enabled {
+        let label_ink = widget.label_color(cx);
+        let sense = if widget.enabled {
             Sense::click()
         } else {
             Sense::hover()
         };
-        let was = *self.selected;
+        let was = *widget.selected;
         let mut picked = None;
-        for (index, &text) in self.options.iter().enumerate() {
+        for (index, &text) in widget.options.iter().enumerate() {
             let size = Vec2::new(ui.available_width(), height);
             let (rect, response) = ui.allocate_exact_size(size, sense);
-            if self.enabled && response.is_pointer_button_down_on() {
+            if widget.enabled && response.is_pointer_button_down_on() {
                 // A full-bleed row tints over its whole rect and does not grow. The tint
                 // already reaches far past the contact patch, so growth would add nothing visible,
                 // and a list whose rows change size wobbles.
@@ -312,7 +338,7 @@ impl<'a> RadioGroup<'a> {
                 Pos2::new(rect.min.x + inset + ms * 0.5, rect.center().y),
                 Vec2::splat(ms),
             );
-            Radio::new(index == was).enabled(self.enabled).draw(
+            Radio::new(index == was).enabled(widget.enabled).draw(
                 ui.painter(),
                 cx,
                 response.id,
@@ -334,25 +360,19 @@ impl<'a> RadioGroup<'a> {
             if response.has_focus() {
                 paint_row_focus(ui.painter(), cx, rect);
             }
-            if self.enabled && response.clicked() && index != was {
+            if widget.enabled && response.clicked() && index != was {
                 picked = Some(index);
             }
         }
         if let Some(index) = picked {
-            *self.selected = index;
+            *widget.selected = index;
         }
         picked
     }
-
-    /// The label colour: `OnSurface`, through the one disabled multiply. Split out so `show`
-    /// reads as layout rather than as colour arithmetic.
-    fn label_color(&self, cx: &Cx<'_>) -> Color32 {
-        let color = cx.theme.color(ColorRole::OnSurface);
-        if self.enabled {
-            color
-        } else {
-            color.gamma_multiply(cx.theme.control.disabled_alpha)
-        }
+}
+impl crate::kernel::ControlOutput for Option<usize> {
+    fn denied(_: egui::Response) -> Self {
+        None
     }
 }
 

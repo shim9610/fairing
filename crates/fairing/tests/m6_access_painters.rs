@@ -39,9 +39,9 @@ fn shell_with(
     let services = fairing::Services::builder()
         .clock(fairing::services::null::NullClock)
         .build();
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         build(Shell::builder(pins(reduce)).services(services)).build(ctx)
-    })?;
+    }))?;
     h.shell
         .add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx<'_>| {
             ui.label("calibration");
@@ -176,7 +176,9 @@ fn a_lock_screen_painter_draws_the_ground_and_the_clock() -> fairing::Result<()>
     let built_in = shapes(&mut plain);
 
     let told = Rc::new(RefCell::new(Vec::new()));
-    let mut h = shell_with(true, |b| b.lock_screen_painter(lock_painter(&told)))?;
+    let mut h = shell_with(true, |b| {
+        b.lock_screen_painter(fairing::once(Box::new(lock_painter(&told))))
+    })?;
     locked(&mut h)?;
     told.borrow_mut().clear();
     let drawn = shapes(&mut h);
@@ -223,7 +225,9 @@ fn a_lock_screen_painter_draws_the_ground_and_the_clock() -> fairing::Result<()>
 #[test]
 fn the_keypad_still_unlocks_a_painted_lock_screen() -> fairing::Result<()> {
     let told = Rc::new(RefCell::new(Vec::new()));
-    let mut h = shell_with(true, |b| b.lock_screen_painter(lock_painter(&told)))?;
+    let mut h = shell_with(true, |b| {
+        b.lock_screen_painter(fairing::once(Box::new(lock_painter(&told))))
+    })?;
     locked(&mut h)?;
     let drawn = shapes(&mut h);
     assert!(text_rect(&drawn, "Enter PIN").is_some(), "no way in");
@@ -244,7 +248,9 @@ fn the_keypad_still_unlocks_a_painted_lock_screen() -> fairing::Result<()> {
 #[test]
 fn a_lock_screen_painter_is_told_the_fade_and_draws_at_it() -> fairing::Result<()> {
     let told = Rc::new(RefCell::new(Vec::new()));
-    let mut h = shell_with(false, |b| b.lock_screen_painter(lock_painter(&told)))?;
+    let mut h = shell_with(false, |b| {
+        b.lock_screen_painter(fairing::once(Box::new(lock_painter(&told))))
+    })?;
     h.shell.launch(LaunchAction::Lock);
     h.frames(4);
     told.borrow_mut().clear();
@@ -348,7 +354,9 @@ fn an_unlock_prompt_painter_draws_the_backdrop_and_the_card() -> fairing::Result
         .ok_or_else(|| fail("no built-in card"))?;
 
     let told = Rc::new(RefCell::new(Vec::new()));
-    let mut h = shell_with(true, |b| b.unlock_prompt_painter(prompt_painter(&told)))?;
+    let mut h = shell_with(true, |b| {
+        b.unlock_prompt_painter(fairing::once(Box::new(prompt_painter(&told))))
+    })?;
     prompted(&mut h)?;
     told.borrow_mut().clear();
     let drawn = shapes(&mut h);
@@ -398,7 +406,9 @@ fn an_unlock_prompt_painter_draws_the_backdrop_and_the_card() -> fairing::Result
 #[test]
 fn an_unlock_prompt_painter_is_told_each_pieces_fade() -> fairing::Result<()> {
     let told = Rc::new(RefCell::new(Vec::new()));
-    let mut h = shell_with(false, |b| b.unlock_prompt_painter(prompt_painter(&told)))?;
+    let mut h = shell_with(false, |b| {
+        b.unlock_prompt_painter(fairing::once(Box::new(prompt_painter(&told))))
+    })?;
     h.shell.launch(LaunchAction::open("admin"));
     h.frames(3);
     told.borrow_mut().clear();
@@ -442,12 +452,16 @@ fn each_painter_draws_only_its_own_modal() -> fairing::Result<()> {
     let (locks, prompts) = (Rc::new(Cell::new(0_u32)), Rc::new(Cell::new(0_u32)));
     let (l, p) = (Rc::clone(&locks), Rc::clone(&prompts));
     let mut h = shell_with(true, move |b| {
-        b.lock_screen_painter(move |_: &egui::Painter, _: &mut LockScreenCx<'_>| {
-            l.set(l.get() + 1);
-        })
-        .unlock_prompt_painter(move |_: &egui::Painter, _: &mut UnlockPromptCx<'_>| {
-            p.set(p.get() + 1);
-        })
+        b.lock_screen_painter(fairing::once(Box::new(
+            move |_: &egui::Painter, _: &mut LockScreenCx<'_>| {
+                l.set(l.get() + 1);
+            },
+        )))
+        .unlock_prompt_painter(fairing::once(Box::new(
+            move |_: &egui::Painter, _: &mut UnlockPromptCx<'_>| {
+                p.set(p.get() + 1);
+            },
+        )))
     })?;
     assert_eq!((locks.get(), prompts.get()), (0, 0), "nothing is up");
     prompted(&mut h)?;
