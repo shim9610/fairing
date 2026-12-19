@@ -150,9 +150,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install pinned compiler development components and solver
         run: python3 verification/install.py proofs
-      - name: Build the inventory driver and both inventories
+      - name: Install the compiler for the type inventory
+        run: |
+          nightly="$(python3 -c 'import json; print(json.load(open("verification/tools.json"))["nightly"])')"
+          rustup toolchain install "$nightly" --profile minimal
+      - name: Build the inventory driver, both inventories and the type inventory
         working-directory: verification
-        run: python3 -c 'import mediation; [mediation.build(p) for p in ("all", "minimal")]'
+        run: python3 -c 'import mediation, state_schema; [(mediation.build(p), state_schema.build(p)) for p in ("all", "minimal")]'
       - name: Reject compiled credential administration bypasses
         run: python3 -O verification/test_credential_writes.py
       - name: Reject compiled setting, service and authentication flow bypasses
