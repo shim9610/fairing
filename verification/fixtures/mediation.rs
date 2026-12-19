@@ -85,6 +85,14 @@ pub fn float_with_write(x: f32, out: &std::cell::Cell<f32>) -> f32 {
     compute(x)
 }
 
+fn make_writer(out: &std::cell::Cell<f32>) -> impl Fn(f32) + '_ {
+    move |y| out.set(y)
+}
+pub fn foreign_closure(x: f32, out: &std::cell::Cell<f32>) {
+    let write = make_writer(out);
+    write(x)
+}
+
 pub enum MaybeCallback {
     Value,
     Action(fn()),

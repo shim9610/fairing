@@ -33,9 +33,17 @@ def main():
     import effect_gate as gate
     gaps = gate.obligations(graph, [])
     pending, calculations = gate.classify_calls(graph, gaps, [])
-    require(sorted(g['body'] for g in calculations) == ['fairing::duration_value', 'fairing::float_value', 'fairing::local_math'],
+    def proved(proof): return sorted(g['body'] for g in calculations if g['proof'] == proof)
+    require(proved('read-only-mir') == ['fairing::duration_value', 'fairing::float_value', 'fairing::local_math'],
             'Read-only proof must accept the pure helper and reject all effectful variants')
-    for name in ('callback_math', 'mutating_math', 'shared_mutation', 'external_math', 'float_with_write', 'carries_function', 'bypass_after_a_guard'):
+    # A closure written in the caller is a call of known product code. It is
+    # not a calculation, and what it does is still collected at its own site.
+    require(proved(gate.LOCAL_CALL) == ['fairing::callback_math', 'fairing::carries_function', 'fairing::external_math',
+                                        'fairing::float_with_write', 'fairing::shared_mutation'],
+            'A call of a local closure was mislabelled')
+    require(any(g['kind']=='unresolved-dispatch' and g.get('body')=='fairing::callback_math::{closure#0}'
+                for g in pending), 'A callback inside a local closure disappeared')
+    for name in ('mutating_math', 'foreign_closure', 'bypass_after_a_guard'):
         require(any(g.get('body')=='fairing::'+name for g in pending), 'Lost effect in '+name)
     require(any(g.get('kind')=='system-call' and g.get('body')=='fairing::effect_helper'
                 for g in pending), 'A nested system call disappeared')

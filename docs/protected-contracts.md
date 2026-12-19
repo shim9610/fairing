@@ -678,9 +678,12 @@ restricted read-only property under Rust semantics, without a termination
 or information-flow claim.
 
 The report records the verified call tree under `read-only-mir`. A concrete
-closure whose effects remain open is a `resolved-call-effect`. Other indirect
-calls keep their original obligations. Each nested effect is still checked
-at its own site. The separate `widget_origin` diagnostic walks direct callers
+closure that is not a calculation is recorded as `local-closure-call` when it is
+written in the calling item or in an item that encloses it. Such a call runs one
+known product body. It makes no claim about that body: each sink, dispatch and
+input access inside the closure is collected at its own site, whether or not a
+caller is resolved. A concrete closure written in another item stays open as a
+`resolved-call-effect`. Other indirect calls keep their original obligations. The separate `widget_origin` diagnostic walks direct callers
 back to verified control renders or bound auxiliary operations. It also lists
 public, forwarded and uncertain callers. It is a partial graph diagnostic,
 never proof that authority remains live or that another effect is allowed.

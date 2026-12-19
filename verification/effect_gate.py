@@ -334,6 +334,21 @@ def widget_origins(bodies, entries):
     return trace
 
 
+LOCAL_CALL = 'local-closure-call'
+
+
+def encloses(bodies, target, caller):
+    """Whether the item that defines `target` is `caller` or lexically contains it."""
+    owner = bodies[target].get('lexical_parent')
+    seen = set()
+    while caller in bodies and caller not in seen:
+        if caller == owner:
+            return True
+        seen.add(caller)
+        caller = bodies[caller].get('lexical_parent')
+    return False
+
+
 def classify_calls(graph, gaps, entries):
     """Separate the proof of a calculation from evidence about its callers."""
     bodies, nodes, edges = graph[:3]
@@ -355,7 +370,14 @@ def classify_calls(graph, gaps, entries):
                     and gap['callee'] == block['canonical_callee']):
                 calculations.append(dict(record, proof='read-only-mir', callees=tree))
                 continue
-            # The call is resolved, but its effects do not satisfy the read-only proof.
+            if ((site, (target, 0)) in edges and gap['callee'] == block['canonical_callee']
+                    and encloses(bodies, target, name)):
+                # The callee is one closure written in the same item. The call
+                # runs that body and nothing else, and obligations() collects
+                # every sink, dispatch and input access of that body by itself.
+                calculations.append(dict(record, proof=LOCAL_CALL))
+                continue
+            # The call is resolved, but the closure comes from another item.
             record['kind'] = 'resolved-call-effect'
         pending.append(record)
     require(len(gaps)==len(pending)+len(calculations), 'Incomplete calculation accounting')

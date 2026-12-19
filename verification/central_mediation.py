@@ -745,7 +745,8 @@ def check(profile):
         gaps, bound = auth_flow.partition(profile, data, gaps)
         writes = writes + bound
         result['discharged_effects'] = evidence + calculations + host + writes
-        result['read_only_calculations'] = len(calculations)
+        result['read_only_calculations'] = sum(c['proof'] == 'read-only-mir' for c in calculations)
+        result['local_closure_calls'] = sum(c['proof'] == effect_gate.LOCAL_CALL for c in calculations)
         # This review only annotates pending sites. It cannot grant an admission.
         import responsibility
         result['responsibility'] = responsibility.review(

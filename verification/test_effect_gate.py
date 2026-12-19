@@ -125,6 +125,25 @@ class ClosureControls(unittest.TestCase):
     def test_inert_body_can_pass(self):
         self.assertEqual(self.evaluate(), [])
 
+    def test_an_effect_inside_a_local_closure_is_its_own_obligation(self):
+        # Crediting the call of a closure relies on this: the closure body is
+        # a node of the same graph, with or without a resolved caller.
+        owner = dict(canonical_id="fairing::owner", public=True, closure=False, locals=())
+        inner = dict(canonical_id="fairing::owner::Closure", public=False, closure=True, locals=())
+        name = "fairing::owner::{closure#0}"
+        for callee, kind in (("fairing::access::Impl::install_session", "authority-or-input"),
+                             ("fairing::services::request::Impl::execute", "command-authority-source"),
+                             ("std::fs::read", "system-call"), ("", "unresolved-dispatch")):
+            call = {"kind": "call", "canonical_callee": callee, "callee": "callee",
+                    "local_protocol": None, "location": {}}
+            for edges in (set(), {(("fairing::owner", 0), (name, 0))}):
+                graph = ({"fairing::owner": owner, name: inner},
+                         {("fairing::owner", 0): {"kind": "return"}, (name, 0): call},
+                         edges, {}, [], [], [], [], [])
+                with self.subTest(kind=kind, linked=bool(edges)):
+                    self.assertEqual([(g["kind"], g["body"]) for g in gate.obligations(graph, [])],
+                                     [(kind, name)])
+
     def test_legacy_callable_alone_blocks(self):
         self.assertEqual(self.evaluate(fields=["Painter::body"]),
                          [{"kind": "callable-storage", "field": "Painter::body"}])
@@ -246,12 +265,28 @@ class WidgetControls(unittest.TestCase):
         _, alternate = check(extra,nodes,edges)
         self.assertIn(name,alternate[0]['widget_origin']['other_or_unknown_roots'])
 
-        # Keeping the same approved parents cannot certify an effectful child.
+        # A child that is not a calculation is a call of a closure written in
+        # the caller. It is not counted as a calculation.
         changed = dict(bodies)
         changed[target] = dict(bodies[target],calculation_tree=None)
         left, closed = check(changed,nodes,edges)
-        self.assertFalse(closed)
-        self.assertEqual([r['kind'] for r in left],['resolved-call-effect']*3)
+        self.assertFalse(left)
+        self.assertEqual([r['proof'] for r in closed],[gate.LOCAL_CALL]*3)
+        # The same closure written in another item is not the caller's own code.
+        for parent in (None, 'fairing_widgets::widgets::checkbox::Checkbox::paint', target):
+            moved = dict(changed)
+            moved[target] = dict(changed[target],lexical_parent=parent)
+            left, closed = check(moved,nodes,edges)
+            self.assertFalse(closed)
+            self.assertEqual([r['kind'] for r in left],['resolved-call-effect']*3)
+        # A closure of an enclosing item is the caller's own code too.
+        inner = dict(changed)
+        inner[name+'::{closure#9}'] = dict(bodies[name],lexical_parent=name)
+        calls = {(name+'::{closure#9}',i):q for (_,i),q in nodes.items()}
+        links = {(site,(target,0)) for site in calls}
+        left, closed = gate.classify_calls((inner,calls,links),
+                                           [dict(r,body=name+'::{closure#9}') for r in rows],self.entries)
+        self.assertEqual((len(left),[r['proof'] for r in closed]),(0,[gate.LOCAL_CALL]*3))
         self.assertEqual(len(check(bodies,nodes,set())[0]),3)
         for key in ('generic_objects','closure_arguments'):
             calls = deepcopy(nodes)
