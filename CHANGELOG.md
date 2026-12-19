@@ -14,9 +14,33 @@ Notable changes to the fairing crates are recorded here. The format follows
   The shell reads the value without running application metadata callbacks.
 - Settings registration takes a default key and a slice of screen ID overrides.
   See the [migration guide](docs/guide/10-migration.md#issuer-controlled-sessions).
+- Draw built-in controls with `widgets::show(widget, ui, cx)` in place of
+  `widget.show(ui, cx)`. Only the sealed built-in controls are accepted.
+- Helpers without a widget context take a `SecurityContext` as their last argument,
+  for example `cx.security()`. Build a standalone context with
+  `WidgetCx::standalone(..)`; there is no default context.
+- Application callbacks are opaque carriers: wrap shell painters, layout hooks,
+  wallpaper, image loaders, runner events, recovery, the raw runner UI, screen
+  factories, `test_shell`, `Cx::with_app` and queue factories with `fairing::once`
+  (boxed where the guide says so). A bare closure no longer implements `Screen`.
+  A zero-argument factory takes unit, and a denied queue factory returns
+  `QueueErrorKind::Denied`.
+- Replace `binding.run(cx, body)` and `binding.render(ui, cx, body)` with
+  `binding.bind_once(..).execute(cx)`, or `bind_action` for an `OnceAction`.
+  Execution consumes the action even when it is denied.
+- Layout callbacks take an opaque wrapper such as `layout::content`, and
+  result-bearing layout operations return `None` when the policy denies them.
+  See [Updating to 0.3.0-beta.1](docs/guide/10-migration.md#updating-to-030-beta1).
 
 ### Security
 
+- Every built-in control call checks the live authority path and renders only from a
+  single-use approval. Revoking the session between two controls denies the second.
+- Each call of a registered callback checks the current policy again, and the carrier
+  keeps the callback body private. An admission is not stored for later calls.
+- Delayed on-screen keyboard edits are revoked when the session changes, the screen
+  locks, an authentication prompt opens or is cancelled, or the authenticator is
+  replaced.
 - Confine backend command dispatch to private execution with separate consumable
   commands for trusted hosts, settings, notification sounds and power operations.
   Recheck pending setting authority before issuing a command.
