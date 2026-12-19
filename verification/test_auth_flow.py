@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import auth_flow
 from test_credential_writes import run
+from validation import require
 
 AUTH = 'crates/fairing/src/shell/authentication.rs'
 OSK = 'crates/fairing/src/osk/mod.rs'
@@ -13,6 +14,21 @@ REPLACE = '''        self.osk.0.revoke_edits();
             let from = self
                 .access
                 .reset(self.mono, SessionEnd::AuthenticatorChanged);'''
+ACCESS = 'crates/fairing/src/access/mod.rs'
+SUBMIT = '''        self.prompt.bind_request(request);
+        let called_off = self.prompt.take_wait();
+        let outcome = self.access.authenticator_mut().map(|auth| {
+            if called_off {
+                auth.cancel();
+            }
+            auth.submit(request, credential, now)
+        });
+        if let Some(outcome) = outcome {'''
+WIFI = '''            backend.attach(shell.handle.waker().clone());
+            shell
+                .pending_bools
+                .remove(&crate::settings::SettingKey::from(
+                    crate::settings::keys::WIFI_ENABLED,'''
 # label: (file, old text or None to append, new text)
 CASES = {
     'session installed at an unprepared time': (
@@ -72,7 +88,57 @@ impl Shell {
         if let Some(ctx) = &self.ctx {
             let _ = inject_compose(ctx, 0, "x");
             inject::revoke(ctx);'''),
+    'request announced under another gate': (
+        AUTH, 'auth.begin(request, &gate, now);',
+        'auth.begin(request, &crate::access::prompt::LOCK_GATE, now);'),
+    'previous identity announced': (
+        AUTH, '        let request = self.new_auth_request(target)?;\n',
+        '        let request = self.new_auth_request(target)?;\n'
+        '        let request = self.prompt.request().unwrap_or(request);\n'),
+    'request announced outside its issue': (AUTH, None, '''
+impl Shell {
+    pub(super) fn announce_again(&mut self) {
+        if let Some(request) = self.prompt.request() {
+            let now = self.mono;
+            if let Some(auth) = self.access.authenticator_mut() {
+                auth.begin(request, &crate::access::prompt::LOCK_GATE, now);
+            }
+        }
+    }
+}
+'''),
+    'credential submitted under the previous identity': (
+        AUTH, SUBMIT, SUBMIT.replace('auth.submit(request,', 'auth.submit(stale,').replace(
+            '        let called_off', '        let stale = self.prompt.request().unwrap_or(request);\n        let called_off')),
+    'credential submitted before the prompt is bound': (
+        AUTH, SUBMIT, SUBMIT.replace('        self.prompt.bind_request(request);\n', '').replace(
+            '        if let Some(outcome)', '        self.prompt.bind_request(request);\n        if let Some(outcome)')),
+    'ended session named by another token': (
+        ACCESS, 'auth.session_ended_because(token.id(), reason, now);',
+        'auth.session_ended_because(self.token.as_ref().map_or(token.id(), SessionToken::id), reason, now);'),
+    'backend attached to a foreign waker': (
+        'crates/fairing/src/shell/operations.rs', WIFI,
+        WIFI.replace('shell.handle.waker().clone()', 'crate::services::Waker::new(&egui::Context::default())')),
+    'entries listed in a level session below the screen gate': (
+        ACCESS, '        if !self.allows_name(CREDENTIALS_SCREEN) {',
+        '        if self.token_sessions && !self.allows_name(CREDENTIALS_SCREEN) {'),
+    'administrator listed where only its presence is asked': (
+        ACCESS, '.is_some_and(|auth| auth.admin().is_some())',
+        '.is_some_and(|auth| auth.admin().map(|admin| admin.list().len()).is_some())'),
+    'display kept awake without a declaration': (
+        'crates/fairing/src/chrome/guard.rs', 'display.set_idle_inhibit(policy.keep_awake);',
+        'display.set_idle_inhibit(true);'),
 }
 
+
+def check(data):
+    """Every external call with a contract meets it, except those of the separately proved credential kernel."""
+    sites = auth_flow.check('all', data)
+    met, unmet = auth_flow.protocol(data)
+    unmet = sorted(site for site in unmet if not site[0].startswith('fairing::access::credential_kernel::'))
+    require(not unmet, 'external call outside its contract: ' + str(unmet[:1]))
+    return sites | met
+
+
 if __name__ == '__main__':
-    run(SimpleNamespace(check=lambda data: auth_flow.check('all', data)), CASES, AUTH, 14, whole=True)
+    run(SimpleNamespace(check=check), CASES, AUTH, 14 + 27, whole=True)

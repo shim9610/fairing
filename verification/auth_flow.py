@@ -25,6 +25,11 @@ AUTHENTICATOR = "fairing::access::Impl::install_authenticator"
 BIND = "fairing::access::prompt::Impl::bind_request"
 REVOKE = "fairing::osk::Impl::revoke_edits"
 BUILD = "fairing::shell::builder::Impl::build"
+ANNOUNCE = AUTH + "begin_auth_request"
+PROTOCOL = "fairing::access::auth::Authenticator::"
+ADMIN = "fairing::access::auth::CredentialAdmin::"
+BACKEND = "fairing::services::Backend::"
+HANDED = "external-call-argument-binding"
 PENDING = "std::option::Option<shell::authentication::PendingAuthorization>"
 RESET = "fairing::access::Impl::reset"
 TOKEN_MODE = "fairing::access::Impl::uses_session_tokens"
@@ -89,6 +94,58 @@ def origin(body, operand, found=None, depth=0):
         return origin(body, value, found, depth + 1)
     arguments = tuple(origin(body, a["value"], found, depth + 1) for a in value["arguments"])
     return (("call", value["canonical_callee"], arguments),)
+
+
+BORROW = re.compile(r"^(?:&(?:mut )?|no_retag |copy |move )+")
+CAPTURE = re.compile(r"\w+: ((?:move|copy) [^,}]+|&[^,}]+)")
+
+
+def source(by, body, operand, depth=0):
+    """Follow a value through borrows and closure captures to where it was made.
+
+    A parameter is named with its body. A captured value continues in the item
+    that built the closure, when exactly one statement builds it.
+    """
+    require(depth < 48, "Operand chain too long in " + body["id"])
+    place = operand
+    while True:
+        inner = BORROW.sub("", place)
+        match = re.fullmatch(r"\(\*(.+)\)", inner)
+        inner = match.group(1) if match else inner
+        if inner == place:
+            break
+        place = inner
+    match = FIELD.fullmatch(place)
+    if match:
+        base, index = source(by, body, match.group(1), depth + 1), int(match.group(2))
+        if base == (("parameter", 1, body["id"]),) and body["closure"]:
+            parent = by[body["lexical_parent"].removeprefix("fairing::")]
+            closure = BORROW.sub("", body["locals"][1]["type"])
+            made = [s for block in parent["blocks"] for s in block["statements"]
+                    if s.split(" = ", 1)[-1].startswith(closure + " {")]
+            if len(made) != 1:
+                return (("opaque", place),)
+            captured = CAPTURE.findall(made[0].split("{", 2)[2])
+            return source(by, parent, captured[index].strip(), depth + 1)
+        return base + (index,)
+    match = VARIANT.fullmatch(place)
+    if match:
+        return source(by, body, match.group(1), depth + 1) + (match.group(2),)
+    if not LOCAL.fullmatch(place):
+        return (("opaque", place),)
+    index = int(place[1:])
+    found = definitions(body)
+    if 1 <= index <= body["argument_count"]:
+        require(index not in found, "Parameter overwritten in " + body["id"])
+        return (("parameter", index, body["id"]),)
+    writes = found.get(index, [])
+    if len(writes) != 1:
+        return (("opaque", place),)
+    kind, value = writes[0]
+    if kind == "use":
+        return source(by, body, value, depth + 1)
+    return (("call", value["canonical_callee"],
+             tuple(source(by, body, a["value"], depth + 1) for a in value["arguments"])),)
 
 
 def calls(bodies, callee):
@@ -207,7 +264,8 @@ def requests(bodies):
         retained = ("call", "core::option::Impl::map", (
             (("call", "core::option::Impl::as_ref", ((("opaque", "&((*_1)." + field + ": " + PENDING + ")"),),)),),
             (("opaque", "shell::authentication::PendingAuthorization::request"),)))
-        require(bound[1:] == ("Some", 0) and (bound[0][:2] == ("call", ISSUE) or bound[0] == retained),
+        require(bound[1:] == ("Some", 0) and (bound[0][:2] in (("call", ISSUE), ("call", ANNOUNCE))
+                                              or bound[0] == retained),
                 "Prompt bound to another identity in " + body["id"])
         sites.add((body["id"], block["block"], BIND))
     require(len(sites) == 5, "Prompt binding sites changed")
@@ -281,6 +339,174 @@ def revocation(bodies):
     return sites
 
 
+def field(crates, owner, name):
+    """Index of a named field, read from the compiled layout of its owner."""
+    fields, = [o["fields"] for crate in crates for o in crate["storage_schema"]
+               if o["id"] == owner and o["local"]]
+    index, = [i for i, f in enumerate(fields) if f["id"] == owner + "::" + name]
+    return index
+
+
+def only_through(body, call, passing, target):
+    """Whether every path to `target` leaves the branch on `call`'s result by `passing`."""
+    switch = next(b for b in body["blocks"] if b["block"] == call["successors"][0])
+    require(switch["kind"] == "switch" and switch["discriminant"] == "move " + call["terminator"].split(" = ")[0]
+            and [a["value"] for a in switch["branches"]] == ["0"] and not switch["statements"],
+            "Decision is not branched on in " + body["id"])
+    allowed = switch["otherwise"] if passing else switch["branches"][0]["target"]
+    blocks = {b["block"]: b for b in body["blocks"] if not b["cleanup"]}
+    seen, stack = set(), [0]
+    while stack:
+        node = stack.pop()
+        if node in seen or node not in blocks:
+            continue
+        seen.add(node)
+        stack.extend(s for s in blocks[node]["successors"] if (node, s) != (switch["block"], allowed))
+    return target not in seen
+
+
+def protocol(crates):
+    """What Fairing hands an external authenticator or backend, call by call.
+
+    Each method has one contract over the compiled arguments. Returns the calls
+    that meet their contract and those that do not. A method without a contract,
+    or a call that does not meet its contract, stays open.
+    """
+    bodies = [b for crate in crates if crate["crate"] == "fairing" for b in crate["bodies"]]
+    by = {b["id"]: b for b in bodies}
+    shell, access = "fairing::shell::Shell", "fairing::access::Access"
+    mono, handle, token = field(crates, shell, "mono"), field(crates, shell, "handle"), field(crates, access, "token")
+    keep_awake = field(crates, "fairing::screen::policy::ChromePolicy", "keep_awake")
+    announce = unique(bodies, ANNOUNCE)
+    this = lambda body, index: ("parameter", index, body["id"])
+
+    def enclosing(body):
+        while body["closure"]:
+            body = by[body["lexical_parent"].removeprefix("fairing::")]
+        return body
+
+    def clock(body, value):
+        """The shell's own time, or the time its caller passed."""
+        found = source(by, body, value)
+        return (found == (this(enclosing(body), 1), mono) and enclosing(body)["impl_owner"] == shell
+                or len(found) == 1 and found[0][0] == "parameter"
+                or found == (this(enclosing(body), 1), field(crates, access, "token_now")))
+
+    def shell_waker(body, found):
+        """A clone of the waker the shell was built with."""
+        if found[0][:2] != ("call", "core::clone::Clone::clone") or len(found) != 1:
+            return False
+        inner, = found[0][2]
+        if inner[0][0] == "parameter" and len(inner) == 1:
+            # A public entry: every product caller hands it the shell's waker again.
+            owner = by[inner[0][2]]
+            users = [(b, q) for b in bodies for q in b["blocks"] if q.get("callee") == owner["id"]]
+            return bool(users) and owner["public"] and all(
+                held(b, source(by, b, q["arguments"][inner[0][1] - 1]["value"])) for b, q in users)
+        return held(body, inner)
+
+    def held(body, found):
+        if len(found) != 1 or found[0][0] != "call" or len(found[0][2]) != 1:
+            return False
+        made, = found[0][2]
+        if found[0][1] == "fairing::shell::handle::Impl::waker":
+            return (len(made) == 2 and made[0][0] == "parameter" and made[1] == handle
+                    and "shell::Shell" in by[made[0][2]]["locals"][made[0][1]]["type"])
+        return (found[0][1] == "fairing::services::Impl::new" and made == (this(unique(bodies, BUILD), 2),)
+                and "egui::Context" in unique(bodies, BUILD)["locals"][2]["type"])
+
+    def begin(body, block, values):
+        request = source(by, body, values[0])
+        target = (this(body, 2),)
+        issued = (("call", ISSUE, ((this(body, 1),), target)),)
+        some = [item for item in body["constructions"] if item["kind"] == "aggregate"
+                and item["owner"] == "core::option::Option" and item["variant"] == "Some"]
+        return (body is announce
+                and request == (("call", "core::ops::try_trait::Try::branch", (issued,)), "Continue", 0)
+                and source(by, body, values[1]) == (("call", AUTH + "gate", (target,)),)
+                and clock(body, values[2])
+                and len(some) == 1 and source(by, body, some[0]["values"][0]) == request)
+
+    def submit(body, block, values):
+        parent = enclosing(body)
+        request = source(by, body, values[0])
+        bound = [q for q in parent["blocks"] if q.get("canonical_callee") == BIND
+                 and source(by, parent, q["arguments"][1]["value"]) == request]
+        built_at = [q["block"] for q in parent["blocks"] for s in q["statements"]
+                    if s.split(" = ", 1)[-1].startswith(BORROW.sub("", body["locals"][1]["type"]) + " {")]
+        before, _ = dominators(parent)
+        return (parent["canonical_id"] == AUTH + "submit_credential"
+                and request[1:] == ("Some", 0) and request[0][:2] == ("call", ISSUE)
+                and len(bound) == 1 and len(built_at) == 1 and bound[0]["block"] in before[built_at[0]]
+                and source(by, body, values[1]) == (this(parent, 2),) and values[1].startswith("move ")
+                and parent["locals"][2]["type"] == "access::auth::Credential"
+                and clock(body, values[2]))
+
+    def ended(body, block, values):
+        parent = enclosing(body)
+        taken = (("call", "core::option::Impl::take", ((this(parent, 1), token),)), "Some", 0)
+        return (parent["impl_owner"] == access
+                and source(by, body, values[0]) == (("call", "fairing::access::session::Impl::id", (taken,)),)
+                and block["arguments"][2]["type"] == "access::auth::SessionEnd" and clock(body, values[2]))
+
+    def attach(body, block, values):
+        return shell_waker(body, source(by, body, values[0]))
+
+    def time_only(body, block, values):
+        return len(values) == 1 and block["arguments"][1]["type"] == "std::time::Instant" and clock(body, values[0])
+
+    def nothing(body, block, values):
+        return not values
+
+    def administrator(body, block, values):
+        """The administrator handle is only tested for presence, or listed where the screen may be seen."""
+        result = block["terminator"].split(" = ", 1)[0]
+        uses = [q for q in body["blocks"] if q is not block and not q["cleanup"]
+                and re.search(r"\b" + result + r"\b", " ; ".join(q["statements"] + [q.get("terminator", "")]))]
+        if values or len(uses) != 1 or uses[0]["block"] != block["successors"][0]:
+            return False
+        use, = uses
+        if use.get("canonical_callee") == "core::option::Impl::is_some":
+            return use["statements"] == [use["arguments"][0]["value"].removeprefix("move ") + " = &" + result]
+        reader = by.get(body["id"] + "::{closure#0}")
+        gate = [q for q in body["blocks"] if q.get("canonical_callee") == "fairing::access::Impl::allows_name"]
+        return (use.get("canonical_callee") == "core::option::Impl::map" and not use["statements"]
+                and use["arguments"][0]["value"] == "move " + result
+                and reader is not None and reader["locals"][1]["type"] in use["arguments"][1]["value"]
+                and [q.get("canonical_callee") for q in reader["blocks"]] == [ADMIN + "list", None]
+                and len(gate) == 1 and source(by, body, gate[0]["arguments"][0]["value"]) == (this(body, 1),)
+                and source(by, body, gate[0]["arguments"][1]["value"]) == (("opaque", "const access::CREDENTIALS_SCREEN"),)
+                and only_through(body, gate[0], True, block["block"]))
+
+    def listing(body, block, values):
+        """Credited with the administrator call of the item that built this reader."""
+        parent = enclosing(body)
+        return not values and body["closure"] and body["id"] == parent["id"] + "::{closure#0}" and any(
+            q.get("canonical_callee") == PROTOCOL + "admin" and administrator(parent, q, [])
+            for q in parent["blocks"])
+
+    def declared(body, block, values):
+        return source(by, body, values[0]) == (this(body, 2), keep_awake)
+
+    contracts = {
+        PROTOCOL + "begin": begin, PROTOCOL + "submit": submit,
+        PROTOCOL + "session_ended_because": ended,
+        PROTOCOL + "attach": attach, BACKEND + "attach": attach,
+        PROTOCOL + "poll": time_only, PROTOCOL + "refused": time_only, BACKEND + "poll_at": time_only,
+        PROTOCOL + "cancel": nothing, "fairing::services::Custom::type_name": nothing,
+        PROTOCOL + "admin": administrator, ADMIN + "list": listing,
+        "fairing::services::DisplayBackend::set_idle_inhibit": declared,
+    }
+    met, unmet = set(), set()
+    for body in bodies:
+        for block in body["blocks"]:
+            contract = contracts.get(block.get("canonical_callee"))
+            if contract:
+                kept = contract(body, block, [a["value"] for a in block["arguments"][1:]])
+                (met if kept else unmet).add(("fairing::" + body["id"], block["block"], block["canonical_callee"]))
+    return met, unmet
+
+
 def check(profile, crates):
     bodies = [b for crate in crates if crate["crate"] == "fairing" for b in crate["bodies"]]
     osk = profile == "all"
@@ -294,12 +520,15 @@ def check(profile, crates):
 def partition(profile, crates, gaps):
     """Credit exactly the sites check() bound on this inventory."""
     sites = check(profile, crates)
+    handed, _ = protocol(crates)
     pending, evidence = [], []
     for gap in gaps:
         site = (gap.get("body"), gap.get("block"), gap.get("callee"))
         if gap["kind"] == "authority-or-input" and site in sites:
             sites.remove(site)
             evidence.append(dict(gap, proof=PROOFS[gap["callee"]]))
+        elif gap["kind"] == "service-or-auth-protocol" and site in handed:
+            evidence.append(dict(gap, proof=HANDED))
         else:
             pending.append(gap)
     require(not sites, "Missing authentication obligation: " + str(sorted(sites)))

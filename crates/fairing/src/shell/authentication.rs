@@ -217,17 +217,14 @@ impl Shell {
             }
             return;
         };
-        let (gate, hint) = match &purpose {
-            Purpose::Unlock { gate, .. } => (gate.clone(), self.access.hint(gate)),
-            Purpose::Lock => (crate::access::prompt::LOCK_GATE, None),
+        let hint = match &purpose {
+            Purpose::Unlock { gate, .. } => self.access.hint(gate),
+            Purpose::Lock => None,
         };
         let target = AuthorizationTarget::Prompt(purpose.clone());
-        let Some(request) = self.new_auth_request(target) else {
+        let Some(request) = self.begin_auth_request(target) else {
             return;
         };
-        if let Some(auth) = self.access.authenticator_mut() {
-            auth.begin(request, &gate, now);
-        }
         self.prompt.open(purpose, methods, hint, now);
         self.prompt.bind_request(request);
     }
@@ -334,13 +331,8 @@ impl Shell {
             }
             // Whatever was being dragged ends here (A9).
             self.gestures.cancel_held_over();
-            let now = self.mono;
-            let auth_gate = target.gate();
-            let Some(request) = self.new_auth_request(target) else {
+            if self.begin_auth_request(target).is_none() {
                 return;
-            };
-            if let Some(auth) = self.access.authenticator_mut() {
-                auth.begin(request, &auth_gate, now);
             }
         }
         self.prompt.open(purpose, methods, hint, self.mono);
@@ -577,13 +569,10 @@ impl Shell {
             self.overlay.close(&self.theme.motion);
         }
         self.gestures.cancel_held_over();
-        let Some(request) = self.new_auth_request(AuthorizationTarget::Prompt(Purpose::Lock))
+        let Some(request) = self.begin_auth_request(AuthorizationTarget::Prompt(Purpose::Lock))
         else {
             return;
         };
-        if let Some(auth) = self.access.authenticator_mut() {
-            auth.begin(request, &crate::access::prompt::LOCK_GATE, self.mono);
-        }
         // A new lock starts with nothing waiting behind it.
         self.after_lock = None;
         self.prompt.open(Purpose::Lock, methods, None, self.mono);
@@ -686,14 +675,10 @@ impl Shell {
         if self.pending_auth.is_none() && !self.faulted {
             if let Some(purpose) = self.prompt.purpose() {
                 let target = AuthorizationTarget::Prompt(purpose);
-                let gate = target.gate();
-                let Some(request) = self.new_auth_request(target) else {
+                let Some(request) = self.begin_auth_request(target) else {
                     return;
                 };
                 self.prompt.bind_request(request);
-                if let Some(auth) = self.access.authenticator_mut() {
-                    auth.begin(request, &gate, self.mono);
-                }
             }
         }
     }
@@ -846,6 +831,20 @@ impl Shell {
             self.quarantine();
         }
         request
+    }
+    /// Issue a request for `target` and announce it to the authenticator, if installed, under
+    /// the gate of that same target.
+    fn begin_auth_request(
+        &mut self,
+        target: AuthorizationTarget,
+    ) -> Option<crate::access::AuthRequestId> {
+        let gate = target.gate();
+        let request = self.new_auth_request(target)?;
+        let now = self.mono;
+        if let Some(auth) = self.access.authenticator_mut() {
+            auth.begin(request, &gate, now);
+        }
+        Some(request)
     }
     /// Close the prompt without an answer and notify the authenticator, if installed.
     pub(super) fn cancel_prompt(&mut self) {

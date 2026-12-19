@@ -107,25 +107,14 @@ def query(body, block, definitions):
     if source[0] == 'reference':
         source = source[1]
     if method == AUTH + 'Authenticator::methods' and not body['closure']:
-        # A write to the credentials cache aliases self in Values. Check the
-        # actual field borrow, Option projection and successful arm instead.
-        blocks = body['blocks']
-        require(concrete == protocol and block['block'] == 8 and
-                body['id'] == 'access::Access::refresh_credentials' and
-                blocks[6]['canonical_callee'] == 'core::option::Impl::as_deref_mut' and
-                blocks[6]['argument_values'][0]['local'] == 14 and
-                blocks[6]['destination_value']['local'] == 13 and
-                blocks[6]['statements'] == [
-                    '_14 = &mut ((*_1).19: std::option::Option<std::boxed::Box<dyn access::auth::Authenticator>>)'] and
-                blocks[7]['statements'] == ['_15 = discriminant(_13)'] and
-                blocks[7]['terminator'] == 'switchInt(move _15) -> [1: bb8, 0: bb9, otherwise: bb24]' and
-                block['statements'] == [
-                    '_12 = move ((_13 as Some).0: &mut dyn access::auth::Authenticator)', '_20 = &(*_12)'] and
-                operand['local'] == 20 and
-                [b['block'] for b in blocks if 7 in b['successors']] == [6] and
-                [b['block'] for b in blocks if 8 in b['successors']] == [7] and
-                source[0] == 'field' and source[1][0] == 'call' and
-                source[1][3][0][1][2] == 'fairing::access::Access::authenticator',
+        # The receiver is the Some payload of the borrowed authenticator field.
+        import auth_flow
+        owner = 'fairing::access::Access'
+        fields = [f['id'] for f in definitions[owner]['fields']]
+        held = (('parameter', 1, body['id']), fields.index(owner + '::authenticator'))
+        require(concrete == protocol and body['id'] == 'access::Access::refresh_credentials'
+                and auth_flow.source({}, body, block['arguments'][0]['value'])
+                == (('call', 'core::option::Impl::as_deref_mut', (held,)), 'Some', 0),
                 'Wrong active authenticator')
         return 'installed-authenticator'
     if method == SERVICES + 'Backend::next_wake' or method == AUTH + 'Authenticator::methods':

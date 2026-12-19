@@ -171,13 +171,38 @@ operands through MIR. It binds four calls.
   starts with it. A composer supplied by the host is called and its return value
   is discarded.
 
-`verification/test_auth_flow.py` compiles eleven faults and requires each to be
+The same module holds one contract for each method Fairing calls on an external
+authenticator, credential administrator or backend outside the command and
+credential kernels. A contract reads the compiled arguments of the call, through
+borrows and closure captures, and credits the call as
+`external-call-argument-binding` only when it holds. A method without a contract
+stays open. What the implementation does with the arguments is outside this
+statement, and so is what product code does with the value it returns: the
+effects of that code are separate obligations.
+
+| Call | What Fairing hands over |
+| --- | --- |
+| `Authenticator::begin` | The identity just issued for the target, the gate of that same target and the shell's time. The one call is in `begin_auth_request`, which returns that identity. |
+| `Authenticator::submit` | The identity issued in `submit_credential` and bound to the prompt before the call, the credential parameter moved once, and the shell's time. |
+| `Authenticator::session_ended_because` | The identity of the token taken out of `Access`, a reason and a time. |
+| `Authenticator::attach`, `Backend::attach` | A clone of the waker held by the shell handle, or of the one the builder made. `Services::attach` is public and takes the waker from its caller; every product caller passes the shell's. |
+| `Authenticator::poll`, `Authenticator::refused`, `Backend::poll_at` | One time value: the shell's, or the one passed by the caller. |
+| `Authenticator::cancel`, `Custom::type_name` | Nothing. |
+| `Authenticator::admin`, `CredentialAdmin::list` | Nothing. The returned administrator is only tested for presence, or listed on a path that leaves the `settings.credentials` gate check by its allowed branch. |
+| `DisplayBackend::set_idle_inhibit` | The `keep_awake` value of the chrome policy passed in. |
+
+`verification/test_auth_flow.py` compiles 21 faults and requires each to be
 rejected: a session installed at another time or by another caller, a response
 time prepared without expiring access, a completion built for a waiting request,
 a prompt bound to a previous identity, an issued identity that is not retained,
 a replacement that keeps the retained request or the token session, a
-replacement called by product code, a lock that does not revoke edits, and a
-revocation that delivers input.
+replacement called by product code, a lock that does not revoke edits, a
+revocation that delivers input, a request announced under another gate, with a
+previous identity or outside its issue, a credential submitted under a previous
+identity or before the prompt is bound, an ended session named by another
+token, a backend attached to a foreign waker, entries listed below the screen
+gate, an administrator listed where only its presence is asked, and a display
+kept awake without a declaration.
 
 ### Reviewing a change
 

@@ -1260,8 +1260,10 @@ impl Access {
     #[cfg(feature = "settings")]
     /// Stage 4: list the entries again where they may have changed.
     pub(crate) fn refresh_credentials(&mut self) {
-        if self.token_sessions && !self.allows_name(CREDENTIALS_SCREEN) {
+        if !self.allows_name(CREDENTIALS_SCREEN) {
+            // Listed again once the session may see the entries.
             self.credentials.clear();
+            self.credentials_dirty = true;
             return;
         }
         if !std::mem::take(&mut self.credentials_dirty) {
@@ -1806,6 +1808,25 @@ mod tests {
         access.install_authenticator(Box::new(Admin(std::rc::Rc::clone(&book))));
         access.unlock(level(1), Instant::now());
         Ok((access, book))
+    }
+
+    /// A level session below the gate of `settings.credentials` is shown no entries, and they
+    /// are listed again once it may see them.
+    #[cfg(feature = "settings")]
+    #[test]
+    fn a_level_session_below_the_credentials_gate_lists_no_entries() -> crate::Result<()> {
+        let (mut access, _book) = operator_admin()?;
+        access.refresh_credentials();
+        assert_eq!(access.credentials().len(), 3);
+        let now = Instant::now();
+        let _ = access.reset(now, super::SessionEnd::Lock);
+        access.mark_credentials_dirty();
+        access.refresh_credentials();
+        assert_eq!(access.credentials().len(), 0);
+        access.unlock(level(1), now);
+        access.refresh_credentials();
+        assert_eq!(access.credentials().len(), 3);
+        Ok(())
     }
 
     /// One Apply's calls are each answered, a change above the session's own level never reaches
