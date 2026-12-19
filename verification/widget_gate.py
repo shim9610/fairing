@@ -552,7 +552,45 @@ def opaque_callback_fields(inventory, gaps, types):
                 shape = arg['value']
         return shape.get('kind') == 'adt' and shape.get('id') in {slot, callback}
     fields = {field['id'] for owner in local.values() for field in owner if sealed(field['shape'])}
-    return [dict(g, proof='private-checked-carrier-storage') for g in gaps
-            if (g['kind'] == 'callable-storage' and g['field'] in fields)
-            or (g['kind'] == 'unbound-capability' and types[g['type']]['kind'] == 'type_alias'
-                and types[g['type']]['type'].get('resolved_path', {}).get('symbol') == callback)]
+    direct = [dict(g, proof='private-checked-carrier-storage') for g in gaps
+              if (g['kind'] == 'callable-storage' and g['field'] in fields)
+              or (g['kind'] == 'unbound-capability' and types[g['type']]['kind'] == 'type_alias'
+                  and types[g['type']]['type'].get('resolved_path', {}).get('symbol') == callback)]
+    taken = {d.get('type') for d in direct}
+    held = [dict(g, proof=CARRIED) for g in gaps
+            if g['kind'] == 'unbound-capability' and g['type'] not in taken
+            and types[g['type']]['kind'] == 'type_alias' and carried_only(types, g['type'], {slot, callback})]
+    return direct + held
+
+
+CARRIED = 'alias-stored-only-in-checked-carrier'
+
+
+def carried_only(types, alias, carriers):
+    """Whether every declared type that names `alias` holds it directly inside a checked carrier.
+
+    An alias of a callable names values the host builds. It is storage only
+    where a declared type holds it. An alias no declared type holds is left
+    open: this check says nothing about values that are never stored.
+    """
+    parents = []
+
+    def walk(value, parent):
+        if isinstance(value, list):
+            for item in value:
+                walk(item, parent)
+        elif isinstance(value, dict):
+            path = value.get('resolved_path')
+            if isinstance(path, dict):
+                if path.get('symbol') == alias:
+                    parents.append(parent)
+                walk(path.get('args'), path.get('symbol'))
+            for key, item in value.items():
+                if key != 'resolved_path':
+                    # Any other type constructor between the carrier and the alias exposes it.
+                    walk(item, parent if key in ('args', 'angle_bracketed', 'type') else None)
+
+    for name, item in types.items():
+        if name != alias:
+            walk(item, None)
+    return bool(parents) and all(parent in carriers for parent in parents)

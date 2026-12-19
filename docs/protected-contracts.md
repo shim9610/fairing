@@ -701,7 +701,11 @@ site to receive credit. The proof categories have different scopes.
   approved invocation and absent from pre-admission reachability. The existing
   fresh-admission analysis, export checks, construction checks and UNSAT
   certificate must succeed. A type alias can inherit opacity only when its
-  resolved outer type is an actual generated carrier.
+  resolved outer type is an actual generated carrier. An alias of a callable
+  that the host builds, such as a widget painter, is credited as
+  `alias-stored-only-in-checked-carrier` when every declared type that names
+  it holds it directly inside the checked painter slot or kernel callback. An
+  alias that no declared type holds stays open.
 * **Protected builder.** The compiler reports the protected constructor and
   its references. The success path requires token mode and the successful
   validation of that same builder. Each direct or one-level nested callable
@@ -714,12 +718,12 @@ site to receive credit. The proof categories have different scopes.
   specified backend method once without a replay edge. The settings route
   must borrow the request for its gate, use the current context and stamp,
   branch on the admission result and move the same request. The checker
-  evaluates the compiled decision for all 32 combinations of observations.
+  evaluates the compiled decision for all 16 combinations of observations.
   This proves dispatch relative to the observed predicates. Truth of the
   observations, backend behavior and payload semantics remain separate.
-  The ordinary host API can issue commands without a settings grant.
-  Command authority sources stay in the unresolved list even after
-  validating the mapping of all command variants.
+  The ordinary host API can issue commands without a settings grant. Its
+  entries are credited only while no product body calls them, as described
+  under "Declarative keys and command dispatch".
 * **Delayed edits.** The compiled adapter must pass both IDs through egui's
   value conversion and forward the other four arguments unchanged. The hook
   checks the viewport lookup, focus source, decision operands, selected

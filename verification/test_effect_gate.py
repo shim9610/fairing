@@ -114,6 +114,38 @@ class AuthorizedOnceControls(unittest.TestCase):
                 split(invalid)
 
 
+class CarriedAliasControls(unittest.TestCase):
+    def test_an_alias_is_credited_only_inside_a_checked_carrier(self):
+        import widget_gate
+        def path(symbol, *args):
+            return {'resolved_path': {'symbol': symbol, 'path': symbol, 'args': {'angle_bracketed': {
+                'args': [{'type': a} for a in args], 'constraints': []}} if args else None}}
+        alias, slot = 'w::Painter', 'w::Slot'
+        callable_ = {'kind': 'type_alias', 'type': path('alloc::boxed::Box', {'dyn_trait': {}})}
+        def holder(*fields):
+            return {'kind': 'struct', 'fields': [{'name': 'f', 'type': f} for f in fields]}
+        def carried(**owners):
+            return widget_gate.carried_only({alias: callable_} | owners, alias, {slot})
+        self.assertTrue(carried(a=holder(path('core::option::Option', path(slot, path(alias))))))
+        # Never stored, stored bare, stored beside a carrier, or wrapped inside the carrier.
+        self.assertFalse(carried())
+        self.assertFalse(carried(a=holder(path(alias))))
+        self.assertFalse(carried(a=holder(path(slot, path(alias))), b=holder(path('alloc::vec::Vec', path(alias)))))
+        self.assertFalse(carried(a=holder(path(slot, path('core::option::Option', path(alias))))))
+        self.assertFalse(carried(a=holder(path(slot, {'tuple': [path(alias)]}))))
+        # The production schema: every painter alias, and no other alias.
+        from state_schema import BASELINE
+        schema = json.loads(BASELINE.read_text())
+        for profile in ('all', 'minimal'):
+            types = schema['common'] | schema['profiles'][profile]
+            carriers = {'fairing_widgets::widgets::painters::PainterSlot', widget_gate.KERNEL + 'Callback'}
+            held = [n for n, t in types.items() if t['kind'] == 'type_alias'
+                    and widget_gate.carried_only(types, n, carriers)]
+            self.assertEqual(len(held), 23)
+            self.assertTrue(all(n.startswith('fairing_widgets::widgets::painters::') and n.endswith('Painter')
+                                for n in held))
+
+
 class ClosureControls(unittest.TestCase):
     def evaluate(self, call=None, fields=(), locals_=()):
         name = "fairing::ordinary"
