@@ -509,11 +509,18 @@ fn hold(
         ui.is_enabled(),
         crate::interaction::Lifetime::Press,
     );
-    let pressed = crate::interaction::concrete::hold_admitted(
-        state,
-        ui.is_enabled(),
-        crate::interaction::pointer(response),
-    );
+    let mut pointer = crate::interaction::pointer(response);
+    // A release and the next press can share a frame. egui reports the button down only from the
+    // next frame, which brings no fresh press of its own, so the press begins here.
+    pointer.held |= pointer.fresh
+        && pointer.down
+        && ui
+            .input(|input| input.pointer.press_origin())
+            .is_some_and(|origin| {
+                response.interact_rect.contains(origin)
+                    && ui.ctx().layer_id_at(origin) == Some(response.layer_id)
+            });
+    let pressed = crate::interaction::concrete::hold_admitted(state, ui.is_enabled(), pointer);
     if state.is_none() {
         // A button seen for the first time: the ring is planted at 0.
         cx.animate(ring_id, 0.0, Tween::instant());

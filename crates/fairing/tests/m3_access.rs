@@ -2644,6 +2644,62 @@ mod keyboard_audit {
         Ok(())
     }
 
+    /// A physical Enter pressed right after keyboard taps never sends part of what was tapped:
+    /// while taps are on their way it sends nothing and keeps the field, and the next Enter sends
+    /// all of it. On an empty field Enter leaves the field focused.
+    #[test]
+    fn audit_enter_never_overtakes_the_keys_tapped_before_it() -> fairing::Result<()> {
+        let mut wrong = Vec::new();
+        for wait in 0..4 {
+            let seen = Rc::new(RefCell::new(Seen::default()));
+            let held = Rc::new(std::cell::Cell::new(None));
+            let mut h = custom(Later(Rc::clone(&seen), Rc::clone(&held)))?;
+            h.run_for(0.4);
+            for label in ["a", "b", "c"] {
+                let p = h
+                    .shell
+                    .osk()
+                    .key_rect(label)
+                    .ok_or_else(|| fail("key"))?
+                    .center();
+                h.press(p);
+                h.release(p);
+            }
+            h.frame();
+            h.frames(wait);
+            h.key(egui::Key::Enter);
+            h.frames(6);
+            let mut attempts = usize::from(held.take().is_some());
+            if attempts == 0 {
+                h.key(egui::Key::Enter);
+                h.frames(3);
+                attempts += usize::from(held.take().is_some());
+            }
+            if attempts != 1 || seen.borrow().secret != "abc" {
+                wrong.push(wait);
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "Enter sent a partial secret or lost it after these waits: {wrong:?}"
+        );
+
+        let seen = Rc::new(RefCell::new(Seen::default()));
+        let held = Rc::new(std::cell::Cell::new(None));
+        let mut h = custom(Later(Rc::clone(&seen), Rc::clone(&held)))?;
+        h.run_for(0.4);
+        let field = h.ctx.memory(egui::Memory::focused);
+        h.key(egui::Key::Enter);
+        h.frames(3);
+        assert!(held.take().is_none(), "an empty field was submitted");
+        assert_eq!(
+            h.ctx.memory(egui::Memory::focused),
+            field,
+            "Enter on an empty field gave the field up"
+        );
+        Ok(())
+    }
+
     /// Keys queued for an application text field belong to the session they were typed in: a
     /// session change, logout or lock retires them even though the field keeps its focus.
     #[test]

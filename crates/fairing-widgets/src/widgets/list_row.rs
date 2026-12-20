@@ -596,12 +596,16 @@ fn press_key(response: &Response) -> egui::Id {
 }
 
 /// Whether the long press already fired during the press that is ending now.
+///
+/// Only a frame that reports a click asks, and the state then belongs to the press that click
+/// ends, even when the next press came down in the same frame. `long_press` retires it for that
+/// next press right after.
 fn fired_this_press(ui: &egui::Ui, response: &Response) -> bool {
     crate::interaction::load::<PressState>(
         ui.ctx(),
         press_key(response),
         response.enabled(),
-        crate::interaction::Lifetime::Press,
+        crate::interaction::Lifetime::Mounted,
     )
     .is_some_and(|(_, _, fired)| fired)
 }
@@ -611,7 +615,14 @@ fn long_press(ui: &egui::Ui, cx: &Cx<'_>, response: &Response) -> bool {
     let key = press_key(response);
     if !response.is_pointer_button_down_on() {
         let _ = crate::interaction::take::<PressState>(ui.ctx(), key);
-        return false;
+        // A release and the next press can share a frame. The press then begins here: egui
+        // reports the row down only from the next frame, which brings no fresh press of its own.
+        // A press elsewhere needs no check: the next frame finds the row not down and takes it.
+        let next =
+            ui.input(|input| input.pointer.primary_pressed() && input.pointer.primary_down());
+        if !next {
+            return false;
+        }
     }
     let now = ui.input(|i| i.time);
     let Some(at) = ui.ctx().pointer_interact_pos() else {

@@ -1528,6 +1528,7 @@ fn draw_prompt(
     parts: &mut CxParts<'_>,
     layout: &Layout,
     root: egui::Rect,
+    typing: bool,
 ) -> Option<PromptAction> {
     if !prompt.is_drawn() {
         return None;
@@ -1573,7 +1574,7 @@ fn draw_prompt(
         allow_continue: parts.access.lock_screen_continue(),
         strings: parts.strings,
     };
-    prompt.ui(ctx, root, bottom, &mut cx)
+    prompt.ui(ctx, root, bottom, &mut cx, typing)
 }
 
 /// The app's state as it travels down the frame: an `Option` because

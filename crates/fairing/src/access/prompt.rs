@@ -601,13 +601,15 @@ impl Prompt {
     }
 
     /// Frame stage 12. `screen` is the whole screen; `bottom` is where the room for the card ends
-    /// (the top of the on-screen keyboard, while it is up).
+    /// (the top of the on-screen keyboard, while it is up). `typing`: keys tapped on the keyboard
+    /// have still to reach their field.
     pub(crate) fn ui(
         &mut self,
         ctx: &egui::Context,
         screen: Rect,
         bottom: f32,
         cx: &mut PromptCx<'_>,
+        typing: bool,
     ) -> Option<PromptAction> {
         let now = cx.now;
         let reduce = cx.widgets.theme.motion.reduce;
@@ -632,9 +634,25 @@ impl Prompt {
                 open.fresh = true;
             }
             let look = Look::coming(open, now, reduce);
+            let field = ctx.memory(egui::Memory::focused);
             let action = draw(ctx, screen, bottom, cx, open, look, &mut self.painters);
             open.fresh = false;
-            return action;
+            return match action {
+                // Enter comes after the keys tapped before it. While they are on their way the
+                // secret stays where it was, the field keeps the focus in this same pass (or the
+                // taps would be dropped as a focus change), and nothing is sent.
+                Some(PromptAction::Submit(Credential::Password { user, secret })) if typing => {
+                    if let Some(user) = user {
+                        open.user = user;
+                    }
+                    open.secret = secret;
+                    if let Some(id) = field {
+                        ctx.memory_mut(|m| m.request_focus(id));
+                    }
+                    None
+                }
+                action => action,
+            };
         }
         let closing = self.closing.as_mut()?;
         let span = match closing.open.purpose {
@@ -1506,6 +1524,10 @@ fn password_body(
     }
     let ready = !rejected && !open.locked(now) && !open.secret.is_empty();
     let entered = secret.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    if entered && !ready {
+        // With nothing to send, Enter leaves the field where it is.
+        secret.request_focus();
+    }
     let unlock = crate::widgets::show(
         BigButton::new(strings.get(labels::UNLOCK))
             .kind(ButtonKind::Primary)
@@ -1841,7 +1863,7 @@ mod tests {
                     allow_continue: false,
                     strings: &strings,
                 };
-                let _ = prompt.ui(ui.ctx(), screen, screen.max.y, &mut cx);
+                let _ = prompt.ui(ui.ctx(), screen, screen.max.y, &mut cx, false);
             },
         );
         output.drop_without_applying_deltas();

@@ -1082,7 +1082,7 @@ impl Shell {
         // The emergency gesture's progress ring (the A7 long-press convention) — a draw-only layer that takes no input.
         guard.ui(ctx, parts.theme);
         // 12. The prompt, over everything but the heads-up and the toasts (z-order 5).
-        late.prompt = draw_prompt(ctx, prompt, &mut parts, layout, root);
+        late.prompt = draw_prompt(ctx, prompt, &mut parts, layout, root, osk.typing());
         if modal {
             // The password card's fields want the keyboard, and the keyboard has to be **above**
             // the modal that is taking every press — so it goes up a layer for as long as the

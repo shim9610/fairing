@@ -1097,3 +1097,121 @@ fn a_search_reopened_on_the_next_pass_shows_the_whole_list() -> TestResult {
     );
     Ok(())
 }
+
+/// The release that ends a long press and the next press can arrive in the same frame. The
+/// release is not a tap, and the new press is timed from its own start and fires its own long
+/// press.
+#[test]
+fn a_row_press_that_follows_a_long_press_in_one_frame_is_timed_afresh() -> TestResult {
+    let mut rig = Rig::new();
+    let (rect, _, _) = row_frame(&mut rig, true)?;
+    let at = rect.center();
+    rig.press(at);
+    assert_eq!(hold_row(&mut rig, HOLD_FRAMES)?, 1, "the first long press");
+    rig.release(at);
+    rig.press(at);
+    let (_, tapped, _) = row_frame(&mut rig, true)?;
+    assert!(!tapped, "the release that ended a long press was a tap");
+    assert_eq!(
+        hold_row(&mut rig, HOLD_FRAMES)?,
+        1,
+        "the press that followed in the same frame never fired"
+    );
+    // A next press that comes down outside the row starts nothing here.
+    rig.release(at);
+    rig.press(rect.left_bottom() + egui::vec2(10.0, 40.0));
+    assert_eq!(
+        hold_row(&mut rig, HOLD_FRAMES)?,
+        0,
+        "a press outside the row fired its long press"
+    );
+    Ok(())
+}
+
+/// The release that ends a completed hold and the next press can arrive in the same frame. The
+/// next press fills the ring again and completes again.
+#[test]
+fn a_hold_that_follows_a_completed_hold_in_one_frame_completes_again() -> TestResult {
+    let mut rig = Rig::new();
+    let (rect, _) = hold_frame(&mut rig)?;
+    let mut completions = 0;
+    rig.press(rect.center());
+    for _ in 0..HOLD_FRAMES {
+        completions += usize::from(hold_frame(&mut rig)?.1);
+    }
+    assert_eq!(completions, 1, "the first hold did not complete once");
+    rig.release(rect.center());
+    rig.press(rect.center());
+    for _ in 0..HOLD_FRAMES {
+        completions += usize::from(hold_frame(&mut rig)?.1);
+    }
+    assert_eq!(
+        completions, 2,
+        "the press that followed in the same frame never completed"
+    );
+    // A next press that comes down outside the button starts nothing here.
+    rig.release(rect.center());
+    rig.press(rect.right_bottom() + egui::vec2(10.0, 40.0));
+    for _ in 0..HOLD_FRAMES {
+        completions += usize::from(hold_frame(&mut rig)?.1);
+    }
+    assert_eq!(completions, 2, "a press outside the button completed it");
+    Ok(())
+}
+
+/// An instant hold completes on the frame its press comes down, so a press that shares a frame
+/// with a release has to be on the button itself to count.
+#[test]
+fn an_instant_hold_ignores_a_press_outside_it_that_shares_a_release_frame() -> TestResult {
+    fn frame(rig: &mut Rig) -> TestResult<(Rect, bool)> {
+        covered(rig, false)
+    }
+    // With `cover`, a foreground area lies over the button and takes presses there.
+    fn covered(rig: &mut Rig, cover: bool) -> TestResult<(Rect, bool)> {
+        rig.run(|ui, cx| {
+            let result = fairing_widgets::widgets::show(
+                fairing_widgets::widgets::BigButton::new("now").long_press(Duration::ZERO),
+                ui,
+                cx,
+            );
+            let rect = result.response.rect;
+            if cover {
+                egui::Area::new(egui::Id::unique("cover"))
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(rect.min)
+                    .show(ui.ctx(), |ui| {
+                        ui.allocate_exact_size(rect.size(), egui::Sense::click());
+                    });
+            }
+            (rect, result.long_pressed())
+        })
+    }
+    let mut rig = Rig::new();
+    let (rect, _) = frame(&mut rig)?;
+    rig.press(rect.center());
+    let mut completions = 0;
+    for _ in 0..3 {
+        completions += usize::from(frame(&mut rig)?.1);
+    }
+    rig.release(rect.center());
+    rig.press(rect.right_bottom() + egui::vec2(10.0, 40.0));
+    for _ in 0..4 {
+        completions += usize::from(frame(&mut rig)?.1);
+    }
+    assert_eq!(completions, 1, "a press outside the button completed it");
+    // A next press on something drawn over the button does not reach it either.
+    rig.release(rect.center());
+    covered(&mut rig, true)?;
+    rig.press(rect.center());
+    covered(&mut rig, true)?;
+    rig.release(rect.center());
+    rig.press(rect.center());
+    for _ in 0..4 {
+        completions += usize::from(covered(&mut rig, true)?.1);
+    }
+    assert_eq!(
+        completions, 1,
+        "a press on a cover over the button completed it"
+    );
+    Ok(())
+}

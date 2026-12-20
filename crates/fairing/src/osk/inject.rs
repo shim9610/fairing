@@ -89,6 +89,10 @@ impl egui::Plugin for InjectPlugin {
             input.focused,
             redirect,
         ) {
+            // The queued edits were tapped in an earlier pass, so they come before this pass's
+            // own input: an Enter pressed after them must not overtake them. The one delivery
+            // below stays the only `append` into egui's input.
+            edits.events.extend(std::mem::take(&mut input.events));
             input.events.append(&mut edits.events);
         } else {
             edits.events.clear();

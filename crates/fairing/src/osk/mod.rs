@@ -1005,6 +1005,11 @@ impl Osk {
         }
     }
 
+    /// Whether keys tapped earlier have still to reach their field.
+    pub(crate) fn typing(&self) -> bool {
+        self.pending.is_waiting()
+    }
+
     /// While out of sight, the press counts as released.
     pub(crate) fn revoke_edits(&mut self) {
         self.release_press();

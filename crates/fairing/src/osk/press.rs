@@ -38,6 +38,11 @@ impl Pending {
         self.target = None;
     }
 
+    /// Whether taps from an earlier pass have still to reach their field.
+    pub(super) fn is_waiting(&self) -> bool {
+        self.target.is_some() || !self.hits.is_empty()
+    }
+
     fn record(&mut self, out: &mut DrawOut, key: KeyIndex, count: usize) {
         if out.hit.is_none() {
             out.hit = Some((key, count));

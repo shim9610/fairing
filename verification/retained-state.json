@@ -46,7 +46,7 @@
     }
   },
   "widgets/list_row.rs": {
-    "review": "Press-scoped long-press state and release suppression.",
+    "review": "Press-scoped long-press timing; the release reads the state of the press it ends before the next press retires it.",
     "sites": {
       "lifecycle.load": 2,
       "lifecycle.store": 4,
