@@ -253,6 +253,76 @@ fn config_debug_redacts_both_secret_tables() {
     }
 }
 
+/// What was typed at the prompt never reaches a log: each credential prints its kind only,
+/// and the reference authenticator prints its levels, not its PINs.
+#[test]
+fn credentials_and_the_pin_table_print_no_secret() -> fairing::Result<()> {
+    use fairing::access::{Credential, PinTable};
+    for (credential, shown) in [
+        (Credential::Pin("7391".to_owned()), "Pin(<redacted>)"),
+        (Credential::Pattern(vec![1, 2, 3]), "Pattern(<redacted>)"),
+        (
+            Credential::Password {
+                user: Some("ada".to_owned()),
+                secret: "hunter2".to_owned(),
+            },
+            r#"Password { user: Some("<redacted>"), secret: "<redacted>" }"#,
+        ),
+        (
+            Credential::External(b"04A1B2".to_vec()),
+            "External(<6 bytes>)",
+        ),
+    ] {
+        assert_eq!(format!("{credential:?}"), shown);
+    }
+    let cfg = config();
+    let access = Access::from_config(&cfg.access)?;
+    let table = PinTable::from_config(&cfg.access.pin_table, access.table())?;
+    let output = format!("{table:?}");
+    assert!(!output.contains("7391"), "{output}");
+    assert!(output.starts_with("PinTable {"), "{output}");
+    assert!(output.contains("levels: [Level(1)]"), "{output}");
+    Ok(())
+}
+
+/// The reference table's attempt limit: a refused grant counts like a wrong PIN and its
+/// lockout is reported, and the lockout ends at its deadline, not a moment later.
+#[test]
+fn the_pin_table_counts_refusals_and_ends_its_lockout_on_time() -> fairing::Result<()> {
+    use fairing::access::{AuthOutcome, Authenticator, Credential, PinTable};
+    use std::time::{Duration, Instant};
+    let mut cfg = config();
+    cfg.access.pin_table.attempt_limit = Some(2);
+    cfg.access.pin_table.lock_secs = Some(10);
+    let access = Access::from_config(&cfg.access)?;
+    let mut table = PinTable::from_config(&cfg.access.pin_table, access.table())?;
+    assert!(!table.is_empty());
+    let mut empty = cfg.access.pin_table.clone();
+    empty.pins.clear();
+    assert!(PinTable::from_config(&empty, access.table())?.is_empty());
+
+    let now = Instant::now();
+    assert!(matches!(
+        table.check(Credential::Pin("0000".to_owned()), now),
+        AuthOutcome::Denied { .. }
+    ));
+    // The second failure is a grant the shell refused: it reaches the limit.
+    let Some(AuthOutcome::Locked { until, .. }) = table.refused(now) else {
+        return Err(missing("a refusal at the limit did not lock"));
+    };
+    assert_eq!(until, now + Duration::from_secs(10));
+    let right = || Credential::Pin("7391".to_owned());
+    assert!(matches!(
+        table.check(right(), until - Duration::from_millis(1)),
+        AuthOutcome::Locked { .. }
+    ));
+    assert!(
+        matches!(table.check(right(), until), AuthOutcome::Granted(_)),
+        "the lockout outlasted its deadline"
+    );
+    Ok(())
+}
+
 #[test]
 fn invalid_patterns_leave_no_secret_in_errors() -> fairing::Result<()> {
     for pattern in ["1-3-6-9", "1-2-private-token-4", "1-2-1-4"] {

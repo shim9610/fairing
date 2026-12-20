@@ -300,6 +300,72 @@ mod tests {
     /// A composition result is **erased with ⌫ and retyped as characters.** Not using the IME
     /// events is the point — the composing syllable has to enter the buffer as real characters
     /// to be visible.
+    /// Revocation destroys what was queued for the focused field: the next pass delivers
+    /// nothing even though the same field still holds focus, and a key queued after the
+    /// revocation is delivered alone.
+    #[test]
+    fn a_revocation_drops_the_queue_while_the_field_keeps_focus() {
+        let ctx = egui::Context::default();
+        let mut text = String::new();
+        ctx.run_ui(RawInput::default(), |ui| {
+            ui.add(egui::TextEdit::singleline(&mut text).id_salt("f"))
+                .request_focus();
+            assert!(inject(&ctx, &KeyAction::Text(Cow::Borrowed("q"))));
+        })
+        .drop_without_applying_deltas();
+        super::revoke(&ctx);
+        ctx.run_ui(RawInput::default(), |ui| {
+            let field = ui.add(egui::TextEdit::singleline(&mut text).id_salt("f"));
+            assert!(field.has_focus(), "precondition: the field keeps focus");
+            assert!(inject(&ctx, &KeyAction::Text(Cow::Borrowed("w"))));
+        })
+        .drop_without_applying_deltas();
+        assert!(text.is_empty(), "a revoked key reached the field: {text:?}");
+        ctx.run_ui(RawInput::default(), |ui| {
+            ui.add(egui::TextEdit::singleline(&mut text).id_salt("f"));
+        })
+        .drop_without_applying_deltas();
+        assert_eq!(
+            text, "w",
+            "only the key queued after the revocation goes in"
+        );
+    }
+
+    /// Keys queued for one field in one pass all go in, in order. A key queued for
+    /// another field replaces what was waiting for the first.
+    #[test]
+    fn the_queue_keeps_one_field_and_follows_the_focus() {
+        let ctx = egui::Context::default();
+        let (mut a, mut b) = (String::new(), String::new());
+        ctx.run_ui(RawInput::default(), |ui| {
+            ui.add(egui::TextEdit::singleline(&mut a).id_salt("a"))
+                .request_focus();
+            ui.add(egui::TextEdit::singleline(&mut b).id_salt("b"));
+            assert!(inject(&ctx, &KeyAction::Text(Cow::Borrowed("q"))));
+            assert!(inject(&ctx, &KeyAction::Text(Cow::Borrowed("w"))));
+        })
+        .drop_without_applying_deltas();
+        ctx.run_ui(RawInput::default(), |ui| {
+            ui.add(egui::TextEdit::singleline(&mut a).id_salt("a"));
+            assert!(inject(&ctx, &KeyAction::Text(Cow::Borrowed("e"))));
+            ui.add(egui::TextEdit::singleline(&mut b).id_salt("b"))
+                .request_focus();
+            assert!(inject(&ctx, &KeyAction::Text(Cow::Borrowed("r"))));
+        })
+        .drop_without_applying_deltas();
+        assert_eq!(a, "qw", "keys tapped together for one field");
+        ctx.run_ui(RawInput::default(), |ui| {
+            ui.add(egui::TextEdit::singleline(&mut a).id_salt("a"));
+            ui.add(egui::TextEdit::singleline(&mut b).id_salt("b"));
+        })
+        .drop_without_applying_deltas();
+        assert_eq!(
+            (a.as_str(), b.as_str()),
+            ("qw", "r"),
+            "a key followed the focus"
+        );
+    }
+
     #[test]
     fn a_composition_is_erased_and_retyped_as_plain_text() {
         let ctx = egui::Context::default();

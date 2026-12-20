@@ -620,43 +620,58 @@ mod tests {
     #[test]
     fn opening_the_credentials_screen_does_not_grant_credential_write_permissions(
     ) -> crate::Result<()> {
-        let ctx = egui::Context::default();
-        let now = Instant::now();
-        let (controller, token) = SessionController::issue(
-            Subject::default(),
-            vec![SessionGrant::base("settings.credentials")],
-            None,
-            crate::access::SessionClock::TEST.sample(now),
-            Waker::new(&ctx),
-        )
-        .map_err(|e| crate::Error::Config(e.to_string()))?;
-        let calls = Rc::new(Cell::new(0));
-        let config = crate::config::AccessConfig {
-            session_tokens: true,
-            ..crate::config::AccessConfig::default()
-        };
-        let mut access = Access::from_config(&config)?;
-        access.install_authenticator(Box::new(Admin {
-            owner: Rc::new(RefCell::new(controller)),
-            calls: Rc::clone(&calls),
-            lists: Rc::new(Cell::new(0)),
-        }));
-        assert!(access.install_session(token, crate::access::SessionClock::TEST.sample(now)));
-        let request = access.admin_request(vec![
-            CredentialOp::Remove { id: "one".into() },
-            CredentialOp::SetLevel {
-                id: "one".into(),
-                level: super::super::Level(0),
-            },
-        ]);
-        access.apply_admin(request, &Gate::borrowed("settings.credentials"));
-        assert_eq!(
-            calls.get(),
-            0,
-            "screen permission authorized an unissued credential operation"
-        );
+        // The second case is the control: with the operation grants issued, both calls
+        // reach the administrator, so the refusal above is not a counting accident.
+        for (grants, expected) in [
+            (vec!["settings.credentials"], 0),
+            (
+                vec![
+                    "settings.credentials",
+                    "settings.credentials.remove",
+                    "settings.credentials.set_level",
+                ],
+                2,
+            ),
+        ] {
+            let ctx = egui::Context::default();
+            let now = Instant::now();
+            let (controller, token) = SessionController::issue(
+                Subject::default(),
+                grants.into_iter().map(SessionGrant::base).collect(),
+                None,
+                crate::access::SessionClock::TEST.sample(now),
+                Waker::new(&ctx),
+            )
+            .map_err(|e| crate::Error::Config(e.to_string()))?;
+            let calls = Rc::new(Cell::new(0));
+            let config = crate::config::AccessConfig {
+                session_tokens: true,
+                ..crate::config::AccessConfig::default()
+            };
+            let mut access = Access::from_config(&config)?;
+            access.install_authenticator(Box::new(Admin {
+                owner: Rc::new(RefCell::new(controller)),
+                calls: Rc::clone(&calls),
+                lists: Rc::new(Cell::new(0)),
+            }));
+            assert!(access.install_session(token, crate::access::SessionClock::TEST.sample(now)));
+            let request = access.admin_request(vec![
+                CredentialOp::Remove { id: "one".into() },
+                CredentialOp::SetLevel {
+                    id: "one".into(),
+                    level: super::super::Level(0),
+                },
+            ]);
+            access.apply_admin(request, &Gate::borrowed("settings.credentials"));
+            assert_eq!(
+                calls.get(),
+                expected,
+                "screen permission authorized an unissued credential operation, or a granted one did not run"
+            );
+        }
         Ok(())
     }
+
     #[test]
     fn credential_listing_requires_a_current_view_grant_and_refreshes_after_publication(
     ) -> crate::Result<()> {
@@ -757,6 +772,173 @@ mod tests {
         Ok(())
     }
 
+    /// A snapshot answers only for the publication it observed: after a revocation or a
+    /// republication of the same grants, its checks deny.
+    #[test]
+    fn a_snapshot_denies_once_its_session_is_revoked_or_republished() -> crate::Result<()> {
+        let ctx = egui::Context::default();
+        let now = Instant::now();
+        let grants = || vec![SessionGrant::base("test.gate")];
+        let gate = Gate::borrowed("test.gate");
+        let sample = crate::access::SessionClock::TEST.sample(now);
+        let issue = || {
+            SessionController::issue(Subject::default(), grants(), None, sample, Waker::new(&ctx))
+                .map_err(|e| crate::Error::Config(e.to_string()))
+        };
+
+        let (mut controller, token) = issue()?;
+        let snapshot = token
+            .snapshot_at(now)
+            .map_err(|e| crate::Error::Config(e.to_string()))?;
+        assert!(snapshot.allows(&gate));
+        controller.revoke();
+        assert!(
+            !snapshot.allows(&gate),
+            "a snapshot outlived its revoked session"
+        );
+
+        let (mut controller, token) = issue()?;
+        let snapshot = token
+            .snapshot_at(now)
+            .map_err(|e| crate::Error::Config(e.to_string()))?;
+        assert!(snapshot.allows(&gate));
+        controller
+            .replace_grants(grants(), None, sample)
+            .map_err(|e| crate::Error::Config(e.to_string()))?;
+        assert!(
+            !snapshot.allows(&gate),
+            "a snapshot outlived the publication it observed"
+        );
+        Ok(())
+    }
+
+    /// Each issued session has its own identity, so authority retained under one
+    /// session is never released under the next, even at the same revision.
+    #[test]
+    fn a_request_retained_under_one_session_is_not_released_under_the_next() -> crate::Result<()> {
+        use crate::access::credential_kernel::CredentialBatch;
+        use crate::access::operation_admission::{OperationAdmission, Queued};
+        let ctx = egui::Context::default();
+        let now = Instant::now();
+        let issue = || {
+            SessionController::issue(
+                Subject::default(),
+                vec![
+                    SessionGrant::base("settings.credentials"),
+                    SessionGrant::base("settings.credentials.remove"),
+                ],
+                None,
+                crate::access::SessionClock::TEST.sample(now),
+                Waker::new(&ctx),
+            )
+            .map_err(|e| crate::Error::Config(e.to_string()))
+        };
+        let (first, _) = issue()?;
+        let (second, second_token) = issue()?;
+        let (third, third_token) = issue()?;
+        assert_ne!(first.id(), second.id(), "two sessions share an identity");
+        assert_ne!(second.id(), third.id(), "two sessions share an identity");
+        assert_ne!(first.id(), third.id(), "two sessions share an identity");
+        let config = crate::config::AccessConfig {
+            session_tokens: true,
+            ..crate::config::AccessConfig::default()
+        };
+        let mut access = Access::from_config(&config)?;
+        let calls = Rc::new(Cell::new(0));
+        access.install_authenticator(Box::new(Admin {
+            owner: Rc::new(RefCell::new(third)),
+            calls: Rc::clone(&calls),
+            lists: Rc::new(Cell::new(0)),
+        }));
+        let sample = crate::access::SessionClock::TEST.sample(now);
+        assert!(access.install_session(second_token, sample));
+        let retained = access
+            .authority_stamp()
+            .map(|stamp| OperationAdmission::new(stamp, None));
+        assert!(access.install_session(third_token, sample));
+        let batch = CredentialBatch::new(vec![CredentialOp::Remove { id: "one".into() }]);
+        let released = Queued::new(batch, retained).redeem(&access);
+        assert!(
+            released.is_none(),
+            "the next session released an earlier session's request"
+        );
+        access.apply_admin(released, &Gate::borrowed("settings.credentials"));
+        assert_eq!(calls.get(), 0);
+        Ok(())
+    }
+
+    /// The credential kernel compares the retained admission itself: a released
+    /// request whose session moved to a new revision before it was opened changes
+    /// nothing, even when every grant it needs is still issued.
+    #[test]
+    fn a_released_batch_is_refused_once_its_session_revision_moves() -> crate::Result<()> {
+        let ctx = egui::Context::default();
+        let now = Instant::now();
+        let grants = || {
+            vec![
+                SessionGrant::base("settings.credentials"),
+                SessionGrant::base("settings.credentials.remove"),
+            ]
+        };
+        let (controller, token) = SessionController::issue(
+            Subject::default(),
+            grants(),
+            None,
+            crate::access::SessionClock::TEST.sample(now),
+            Waker::new(&ctx),
+        )
+        .map_err(|e| crate::Error::Config(e.to_string()))?;
+        let owner = Rc::new(RefCell::new(controller));
+        let calls = Rc::new(Cell::new(0));
+        let config = crate::config::AccessConfig {
+            session_tokens: true,
+            ..crate::config::AccessConfig::default()
+        };
+        let mut access = Access::from_config(&config)?;
+        access.install_authenticator(Box::new(Admin {
+            owner: Rc::clone(&owner),
+            calls: Rc::clone(&calls),
+            lists: Rc::new(Cell::new(0)),
+        }));
+        assert!(access.install_session(token, crate::access::SessionClock::TEST.sample(now)));
+        let ops = || vec![CredentialOp::Remove { id: "one".into() }];
+        let gate = Gate::borrowed("settings.credentials");
+
+        // Control: a release opened under the same revision reaches the administrator.
+        let live = access.admin_request(ops());
+        assert!(
+            live.is_some(),
+            "the live session did not release its request"
+        );
+        access.apply_admin(live, &gate);
+        assert_eq!(
+            calls.get(),
+            1,
+            "a live release did not reach the administrator"
+        );
+
+        let released = access.admin_request(ops());
+        assert!(
+            released.is_some(),
+            "the live session did not release its request"
+        );
+        owner
+            .borrow_mut()
+            .replace_grants(
+                grants(),
+                None,
+                crate::access::SessionClock::TEST.sample(now),
+            )
+            .map_err(|e| crate::Error::Config(e.to_string()))?;
+        access.apply_admin(released, &gate);
+        assert_eq!(
+            calls.get(),
+            1,
+            "a release from an earlier session revision reached the administrator"
+        );
+        Ok(())
+    }
+
     #[test]
     fn credential_policy_revocation_is_rechecked_before_dispatch() -> crate::Result<()> {
         struct RevokePolicy(Rc<RefCell<SessionController>>);
@@ -804,6 +986,53 @@ mod tests {
             0,
             "policy callback revoked account authority before dispatch"
         );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod public_value_tests {
+    use super::{SessionClock, SessionController, SessionError, SessionGrant, Subject};
+    use crate::services::Waker;
+    use std::time::{Duration, Instant};
+
+    /// A grant reports what it was built with, and a token equals only a handle to the
+    /// same session.
+    #[test]
+    fn grants_and_tokens_report_what_they_hold() -> Result<(), SessionError> {
+        let now = SessionClock::TEST.sample(Instant::now());
+        let until = now
+            .checked_add(Duration::from_secs(5))
+            .ok_or(SessionError::DeadlineRange)?;
+        let base = SessionGrant::base("a");
+        assert_eq!((base.is_base(), base.temporary_until()), (true, None));
+        let temporary = SessionGrant::temporary("a", until);
+        assert_eq!(
+            (temporary.is_base(), temporary.temporary_until()),
+            (false, Some(until))
+        );
+        let inactive = SessionGrant::inactive("a");
+        assert_eq!(
+            (inactive.is_base(), inactive.temporary_until()),
+            (false, None)
+        );
+
+        let waker = Waker::new(&egui::Context::default());
+        let issue = || {
+            SessionController::issue(
+                Subject::default(),
+                vec![base.clone()],
+                None,
+                now,
+                waker.clone(),
+            )
+        };
+        let (_first, token) = issue()?;
+        let (_second, other) = issue()?;
+        assert!(token == token.clone(), "a clone is the same session");
+        assert!(token != other, "two sessions compared equal");
+        assert_eq!(SessionError::Ended.to_string(), "Ended");
+        assert_eq!(super::SessionReadError::Revoked.to_string(), "Revoked");
         Ok(())
     }
 }

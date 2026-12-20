@@ -895,6 +895,44 @@ mod tests {
     use crate::{action, Error, ShellConfig};
     use std::{cell::Cell, rc::Rc, time::Duration};
 
+    /// Continue is drawn only on a lock screen that offers it; the shell checks both again
+    /// when it is pressed, so neither an unlock prompt nor a closed lock screen is left by it.
+    #[test]
+    fn continue_leaves_only_a_lock_screen_that_offers_it() -> crate::Result<()> {
+        for (lock, allow, leaves) in [
+            (true, true, true),
+            (true, false, false),
+            (false, true, false),
+        ] {
+            let ctx = egui::Context::default();
+            let mut config = ShellConfig::default();
+            config.access.mode = "prompt".into();
+            config.access.levels = vec!["viewer".into(), "operator".into()];
+            config.access.default_gate = Some("top".into());
+            config
+                .access
+                .pin_table
+                .pins
+                .insert("operator".into(), "1234".into());
+            config.access.lock_screen.allow_continue = allow;
+            let mut shell = Shell::builder(config).build(&ctx)?;
+            if lock {
+                shell.launch(LaunchAction::Lock);
+                assert!(shell.prompt.is_lock_screen());
+            } else {
+                shell.request_unlock(Gate::from("top"), None);
+                assert!(shell.prompt.is_open() && !shell.prompt.is_lock_screen());
+            }
+            shell.continue_from_lock(&mut None);
+            assert_eq!(
+                !shell.prompt.is_open(),
+                leaves,
+                "lock {lock}, allow {allow}"
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn direct_response_checks_wall_deadlines_before_installing_or_dispatching() -> crate::Result<()>
     {

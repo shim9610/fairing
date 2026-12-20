@@ -1508,3 +1508,200 @@ fn a_stalled_backspace_repeats_at_most_thirty_two_times_per_pass() -> fairing::R
     touch(&mut h, egui::TouchPhase::End, back.center());
     Ok(())
 }
+
+/// A held Backspace that leaves its key stops repeating even when the finger comes
+/// back to it before the pass ends: the repeat belongs to an unbroken hold.
+#[test]
+fn a_backspace_hold_that_leaves_its_key_within_one_pass_stops() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    h.type_text("1234567890");
+    h.frame();
+    let back = need(h.shell.osk().key_rect("⌫"), "numpad Backspace")?;
+    let other = need(h.shell.osk().key_rect("7"), "key 7")?;
+    touch(&mut h, egui::TouchPhase::Start, back.center());
+    h.frame();
+    assert_eq!(form.borrow().a, "123456789", "the press deletes once");
+    h.move_to(other.center());
+    h.move_to(back.center());
+    h.frame();
+    h.run_for(0.8);
+    assert_eq!(
+        form.borrow().a,
+        "123456789",
+        "the broken hold kept repeating"
+    );
+    touch(&mut h, egui::TouchPhase::End, back.center());
+    h.frame();
+    assert_eq!(form.borrow().a, "123456789", "the release adds nothing");
+    Ok(())
+}
+
+/// A key's hit area reaches only halfway into the gap beside it: a tap just inside a
+/// key types that key, never its neighbour.
+#[test]
+fn a_tap_just_inside_a_key_types_that_key() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    let one = need(h.shell.osk().key_rect("1"), "key 1")?;
+    let two = need(h.shell.osk().key_rect("2"), "key 2")?;
+    assert!(
+        one.right() < two.left(),
+        "precondition: a gap between the keys"
+    );
+    tap(&mut h, egui::pos2(two.left() + 0.5, two.center().y));
+    tap(&mut h, egui::pos2(one.right() - 0.5, one.center().y));
+    h.frames(2);
+    assert_eq!(form.borrow().a, "21");
+    Ok(())
+}
+
+/// Only leaving the key breaks a hold: a Backspace finger that drifts within its key
+/// keeps repeating, and a character key that wanders off and comes back still types
+/// on its own key's release.
+#[test]
+fn drifting_within_a_key_keeps_its_hold() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    h.type_text("1234567890");
+    h.frame();
+    let back = need(h.shell.osk().key_rect("⌫"), "numpad Backspace")?;
+    touch(&mut h, egui::TouchPhase::Start, back.center());
+    touch(
+        &mut h,
+        egui::TouchPhase::Move,
+        back.center() + egui::vec2(3.0, 0.0),
+    );
+    h.sleep(0.58);
+    h.frames(2);
+    assert_eq!(
+        form.borrow().a,
+        "123456",
+        "a drift within the key stopped the repeat"
+    );
+    touch(&mut h, egui::TouchPhase::End, back.center());
+    h.frame();
+
+    let one = need(h.shell.osk().key_rect("1"), "key 1")?.center();
+    let two = need(h.shell.osk().key_rect("2"), "key 2")?.center();
+    touch(&mut h, egui::TouchPhase::Start, one);
+    touch(&mut h, egui::TouchPhase::Move, two);
+    touch(&mut h, egui::TouchPhase::Move, one);
+    touch(&mut h, egui::TouchPhase::End, one);
+    h.frames(2);
+    assert_eq!(
+        form.borrow().a,
+        "1234561",
+        "a character key that came back did not type"
+    );
+    Ok(())
+}
+
+/// A held Backspace repeats every interval after the first delay, frame after frame,
+/// not only when a stalled pass catches up.
+#[test]
+fn a_held_backspace_keeps_its_cadence() -> fairing::Result<()> {
+    let (mut h, form) = numpad_form()?;
+    h.type_text(&"7".repeat(40));
+    h.frame();
+    let back = need(h.shell.osk().key_rect("⌫"), "numpad Backspace")?;
+    touch(&mut h, egui::TouchPhase::Start, back.center());
+    h.run_for(1.2);
+    let deleted = 40 - form.borrow().a.len();
+    // The press, then a repeat at 0.4 s and every 0.08 s after it.
+    assert!((11..=13).contains(&deleted), "{deleted} deleted in 1.2 s");
+    touch(&mut h, egui::TouchPhase::End, back.center());
+    Ok(())
+}
+
+/// A field plus a button in an `Area` of the given order, placed over `cover` once set.
+/// (text, field rect, cover rect, cover clicks, presses egui reported to the screen)
+type Cover = Rc<RefCell<(String, egui::Rect, Option<egui::Rect>, usize, usize)>>;
+fn covered_form(order: egui::Order) -> fairing::Result<(Harness, Cover)> {
+    let mut config = single_level_access();
+    config.motion.reduce = true;
+    let mut h = Harness::new(config, Services::null())?;
+    let state: Cover = Rc::new(RefCell::new((
+        String::new(),
+        egui::Rect::NOTHING,
+        None,
+        0,
+        0,
+    )));
+    let seen = Rc::clone(&state);
+    h.shell
+        .add(screen("form", move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+            let state = &mut *seen.borrow_mut();
+            state.1 = ui
+                .add_sized(
+                    [300.0, 48.0],
+                    egui::TextEdit::singleline(&mut state.0).id_salt("a"),
+                )
+                .rect;
+            if ui.input(|i| i.pointer.primary_pressed()) {
+                state.4 += 1;
+            }
+            if let Some(rect) = state.2 {
+                egui::Area::new(egui::Id::unique("cover"))
+                    .order(order)
+                    .fixed_pos(rect.min)
+                    .show(ui.ctx(), |ui| {
+                        if ui
+                            .add_sized(rect.size(), egui::Button::new("cover"))
+                            .clicked()
+                        {
+                            state.3 += 1;
+                        }
+                    });
+            }
+        }));
+    h.shell.handle().launch(LaunchAction::open("form"));
+    h.run_for(0.5);
+    let field = state.borrow().1.center();
+    tap(&mut h, field);
+    assert!(
+        h.shell.osk().is_visible(),
+        "precondition: the keyboard is up"
+    );
+    Ok((h, state))
+}
+
+/// The keyboard owns a press only where it is the topmost layer: a widget drawn over
+/// a key gets its own tap, and the key under it types nothing.
+#[test]
+fn a_layer_over_the_keyboard_keeps_its_own_press() -> fairing::Result<()> {
+    let (mut h, state) = covered_form(egui::Order::Tooltip)?;
+    let q = need(h.shell.osk().key_rect("q"), "key q")?;
+    state.borrow_mut().2 = Some(q);
+    h.frames(2);
+    assert_eq!(
+        h.ctx.layer_id_at(q.center()).map(|l| l.order),
+        Some(egui::Order::Tooltip)
+    );
+    tap(&mut h, q.center());
+    h.frames(2);
+    let state = state.borrow();
+    assert_eq!(state.3, 1, "the covering button lost its tap");
+    assert_eq!(state.0, "", "the key under the cover typed");
+    Ok(())
+}
+
+/// A hidden keyboard stops owning presses at once: the first press after it goes
+/// down, where a key used to be, reaches egui and types nothing.
+#[test]
+fn a_press_right_after_the_keyboard_hides_reaches_the_screen() -> fairing::Result<()> {
+    let (mut h, state) = covered_form(egui::Order::Background)?;
+    let q = need(h.shell.osk().key_rect("q"), "key q")?;
+    h.frames(2);
+    h.shell.hide_osk();
+    let before = state.borrow().4;
+    h.press(q.center());
+    h.frame();
+    h.release(q.center());
+    h.frames(2);
+    let state = state.borrow();
+    assert_eq!(
+        state.4,
+        before + 1,
+        "the first press after hiding was kept by the keyboard"
+    );
+    assert_eq!(state.0, "", "a key typed after the keyboard hid");
+    Ok(())
+}

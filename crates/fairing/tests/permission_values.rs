@@ -264,3 +264,149 @@ fn external_screens_need_no_manual_guard_and_requirement_drift_fails_closed() ->
     );
     Ok(())
 }
+
+struct DriftingScreen {
+    requirement: Rc<Cell<AppPermission>>,
+    /// What an operation in the screen's policy scope returned before and after the
+    /// requirement changed during the same call.
+    seen: Rc<Cell<Option<(bool, bool)>>>,
+}
+impl PermissionBound for DriftingScreen {
+    type Required = AppPermission;
+    fn required_permission(&self) -> AppPermission {
+        self.requirement.get()
+    }
+}
+impl fairing::Screen for DriftingScreen {
+    fn ui(&mut self, _: &mut egui::Ui, _: &mut Cx<'_>) {
+        if self.seen.get().is_some() {
+            return;
+        }
+        let probe =
+            || fairing::fairing_widgets::kernel::scoped(fairing::once(|()| ()), ()).is_some();
+        let before = probe();
+        self.requirement.set(EDIT);
+        let after = probe();
+        self.requirement.set(VIEW);
+        self.seen.set(Some((before, after)));
+    }
+}
+
+/// The entry check reads the declared requirement once. A requirement changed
+/// inside the call is caught by every later policy observation in that call.
+#[test]
+fn a_requirement_changed_inside_a_screen_call_denies_its_later_operations() -> fairing::Result<()> {
+    let ctx = egui::Context::default();
+    let mut shell = Shell::builder(config()).build_protected(&ctx)?;
+    let _owner = authenticate(&mut shell, &ctx);
+    let requirement = Rc::new(Cell::new(VIEW));
+    let seen = Rc::new(Cell::new(None));
+    shell.add_tracked_screen(
+        "drifting",
+        Rc::clone(&requirement),
+        DriftingScreen {
+            requirement: Rc::clone(&requirement),
+            seen: Rc::clone(&seen),
+        },
+    );
+    shell.launch(LaunchAction::open("drifting"));
+    for _ in 0..4 {
+        frame(&mut shell, &ctx);
+    }
+    assert_eq!(
+        seen.get(),
+        Some((true, false)),
+        "an operation after the requirement changed ran under the earlier one"
+    );
+
+    // A finished call leaves nothing behind: once the first key has changed for good,
+    // another screen's operations still answer to their own requirement alone.
+    requirement.set(EDIT);
+    let next = Rc::new(Cell::new(None));
+    shell.add_tracked_screen(
+        "next",
+        Rc::new(Cell::new(VIEW)),
+        DriftingScreen {
+            requirement: Rc::new(Cell::new(VIEW)),
+            seen: Rc::clone(&next),
+        },
+    );
+    shell.launch(LaunchAction::open("next"));
+    for _ in 0..4 {
+        frame(&mut shell, &ctx);
+    }
+    assert_eq!(
+        next.get().map(|(before, _)| before),
+        Some(true),
+        "a finished call's requirement still governed a later screen"
+    );
+    Ok(())
+}
+
+/// A tracked screen that writes down the lifecycle events and results it is handed.
+struct Listening {
+    requirement: Rc<Cell<AppPermission>>,
+    events: Rc<std::cell::RefCell<Vec<String>>>,
+    opened: bool,
+}
+impl PermissionBound for Listening {
+    type Required = AppPermission;
+    fn required_permission(&self) -> AppPermission {
+        self.requirement.get()
+    }
+}
+impl fairing::Screen for Listening {
+    fn ui(&mut self, _: &mut egui::Ui, cx: &mut Cx<'_>) {
+        if !std::mem::replace(&mut self.opened, true) {
+            cx.open("pick");
+        }
+    }
+    fn on_lifecycle(&mut self, event: fairing::screen::Lifecycle, _: &mut Cx<'_>) {
+        self.events.borrow_mut().push(format!("{event:?}"));
+    }
+    fn on_result(&mut self, from: &str, value: fairing::screen::ScreenValue, _: &mut Cx<'_>) {
+        self.events
+            .borrow_mut()
+            .push(format!("result {from} {value:?}"));
+    }
+}
+
+/// A tracked declaration forwards lifecycle events and results to its screen
+/// under the same entry check as its `ui`.
+#[test]
+fn a_tracked_screen_receives_its_lifecycle_and_results() -> fairing::Result<()> {
+    let ctx = egui::Context::default();
+    let mut shell = Shell::builder(config()).build_protected(&ctx)?;
+    let _owner = authenticate(&mut shell, &ctx);
+    let events = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let requirement = Rc::new(Cell::new(VIEW));
+    shell.add_tracked_screen(
+        "listening",
+        Rc::clone(&requirement),
+        Listening {
+            requirement: Rc::clone(&requirement),
+            events: Rc::clone(&events),
+            opened: false,
+        },
+    );
+    shell.add(Protected::new(
+        VIEW,
+        fairing::screen("pick", |_: &mut egui::Ui, cx: &mut Cx<'_>| {
+            cx.finish_with(fairing::screen::ScreenValue::Int(7));
+        }),
+    ));
+    shell.launch(LaunchAction::open("listening"));
+    for _ in 0..8 {
+        frame(&mut shell, &ctx);
+    }
+    let events = events.borrow();
+    assert!(
+        events.iter().any(|event| event == "Created"),
+        "no lifecycle event reached the screen: {events:?}"
+    );
+    assert!(
+        events.iter().any(|event| event == "result pick Int(7)"),
+        "the result did not reach the screen: {events:?}"
+    );
+    Ok(())
+}

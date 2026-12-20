@@ -173,3 +173,30 @@ impl std::fmt::Debug for OskKeyCx<'_> {
 /// [`crate::shell::ShellBuilder::osk_key_painter`].
 pub type OskKeyPainter =
     fairing_widgets::kernel::Callback<Box<dyn FnMut(&egui::Painter, &mut OskKeyCx<'_>)>>;
+
+#[cfg(test)]
+mod tests {
+    use super::OskKeyLayoutCx;
+    use crate::osk::layouts::{KeyAction, KeyDef, KeyFace, KeyRow};
+    use crate::theme::Theme;
+
+    /// A layout hook is told how many keys the face has, and whether it has none.
+    #[test]
+    fn the_key_layout_counts_the_keys_of_its_face() {
+        let theme = Theme::light();
+        let panel = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 200.0));
+        let empty = KeyFace::default();
+        let keys = OskKeyLayoutCx::new(panel, 0, &empty, &theme);
+        assert_eq!((keys.len(), keys.is_empty()), (0, true));
+        let one = KeyFace {
+            rows: vec![
+                KeyRow::default(),
+                KeyRow {
+                    keys: vec![KeyDef::special(KeyAction::Backspace, "⌫", 1.0)],
+                },
+            ],
+        };
+        let keys = OskKeyLayoutCx::new(panel, 0, &one, &theme);
+        assert_eq!((keys.len(), keys.is_empty()), (1, false));
+    }
+}

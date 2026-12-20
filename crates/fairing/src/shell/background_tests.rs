@@ -185,6 +185,48 @@ fn hidden_logic_arms_backend_deadlines_without_running_a_ui_clock() -> crate::Re
     Ok(())
 }
 
+/// Hidden logic asks for its next update by the time the session drops, so an
+/// unlocked level does not outlast its timeout while no UI pass runs.
+#[test]
+fn hidden_logic_arms_the_session_deadline() -> crate::Result<()> {
+    use std::sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    };
+    let ctx = Context::default();
+    let start = Instant::now();
+    let mut cfg = access_config(&["viewer", "operator"], Some("top"));
+    cfg.access.session_timeout_secs = 10;
+    let mut shell = Shell::builder(cfg).build(&ctx)?;
+    shell.clock_wall = start;
+    shell.mono = start;
+    shell.access.set_subject_at(
+        Subject {
+            level: Level(1),
+            ..Subject::default()
+        },
+        start,
+    );
+    for _ in 0..3 {
+        let _ = ctx.run_logic(&RawInput::default(), |_| {});
+    }
+    let delay = Arc::new(AtomicU64::new(u64::MAX));
+    let seen = Arc::clone(&delay);
+    ctx.set_request_repaint_callback(move |info| {
+        seen.fetch_min(info.delay.as_secs(), Ordering::Relaxed);
+    });
+    let _ = ctx.run_logic(&RawInput::default(), |ctx| {
+        shell.logic_at(ctx, &mut None, start + Duration::from_secs(3));
+    });
+    assert_eq!(
+        shell.access.session().subject.level,
+        Level(1),
+        "precondition"
+    );
+    assert_eq!(delay.load(Ordering::Relaxed), 7);
+    Ok(())
+}
+
 #[test]
 fn continuous_repaint_policy_does_not_spin_hidden_logic() -> crate::Result<()> {
     let (ctx, mut shell, _) = counted()?;

@@ -577,6 +577,179 @@ fn lock_and_logout_are_carried_out_in_prompt_mode() -> fairing::Result<()> {
     Ok(())
 }
 
+/// A lock taken where the session already is at its start changes no level, so nothing but the
+/// lock itself closes the overlay: it must not stay open over the lock screen.
+#[cfg(feature = "overlay")]
+#[test]
+fn a_lock_at_the_starting_level_closes_the_overlay() -> fairing::Result<()> {
+    let mut config = pins();
+    config
+        .access
+        .gates
+        .insert("overlay.open".to_owned(), "viewer".to_owned());
+    let mut h = shell(config)?;
+    h.shell.launch(LaunchAction::OpenOverlay);
+    h.frames(60);
+    assert!(
+        h.shell.overlay().is_open(),
+        "precondition: the overlay opened"
+    );
+    let _ = h.shell.poll_events();
+    h.shell.launch(LaunchAction::Lock);
+    h.frames(60);
+    assert!(h.shell.lock_screen_visible());
+    assert!(
+        !h.shell
+            .poll_events()
+            .iter()
+            .any(|e| matches!(e, ShellEvent::Access(AccessEvent::SessionChanged { .. }))),
+        "precondition: the lock changed no level"
+    );
+    assert!(
+        h.shell.overlay().is_closed(),
+        "the overlay stayed open over the lock screen"
+    );
+    Ok(())
+}
+
+/// The shade closes on the way down only: a new person at the same level keeps it, a logout
+/// from above takes it away.
+#[cfg(feature = "overlay")]
+#[test]
+fn the_overlay_closes_when_the_session_goes_down_and_only_then() -> fairing::Result<()> {
+    for logout in [false, true] {
+        let mut config = pins();
+        config
+            .access
+            .gates
+            .insert("overlay.open".to_owned(), "viewer".to_owned());
+        let mut h = shell(config)?;
+        if logout {
+            h.shell.launch(LaunchAction::open("admin"));
+            h.frames(2);
+            type_pin(&mut h, "9876");
+            assert_eq!(level(&h), Level(2));
+        }
+        h.shell.launch(LaunchAction::OpenOverlay);
+        h.frames(60);
+        assert!(
+            h.shell.overlay().is_open(),
+            "precondition: the overlay opened"
+        );
+        if logout {
+            h.shell.launch(LaunchAction::Logout);
+        } else {
+            let held = level(&h);
+            h.shell.handle().set_subject(Subject {
+                id: Some("next".to_owned()),
+                level: held,
+                ..Subject::default()
+            });
+        }
+        h.frames(60);
+        assert_eq!(level(&h), Level(0));
+        assert_eq!(
+            h.shell.overlay().is_closed(),
+            logout,
+            "the overlay did not follow the direction of the change"
+        );
+    }
+    Ok(())
+}
+
+/// A badge whose grant the shell refuses (a level the table does not have), with what the
+/// authenticator says about the refusal.
+struct Refused {
+    request: Option<fairing::access::AuthRequestId>,
+    refusal: Option<AuthOutcome>,
+    answered: bool,
+}
+
+impl Authenticator for Refused {
+    fn begin(
+        &mut self,
+        request: fairing::access::AuthRequestId,
+        _: &fairing::access::Gate,
+        _: Instant,
+    ) {
+        self.request = Some(request);
+    }
+    fn methods(&self) -> Vec<AuthMethod> {
+        vec![AuthMethod::External {
+            label: "Badge".to_owned(),
+        }]
+    }
+    fn submit(
+        &mut self,
+        request: fairing::access::AuthRequestId,
+        _: Credential,
+        _: Instant,
+    ) -> AuthOutcome {
+        self.request = Some(request);
+        AuthOutcome::Pending
+    }
+    fn poll(&mut self, _: Instant) -> Option<fairing::access::AuthResponse> {
+        let request = self.request?;
+        if self.answered {
+            return None;
+        }
+        self.answered = true;
+        Some(request.respond(AuthOutcome::Granted(Subject {
+            level: Level(9),
+            ..Subject::default()
+        })))
+    }
+    fn refused(&mut self, _: Instant) -> Option<AuthOutcome> {
+        self.refusal.clone()
+    }
+}
+
+/// A refused grant counts as the authenticator says: its own words, or its lockout.
+#[test]
+fn a_refused_grant_applies_the_authenticators_answer() -> fairing::Result<()> {
+    let until = Instant::now() + Duration::from_secs(600);
+    for refusal in [
+        None,
+        Some(AuthOutcome::Denied {
+            message: "Badge not valid here".to_owned(),
+        }),
+        Some(AuthOutcome::Locked {
+            until,
+            message: "Wait for the supervisor".to_owned(),
+        }),
+    ] {
+        let mut h = custom(Refused {
+            request: None,
+            refusal: refusal.clone(),
+            answered: false,
+        })?;
+        h.frames(4);
+        assert_eq!(level(&h), Level(0), "an unknown level was granted");
+        let events = access_events(&mut h);
+        let locked = events
+            .iter()
+            .any(|e| matches!(e, AccessEvent::Locked { .. }));
+        let denied = events
+            .iter()
+            .any(|e| matches!(e, AccessEvent::Denied { .. }));
+        let is_locked = matches!(refusal, Some(AuthOutcome::Locked { .. }));
+        assert_eq!(locked, is_locked, "{refusal:?}");
+        assert_eq!(denied, !is_locked, "{refusal:?}");
+        let words = match &refusal {
+            // A lockout counts down in place of words; its event is checked above.
+            Some(AuthOutcome::Denied { message }) => Some(message.as_str()),
+            _ => None,
+        };
+        if let Some(words) = words {
+            assert!(
+                text_rect(&mut h, words).is_some(),
+                "the authenticator's words are not shown: {words}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// `routing` never draws the prompt, PIN table or not — authentication is the integrator's.
 #[test]
 fn routing_never_prompts_even_with_pins() -> fairing::Result<()> {
@@ -1286,6 +1459,40 @@ fn an_absurd_timer_is_a_config_error() {
     let mut config = pins();
     config.access.idle_lock_secs = u64::MAX / 2;
     assert!(shell(config).is_err());
+}
+
+/// A lockout may last a year, and not a second more, in either table.
+#[test]
+fn a_lockout_longer_than_a_year_is_a_config_error() {
+    const YEAR: u64 = 365 * 24 * 60 * 60;
+    for patterns in [false, true] {
+        for (secs, ok) in [(YEAR, true), (YEAR + 1, false)] {
+            let mut config = pins();
+            if patterns {
+                config.access.pattern_table.attempt_limit = Some(3);
+                config.access.pattern_table.lock_secs = Some(secs);
+            } else {
+                config.access.pin_table.attempt_limit = Some(3);
+                config.access.pin_table.lock_secs = Some(secs);
+            }
+            assert_eq!(shell(config).is_ok(), ok, "patterns {patterns}, {secs} s");
+        }
+    }
+}
+
+/// `min_points` may ask for every dot on the grid, and no more.
+#[test]
+fn min_points_may_ask_for_every_dot_and_no_more() {
+    for (min_points, ok) in [(7, true), (9, true), (10, false)] {
+        let mut config = patterns();
+        config.access.pattern_table.min_points = min_points;
+        config
+            .access
+            .pattern_table
+            .patterns
+            .insert("maintainer".to_owned(), "1-2-3-6-5-4-7-8-9".to_owned());
+        assert_eq!(shell(config).is_ok(), ok, "min_points {min_points}");
+    }
 }
 
 // ── Scripted authenticator response and cancellation cases ─────────────────────────
