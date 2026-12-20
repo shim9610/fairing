@@ -1110,7 +1110,29 @@ pub(crate) mod fixture {
 #[cfg(test)]
 mod tests {
     use super::fixture::{pane, Fixture};
+    use super::{guest_pane, PaneInfo};
     use super::{scope_id, CxRequest};
+
+    /// An embedded screen gets only the part of the keyboard that reaches into its own rect.
+    #[test]
+    fn a_guest_pane_is_inset_by_the_keyboard_inside_it() {
+        let host = PaneInfo {
+            inset_bottom: 100.0,
+            ..pane(InstanceId::NONE)
+        };
+        let host = PaneInfo {
+            rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 400.0)),
+            ..host
+        };
+        // The keyboard covers y 300..400 of the host.
+        for (top, bottom, inset) in [(0.0, 200.0, 0.0), (0.0, 350.0, 50.0), (320.0, 400.0, 80.0)] {
+            let rect = egui::Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(100.0, bottom));
+            let guest = guest_pane(&host, rect);
+            assert_eq!(guest.inset_bottom, inset, "guest {top}..{bottom}");
+            assert_eq!((guest.rect, guest.outer), (rect, rect));
+            assert_eq!(guest.instance, InstanceId::NONE);
+        }
+    }
     use crate::motion::Tween;
     use crate::screen::{ChromePolicy, Lifecycle, ScreenValue};
     use crate::workspace::InstanceId;

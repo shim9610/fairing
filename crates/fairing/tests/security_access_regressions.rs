@@ -313,7 +313,12 @@ fn the_pin_table_counts_refusals_and_ends_its_lockout_on_time() -> fairing::Resu
     assert_eq!(until, now + Duration::from_secs(10));
     let right = || Credential::Pin("7391".to_owned());
     assert!(matches!(
-        table.check(right(), until - Duration::from_millis(1)),
+        table.check(
+            right(),
+            until
+                .checked_sub(Duration::from_millis(1))
+                .ok_or_else(|| missing("a time before the deadline"))?
+        ),
         AuthOutcome::Locked { .. }
     ));
     assert!(

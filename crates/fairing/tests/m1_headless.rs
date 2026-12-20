@@ -1589,3 +1589,30 @@ fn closing_a_background_instance_at_home_does_not_repeat_went_home() -> fairing:
     );
     Ok(())
 }
+
+/// `Cx::has_screen` answers for screens only: a registered screen yes, an action or an
+/// unknown id no.
+#[test]
+fn a_screen_can_ask_which_screens_are_registered() -> fairing::Result<()> {
+    let seen = Rc::new(RefCell::new(None));
+    let record = Rc::clone(&seen);
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(fairing::action("operate", |_| {}));
+            sh.add(screen("b", |_ui: &mut egui::Ui, _cx: &mut Cx| {}));
+            sh.add(screen("a", move |_ui: &mut egui::Ui, cx: &mut Cx| {
+                *record.borrow_mut() = Some([
+                    cx.has_screen("a"),
+                    cx.has_screen("b"),
+                    cx.has_screen("operate"),
+                    cx.has_screen("missing"),
+                ]);
+            }));
+        }),
+    )?;
+    h.shell.handle().launch(LaunchAction::open("a"));
+    h.frames(3);
+    assert_eq!(*seen.borrow(), Some([true, true, false, false]));
+    Ok(())
+}
