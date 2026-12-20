@@ -248,14 +248,21 @@ def input_binding(bodies):
             and b[11]["terminator"].startswith("_15 = ") and b[11]["successors"] == [12]
             and b[8]["canonical_callee"].endswith("Iterator::any") and b[8]["terminator"].startswith("_16 = "),
             "Redirection observation bypassed")
-    require(branch(b[13], "_25", True) == 14 and branch(b[13], "_25", False) == 15,
+    require(branch(b[13], "_25", True) == 14 and branch(b[13], "_25", False) == 17,
             "Approval and denial inverted")
-    call(b[14], APPEND, ["move _32", "copy _33"], "_31")
-    call(b[15], "alloc::vec::Impl::clear", ["move _35"], "_34")
-    require(b[14]["statements"] == ["_32 = &mut ((*_3).7: std::vec::Vec<egui::Event>)",
-                                    "_33 = &mut ((*_8).2: std::vec::Vec<egui::Event>)"]
-            and b[15]["statements"] == ["_35 = &mut ((*_8).2: std::vec::Vec<egui::Event>)"]
-            and values.local(32)[1][2] == raw + "events", "Wrong delivery buffer")
+    events = "std::vec::Vec<egui::Event>"
+    # Approved: this pass's raw input moves behind the queued edits, in the queue that the one
+    # delivery below appends, so the edits tapped earlier come first and nothing else enters.
+    call(b[14], "core::mem::take", ["copy _34"], "_33")
+    call(b[15], "core::iter::traits::collect::Extend::extend", ["move _32", "move _33"], "_31")
+    call(b[16], APPEND, ["move _36", "copy _37"], "_35")
+    call(b[17], "alloc::vec::Impl::clear", ["move _39"], "_38")
+    require(b[14]["statements"] == [f"_32 = &mut ((*_8).2: {events})", f"_34 = &mut ((*_3).7: {events})"]
+            and b[14]["successors"] == [15] and not b[15]["statements"] and b[15]["successors"] == [16]
+            and b[16]["statements"] == [f"_36 = &mut ((*_3).7: {events})", f"_37 = &mut ((*_8).2: {events})"]
+            and b[17]["statements"] == [f"_39 = &mut ((*_8).2: {events})"]
+            and values.local(34)[1][2] == raw + "events" and values.local(36)[1][2] == raw + "events",
+            "Wrong delivery buffer")
 
 
 def concrete_receiver(block, bodies):

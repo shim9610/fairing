@@ -763,6 +763,26 @@ class EffectControls(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "Wrong argument"):
                     gate.input_binding(data)
 
+    def test_raw_input_only_moves_behind_the_queued_edits(self):
+        def swapped(blocks):
+            move = next(b for b in blocks if b.get("canonical_callee") == "core::mem::take")
+            move["statements"].reverse()
+
+        def replaced(blocks):
+            next(b for b in blocks if b.get("canonical_callee") == "core::mem::take")[
+                "canonical_callee"] = "core::mem::replace"
+
+        def delivered_twice(blocks):
+            next(b for b in blocks if b.get("canonical_callee", "").endswith("Extend::extend"))[
+                "canonical_callee"] = gate.APPEND
+
+        for change in (swapped, replaced, delivered_twice):
+            with self.subTest(change=change.__name__):
+                data = deepcopy(self.inputs)
+                change(next(b for b in data if b["canonical_id"] == gate.HOOK)["blocks"])
+                with self.assertRaisesRegex(AssertionError, "Wrong"):
+                    gate.input_binding(data)
+
     def test_denial_cannot_reach_append(self):
         hook = deepcopy(self.hook)
         call = next(b for b in hook["blocks"] if b.get("canonical_callee") == gate.ADMIT)
