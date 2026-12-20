@@ -163,53 +163,6 @@ impl Shared {
 mod tests {
     use super::*;
 
-    /// A committed revision is even and advances by two. An odd revision is a write
-    /// in progress and has no successor. The last even revision has none either, so a
-    /// revision is never reused by wrapping.
-    #[test]
-    fn revisions_never_repeat_and_end_before_they_wrap() {
-        assert_eq!(session_rules::next_revision(0), Some(2));
-        assert_eq!(
-            session_rules::next_revision(u64::MAX - 3),
-            Some(u64::MAX - 1)
-        );
-        assert_eq!(
-            session_rules::next_revision(1),
-            None,
-            "a write in progress advanced"
-        );
-        assert_eq!(
-            session_rules::next_revision(u64::MAX - 2),
-            None,
-            "a write in progress advanced"
-        );
-        assert_eq!(
-            session_rules::next_revision(u64::MAX - 1),
-            None,
-            "the last revision advanced"
-        );
-        assert_eq!(
-            session_rules::next_identity(u64::MAX),
-            None,
-            "the identity space wrapped"
-        );
-        let last = session_rules::ControlState {
-            revision: u64::MAX - 1,
-            revoked: false,
-        };
-        assert_eq!(
-            session_rules::transition(
-                last,
-                session_rules::ControlEvent::Publish { now: 0, until: 1 }
-            ),
-            session_rules::ControlState {
-                revision: u64::MAX - 1,
-                revoked: true,
-            },
-            "an exhausted session was not revoked"
-        );
-    }
-
     /// The next deadline is the earliest future session or grant expiry, so the host
     /// is woken when a permission lapses. A deadline already passed, or none at all,
     /// asks for nothing; a revoked or half-written session asks for an update now.

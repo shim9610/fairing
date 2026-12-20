@@ -996,6 +996,53 @@ mod public_value_tests {
     use crate::services::Waker;
     use std::time::{Duration, Instant};
 
+    /// A committed revision is even and advances by two. An odd revision is a write
+    /// in progress and has no successor. The last even revision has none either, so a
+    /// revision is never reused by wrapping.
+    #[test]
+    fn revisions_never_repeat_and_end_before_they_wrap() {
+        assert_eq!(super::super::session_rules::next_revision(0), Some(2));
+        assert_eq!(
+            super::super::session_rules::next_revision(u64::MAX - 3),
+            Some(u64::MAX - 1)
+        );
+        assert_eq!(
+            super::super::session_rules::next_revision(1),
+            None,
+            "a write in progress advanced"
+        );
+        assert_eq!(
+            super::super::session_rules::next_revision(u64::MAX - 2),
+            None,
+            "a write in progress advanced"
+        );
+        assert_eq!(
+            super::super::session_rules::next_revision(u64::MAX - 1),
+            None,
+            "the last revision advanced"
+        );
+        assert_eq!(
+            super::super::session_rules::next_identity(u64::MAX),
+            None,
+            "the identity space wrapped"
+        );
+        let last = super::super::session_rules::ControlState {
+            revision: u64::MAX - 1,
+            revoked: false,
+        };
+        assert_eq!(
+            super::super::session_rules::transition(
+                last,
+                super::super::session_rules::ControlEvent::Publish { now: 0, until: 1 }
+            ),
+            super::super::session_rules::ControlState {
+                revision: u64::MAX - 1,
+                revoked: true,
+            },
+            "an exhausted session was not revoked"
+        );
+    }
+
     /// A grant reports what it was built with, and a token equals only a handle to the
     /// same session.
     #[test]
