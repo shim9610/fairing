@@ -238,6 +238,7 @@
     "fairing::shell::authentication::Impl::set_authenticator_in -> fairing::access::prompt::Impl::bind_request": 1,
     "fairing::shell::authentication::Impl::set_authenticator_in -> fairing::osk::Impl::revoke_edits": 1,
     "fairing::shell::authentication::Impl::show_lock -> fairing::access::prompt::Impl::bind_request": 1,
+    "fairing::shell::authentication::Impl::show_lock -> fairing::osk::Impl::revoke_edits": 1,
     "fairing::shell::authentication::Impl::submit_credential -> fairing::access::prompt::Impl::bind_request": 1,
     "fairing::shell::authentication::Impl::submit_credential::Closure -> fairing::access::auth::Authenticator::cancel": 1,
     "fairing::shell::authentication::Impl::submit_credential::Closure -> fairing::access::auth::Authenticator::submit": 1,

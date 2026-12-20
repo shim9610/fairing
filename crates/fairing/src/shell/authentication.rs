@@ -557,10 +557,9 @@ impl Shell {
         self.show_lock(methods);
     }
     /// Start a fresh lock challenge; repeated explicit locks revoke the old check too.
-    ///
-    /// Queued keyboard edits are retired by `new_auth_request`, which this reaches on every
-    /// path before any input pass can run.
     pub(super) fn show_lock(&mut self, methods: Vec<AuthMethod>) {
+        #[cfg(feature = "osk")]
+        self.osk.0.revoke_edits();
         let already_locked = self.prompt.is_lock_screen();
         // An unlock under way gives way to the lock, and so does the shade.
         if self.prompt.is_open() || self.pending_auth.is_some() {

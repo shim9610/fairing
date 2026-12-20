@@ -2634,14 +2634,13 @@ mod keyboard_audit {
         h.key(egui::Key::Enter);
         h.frames(3);
         let secret = seen.borrow().secret.clone();
+        let leaked = secret.contains('b') || secret.contains('c');
+        let submitted = secret.ends_with('z');
         assert!(
-            !secret.contains('b') && !secret.contains('c'),
-            "keys queued under the refused attempt reached the next one: {secret:?}"
+            !leaked,
+            "keys queued under the refused attempt reached the next one"
         );
-        assert!(
-            secret.ends_with('z'),
-            "the next attempt was not submitted: {secret:?}"
-        );
+        assert!(submitted, "the next attempt was not submitted");
         Ok(())
     }
 
