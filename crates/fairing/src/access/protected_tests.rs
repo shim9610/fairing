@@ -501,3 +501,71 @@ fn denied_dispatch_does_not_mint_an_execution_token() {
         None
     );
 }
+
+/// Each kernel scope checks only its own path node; the kernel asks every live
+/// scope on each call. A policy that withdraws an outer gate, or the inner gate,
+/// on the same session revision must still deny protected calls made inside the
+/// innermost callback.
+#[test]
+fn a_withdrawn_gate_at_any_depth_denies_calls_inside_the_nested_callback() -> crate::Result<()> {
+    struct Withdrawn(Rc<Cell<Option<&'static str>>>);
+    impl crate::access::AccessPolicy for Withdrawn {
+        fn allows(&self, _: &Subject, gate: &crate::access::Gate) -> bool {
+            self.0.get() != Some(gate.as_str())
+        }
+    }
+    const OUTER: AppPermission = AppPermission::new("results.outer");
+    const INNER: AppPermission = AppPermission::new("results.inner");
+    for (withdrawn, label) in [
+        (None, "nothing"),
+        (Some("results.outer"), "the outer gate"),
+        (Some("results.inner"), "the inner gate"),
+    ] {
+        let mut fixture = Fixture::new()?;
+        let mut access = Access::from_config(&AccessConfig {
+            session_tokens: true,
+            ..AccessConfig::default()
+        })?;
+        let now = crate::access::SessionClock::TEST.sample(fixture.now);
+        let (_owner, token) = SessionController::issue(
+            Subject::default(),
+            vec![SessionGrant::base_for(OUTER), SessionGrant::base_for(INNER)],
+            None,
+            now,
+            Waker::new(&egui::Context::default()),
+        )
+        .map_err(|error| crate::Error::Config(error.to_string()))?;
+        assert!(access.install_session(token, now));
+        let policy = Rc::new(Cell::new(None));
+        access.set_policy(Box::new(Withdrawn(Rc::clone(&policy))));
+        fixture.set_access(access);
+        let mut parts = fixture.parts();
+        let mut cx = parts.cx(pane(InstanceId::NONE), None);
+        let (before, after) = (Cell::new(false), Cell::new(false));
+        let stamp = Cell::new(None);
+        let entered = PermissionBinding::new(OUTER)
+            .bind_once(|cx| {
+                PermissionBinding::new(INNER)
+                    .bind_once(|cx| {
+                        let probe = |seen: &Cell<bool>| {
+                            fairing_widgets::kernel::scoped(crate::once(|()| seen.set(true)), ())
+                        };
+                        assert!(probe(&before).is_some(), "both gates were granted");
+                        stamp.set(cx.authority_stamp());
+                        policy.set(withdrawn);
+                        assert_eq!(cx.authority_stamp(), stamp.get(), "the revision moved");
+                        assert_eq!(probe(&after).is_some(), withdrawn.is_none());
+                    })
+                    .execute(cx)
+            })
+            .execute(&mut cx);
+        assert_eq!(entered, Some(Some(())));
+        assert!(before.get());
+        assert_eq!(
+            after.get(),
+            withdrawn.is_none(),
+            "a call ran after withdrawing {label}"
+        );
+    }
+    Ok(())
+}

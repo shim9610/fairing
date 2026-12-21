@@ -415,6 +415,15 @@ Admission requires both observations to match the path stamp. When the
 observations match, successful gate checks must refer to the same grant set.
 Verus rejects omitting either observation. A separate Kani harness runs the
 unchanged walk with up to two gates and rejects a missing final recheck.
+Verus also checks the per-node scope check `allows_entry` and rejects dropping
+its gate, token mode, either observation or the parent revision link. A Kani
+harness shows that under one stable observation the nested scope checks of a
+three-node chain equal the full walk at each depth. When each scope observes the
+session separately, admitting all of them still requires one revision; dropping
+the parent link fails this. MIR pins the scope closure
+to `allows_entry` and the context inventory that keeps each ancestor's scope
+live; a behavioral test withdraws the outer or the inner gate inside the
+innermost callback and rejects a kernel that asks only the innermost scope.
 
 The compiler checker derives its targets from the runtime contracts. It checks
 raw protocol storage/references, opaque field visibility, deep return types,
@@ -449,9 +458,15 @@ Compiled controls cover these cases and accept a valid single forward.
 ## Per-call control admission
 
 The shell invokes protected callbacks with an immutable path of gate names and
-session revisions. Both the callback and each synchronous built-in widget call
-use `AuthorityPath::allows_access`. The walk checks token mode, the current
-session and revision, every ancestor gate and the final session observation.
+session revisions. Entry to a callback uses `AuthorityPath::allows_access`. The
+walk checks token mode, the current session and revision, every ancestor gate
+and the final session observation. The callback then runs inside a kernel scope
+whose check, `AuthorityPath::allows_entry`, covers only its own node: token
+mode, both observations of its revision, its gate and its parent's revision.
+Every ancestor node was entered through its own scope, which stays live below
+the current one, and the kernel asks every live scope on each synchronous
+built-in widget call. Together they repeat the whole walk on every call without
+walking it again at each level.
 A caller that revokes the session between two controls loses access to the
 second control, even with a fresh `WidgetCx`. A denial returns an inert
 response or the operation's empty result. It cannot erase pixels already

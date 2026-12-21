@@ -245,6 +245,25 @@ fn guest_pane(host: &PaneInfo, rect: egui::Rect) -> PaneInfo {
 }
 
 /// The handle to reach for when you need it.
+///
+/// A `Cx` stays on the thread that runs the frame. A protected callback's kernel
+/// scopes live on that thread, and each nested scope checks only its own gate
+/// because the scopes of its ancestors are asked on the same thread:
+///
+/// ```compile_fail
+/// fn elsewhere<T: Send>(_: T) {}
+/// fn leak(cx: &mut fairing::Cx<'_>) { elsewhere(cx) }
+/// ```
+///
+/// ```compile_fail
+/// fn elsewhere<T: Send>(_: T) {}
+/// fn share(cx: &fairing::Cx<'_>) { elsewhere(cx) }
+/// ```
+///
+/// ```
+/// fn here<T>(_: T) {}
+/// fn keep(cx: &mut fairing::Cx<'_>) { here(cx) }
+/// ```
 pub struct Cx<'a> {
     binding: Option<ProtectedBinding<'a>>,
     /// notify / toast / launch / close … from any thread.
@@ -326,7 +345,7 @@ impl<'a> Cx<'a> {
         } = self;
         let mut icons = IconSet::new();
         let mut painters = fairing_widgets::widgets::WidgetPainters::new();
-        let check = || path.allows_access(access) && crate::access::tracked::current();
+        let check = || path.allows_entry(access) && crate::access::tracked::current();
         let policy = fairing_widgets::kernel::Policy::new(&check);
         let mut scoped = Cx {
             binding: Some(ProtectedBinding {

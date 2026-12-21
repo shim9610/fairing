@@ -130,7 +130,7 @@ mod changing_authority {
         token: bool,
         first: Option<Stamp>,
         last: Option<Stamp>,
-        grants: &'a [bool; 2],
+        grants: &'a [bool],
         observed: Cell<bool>,
     }
     impl Cx<'_> {
@@ -146,6 +146,36 @@ mod changing_authority {
     impl<'a> AuthorityPath<'a> {
         @CONSTRUCTOR@
         @WALK@
+        @ENTRY@
+    }
+
+    // Each kernel scope checks only its own node, and the kernel asks every
+    // live scope on each call. Under one stable observation the conjunction of
+    // the nested scope checks must equal the full walk from the innermost node.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn nested_scope_checks_equal_the_full_walk() {
+        let grants: [bool; 3] = kani::any();
+        let token: bool = kani::any();
+        let observed: Option<Stamp> = kani::any();
+        let stamps: [Stamp; 3] = kani::any();
+        let gates = [Gate(0), Gate(1), Gate(2)];
+        let root = AuthorityPath::new(&gates[0], stamps[0], None);
+        let middle = AuthorityPath::new(&gates[1], stamps[1], Some(&root));
+        let leaf = AuthorityPath::new(&gates[2], stamps[2], Some(&middle));
+        let stable = || Cx { token, first: observed, last: observed, grants: &grants, observed: Cell::new(false) };
+        let scopes = [root.allows_entry(&stable()), middle.allows_entry(&stable()), leaf.allows_entry(&stable())];
+        assert_eq!(scopes[0], root.allows_access(&stable()), "a root scope check differs from its walk");
+        assert_eq!(scopes[0] && scopes[1], middle.allows_access(&stable()), "nested scope checks differ from the walk");
+        assert_eq!(scopes[0] && scopes[1] && scopes[2], leaf.allows_access(&stable()),
+            "nested scope checks differ from the walk");
+        // The kernel asks the scopes one after another, so a publication can fall
+        // between them. Admitting all of them must still mean one revision.
+        let seen: [Option<Stamp>; 3] = kani::any();
+        let at = |i: usize| Cx { token, first: seen[i], last: seen[i], grants: &grants, observed: Cell::new(false) };
+        let mixed = root.allows_entry(&at(0)) && middle.allows_entry(&at(1)) && leaf.allows_entry(&at(2));
+        assert!(!mixed || seen == [Some(stamps[2]); 3] && leaf.allows_access(&at(2)),
+            "nested scope checks accepted mixed revisions");
     }
 
     #[kani::proof]
@@ -264,7 +294,8 @@ def generate(text, path):
     source += function(text, 'fn invoke_bound<R>(') + '\n' + function(text, 'pub(crate) fn invoke_requirement<R>(') + '\n' + CLIENT + CARRIER_CLIENT.replace('@REQUIREMENT@', 'impl Requirement { '+function(text[text.index('impl Requirement {'):], 'fn admission(')+' }').replace('@SELECTOR@',function((ROOT/'crates/fairing/src/access/mediation/execution.rs').read_text().split('impl<T: ?Sized> Callback<T>')[1], 'fn invoke<R>(')).replace('@BINDING@',function((ROOT/'crates/fairing/src/access/mediation/contract.rs').read_text(),'pub(crate) fn required<P:'))
     source += once_client(text)
     source += PATH_CLIENT.replace('@CONSTRUCTOR@', constructor).replace(
-        '@WALK@', function(text, 'pub(crate) fn allows_access(&self, cx: &super::Access').replace('&super::Access', "&Cx<'_>"))
+        '@WALK@', function(text, 'pub(crate) fn allows_access(&self, cx: &super::Access').replace('&super::Access', "&Cx<'_>")).replace(
+        '@ENTRY@', function(text, 'pub(crate) fn allows_entry(&self, cx: &super::Access').replace('&super::Access', "&Cx<'_>"))
     path.write_text(source)
     return path
 
@@ -290,7 +321,7 @@ def main():
     env['LD_LIBRARY_PATH'] = os.pathsep.join([str(sysroot / 'lib'), env.get('LD_LIBRARY_PATH', '')])
     source = paths[0].read_text()
     result = execute(generate(source, OUT / 'kernel.rs'), env, kani)
-    if result.returncode or '4 successfully verified harnesses, 0 failures, 4 total' not in result.stdout + result.stderr:
+    if result.returncode or '5 successfully verified harnesses, 0 failures, 5 total' not in result.stdout + result.stderr:
         raise SystemExit((result.stdout + result.stderr)[-12000:])
     import policy_boundary
     controls = policy_boundary.prove(OUT, lambda path: execute(path, env, kani))
@@ -323,6 +354,8 @@ def main():
         ('skip-resource-isolation', 'cx.with_protected_resources(path, fairing_widgets::kernel::Callback::new(operation))', 'Some(operation(cx))', 'protected resources were bypassed'),
         ('discard-parent-at-entry', 'AuthorityPath::new(gate, stamp, cx.authority_path())', 'AuthorityPath::new(gate, stamp, None)', 'ancestor context was not inherited'),
         ('omit-final-path-observation', '        cx.authority_stamp() == Some(self.stamp)', '        true', 'path accepted a stale final authority observation'),
+        ('scope-entry-ignores-parent-revision', 'Some(parent) => parent.stamp == self.stamp,', 'Some(_) => true,', 'nested scope checks accepted mixed revisions'),
+        ('scope-entry-ignores-gate', '            && cx.allows(self.gate)\n', '\n', 'nested scope checks differ from the walk'),
     ]:
         require(source.count(old) == 1, 'Assurance condition failed: source.count(old) == 1')
         result = execute(generate(source.replace(old, new, 1), OUT / (label + '-kani.rs')), env, kani)
@@ -334,7 +367,7 @@ def main():
         controls.append({'case': label, 'status': 'security-assertion-rejected'})
     require(before == hashes(), 'Proof inputs changed during checking')
     receipt.write_text(json.dumps({'status': 'shared-production-admission-kernel-verified', 'inputs': before, 'controls': controls,
-        'assumptions': 'Policy answers, token snapshots and credential currency are observations. Gate identity and queued all-gates checks use separate source bindings. Cx methods satisfy their observation and invocation-resource contracts. The ancestor walk uses separate Verus depth and Kani changing-observation contracts, the latter with up to two gates. Kernel source bodies and branch predicates are unchanged. Widget dispatch assumes a live Boolean policy observer. Concrete Cx resource storage, full atomic trace refinement and whole-library routing are separate obligations.',
+        'assumptions': 'Policy answers, token snapshots and credential currency are observations. Gate identity and queued all-gates checks use separate source bindings. Cx methods satisfy their observation and invocation-resource contracts. The ancestor walk uses separate Verus depth and Kani changing-observation contracts, the latter with up to two gates. Under one stable observation, the per-node scope checks of a three-node chain conjoin to the full walk at every depth; with a separate observation per scope, admitting all of them still requires one revision; that every ancestor node keeps a live kernel scope is a separate MIR constructor obligation. Kernel source bodies and branch predicates are unchanged. Widget dispatch assumes a live Boolean policy observer. Concrete Cx resource storage, full atomic trace refinement and whole-library routing are separate obligations.',
         'role': 'kernel-contract'}, indent=2) + '\n')
     print('shared-production-admission-kernel-verified (semantic mutation controls rejected)')
 

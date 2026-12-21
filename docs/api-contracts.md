@@ -68,8 +68,9 @@ the entire shell, layout, egui map and application callbacks; see
 
 - The component pipeline verifies forty-five Kani harnesses and thirty-eight production Verus functions,
   quiet-pass progress, four concrete-carrier obligations and two session-history/SC-trace lemmas.
-  The common mediation gate adds three source-bound Kani harnesses and the unbounded
-  ancestor-path proof; its compiler certificate checks protected routing in both feature profiles.
+  The common mediation gate adds four source-bound Kani harnesses, among them the nested
+  scope composition, and the unbounded ancestor-path and scope-node proofs; its compiler
+  certificate checks protected routing in both feature profiles.
   Pool sequence proof is bounded to four operations on a two-slot u8 pool; the generation
   decision covers all u64 values. Kani treats pool-identity atomics sequentially;
   it does not prove concurrent identity creation. The access rules cover all u16 levels, all u32 counter values and every

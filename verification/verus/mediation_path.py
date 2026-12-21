@@ -112,7 +112,35 @@ def generate(text):
     for read, model in observations:
         restored = restored.replace(model, read)
     require(restored == original, 'Assurance condition failed: restored == original')
-    return SUPPORT + checked_constructor + '\n' + adapted + '\n}\n}\n', constructor + '\n' + original
+    entry, checked_entry = entry_contract(text)
+    return (SUPPORT + checked_constructor + '\n' + adapted + '\n' + checked_entry + '\n}\n}\n',
+            constructor + '\n' + original + '\n' + entry)
+
+
+ENTRY_SIGNATURE = "pub(crate) fn allows_entry(&self, cx: &super::Access) -> bool"
+# A kernel scope checks only its own node. Its ancestors are checked by their
+# own live scopes, so this node must hold the gate on the observed revision and
+# stay on the revision of its parent.
+ENTRY_CONTRACT = '''fn allows_entry(&self, cx: &Cx<'_>) -> (allowed: bool)
+        ensures allowed ==> cx.token && cx.first == Some(self.stamp) && cx.last == cx.first
+            && cx.grants@.contains(self.gate.key)
+            && match self.parent { Some(p) => p.stamp == self.stamp, None => true },
+    '''
+
+
+def entry_contract(text):
+    original = function(text, ENTRY_SIGNATURE)
+    adapted = original.replace(ENTRY_SIGNATURE, ENTRY_CONTRACT, 1)
+    read = 'cx.authority_stamp() =='
+    require(adapted.count(read) == 2, 'Entry check must observe the stamp before and after its gate')
+    first = adapted.index(read)
+    adapted = adapted[:first] + 'cx.first_authority_stamp() ==' + adapted[first + len(read):]
+    adapted = adapted.replace(read, 'cx.last_authority_stamp() ==', 1)
+    require('cx.authority_stamp()' not in adapted, 'Unmodeled authority stamp read')
+    restored = adapted.replace(ENTRY_CONTRACT, ENTRY_SIGNATURE, 1)
+    restored = restored.replace('cx.first_authority_stamp() ==', read).replace('cx.last_authority_stamp() ==', read)
+    require(restored == original, 'Assurance condition failed: entry body round-trip')
+    return original, adapted
 
 
 def verify(source, output, verus):
@@ -149,10 +177,19 @@ def main():
         ('omit-token-mode', '!cx.uses_session_tokens() || cx.authority_stamp() != Some(self.stamp)', 'cx.authority_stamp() != Some(self.stamp)'),
         ('omit-first-path-observation', '!cx.uses_session_tokens() || cx.authority_stamp() != Some(self.stamp)', '!cx.uses_session_tokens()'),
         ('omit-last-path-observation', '        cx.authority_stamp() == Some(self.stamp)', '        true'),
+        ('entry-omit-parent-link', 'Some(parent) => parent.stamp == self.stamp,', 'Some(_) => true,'),
+        ('entry-omit-token-mode', '&& cx.uses_session_tokens()', '&& true'),
+        ('entry-omit-gate', '&& cx.allows(self.gate)', '&& true'),
+        # The observation stays in place so the generator still maps both reads;
+        # only its verdict is discarded.
+        ('entry-ignore-first-observation', '&& cx.authority_stamp() == Some(self.stamp)\n            && cx.allows', '&& (cx.authority_stamp() == Some(self.stamp) || true)\n            && cx.allows'),
+        ('entry-ignore-last-observation', 'cx.allows(self.gate)\n            && cx.authority_stamp() == Some(self.stamp)', 'cx.allows(self.gate)\n            && (cx.authority_stamp() == Some(self.stamp) || true)'),
     ]:
         # Target the production function under proof. Other permission walks
         # may legitimately have the same traversal statement.
-        marker = "fn new(gate: &'a Gate" if label == 'omit-parent-at-construction' else 'pub(crate) fn allows_access(&self, cx: &super::Access'
+        marker = ("fn new(gate: &'a Gate" if label == 'omit-parent-at-construction'
+                  else ENTRY_SIGNATURE if label.startswith('entry-')
+                  else 'pub(crate) fn allows_access(&self, cx: &super::Access')
         body_to_mutate = function(source, marker)
         require(source.count(body_to_mutate) == 1 and body_to_mutate.count(old) == 1,
                 f'Control no longer names one statement in its production function: {label}')
@@ -165,7 +202,7 @@ def main():
     require(hashes() == before, 'Proof sources changed during verification')
     report = {'status': 'unbounded-production-path-verified', 'inputs': before,
         'production_body_sha256': hashlib.sha256(body.encode()).hexdigest(), 'command': command,
-        'controls': controls, 'property': 'For any finite borrowed ancestor chain, admission requires both observations to equal the path stamp, token mode, and every entry to be granted.',
+        'controls': controls, 'property': 'For any finite borrowed ancestor chain, admission requires both observations to equal the path stamp, token mode, and every entry to be granted. A scope entry check requires the same of its own node and the stamp of its parent.',
         'assumptions': 'Matching live stamps imply that successful gate checks within that interval refer to one grant set. Grant identities model normalized strings. Standard Rust borrowing and Option semantics apply. Concrete atomic executions and policy behavior have separate evidence.',
         'role': 'kernel-path-contract'}
     receipt.write_text(json.dumps(report, indent=2) + '\n')

@@ -168,7 +168,7 @@ def context_contracts(bodies):
                     or value(calls[0]['arguments'][2]['value']) != ('parameter', '_3')
                     or value(calls[0]['arguments'][1]['value']) != ('borrow', ('scoped-context',))
                     or [q['kind'] for q in checks] != ['call', 'switch', 'call', 'goto', 'return']
-                    or checks[0].get('canonical_callee') != KERNEL + 'Impl::allows_access'
+                    or checks[0].get('canonical_callee') != KERNEL + 'Impl::allows_entry'
                     or checks[0]['successors'] != [1]
                     or checks[1]['statements'] or checks[1]['discriminant'] != 'move _' + str(checks[0]['destination_value']['local'])
                     or [(arm['value'], arm['target']) for arm in checks[1]['branches']] != [('0', 3)]

@@ -53,6 +53,22 @@ impl<'a> AuthorityPath<'a> {
         }
         cx.authority_stamp() == Some(self.stamp)
     }
+    /// The check of one node, for the kernel scope that encloses this node's
+    /// callback. Every ancestor node was entered through its own scope, which is
+    /// still live below this one, and the kernel asks each live scope on every
+    /// call. Checking the whole chain here as well repeated that work once per
+    /// level. The parent link keeps the chain on one session revision.
+    pub(crate) fn allows_entry(&self, cx: &super::Access) -> bool {
+        let linked = match self.parent {
+            Some(parent) => parent.stamp == self.stamp,
+            None => true,
+        };
+        linked
+            && cx.uses_session_tokens()
+            && cx.authority_stamp() == Some(self.stamp)
+            && cx.allows(self.gate)
+            && cx.authority_stamp() == Some(self.stamp)
+    }
 }
 #[derive(Clone, Copy)]
 enum Admission<'a> {
