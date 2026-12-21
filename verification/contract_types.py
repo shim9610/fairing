@@ -197,7 +197,13 @@ def payload_boundaries(inventories,confinement):
             unwrapped=shape['value'] if shape['kind']=='reference' else shape
             safe=(target=='core::cell::Impl::new' and unwrapped.get('id')=='alloc::boxed::Box'
                   or target=='alloc::rc::Impl::new' and unwrapped.get('id')=='core::cell::RefCell'
-                  or target=='core::clone::Clone::clone' and unwrapped.get('id')=='alloc::rc::Rc')
+                  or target=='core::clone::Clone::clone' and unwrapped.get('id')=='alloc::rc::Rc'
+                  # A thread-local read or write passes the key, whose only callable is
+                  # std's own accessor. The stored value itself must carry no executable.
+                  or target in ('std::thread::local::Impl::with_borrow','std::thread::local::Impl::with_borrow_mut')
+                  and unwrapped.get('id')=='std::thread::local::LocalKey'
+                  and all(tuple(p.get('path',()))==('std::thread::local::LocalKey::inner',) for p in payload)
+                  and not any(executable(body,a['value']) for a in unwrapped.get('arguments',[])))
             if safe:transfers.append({'body':name,'block':index,'contract':target,'shape':unwrapped['id']})
             else:errors.append({'kind':'executable-payload-export','body':name,'block':index,'target':target,'detail':payload})
     return errors,transfers

@@ -162,6 +162,10 @@ session_harness = (ROOT / "verification/kani_session.rs").read_text()
 session_declaration = '#[path = "../crates/fairing/src/access/session_rules.rs"]\nmod session_rules;'
 shared_declaration = '#[path = "../crates/fairing/src/access/session_shared.rs"]\nmod session_shared;'
 if session_harness.count(shared_declaration) != 1: raise SystemExit("Review actual session storage binding")
+recall_declaration = '#[path = "../crates/fairing/src/access/session_recall.rs"]\nmod session_recall;'
+if session_harness.count(recall_declaration) != 1: raise SystemExit("Review token answer recall binding")
+# Mutants are written elsewhere, so the recall storage is bound by absolute path.
+session_harness = session_harness.replace(recall_declaration, '#[path = ' + json.dumps(str(ROOT / 'crates/fairing/src/access/session_recall.rs')) + ']\nmod session_recall;')
 session_mutation_harness = session_harness.replace(shared_declaration, '#[path = ' + json.dumps(str(ROOT / 'crates/fairing/src/access/session_shared.rs')) + ']\nmod session_shared;')
 
 if session_harness.count(session_declaration) != 1: raise SystemExit("Review session harness binding")
@@ -191,10 +195,28 @@ for name, old, new in [
     ("session-storage-revocation", "self.revoked.store(next.revoked, Ordering::SeqCst);", "self.revoked.store(false, Ordering::SeqCst);"),
     ("session-storage-epoch", ".store(self.commit_revision, Ordering::SeqCst);", ".store(self.commit_revision - 2, Ordering::SeqCst);"),
     ("session-storage-permission", "let temporary = cell.temporary.load(Ordering::SeqCst);", "let temporary = cell.base.load(Ordering::SeqCst);"),
+    ("session-unchanged-revocation", "== revision && !self.revoked.load(Ordering::SeqCst)", "== revision"),
+    ("session-unchanged-publication", "self.revision.load(Ordering::SeqCst) == revision && ", ""),
 ]:
     if shared_source.count(old) != 1: raise SystemExit("Review concrete storage mutation: " + name)
     mutant = shared_source.replace(old, new, 1)
     harness = session_harness.replace(shared_declaration, "mod session_shared {\n" + mutant + "\n}")
+    harness = harness.replace(session_declaration, '#[path = ' + json.dumps(str(ROOT / 'crates/fairing/src/access/session_rules.rs')) + ']\nmod session_rules;')
+    path = OUT / (name + "-kani.rs"); path.write_text(harness)
+    results.append(execute("kani-" + name, [kani, path], kani_env, expected_failure=True, marker="VERIFICATION:- FAILED"))
+
+# Token answer recall storage. Each defect returns a kept answer it must not.
+recall_source = (ROOT / "crates/fairing/src/access/session_recall.rs").read_text()
+recall_binding = '#[path = ' + json.dumps(str(ROOT / 'crates/fairing/src/access/session_recall.rs')) + ']\nmod session_recall;'
+for name, old, new in [
+    ("session-recall-key", "if self.key != Some(key) {\n            return None;", "if false {\n            return None;"),
+    ("session-recall-address", ".find(|slot| slot.address == address)\n            .map(", ".find(|_| true)\n            .map("),
+    ("session-recall-reset", "self.key = Some(key);\n            self.len = 0;", "self.key = Some(key);"),
+    ("session-recall-overflow", "} else if let Some(slot) = self.slots.get_mut(len) {", "} else if let Some(slot) = self.slots.get_mut(len.min(SLOTS - 1)) {"),
+]:
+    if recall_source.count(old) != 1: raise SystemExit("Review token answer recall mutation: " + name)
+    harness = session_harness.replace(recall_binding, "mod session_recall {\n" + recall_source.replace(old, new, 1) + "\n}")
+    harness = harness.replace(shared_declaration, '#[path = ' + json.dumps(str(ROOT / 'crates/fairing/src/access/session_shared.rs')) + ']\nmod session_shared;')
     harness = harness.replace(session_declaration, '#[path = ' + json.dumps(str(ROOT / 'crates/fairing/src/access/session_rules.rs')) + ']\nmod session_rules;')
     path = OUT / (name + "-kani.rs"); path.write_text(harness)
     results.append(execute("kani-" + name, [kani, path], kani_env, expected_failure=True, marker="VERIFICATION:- FAILED"))

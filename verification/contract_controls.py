@@ -17,6 +17,7 @@ pub(crate) trait ContractExtension { fn execute(&mut self, cx: &mut Cx<'_>); }
 protected_contract!(operation Callback<dyn ContractExtension>, extension(), |body,cx|body.execute(cx));
 '''
 CASES=[
+ ('callable-thread-local','crates/fairing/src/access/session.rs','        let (index, allowed, revision) = RECENT.with_borrow(|recent| {',"        std::thread_local! { static HOOK: std::cell::RefCell<Option<Box<dyn Fn()>>> = const { std::cell::RefCell::new(None) }; }\n        HOOK.with_borrow(|hook| hook.as_ref().map(|_| ()));\n        let (index, allowed, revision) = RECENT.with_borrow(|recent| {",'executable-payload-export'),
  ('mint-on-denial','crates/fairing/src/access/protected_dispatch.rs','if allowed {','if !allowed {','authorized-once-wiring'),
  ('raw-once-execution','crates/fairing/src/access/protected.rs','super::invoke_gate(self.gate, cx, self.operation)','Some((self.operation)(cx))','authorized-once-wiring'),
  ('forge-once-admission','crates/fairing/src/access/mod.rs',None,"\nfn forge<T>(action:T,cx:&mut crate::Cx<'_>){let _=AdmittedOnce{action,cx};}\n",'compile:E0451'),

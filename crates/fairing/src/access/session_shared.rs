@@ -110,6 +110,13 @@ impl Shared {
         self.revoked.store(next.revoked, Ordering::SeqCst);
     }
 
+    /// No publication or revocation since `revision` was observed live. Every grant
+    /// and expiry write happens under a newer revision, revisions never repeat, and
+    /// revocation never clears, so the state is still the one observed at `revision`.
+    pub(crate) fn unchanged_since(&self, revision: u64) -> bool {
+        self.revision.load(Ordering::SeqCst) == revision && !self.revoked.load(Ordering::SeqCst)
+    }
+
     pub(crate) fn observe(&self, now: u64) -> Observation {
         let before = self.revision.load(Ordering::SeqCst);
         let until = self.until.load(Ordering::SeqCst);

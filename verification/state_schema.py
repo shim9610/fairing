@@ -160,6 +160,10 @@ def extract(path):
         elif name.startswith('fairing::shell::setting_write::'):
             # setting_writes.py: Kani on the production module; fields are module-private.
             value['proof_input'] = 'setting-write-kernel'
+        elif name in {'fairing::access::session_recall::' + t for t in ('Answer', 'Answers')}:
+            # proofs.py: Kani on the production storage (kani_session.rs) and its mutants;
+            # the caller's name and liveness checks have fault-injected unit tests.
+            value['proof_input'] = 'token-answer-recall'
         elif name in {'fairing::access::operation_admission::' + t for t in ('Queued', 'Admitted')}:
             # policy_boundary.py: Kani on the production redeem body; fields are module-private.
             value['proof_input'] = 'queued-release'

@@ -15,6 +15,15 @@ use std::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SessionId(u64);
 
+// Recent token answers on this thread. A recalled answer is the one a fresh read
+// would give: the publication is still live and unrevoked, the instant and so the
+// elapsed time are equal, and the name equals the immutable catalog entry it was
+// answered for. Anything else reads the session again.
+std::thread_local! {
+    static RECENT: std::cell::RefCell<super::session_recall::Answers<(SessionId, u64, Instant), 32>> =
+        const { std::cell::RefCell::new(super::session_recall::Answers::new()) };
+}
+
 /// A separate clock for standalone sessions. Fairing keeps each shell's clock private.
 pub struct SessionClock(u64);
 
@@ -301,6 +310,17 @@ impl SessionSnapshot<'_> {
     pub fn allows(&self, gate: &Gate) -> bool {
         self.allows_name(gate.as_str())
     }
+    /// Keep this observation's answer for `name` at `now` for [`SessionToken::recall`].
+    pub(super) fn remember(&self, now: Instant, name: &str, allowed: bool) {
+        let catalog = &self.token.0.catalog;
+        let Ok(index) = catalog.binary_search_by(|item| item.as_str().cmp(name)) else {
+            return;
+        };
+        RECENT.with_borrow_mut(|recent| {
+            let key = (self.token.0.id, self.revision, now);
+            recent.keep(key, name.as_ptr() as usize, index, allowed);
+        });
+    }
     pub(crate) fn allows_name(&self, name: &str) -> bool {
         self.token
             .0
@@ -502,6 +522,20 @@ impl SessionToken {
             Observation::Expired => Err(SessionReadError::Expired),
             Observation::Busy => Err(SessionReadError::Updating),
         }
+    }
+    /// The answer a fresh read of `name` at `now` would give, if this thread still holds it.
+    pub(super) fn recall(&self, now: Instant, name: &str) -> Option<bool> {
+        let (index, allowed, revision) = RECENT.with_borrow(|recent| {
+            let (id, revision, at) = recent.key()?;
+            if id != self.0.id || at != now {
+                return None;
+            }
+            let (index, allowed) = recent.find((id, revision, at), name.as_ptr() as usize)?;
+            Some((index, allowed, revision))
+        })?;
+        let known = self.0.catalog.get(index)?.as_str().as_bytes();
+        let same = known.len() == name.len() && known.iter().eq(name.as_bytes());
+        (same && self.0.shared.unchanged_since(revision)).then_some(allowed)
     }
     pub(crate) fn next_deadline(&self, now: Instant) -> Option<Instant> {
         let elapsed = u64::try_from(now.saturating_duration_since(self.0.origin.now).as_nanos())
@@ -1080,6 +1114,97 @@ mod public_value_tests {
         assert!(token != other, "two sessions compared equal");
         assert_eq!(SessionError::Ended.to_string(), "Ended");
         assert_eq!(super::SessionReadError::Revoked.to_string(), "Revoked");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod recall_tests {
+    use super::super::token_permission as read;
+    use super::{SessionClock, SessionController, SessionError, SessionGrant, Subject};
+    use crate::services::Waker;
+    use std::time::{Duration, Instant};
+
+    fn issue(
+        grants: Vec<SessionGrant>,
+        now: super::SessionTime,
+    ) -> Result<(SessionController, super::SessionToken), SessionError> {
+        let waker = Waker::new(&egui::Context::default());
+        SessionController::issue(Subject::default(), grants, None, now, waker)
+    }
+
+    /// A recalled answer never outlives what it was read from: revocation, a new
+    /// publication, a later instant or another session each read the session again.
+    #[test]
+    fn a_recalled_answer_is_the_answer_a_fresh_read_gives() -> Result<(), SessionError> {
+        let start = Instant::now();
+        let now = SessionClock::TEST.sample(start);
+        let soon = now
+            .checked_add(Duration::from_secs(1))
+            .ok_or(SessionError::DeadlineRange)?;
+        let grants = vec![SessionGrant::base("a"), SessionGrant::temporary("b", soon)];
+        let (mut owner, token) = issue(grants, now)?;
+        let at = now.instant();
+        assert!(read(Some(&token), at, "a") && read(Some(&token), at, "a"));
+        assert!(read(Some(&token), at, "b") && read(Some(&token), at, "b"));
+
+        let later = at + Duration::from_secs(2);
+        assert!(
+            !read(Some(&token), later, "b"),
+            "an expired grant was recalled"
+        );
+        assert!(read(Some(&token), later, "a"));
+
+        owner.replace_grants(vec![SessionGrant::base("b")], None, now)?;
+        assert!(
+            !read(Some(&token), later, "a"),
+            "a withdrawn grant was recalled"
+        );
+        assert!(read(Some(&token), later, "b"));
+
+        let reserved = vec![SessionGrant::inactive("a"), SessionGrant::inactive("b")];
+        let (mut other, stranger) = issue(reserved, now)?;
+        other.replace_grants(Vec::new(), None, now)?;
+        assert!(
+            !read(Some(&stranger), later, "b"),
+            "another session's answer was recalled"
+        );
+        assert!(read(Some(&token), later, "b"));
+
+        owner.revoke();
+        assert!(
+            !read(Some(&token), later, "b"),
+            "a revoked session was recalled"
+        );
+        assert!(!read(None, later, "b"));
+        Ok(())
+    }
+
+    /// An answer is recalled by where its name lives, and only for the same name.
+    /// New contents at that address, or more names than are kept, are read afresh.
+    #[test]
+    fn a_name_is_recalled_only_while_it_spells_the_same_gate() -> Result<(), SessionError> {
+        let now = SessionClock::TEST.sample(Instant::now());
+        let mut grants = vec![SessionGrant::base("ab")];
+        grants.extend((0..40).map(|i| SessionGrant::inactive(format!("z{i:02}"))));
+        let (_owner, token) = issue(grants, now)?;
+        let at = now.instant();
+        let mut name = String::from("ab");
+        assert!(read(Some(&token), at, &name));
+        name.replace_range(1..2, "c");
+        assert_eq!(name, "ac");
+        assert!(
+            !read(Some(&token), at, &name),
+            "a changed name took another gate's answer"
+        );
+        name.replace_range(1..2, "b");
+        assert!(read(Some(&token), at, &name));
+        for i in 0..40 {
+            let reserved = format!("z{i:02}");
+            assert!(!read(Some(&token), at, &reserved) && !read(Some(&token), at, &reserved));
+        }
+        assert!(read(Some(&token), at, "ab"), "a full record lost an answer");
+        assert!(!read(Some(&token), at, "missing"));
         Ok(())
     }
 }

@@ -26,6 +26,7 @@ pub use protected::{
     PermissionValue, Protected, ProtectedDeclaration,
 };
 mod session;
+mod session_recall;
 pub(crate) mod session_rules;
 mod session_shared;
 pub use session::{
@@ -776,10 +777,21 @@ fn reference_authenticator(
     Ok(Some(Box::new(pins)))
 }
 
+// Reading the session costs a clock subtraction and a catalog search. Protected
+// layout asks the same names many times in one frame, so an answer is recalled
+// while it is still exactly what a fresh read would return.
 fn token_permission(token: Option<&SessionToken>, now: Instant, name: &str) -> bool {
-    token
-        .and_then(|token| token.snapshot_at(now).ok())
-        .is_some_and(|snapshot| snapshot.allows_name(name))
+    if let Some(known) = token.and_then(|token| token.recall(now, name)) {
+        return known;
+    }
+    let snapshot = token.and_then(|token| token.snapshot_at(now).ok());
+    let allowed = snapshot
+        .as_ref()
+        .is_some_and(|snapshot| snapshot.allows_name(name));
+    if let Some(snapshot) = snapshot {
+        snapshot.remember(now, name, allowed);
+    }
+    allowed
 }
 
 fn warn_unassigned(table: &LevelTable, gates: &BTreeMap<String, Level>) {
