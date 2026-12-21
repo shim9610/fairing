@@ -1089,23 +1089,14 @@ mod tests {
     /// A wake asks for the next frame; a delayed wake asks for a later one.
     #[test]
     fn a_wake_requests_a_frame() {
-        use std::sync::{Arc, Mutex};
         let ctx = egui::Context::default();
-        let asked = Arc::new(Mutex::new(Vec::new()));
-        let record = Arc::clone(&asked);
+        let (record, asked) = std::sync::mpsc::channel();
         ctx.set_request_repaint_callback(move |info| {
-            if let Ok(mut asked) = record.lock() {
-                asked.push(info.delay);
-            }
+            let _ = record.send(info.delay);
         });
         let waker = Waker::new(&ctx);
         assert_eq!(format!("{waker:?}"), "Waker");
-        let taken = || {
-            asked
-                .lock()
-                .map(|mut a| std::mem::take(&mut *a))
-                .unwrap_or_default()
-        };
+        let taken = || asked.try_iter().collect::<Vec<_>>();
         let _ = taken();
         // egui skips a later request while an earlier frame is already due.
         waker.wake_after(Duration::from_secs(60));
