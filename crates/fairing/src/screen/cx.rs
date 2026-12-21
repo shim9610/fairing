@@ -1069,6 +1069,11 @@ pub(crate) mod fixture {
             self.access = access;
         }
 
+        /// The access the shell drains queued requests against.
+        pub(crate) fn access(&self) -> &Access {
+            &self.access
+        }
+
         /// Build one with the default config (one level table).
         pub(crate) fn new() -> crate::Result<Self> {
             let ctx = egui::Context::default();
@@ -1304,6 +1309,10 @@ mod tests {
             cx.set_chrome(ChromePolicy::fullscreen());
             cx.finish_with(ScreenValue::Int(7));
             cx.finish();
+            cx.launch(crate::screen::LaunchAction::Open {
+                id: "d".to_owned(),
+                in_other_pane: false,
+            });
         }
         let expected = vec![
             CxRequest::Open {
@@ -1328,6 +1337,10 @@ mod tests {
                 instance: InstanceId(5),
                 value: None,
             },
+            CxRequest::Launch(crate::screen::LaunchAction::Open {
+                id: "d".to_owned(),
+                in_other_pane: false,
+            }),
         ];
         assert_eq!(fixture.requests, expected);
         Ok(())

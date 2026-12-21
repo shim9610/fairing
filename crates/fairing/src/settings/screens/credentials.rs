@@ -674,6 +674,31 @@ mod tests {
             disabled: false,
         }
     }
+    /// Coming into view lists the entries again; staying in view does not ask twice.
+    #[test]
+    fn coming_into_view_lists_the_entries_again() -> crate::Result<()> {
+        use crate::screen::cx::fixture::{pane, Fixture};
+        use crate::screen::cx::CxRequest;
+        use crate::workspace::InstanceId;
+        let mut fixture = Fixture::new()?;
+        let mut state = CredentialsState::default();
+        {
+            let mut parts = fixture.parts();
+            let mut cx = parts.cx(pane(InstanceId::NONE), None);
+            egui::__run_test_ui(|ui| state.ui(ui, &mut cx));
+            egui::__run_test_ui(|ui| state.ui(ui, &mut cx));
+        }
+        let listed = fixture
+            .requests
+            .iter()
+            .filter(|request| matches!(request, CxRequest::ListCredentials))
+            .count();
+        assert_eq!(
+            listed, 1,
+            "entries were not listed once on coming into view"
+        );
+        Ok(())
+    }
     /// The form checks what it can before the authenticator sees anything.
     #[test]
     fn the_credential_form_checks_before_it_asks() {

@@ -569,3 +569,70 @@ fn a_withdrawn_gate_at_any_depth_denies_calls_inside_the_nested_callback() -> cr
     }
     Ok(())
 }
+
+/// A power request is queued only when the power gate and the operation's own
+/// authority both hold when it is asked; the shell checks again when it drains.
+#[test]
+fn a_power_request_needs_its_gate_and_live_authority_when_asked() -> crate::Result<()> {
+    use crate::screen::cx::CxRequest;
+    use crate::services::PowerRequest;
+    let power = crate::settings::keys::POWER_REQUEST;
+    for (grant_power, mediated, queued) in [
+        (true, false, true),
+        (false, false, false),
+        (true, true, false),
+    ] {
+        let mut fixture = Fixture::new()?;
+        let mut access = Access::from_config(&AccessConfig {
+            session_tokens: true,
+            ..AccessConfig::default()
+        })?;
+        if mediated {
+            access.require_mediation();
+        }
+        let now = crate::access::SessionClock::TEST.sample(fixture.now);
+        let grants = if grant_power {
+            vec![SessionGrant::base(power)]
+        } else {
+            vec![SessionGrant::inactive(power)]
+        };
+        let (_owner, token) = SessionController::issue(
+            Subject::default(),
+            grants,
+            None,
+            now,
+            Waker::new(&egui::Context::default()),
+        )
+        .map_err(|error| crate::Error::Config(error.to_string()))?;
+        assert!(access.install_session(token, now));
+        fixture.set_access(access);
+        {
+            let mut parts = fixture.parts();
+            parts
+                .cx(pane(InstanceId::NONE), None)
+                .request_power(PowerRequest::Reboot);
+        }
+        let asked = fixture
+            .requests
+            .iter()
+            .any(|request| matches!(request, CxRequest::Power(_)));
+        assert_eq!(
+            asked, queued,
+            "power granted: {grant_power}, mediation required: {mediated}"
+        );
+        // A request asked with authority carries it to the drain and is released there.
+        for request in std::mem::take(&mut fixture.requests) {
+            if let CxRequest::Power(request) = request {
+                let released = request
+                    .redeem(fixture.access())
+                    .map(|admitted| admitted.into_parts().0);
+                assert_eq!(
+                    released,
+                    Some(PowerRequest::Reboot),
+                    "an authorized request was dropped"
+                );
+            }
+        }
+    }
+    Ok(())
+}

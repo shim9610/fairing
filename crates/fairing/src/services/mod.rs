@@ -895,8 +895,80 @@ impl ServicesBuilder {
 
 #[cfg(test)]
 mod tests {
-    use super::{null::NullClock, Backend, Services, Waker};
+    use super::{null::NullClock, Backend, Capabilities, Services, Waker};
     use std::time::{Duration, Instant};
+
+    /// Each capability is its own bit, so one backend's support never implies another's.
+    #[test]
+    fn every_capability_is_a_distinct_bit() {
+        let all = [
+            Capabilities::BATTERY,
+            Capabilities::POWER_CONTROL,
+            Capabilities::WIFI,
+            Capabilities::BLUETOOTH,
+            Capabilities::CLOCK_SET,
+            Capabilities::VOLUME,
+            Capabilities::BRIGHTNESS,
+            Capabilities::ETHERNET,
+        ];
+        for (i, a) in all.iter().enumerate() {
+            assert_eq!(a.0.count_ones(), 1, "capability {i} is not one bit");
+            assert!(
+                !Capabilities::NONE.contains(*a),
+                "nothing supports capability {i}"
+            );
+            for (j, b) in all.iter().enumerate() {
+                assert_eq!(a.contains(*b), i == j, "capability {i} implies {j}");
+            }
+        }
+    }
+
+    /// A union keeps both sides, overlapping bits included.
+    #[test]
+    fn a_union_keeps_both_sides() {
+        let both = Capabilities::WIFI.union(Capabilities::BATTERY);
+        assert!(both.contains(Capabilities::WIFI) && both.contains(Capabilities::BATTERY));
+        assert_eq!(both.union(Capabilities::WIFI), both, "an overlapping bit was lost");
+    }
+
+    /// An error reads as its kind and message.
+    #[test]
+    fn a_service_error_reads_as_kind_and_message() {
+        let error = super::ServiceError::new(super::ErrorKind::Unsupported, "no radio");
+        assert_eq!(error.to_string(), "Unsupported: no radio");
+    }
+
+    /// A wake asks for the next frame; a delayed wake asks for a later one.
+    #[test]
+    fn a_wake_requests_a_frame() {
+        use std::sync::{Arc, Mutex};
+        let ctx = egui::Context::default();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let record = Arc::clone(&asked);
+        ctx.set_request_repaint_callback(move |info| {
+            if let Ok(mut asked) = record.lock() {
+                asked.push(info.delay);
+            }
+        });
+        let waker = Waker::new(&ctx);
+        assert_eq!(format!("{waker:?}"), "Waker");
+        let taken = || {
+            asked
+                .lock()
+                .map(|mut a| std::mem::take(&mut *a))
+                .unwrap_or_default()
+        };
+        let _ = taken();
+        // egui skips a later request while an earlier frame is already due.
+        waker.wake_after(Duration::from_secs(60));
+        assert_eq!(
+            taken(),
+            vec![Duration::from_secs(60)],
+            "a delayed wake requested no frame"
+        );
+        waker.wake();
+        assert_eq!(taken(), vec![Duration::ZERO], "a wake requested no frame");
+    }
 
     struct Gpio {
         level: bool,

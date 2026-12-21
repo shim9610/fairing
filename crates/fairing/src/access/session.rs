@@ -1133,6 +1133,31 @@ mod recall_tests {
         SessionController::issue(Subject::default(), grants, None, now, waker)
     }
 
+    /// Layout asks the same gate many times a frame; the second ask of a name at the
+    /// same instant must be answered from the record rather than a new session read.
+    #[test]
+    fn a_repeated_ask_is_answered_from_the_record() -> Result<(), SessionError> {
+        let now = SessionClock::TEST.sample(Instant::now());
+        let grants = vec![SessionGrant::base("a"), SessionGrant::inactive("b")];
+        let (_owner, token) = issue(grants, now)?;
+        let at = now.instant();
+        let (a, b) = ("a", "b");
+        assert_eq!(token.recall(at, a), None, "nothing was read yet");
+        assert!(read(Some(&token), at, a));
+        assert!(!read(Some(&token), at, b));
+        assert_eq!(
+            token.recall(at, a),
+            Some(true),
+            "a granted answer was not kept"
+        );
+        assert_eq!(
+            token.recall(at, b),
+            Some(false),
+            "a denied answer was not kept"
+        );
+        Ok(())
+    }
+
     /// A recalled answer never outlives what it was read from: revocation, a new
     /// publication, a later instant or another session each read the session again.
     #[test]

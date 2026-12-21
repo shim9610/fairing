@@ -488,6 +488,35 @@ fn layout_token_reuses_data_only_in_the_same_frame_time_and_revision() -> crate:
     Ok(())
 }
 
+/// With an installed policy a gate can be withdrawn without a new revision, so
+/// layout data is reusable only while the policy still answers yes.
+#[test]
+fn layout_token_asks_an_installed_policy_again() -> crate::Result<()> {
+    struct Switch(Rc<Cell<bool>>);
+    impl crate::access::AccessPolicy for Switch {
+        fn allows(&self, _: &Subject, _: &crate::Gate) -> bool {
+            self.0.get()
+        }
+    }
+    let open = Rc::new(Cell::new(true));
+    let (mut runtime, _owner) = fixture_with_policy(Some(Box::new(Switch(Rc::clone(&open)))))?;
+    let mut parts = runtime.parts();
+    let cx = parts.cx(pane(InstanceId::NONE), None);
+    let stamp = cx
+        .authority_stamp()
+        .ok_or_else(|| crate::Error::Config("installed authority missing".into()))?;
+    let token = layout_token::LayoutToken::new(PermissionBinding::new(VIEW), stamp, &cx)
+        .ok_or_else(|| crate::Error::Config("view layout denied".into()))?;
+    assert!(token.valid(&cx));
+    open.set(false);
+    assert_eq!(cx.authority_stamp(), Some(stamp), "the revision moved");
+    assert!(
+        !token.valid(&cx),
+        "layout data outlived the policy that allowed it"
+    );
+    Ok(())
+}
+
 #[test]
 fn policy_cannot_retarget_a_tracked_leaf_during_admission() -> crate::Result<()> {
     struct Retarget(Rc<Cell<Rights>>);
