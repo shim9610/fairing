@@ -13,6 +13,13 @@ PATH_INPUTS = (
     'verification/validation.py',
     'verification/tools.json',
 )
+SCOPE_INPUTS = (
+    'crates/fairing-widgets/src/kernel.rs',
+    'verification/verus/scope_chain.py',
+    'verification/verus/mediation_path.py',
+    'verification/validation.py',
+    'verification/tools.json',
+)
 KERNEL_INPUTS = PATH_INPUTS + (
     'crates/fairing/src/access/protected.rs', 'crates/fairing/src/access/once.rs',
     'crates/fairing-widgets/src/kernel.rs', 'verification/widget_proof.py',
@@ -21,6 +28,7 @@ KERNEL_INPUTS = PATH_INPUTS + (
     'crates/fairing/src/access/protected_dispatch.rs',
     'verification/central_proofs.py',
     'verification/policy_boundary.py', 'verification/policy_model.rs', 'verification/admission_model.rs',
+    'verification/verus/scope_chain.py',
     'crates/fairing/src/access/mod.rs', 'crates/fairing/src/access/operation_admission.rs',
     'crates/fairing/src/access/credential_kernel.rs',
     'verification/credential_writes.py', 'verification/credential_model.rs',
@@ -44,4 +52,5 @@ PROOF_INPUTS = {
     'production-layout-token-verified': LAYOUT_INPUTS,
     'shared-production-admission-kernel-verified': KERNEL_INPUTS,
     'unbounded-production-path-verified': PATH_INPUTS,
+    'unbounded-scope-chain-verified': SCOPE_INPUTS,
 }

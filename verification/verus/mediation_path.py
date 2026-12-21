@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -113,8 +114,54 @@ def generate(text):
         restored = restored.replace(model, read)
     require(restored == original, 'Assurance condition failed: restored == original')
     entry, checked_entry = entry_contract(text)
-    return (SUPPORT + checked_constructor + '\n' + adapted + '\n' + checked_entry + '\n}\n}\n',
+    return (SUPPORT + checked_constructor + '\n' + adapted + '\n' + checked_entry + '\n' + COMPOSITION + '\n}\n}\n',
             constructor + '\n' + original + '\n' + entry)
+
+
+# Nested kernel scopes each run allows_entry on their own node, possibly at
+# different times. Granted holds the (revision, gate) pairs some scope saw
+# granted while it observed that revision. By induction over any finite chain:
+# if every scope admitted, all nodes share the innermost revision and every
+# gate was granted on it, which is what the full walk's contract guarantees.
+COMPOSITION = '''
+    spec fn entry_holds(&self, seen: Option<Stamp>, granted: Set<(Stamp, int)>) -> bool {
+        seen == Some(self.stamp) && granted.contains((self.stamp, self.gate.key))
+            && match self.parent { Some(p) => p.stamp == self.stamp, None => true }
+    }
+    spec fn chain_holds(&self, seen: spec_fn(nat) -> Option<Stamp>, granted: Set<(Stamp, int)>) -> bool
+        decreases self,
+    {
+        self.entry_holds(seen(self.height()), granted)
+            && match self.parent { Some(p) => p.chain_holds(seen, granted), None => true }
+    }
+    // An admitting allows_entry gives entry_holds for the pairs its observation granted.
+    proof fn admitted_entry_holds(&self, cx: &Cx<'_>, granted: Set<(Stamp, int)>)
+        requires cx.token && cx.first == Some(self.stamp) && cx.last == cx.first
+            && cx.grants@.contains(self.gate.key)
+            && match self.parent { Some(p) => p.stamp == self.stamp, None => true },
+            forall |k: int| #[trigger] cx.grants@.contains(k) ==> granted.contains((self.stamp, k)),
+        ensures self.entry_holds(cx.first, granted),
+    {}
+    proof fn nested_entries_give_the_walk(&self, seen: spec_fn(nat) -> Option<Stamp>, granted: Set<(Stamp, int)>)
+        requires self.chain_holds(seen, granted),
+        ensures forall |e: (Stamp, int)| #[trigger] self.entries().contains(e)
+            ==> e.0 == self.stamp && granted.contains((self.stamp, e.1)),
+        decreases self,
+    {
+        match self.parent {
+            None => {}
+            Some(p) => {
+                p.nested_entries_give_the_walk(seen, granted);
+                assert forall |e: (Stamp, int)| #[trigger] self.entries().contains(e)
+                    implies e.0 == self.stamp && granted.contains((self.stamp, e.1)) by {
+                    if e != (self.stamp, self.gate.key) {
+                        assert(p.entries().contains(e));
+                    }
+                }
+            }
+        }
+    }
+'''
 
 
 ENTRY_SIGNATURE = "pub(crate) fn allows_entry(&self, cx: &super::Access) -> bool"
@@ -199,10 +246,33 @@ def main():
         diagnostic = result.stdout + result.stderr
         require(result.returncode and ('postcondition not satisfied' in diagnostic or 'invariant not satisfied' in diagnostic), 'Control did not fail a proof obligation: ' + label)
         controls.append({'case': label, 'status': 'proof-obligation-rejected'})
+    # The composition lemma must depend on each premise it states.
+    generated = (OUT / 'authority-path.rs').read_text()
+    for label, old, new in [
+        ('composition-without-parent-link',
+         '&& match self.parent { Some(p) => p.stamp == self.stamp, None => true }\n    }\n    spec fn chain_holds',
+         '\n    }\n    spec fn chain_holds'),
+        ('composition-without-gate',
+         'seen == Some(self.stamp) && granted.contains((self.stamp, self.gate.key))', 'seen == Some(self.stamp)'),
+        ('composition-without-ancestors',
+         '&& match self.parent { Some(p) => p.chain_holds(seen, granted), None => true }', ''),
+    ]:
+        require(generated.count(old) == 1, 'Composition control no longer names one premise: ' + label)
+        mutant = OUT / (label + '.rs')
+        mutant.write_text(generated.replace(old, new, 1))
+        result = subprocess.run([str(verus), '--crate-type=lib', str(mutant)], cwd=ROOT, capture_output=True, text=True)
+        diagnostic = result.stdout + result.stderr
+        mutant.with_suffix('.log').write_text(diagnostic)
+        # A proof obligation, not a parse or type error, must reject the mutant.
+        failed = re.search(r'verification results:: \d+ verified, ([1-9]\d*) errors', diagnostic)
+        require(result.returncode and failed is not None and any(kind in diagnostic for kind in
+                ('postcondition not satisfied', 'precondition not satisfied', 'assertion failed')),
+                'Composition control did not fail a proof obligation: ' + label)
+        controls.append({'case': label, 'status': 'proof-obligation-rejected'})
     require(hashes() == before, 'Proof sources changed during verification')
     report = {'status': 'unbounded-production-path-verified', 'inputs': before,
         'production_body_sha256': hashlib.sha256(body.encode()).hexdigest(), 'command': command,
-        'controls': controls, 'property': 'For any finite borrowed ancestor chain, admission requires both observations to equal the path stamp, token mode, and every entry to be granted. A scope entry check requires the same of its own node and the stamp of its parent.',
+        'controls': controls, 'property': 'For any finite borrowed ancestor chain, admission requires both observations to equal the path stamp, token mode, and every entry to be granted. A scope entry check requires the same of its own node and the stamp of its parent, and for any finite chain the admitted entry checks of all its nodes give the walk guarantee.',
         'assumptions': 'Matching live stamps imply that successful gate checks within that interval refer to one grant set. Grant identities model normalized strings. Standard Rust borrowing and Option semantics apply. Concrete atomic executions and policy behavior have separate evidence.',
         'role': 'kernel-path-contract'}
     receipt.write_text(json.dumps(report, indent=2) + '\n')

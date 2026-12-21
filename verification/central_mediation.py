@@ -114,6 +114,18 @@ def context_contracts(bodies):
                      if block.get('local_callee') and block.get('callee') == constructor]
         if consumers != ['fairing::access::mediation::invoke_bound']:
             errors.append({'kind': 'unclassified-authority-path-construction', 'consumers': consumers})
+        else:
+            errors.extend(node_contract(bodies['fairing::access::mediation::invoke_bound'], constructor))
+    # Premises of the scope-stack model (verus/scope_chain.py): a path admission
+    # names only the node invoke_bound just built, and only invoke enters a scope.
+    admissions = [name for name, body in bodies.items() for fact in body['constructions']
+                  if fact['owner'] == KERNEL + 'Admission' and fact.get('variant') == 'Path']
+    if admissions != ['fairing::access::mediation::invoke_bound']:
+        errors.append({'kind': 'unclassified-path-admission', 'bodies': admissions})
+    entries = [name for name, body in bodies.items() for block in body['blocks']
+               if block.get('canonical_callee') == 'fairing::screen::cx::Impl::with_protected_resources']
+    if entries != ['fairing::access::mediation::invoke::{closure#0}']:
+        errors.append({'kind': 'unclassified-scope-entry', 'bodies': entries})
     for name, body, fact in constructors:
         definitions = defaultdict(list)
         for assignment in body['constructions']:
@@ -198,6 +210,32 @@ def context_contracts(bodies):
     if len(constructors) != 2 or len(scopes) != 1:
         errors.append({'kind': 'context-constructor-inventory', 'constructors': len(constructors)})
     return errors, scopes
+
+
+def node_contract(body, constructor):
+    """invoke_bound builds one node whose parent is the path of the live context
+    it was given, and admits exactly that node through the same context."""
+    blocks = body['blocks']
+    local = lambda operand: re.fullmatch(r'(?:copy |move )?(_\d+)', operand)
+    builds = [b for b in blocks if b.get('local_callee') and b.get('callee') == constructor]
+    reads = {'_' + str(b['destination_value']['local']): b for b in blocks
+             if b.get('canonical_callee') == 'fairing::screen::cx::Impl::authority_path'}
+    statements = [s for b in blocks for s in b['statements']]
+    paths = [f for f in body['constructions']
+             if f['owner'] == KERNEL + 'Admission' and f.get('variant') == 'Path']
+    calls = [b for b in blocks if b.get('canonical_callee') == KERNEL + 'invoke']
+    parent = local(builds[0]['arguments'][2]['value']) if len(builds) == 1 else None
+    read = reads.get(parent.group(1)) if parent else None
+    node = '_' + str(builds[0]['destination_value']['local']) if len(builds) == 1 else None
+    borrow = local(paths[0]['fields'][0]['value']) if len(paths) == 1 else None
+    if (read is None or len(reads) != 1 or [a['value'] for a in read['arguments']] != ['move ' + read['statements'][-1].split(' = ')[0]]
+            or read['statements'][-1].split(' = ')[1] != '&(*_3)'
+            or borrow is None or borrow.group(1) + ' = &' + node not in statements
+            or len(calls) != 1 or local(calls[0]['arguments'][0]['value']).group(1) != paths[0]['destination']
+            or calls[0]['arguments'][1]['value'] != 'copy _3'
+            or any(s.startswith('_3 = ') for s in statements)):
+        return [{'kind': 'detached-path-parent', 'body': body['id']}]
+    return []
 
 
 def check_keys(bodies):

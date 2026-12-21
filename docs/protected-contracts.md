@@ -425,6 +425,30 @@ to `allows_entry` and the context inventory that keeps each ancestor's scope
 live; a behavioral test withdraws the outer or the inner gate inside the
 innermost callback and rejects a kernel that asks only the innermost scope.
 
+Three Verus obligations remove the depth bound from this argument.
+`mediation_path.py` proves by induction over any finite chain that admitted
+`allows_entry` checks on every node give the walk's guarantee: one revision and
+every gate granted on it. `scope_chain.py` proves the production kernel walk
+`admits`, for any depth, admits only if every live scope answered true. It also
+proves an invariant of a model of the thread's scope stack: in every state
+reached by `restrict` entry and return, `invoke_bound` node construction from a
+live context and `with_protected_resources`, each protected frame's parent node
+owns a frame below it. With every frame admitted, every ancestor of the
+innermost node shares its revision and had its gate granted on it. Mutants that
+drop a premise fail a proof obligation: the parent link, the gate or the
+ancestors in the lemma; stopping or ignoring an answer in the walk; a parent
+taken from a popped context, a pop below the top, a node without its scope.
+
+MIR pins tie the model to the code. `invoke_bound` must build the only node,
+with its parent read from the context it was given, and admit exactly that node
+through the same context. `Admission::Path` is built only there, and only
+`invoke` enters `with_protected_resources`. Compiled controls that detach the
+parent, admit a foreign path or add a second scope entry are rejected. The TLS
+inventory keeps `restrict` the only writer of the scope stack. The remaining
+trust is in Rust borrowing, the `Send`/`Sync` rules that keep `Cx` on its
+thread, and `scoped-tls` and `std` thread-locals restoring the previous scope
+on return and unwind.
+
 The compiler checker derives its targets from the runtime contracts. It checks
 raw protocol storage/references, opaque field visibility, deep return types,
 payload movement through private generic helpers and captures, context ownership,

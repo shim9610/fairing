@@ -36,7 +36,8 @@ def verify(skip_build=False,prove=True,profiles=('all','minimal')):
 
     proofs=[receipt(m.ROOT/'target/assurance/central-mediation'/file,status)for file,status in [
         ('kernel-proof.json','shared-production-admission-kernel-verified'),
-        ('path-proof.json','unbounded-production-path-verified')]]
+        ('path-proof.json','unbounded-production-path-verified'),
+        ('scope-proof.json','unbounded-scope-chain-verified')]]
     proofs.append(receipt(m.ROOT/'target/assurance/layout-token/proof.json','production-layout-token-verified'))
     results={}
     for profile in profiles:

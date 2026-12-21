@@ -17,6 +17,9 @@ pub(crate) trait ContractExtension { fn execute(&mut self, cx: &mut Cx<'_>); }
 protected_contract!(operation Callback<dyn ContractExtension>, extension(), |body,cx|body.execute(cx));
 '''
 CASES=[
+ ('detach-path-parent','crates/fairing/src/access/mediation.rs','AuthorityPath::new(gate, stamp, cx.authority_path())','AuthorityPath::new(gate, stamp, None)','detached-path-parent'),
+ ('foreign-path-admission','crates/fairing/src/access/mediation.rs',None,"\npub(crate) fn foreign<R>(path:&AuthorityPath<'_>,cx:&mut Cx<'_>,op:impl FnOnce(&mut Cx<'_>)->R)->Option<R>{invoke(Admission::Path(path),cx,op)}\n",'unclassified-path-admission'),
+ ('second-scope-entry','crates/fairing/src/access/mediation.rs',None,"\npub(crate) fn reenter(path:&AuthorityPath<'_>,cx:&mut Cx<'_>){let _=cx.with_protected_resources(path,fairing_widgets::kernel::Callback::new(|_:&mut Cx<'_>|()));}\n",'unclassified-scope-entry'),
  ('callable-thread-local','crates/fairing/src/access/session.rs','        let (index, allowed, revision) = RECENT.with_borrow(|recent| {',"        std::thread_local! { static HOOK: std::cell::RefCell<Option<Box<dyn Fn()>>> = const { std::cell::RefCell::new(None) }; }\n        HOOK.with_borrow(|hook| hook.as_ref().map(|_| ()));\n        let (index, allowed, revision) = RECENT.with_borrow(|recent| {",'executable-payload-export'),
  ('mint-on-denial','crates/fairing/src/access/protected_dispatch.rs','if allowed {','if !allowed {','authorized-once-wiring'),
  ('raw-once-execution','crates/fairing/src/access/protected.rs','super::invoke_gate(self.gate, cx, self.operation)','Some((self.operation)(cx))','authorized-once-wiring'),

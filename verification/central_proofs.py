@@ -313,6 +313,7 @@ def main():
     def hashes(): return {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
     before = hashes()
     subprocess.run([sys.executable, ROOT / 'verification/verus/mediation_path.py'], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, ROOT / 'verification/verus/scope_chain.py'], cwd=ROOT, check=True)
     channel = install.PINS['kani_toolchain']
     sysroot = Path(subprocess.check_output(['rustup', 'run', channel, 'rustc', '--print', 'sysroot'], text=True).strip())
     kani = install.tool('kani')
@@ -367,7 +368,7 @@ def main():
         controls.append({'case': label, 'status': 'security-assertion-rejected'})
     require(before == hashes(), 'Proof inputs changed during checking')
     receipt.write_text(json.dumps({'status': 'shared-production-admission-kernel-verified', 'inputs': before, 'controls': controls,
-        'assumptions': 'Policy answers, token snapshots and credential currency are observations. Gate identity and queued all-gates checks use separate source bindings. Cx methods satisfy their observation and invocation-resource contracts. The ancestor walk uses separate Verus depth and Kani changing-observation contracts, the latter with up to two gates. Under one stable observation, the per-node scope checks of a three-node chain conjoin to the full walk at every depth; with a separate observation per scope, admitting all of them still requires one revision; that every ancestor node keeps a live kernel scope is a separate MIR constructor obligation. Kernel source bodies and branch predicates are unchanged. Widget dispatch assumes a live Boolean policy observer. Concrete Cx resource storage, full atomic trace refinement and whole-library routing are separate obligations.',
+        'assumptions': 'Policy answers, token snapshots and credential currency are observations. Gate identity and queued all-gates checks use separate source bindings. Cx methods satisfy their observation and invocation-resource contracts. The ancestor walk uses separate Verus depth and Kani changing-observation contracts, the latter with up to two gates. Under one stable observation, the per-node scope checks of a three-node chain conjoin to the full walk at every depth; with a separate observation per scope, admitting all of them still requires one revision; the unbounded composition, the kernel walk at any depth and the scope-stack invariant are separate Verus obligations (mediation_path.py, scope_chain.py) tied to code by MIR pins. Kernel source bodies and branch predicates are unchanged. Widget dispatch assumes a live Boolean policy observer. Concrete Cx resource storage, full atomic trace refinement and whole-library routing are separate obligations.',
         'role': 'kernel-contract'}, indent=2) + '\n')
     print('shared-production-admission-kernel-verified (semantic mutation controls rejected)')
 
