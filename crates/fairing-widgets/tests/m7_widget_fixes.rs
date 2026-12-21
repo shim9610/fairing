@@ -1237,3 +1237,41 @@ fn press_scale_eases_to_the_token_and_back() -> TestResult {
     assert!((scale - 1.0).abs() < 1e-3, "released at {scale}, wanted 1");
     Ok(())
 }
+
+/// A focused field that becomes disabled gives the focus up, so typing cannot reach it, and it
+/// does not take the focus back when it is enabled again.
+#[test]
+fn a_disabled_text_field_gives_up_the_focus() -> TestResult {
+    let mut rig = Rig::new();
+    let mut text = String::from("draft");
+    let frame = |rig: &mut Rig, text: &mut String, enabled: bool| {
+        rig.run(|ui, cx| {
+            if !enabled {
+                ui.disable();
+            }
+            let response = fairing_widgets::widgets::show(TextField::new(text), ui, cx);
+            (response.rect, response.id)
+        })
+    };
+    let (rect, id) = frame(&mut rig, &mut text, true)?;
+    let at = rect.left_center() + Vec2::X * 10.0;
+    rig.press(at);
+    frame(&mut rig, &mut text, true)?;
+    rig.release(at);
+    frame(&mut rig, &mut text, true)?;
+    assert!(
+        rig.ctx.memory(|m| m.has_focus(id)),
+        "precondition: a tap focused the field"
+    );
+    frame(&mut rig, &mut text, false)?;
+    assert!(
+        !rig.ctx.memory(|m| m.has_focus(id)),
+        "a disabled field kept the focus"
+    );
+    frame(&mut rig, &mut text, true)?;
+    assert!(
+        !rig.ctx.memory(|m| m.has_focus(id)),
+        "the focus came back without a tap"
+    );
+    Ok(())
+}
