@@ -413,3 +413,115 @@ fn request_from_destroyed_on_eviction_is_not_stranded() -> fairing::Result<()> {
     assert!(saved, "the Destroyed handler's request was not carried out");
     Ok(())
 }
+
+/// A display that records the brightness it was asked for and answers with `answer`.
+struct Panel {
+    seen: std::rc::Rc<std::cell::Cell<Option<u8>>>,
+    answer: Option<fairing::services::ErrorKind>,
+}
+
+impl Backend for Panel {}
+
+impl fairing::services::DisplayBackend for Panel {
+    fn brightness(&self) -> Option<u8> {
+        self.seen.get()
+    }
+    fn set_brightness(&mut self, v: u8) -> fairing::services::ServiceResult {
+        self.seen.set(Some(v));
+        self.answer.map_or(Ok(()), |kind| {
+            Err(fairing::services::ServiceError::new(kind, "panel"))
+        })
+    }
+    fn set_idle_inhibit(&mut self, _: bool) {}
+    fn set_power(&mut self, _: bool) -> fairing::services::ServiceResult {
+        Ok(())
+    }
+}
+
+fn panel_shell(
+    answer: Option<fairing::services::ErrorKind>,
+) -> fairing::Result<(Harness, std::rc::Rc<std::cell::Cell<Option<u8>>>)> {
+    let seen = std::rc::Rc::new(std::cell::Cell::new(None));
+    let services = Services::builder()
+        .clock(NullClock)
+        .display(Panel {
+            seen: seen.clone(),
+            answer,
+        })
+        .build();
+    let mut h = Harness::new(single_level_access(), services)?;
+    h.frames(1);
+    Ok((h, seen))
+}
+
+/// A Bool written to a percent key reaches the backend as 0 or 100.
+#[test]
+fn a_bool_brightness_reaches_the_backend_as_a_percent() -> fairing::Result<()> {
+    let (mut h, seen) = panel_shell(None)?;
+    for (on, percent) in [(false, 0), (true, 100)] {
+        h.shell.set_setting(
+            fairing::settings::keys::DISPLAY_BRIGHTNESS.into(),
+            SettingValue::Bool(on),
+        );
+        assert_eq!(
+            seen.get(),
+            Some(percent),
+            "Bool({on}) reached the panel as the wrong level"
+        );
+    }
+    Ok(())
+}
+
+/// A backend failure is reported; a backend that does not support the setting is not.
+#[test]
+fn a_failed_backend_write_says_so_and_an_unsupported_one_does_not() -> fairing::Result<()> {
+    use fairing::services::ErrorKind;
+    capture_logs();
+    for (answer, lines) in [
+        (Some(ErrorKind::Io), 1),
+        (Some(ErrorKind::Unsupported), 0),
+        (None, 0),
+    ] {
+        let (mut h, seen) = panel_shell(answer)?;
+        clear_logs();
+        h.shell.set_setting(
+            fairing::settings::keys::DISPLAY_BRIGHTNESS.into(),
+            SettingValue::Int(40),
+        );
+        assert_eq!(
+            seen.get(),
+            Some(40),
+            "precondition: the write reached the panel"
+        );
+        assert_eq!(logged("did not reach the backend"), lines, "{answer:?}");
+    }
+    Ok(())
+}
+
+/// `theme.dark` as a setting moves the theme, and toggling it inverts the theme the shell shows
+/// even when the setting was never written.
+#[test]
+fn theme_dark_setting_and_toggle_follow_the_shown_theme() -> fairing::Result<()> {
+    use fairing::settings::keys::THEME_DARK;
+    let mut h = Harness::new(single_level_access(), Services::null())?;
+    h.frames(1);
+    for dark in [true, false] {
+        h.shell.set_theme_dark(dark);
+        h.shell.launch(LaunchAction::Toggle(THEME_DARK.into()));
+        assert_eq!(
+            h.shell.theme().dark,
+            !dark,
+            "the toggle did not invert the shown theme"
+        );
+    }
+    for dark in [true, false] {
+        h.shell
+            .set_setting(THEME_DARK.into(), SettingValue::Bool(dark));
+        assert_eq!(
+            h.shell.theme().dark,
+            dark,
+            "the setting did not reach the theme"
+        );
+    }
+    Ok(())
+}
