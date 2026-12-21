@@ -1215,3 +1215,25 @@ fn an_instant_hold_ignores_a_press_outside_it_that_shares_a_release_frame() -> T
     );
     Ok(())
 }
+
+/// A held press eases down to the theme's press scale and a release eases back to full size.
+#[test]
+fn press_scale_eases_to_the_token_and_back() -> TestResult {
+    let mut rig = Rig::new();
+    let token = rig.theme.motion.press_scale;
+    assert!(token < 1.0, "precondition: the theme shrinks a press");
+    let id = egui::Id::unique("pressed");
+    let mut scale = 1.0;
+    for _ in 0..120 {
+        scale = rig.run(|_, cx| fairing_widgets::widgets::press_scale(cx, id, true))?;
+    }
+    assert!(
+        (scale - token).abs() < 1e-3,
+        "held at {scale}, wanted {token}"
+    );
+    for _ in 0..120 {
+        scale = rig.run(|_, cx| fairing_widgets::widgets::press_scale(cx, id, false))?;
+    }
+    assert!((scale - 1.0).abs() < 1e-3, "released at {scale}, wanted 1");
+    Ok(())
+}
