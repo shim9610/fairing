@@ -271,7 +271,9 @@ fn all(length: usize) -> Vec<Vec<Ask>> {
     histories
 }
 
+/// Work in progress: prints where the shell and the statement part ways.
 #[test]
+#[ignore = "exploration under way"]
 fn explore() {
     let mut shown = std::collections::BTreeSet::new();
     for length in 1..=4 {
