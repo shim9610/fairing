@@ -97,14 +97,14 @@ NOTIFY_CONTROLS = [
     ('banner-outstays-its-hold', 'notify/heads_up.rs', 'HeadsUpPhase::Holding if b.until.is_some_and(|at| now >= at) => {', 'HeadsUpPhase::Holding if b.until.is_some_and(|at| now > at) => {', 'a tick runs the hold down unless a finger rests on it, and leaves when it is out'),
     ('resting-banner-swept-away', 'notify/heads_up.rs', 'HeadsUpPhase::Leaving if !was_moving => {', '_ if !was_moving => {', 'a banner goes only by leaving'),
     ('release-ignores-the-fling', 'notify/heads_up.rs', 'if rule.confirm(progress, -vy) {', 'if rule.confirm(progress, 0.0) {', 'the finger does to the banner what it did'),
-    ('tap-does-not-dismiss', 'notify/heads_up.rs', '        if finger.clicked {\n            self.dismiss(tokens);\n', '        if finger.clicked {\n', 'the finger does to the banner what it did'),
-    ('resting-finger-not-seen', 'notify/heads_up.rs', '        banner.pressed = finger.down;\n', '        banner.pressed = false;\n', 'the finger does to the banner what it did'),
+    ('tap-does-not-dismiss', 'notify/heads_up.rs', '        if clicked {\n            self.dismiss(tokens);\n', '        if clicked {\n', 'the finger does to the banner what it did'),
+    ('resting-finger-not-seen', 'notify/heads_up.rs', '        banner.pressed = down;\n', '        banner.pressed = false;\n', 'the finger does to the banner what it did'),
     ('drag-down-not-held-back', 'notify/heads_up.rs', '    max: 16.0,\n', '    max: 160.0,\n', 'a dragged banner is between off the top and its rest, the rubber band aside'),
     ('returned-banner-stays-where-dropped', 'notify/heads_up.rs', '            if reduce {\n                b.y.snap(0.0);\n            } else {', '            if reduce {\n            } else {', 'the finger does to the banner what it did'),
     ('timed-out-banner-heads-nowhere', 'notify/heads_up.rs', '                b.phase = HeadsUpPhase::Leaving;\n                b.y.to(-h, out);\n', '                b.phase = HeadsUpPhase::Leaving;\n', 'a banner heads for its rest, or off the top when it leaves'),
     ('held-banner-is-the-one-on-a-clock', 'notify/heads_up.rs', '.filter(|b| b.phase == HeadsUpPhase::Holding && !b.pressed)', '.filter(|b| b.phase == HeadsUpPhase::Holding && b.pressed)', 'a banner no finger is on is moving or on its clock'),
     ('leaving-banner-never-removed', 'notify/heads_up.rs', '            HeadsUpPhase::Leaving if !was_moving => {\n                self.current = None;\n', '            HeadsUpPhase::Leaving if !was_moving => {\n', 'a banner left alone goes'),
-    ('drag-lost-off-the-screen', 'notify/heads_up.rs', 'finger.released.or(lost.then_some(0.0))', 'finger.released', 'a banner kept off the screen still goes'),
+    ('drag-lost-off-the-screen', 'notify/heads_up.rs', 'released.or(lost.then_some(0.0))', 'released', 'a banner kept off the screen still goes'),
 ]
 
 # The shell that joins them to the shade: every history of three asks reaches each defect.

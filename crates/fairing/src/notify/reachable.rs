@@ -16,7 +16,7 @@
 //! frame that asks for no other the shell sleeps until the next deadline, so the toasts are also
 //! held to it that such a sleep misses nothing, and the banner to it that it is then on its clock.
 
-use super::heads_up::Finger;
+use super::heads_up::NO_FINGER;
 use super::{
     CenterChange, HeadsUp, HeadsUpAction, HeadsUpPhase, Notification, NotificationCenter,
     NotificationId, OverflowPolicy, Toast, ToastPhase, ToastQueue,
@@ -802,33 +802,18 @@ fn fork_banner(state: &Banner) -> Banner {
     }
 }
 
+/// A frame's finger, as `HeadsUp::finger` reads it.
+type Finger = (bool, bool, Option<(f32, f32)>, Option<f32>, bool);
+
 fn finger(touch: Touch) -> Finger {
     let pull = |index: usize| Some((PULLS.get(index).copied().unwrap_or_default(), 0.0));
     match touch {
-        Touch::None | Touch::Hidden => Finger::NONE,
-        Touch::Rest => Finger {
-            down: true,
-            ..Finger::NONE
-        },
-        Touch::Start(index) => Finger {
-            down: true,
-            started: true,
-            dragged: pull(index),
-            ..Finger::NONE
-        },
-        Touch::Drag(index) => Finger {
-            down: true,
-            dragged: pull(index),
-            ..Finger::NONE
-        },
-        Touch::Release(index) => Finger {
-            released: FLINGS.get(index).copied(),
-            ..Finger::NONE
-        },
-        Touch::Click => Finger {
-            clicked: true,
-            ..Finger::NONE
-        },
+        Touch::None | Touch::Hidden => NO_FINGER,
+        Touch::Rest => (true, false, None, None, false),
+        Touch::Start(index) => (true, true, pull(index), None, false),
+        Touch::Drag(index) => (true, false, pull(index), None, false),
+        Touch::Release(index) => (false, false, None, FLINGS.get(index).copied(), false),
+        Touch::Click => (false, false, None, None, true),
     }
 }
 
@@ -921,7 +906,7 @@ fn run_banner(clock: Clock, state: &mut Banner, op: BannerOp, tokens: &MotionTok
     state.shown.tick(dt, clock.at(to), tokens);
     step.ticked = up(clock, &state.shown, to);
     step.y.0 = state.shown.y();
-    step.said = state.shown.finger(&finger(touch), clock.at(to), tokens);
+    step.said = state.shown.finger(finger(touch), clock.at(to), tokens);
     step.y.1 = state.shown.y();
     state.held = match touch {
         Touch::None | Touch::Release(_) | Touch::Click => Held::No,

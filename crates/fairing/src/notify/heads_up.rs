@@ -59,31 +59,9 @@ pub(crate) enum HeadsUpAction {
     Swiped(NotificationId),
 }
 
-/// What the pointer did to the banner in one frame. It derives nothing: the compiled-signature
-/// check counts every trait implementation.
-pub(super) struct Finger {
-    /// It rests on the banner.
-    pub down: bool,
-    /// A drag began.
-    pub started: bool,
-    /// Mid-drag: how far from the press (negative upward), and how fast.
-    pub dragged: Option<(f32, f32)>,
-    /// The drag ended, at this velocity.
-    pub released: Option<f32>,
-    /// A tap.
-    pub clicked: bool,
-}
-
-impl Finger {
-    /// No finger on the banner.
-    pub(super) const NONE: Self = Self {
-        down: false,
-        started: false,
-        dragged: None,
-        released: None,
-        clicked: false,
-    };
-}
+/// No finger on the banner, as [`HeadsUp::finger`] reads one.
+pub(super) const NO_FINGER: (bool, bool, Option<(f32, f32)>, Option<f32>, bool) =
+    (false, false, None, None, false);
 
 /// One heads-up banner (only ever one at a time).
 #[doc(hidden)]
@@ -542,7 +520,7 @@ impl HeadsUp {
         // on what is not drawn.
         if !place.is_positive() {
             banner.rect = Rect::NOTHING;
-            return self.finger(&Finger::NONE, now, tokens);
+            return self.finger(NO_FINGER, now, tokens);
         }
         let rect = place.translate(egui::vec2(0.0, y));
         banner.rect = rect;
@@ -576,10 +554,10 @@ impl HeadsUp {
         }
         // Its drag — up and away — is its own, and it says so.
         crate::drag::claim_if_held(&response, crate::SHELL_UI);
-        let finger = Finger {
-            down: response.is_pointer_button_down_on(),
-            started: response.drag_started(),
-            dragged: response.dragged().then(|| {
+        let finger = (
+            response.is_pointer_button_down_on(),
+            response.drag_started(),
+            response.dragged().then(|| {
                 ctx.input(|i| {
                     (
                         i.pointer
@@ -590,40 +568,48 @@ impl HeadsUp {
                     )
                 })
             }),
-            released: response
+            response
                 .drag_stopped()
                 .then(|| ctx.input(|i| i.pointer.velocity().y)),
-            clicked: response.clicked(),
-        };
-        self.finger(&finger, now, tokens)
+            response.clicked(),
+        );
+        self.finger(finger, now, tokens)
     }
 
-    /// The frame's finger on the banner: the press that stops the hold timer, the drag, the
-    /// release and the tap.
+    /// The frame's finger on the banner: whether it rests on it and stops the hold timer;
+    /// whether a drag began; mid-drag, how far from the press (negative upward) and how fast;
+    /// the velocity a drag ended at; and whether it was a tap. A tuple, since a frame's reading
+    /// is not state the shell keeps.
     pub(super) fn finger(
         &mut self,
-        finger: &Finger,
+        (down, started, dragged, released, clicked): (
+            bool,
+            bool,
+            Option<(f32, f32)>,
+            Option<f32>,
+            bool,
+        ),
         now: Instant,
         tokens: &MotionTokens,
     ) -> Option<HeadsUpAction> {
         let banner = self.current.as_mut()?;
         let id = banner.id;
-        banner.pressed = finger.down;
+        banner.pressed = down;
         // A drag whose finger is gone without a release — the banner went off the screen under
         // it — is let go where it stands.
-        let lost = banner.phase == HeadsUpPhase::Dragging && !finger.down;
-        if finger.started {
+        let lost = banner.phase == HeadsUpPhase::Dragging && !down;
+        if started {
             self.begin_drag();
         }
-        if let Some((dy, vy)) = finger.dragged {
+        if let Some((dy, vy)) = dragged {
             self.drag(dy, vy);
         }
-        if let Some(vy) = finger.released.or(lost.then_some(0.0)) {
+        if let Some(vy) = released.or(lost.then_some(0.0)) {
             if self.release(vy, now, tokens) {
                 return Some(HeadsUpAction::Swiped(id));
             }
         }
-        if finger.clicked {
+        if clicked {
             self.dismiss(tokens);
             return Some(HeadsUpAction::Tapped(id));
         }
