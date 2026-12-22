@@ -310,7 +310,7 @@ impl Instance {
         fork.pending.clear();
         fork.for_closure.clear();
         fork.last = Some(self.visibility());
-        fork.stopped_at = self.is_stopped().then(Instant::now);
+        fork.stopped_at = (self.visibility() == Lifecycle::Stopped).then(Instant::now);
         fork
     }
 

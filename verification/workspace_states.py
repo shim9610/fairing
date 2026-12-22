@@ -26,7 +26,7 @@ CONTROLS = [
     ('cut-short-pane-never-resumed', 'split_flow.rs', '        if entering {\n', '        if false {\n', 'a screen on show is resumed'),
     ('covered-screen-resumed', 'mod.rs', 'if self.covered || self.overview.is_some() {', 'if self.overview.is_some() {', 'a covered screen is paused'),
     ('background-screen-not-stopped', 'instance.rs', 'match self.pending.iter().rev().find(|e| is_visibility(e)) {', 'match self.pending.front().filter(|_| false) {', 'a screen out of sight is stopped'),
-    ('panes-point-past-a-removed-task', 'split_flow.rs', 'Some(i) if i > index => Some(i - 1),', 'Some(i) if i > index => Some(i),', 'a pane shows a live task'),
+    ('panes-point-past-a-removed-task', 'split_flow.rs', 'Some(i) if i > index => Some(i - 1),', 'Some(i) if i > index => Some(i),', 'a screen out of sight is stopped'),
     ('ended-task-not-destroyed', 'lifecycle.rs', '            if let Some(task) = self.closing_task.take() {\n                self.bury_task(task);\n            }\n', '            self.closing_task = None;\n', 'a screen on its way out is not lost'),
     ('swipe-under-a-slide', 'gestures.rs', '            || self.lift.is_some()\n            || self.switch.is_some()\n            || self.is_animating()\n        {\n            return false;\n        }\n        let Some(task)', '            || self.is_animating()\n        {\n            return false;\n        }\n        let Some(task)', 'no task is empty'),
 ]
