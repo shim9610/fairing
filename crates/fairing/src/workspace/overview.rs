@@ -253,9 +253,8 @@ impl Overview {
     }
 
     /// Back to what was on show: the cards go and the screen grows out of its card again. `true`
-    /// where it is gone at once (`reduce`).
+    /// where it is gone at once (`reduce`, or an `in_ms` of 0).
     pub(crate) fn go_back(&mut self, tokens: &MotionTokens) -> bool {
-        let reduce = tokens.reduce;
         self.returning = true;
         // Going back, the screen grows out of its card to where it stands at rest.
         self.carry = None;
@@ -268,12 +267,12 @@ impl Overview {
         if matches!(self.scroll.mode(), Motion::Dragging) {
             self.scroll.snap(self.scroll.value());
         }
-        if reduce {
+        if tokens.reduce {
             self.presence.snap(0.0);
-            return true;
+        } else {
+            self.presence.to(0.0, tokens.overview_in);
         }
-        self.presence.to(0.0, tokens.overview_in);
-        false
+        !self.presence.is_animating()
     }
 
     /// The task on show when it opened.
@@ -710,12 +709,14 @@ impl Overview {
                 let dy = throw.dy.value();
                 if dy < -THROW_DISTANCE || velocity.y < -fling {
                     throw.going = true;
-                    if reduce {
+                    if !reduce {
+                        throw.dy.to(-out, thrown);
+                    }
+                    if !throw.dy.is_animating() {
                         let key = throw.key;
                         self.throw = None;
                         return Some(Picked::Close(key));
                     }
-                    throw.dy.to(-out, thrown);
                 } else if reduce {
                     throw.dy.snap(0.0);
                 } else {

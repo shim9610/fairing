@@ -138,38 +138,38 @@ pub(crate) struct Geometry {
 
 impl Split {
     /// A split coming in: pane `entering` slides in over `[motion.panes] enter_ms`, the divider at
-    /// `ratio`. Under `reduce` it is in at once.
+    /// `ratio`. Under `reduce`, or with no time to come in, it is in at once.
     pub(crate) fn enter(entering: usize, ratio: f32, tokens: &MotionTokens) -> Self {
-        let reduce = tokens.reduce;
         let mut split = Self {
             phase: Phase::Entering(entering),
             presence: Animated::new(0.0),
             ratio: Animated::new(ratio),
             resize_owed: false,
         };
-        if reduce {
+        if tokens.reduce {
             split.presence.snap(1.0);
-            split.phase = Phase::Split;
-            split.resize_owed = true;
         } else {
             split.presence.to(1.0, tokens.panes_enter);
+        }
+        if !split.presence.is_animating() {
+            split.phase = Phase::Split;
+            split.resize_owed = true;
         }
         split
     }
 
     /// Start `pane` leaving, over `[motion.panes] leave_ms`. `true` where it is gone at once
-    /// (`reduce`) — the caller finishes it on the spot instead of waiting for [`Split::tick`].
+    /// (`reduce`, or a `leave_ms` of 0) — the caller finishes it on the spot instead of waiting for [`Split::tick`].
     pub(crate) fn leave(&mut self, pane: usize, tokens: &MotionTokens) -> bool {
-        let reduce = tokens.reduce;
         self.phase = Phase::Leaving(pane);
         // A divider still springing stops where it is; the pane slides out from there.
         self.ratio.snap(self.ratio.value());
-        if reduce {
+        if tokens.reduce {
             self.presence.snap(0.0);
-            return true;
+        } else {
+            self.presence.to(0.0, tokens.panes_leave);
         }
-        self.presence.to(0.0, tokens.panes_leave);
-        false
+        !self.presence.is_animating()
     }
 
     pub(crate) fn phase(&self) -> Phase {

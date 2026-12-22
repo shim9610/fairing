@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 
+from joint_state import inputs as joint_inputs
 from protected_bindings import audit as audit_protected, inputs as protected_inputs
 from retained_state import audit
 from session_bindings import audit as audit_sessions, inputs as session_inputs
@@ -55,6 +56,7 @@ session_bindings = audit_sessions()
 session_checked = proved("session", session_inputs())
 protected_bindings = audit_protected()
 protected_checked = proved("protected", protected_inputs())
+joint_checked = proved("joint-state", joint_inputs())
 obligations = [
  {"id": "typed-callback-admission", "status": "discharged" if protected_checked else "open", "scope": "Exact token-mode admission predicate in Kani/Verus, actual generic callback branch in Kani with arbitrary u64 effect/payload clients; denied dispatch preserves client state and yields no callback payload. Sealed registration and positive/compile-fail API clients bind the type boundary; UI adapter source tripwires and product witnesses support this component receipt. The shared kernel and compiler confinement have separate evidence; no complete Rust/egui refinement is claimed."},
  {"id": "session-authority-decisions", "status": "discharged" if session_checked else "open", "scope": "Exact production identity/revision, observation, grant expiry, policy intersection, terminal transitions and typed publisher revision preparation. Kani also checks the actual sequential atomic storage with two permission cells."},
@@ -74,6 +76,14 @@ obligations = [
   'scope': 'Actual lease restoration, HoldPhase decoding and six pointer observations refine protocol admission; fresh unowned presses cannot reuse old capture; completion stays latched under arbitrary progress changes.'},
  {'id': 'retained-owner-product-partition', 'status': 'discharged' if concrete_checked else 'open',
   'scope': 'Verus: every sequence length and every joint combination of timestamped capture carriers has total unique membership. The upstream egui map-to-sequence relation is not proved.'},
+ {'id': 'shell-joint-state', 'status': 'discharged' if joint_checked else 'open',
+  'scope': 'Kani on verbatim production bodies: every joint value of the fault, prompt, popover, shade, keyboard, overview and view state has one Back owner, Back starts putting away that owner and changes no other, and gesture regions are in play only with no overlay, prompt or overview up. Geometry, easing and spring values are arbitrary. Assumes the overview invariant that its writers are proved to keep.'},
+ {'id': 'closing-state-completion', 'status': 'discharged' if joint_checked else 'open',
+  'scope': 'A closing shade, popover, keyboard, overview, thrown card or split either finishes or is still animating, for any motion tokens, 0 ms included. A tween of up to an hour ends within 2 * duration / dt ticks for steps of 1 ms or more.'},
+ {'id': 'gesture-owner-release', 'status': 'discharged' if joint_checked else 'open',
+  'scope': 'From every recognizer state and history, a lifted press returns the engine to idle, idle takes every fresh pointer press, and a cancelled gesture is reported once and owns nothing.'},
+ {'id': 'retained-map-adapter', 'status': 'discharged' if joint_checked else 'open',
+  'scope': 'The production load, store and take bodies over a typed-map contract (one entry per type and id): a payload returns only for its id and only while its lease is live, a refused or taken entry is gone, and another id is untouched. egui is assumed to implement that contract.'},
  {'id': 'capture-payload-noninterference', 'status': 'discharged' if concrete_checked else 'open',
   'scope': 'Generic in both payload types: equal input ownership yields equal admission regardless of all animation/value data; actual capture application preserves the payload.'},
 ]
@@ -84,7 +94,7 @@ boundaries = [
  {'id': 'session-external-trust-and-concurrency', 'scope': 'Authenticators are trusted to verify credentials and publish authorized permissions. Standard SC atomics, clock/scheduler and source bindings are assumptions. Loom exhausts bounded actual-publication scenarios; a universal concrete Rust atomic trace refinement and arbitrary application effects are not proved.'},
  {'id': 'authentication-lifecycle-refinement', 'scope': 'The abstract lifecycle invariant covers arbitrary histories. Native tests exercise the concrete routed-shell transitions under bounded histories. A complete simulation of every prompt, host and shell transition is open.'},
  {'id': 'complete-concrete-abstraction',
-  'scope': 'Shell/workspace/gesture state, widget geometry/animation, arbitrary caller fields, and upstream egui memory do not yet have a proved joint abstraction into the component protocols.'},
+  'scope': 'The shell-joint-state, closing-state-completion, gesture-owner-release and retained-map-adapter obligations cover the shell owners, their closing states, the gesture recognizer and the egui memory adapter. Still open: task and stack transitions, split geometry, desktop paging and reordering, notification rows and toasts, per-widget state beyond the retained-owner protocol, caller fields, spring convergence in f32, and the frame order that runs each tick. egui memory itself is assumed to keep its typed-map contract.'},
  {'id': 'input-realization',
   'scope': 'Headless pointer/keyboard witnesses and production-wiring mutations test the adapter; no formal proof covers upstream hit testing, layout, clipping, z-order or focus/capture implementation.'},
  {'id': 'callback-progress',

@@ -67,6 +67,8 @@ Notable changes to the fairing crates are recorded here. The format follows
 
 ### Fixed
 
+- The overview, a thrown card and a split finish when their `[motion]` duration is 0 with
+  `reduce` off. Back no longer stays on the overview, and split panes get their lifecycle events.
 - The on-screen keyboard stays above the login card on repeated unlock prompts and the lock screen.
 - Keyboard touches no longer signal a false focus loss to native egui text editors in shell screens.
 - Fractional display scaling no longer dismisses the keyboard. Resizing cancels a key without clearing editor focus.

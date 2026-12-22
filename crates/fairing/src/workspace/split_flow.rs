@@ -387,9 +387,11 @@ impl Workspace {
             task: Some(task),
         });
         self.focus = 1;
-        self.split = Some(Split::enter(1, ratio, tokens));
+        let split = Split::enter(1, ratio, tokens);
+        let done = split.phase() == Phase::Split;
+        self.split = Some(split);
         self.layers_dirty = true;
-        if tokens.reduce {
+        if done {
             self.finish_entering();
         }
     }

@@ -599,3 +599,106 @@ fn an_eviction_under_the_top_does_not_snap_the_push() -> fairing::Result<()> {
     }
     Ok(())
 }
+
+// ── Animations given no time ────────────────────────────────────────────────────────────────────
+
+/// Two tasks, `b` on show, with the overview's and the panes' animations set to 0 ms while
+/// `reduce` stays off.
+fn untimed(log: &Log) -> fairing::Result<Harness> {
+    let config = fairing::ShellConfig::from_toml(
+        "[motion.overview]\nin_ms = 0\nthrow_ms = 0\n[motion.panes]\nenter_ms = 0\nleave_ms = 0\n",
+    )?;
+    let services = fairing::Services::builder()
+        .clock(fairing::services::null::NullClock)
+        .build();
+    let mut h = Harness::new(config, services)?;
+    for tag in ["a", "b"] {
+        let log = Rc::clone(log);
+        h.shell.add(screen_with(
+            tag,
+            fairing::once(move |()| Rec {
+                tag: tag.to_owned(),
+                log: Rc::clone(&log),
+            }),
+        ));
+    }
+    h.frames(2);
+    for id in ["a", "b"] {
+        h.shell.home();
+        h.run_for(0.6);
+        h.shell.launch(LaunchAction::open(id));
+        h.run_for(0.6);
+    }
+    Ok(h)
+}
+
+/// Back closes an overview whose way out takes no time, and the next back is the screen's.
+#[test]
+fn back_closes_an_overview_with_no_animation_time() -> fairing::Result<()> {
+    let log = Log::default();
+    let mut h = untimed(&log)?;
+    h.shell.launch(LaunchAction::OpenOverview);
+    h.run_for(0.3);
+    assert!(h.shell.workspace().is_overview_open());
+    h.shell.back();
+    h.run_for(0.3);
+    assert!(!h.shell.workspace().is_overview_open(), "stuck open");
+    h.shell.back();
+    h.run_for(0.6);
+    assert!(
+        h.shell.workspace().is_home(),
+        "back still goes to the cards"
+    );
+    Ok(())
+}
+
+/// A card thrown with no time to fly still ends its task.
+#[test]
+fn a_card_thrown_with_no_animation_time_ends_its_task() -> fairing::Result<()> {
+    let log = Log::default();
+    let mut h = untimed(&log)?;
+    h.shell.launch(LaunchAction::OpenOverview);
+    h.run_for(0.3);
+    let from = h
+        .shell
+        .workspace()
+        .overview_cards_drawn()
+        .first()
+        .ok_or_else(|| fail("no cards"))?
+        .rect
+        .center();
+    h.drag(from, from - egui::vec2(0.0, 300.0), 3);
+    h.run_for(0.3);
+    assert!(h.shell.workspace().find("b").is_none(), "still flying");
+    assert!(h.shell.workspace().find("a").is_some());
+    Ok(())
+}
+
+/// A split with no time to come in or go resumes the pane that came in and lets the other go.
+#[test]
+fn a_split_with_no_animation_time_comes_in_and_goes() -> fairing::Result<()> {
+    let log = Log::default();
+    let mut h = untimed(&log)?;
+    log.borrow_mut().clear();
+    h.shell.launch(LaunchAction::Open {
+        id: "a".to_owned(),
+        in_other_pane: true,
+    });
+    h.run_for(0.3);
+    assert!(h.shell.workspace().is_split());
+    let told = |tag: &str, want: Lifecycle| {
+        log.borrow()
+            .iter()
+            .filter(|(t, e)| t == tag && *e == want)
+            .count()
+    };
+    assert_eq!(told("a", Lifecycle::Resumed), 1, "{:?}", log.borrow());
+    h.shell.launch(LaunchAction::ToggleSplit);
+    h.run_for(0.3);
+    assert!(!h.shell.workspace().is_split(), "still leaving");
+    assert_eq!(
+        told("b", Lifecycle::Stopped) + told("a", Lifecycle::Stopped),
+        1
+    );
+    Ok(())
+}

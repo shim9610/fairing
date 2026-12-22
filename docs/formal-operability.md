@@ -193,6 +193,7 @@ of all animation/value data, and applying a capture result preserves that payloa
 It also proves total/unique membership for sequences of timestamped captures of
 arbitrary length and all their joint state combinations. This composition theorem
 does not establish that egui's heterogeneous map has been mapped to those sequences.
+The joint-state proof below checks the adapter that reads and writes that map.
 
 The egui storage lookup/downcast/clone, response observation and actual assignment
 of the result are concrete integration boundaries. Miri exercises the real storage
@@ -260,11 +261,39 @@ backend inventory. A stale receipt or changed inventory fails CI. The status rep
 records the discharged Back/protocol obligations separately from concrete carrier
 partition/refinement, unbounded capture-product partition and payload noninterference.
 
+### Joint shell state
+
+[`joint_state.py`](../verification/joint_state.py) copies production function bodies into
+[`kani_joint_state.rs`](../verification/kani_joint_state.rs) and runs Kani on them. A missing
+or ambiguous body stops the run. Distances, easing and spring values are arbitrary, so the
+results do not depend on widget geometry.
+
+- Every joint value of the fault, prompt, popover, shade, keyboard, overview and view state
+  has one Back owner. Back starts putting that owner away and changes no other. Gesture
+  regions are in play only with no overlay, prompt or overview up.
+- A closing shade, popover, keyboard, overview, thrown card or split has finished or is
+  still animating, with any motion tokens. A tween of up to an hour ends within
+  `2 * duration / dt` ticks for steps of 1 ms or more.
+- A lifted press returns the gesture engine to idle from any state. Idle takes every fresh
+  pointer press. A cancelled gesture is reported once and owns nothing.
+- The egui memory adapter returns a payload only for its own id and only while its lease is
+  live. A refused or taken entry is gone.
+
+The overview and split results use an invariant. A source check requires every write to its
+fields to lie inside a proved body, and requires the stubbed helpers to leave modelled fields
+alone. Each proof has at least one injected defect that Kani must reject, and the source
+checks have two.
+
+This proof found a defect: with `[motion.overview]` or `[motion.panes]` durations of 0 and
+`reduce` off, a closing overview, a thrown card or a split never finished, and Back stayed on
+the overview. The regression tests are in `m7_workspace_fixes.rs`.
+
 The whole-application theorem still needs:
 
-- A proved joint abstraction for shell/workspace/gesture state, widget geometry and
-  animation, caller state, and upstream egui memory. The two component projections
-  do not constitute this complete concrete partition.
+- The rest of the joint abstraction: task and stack transitions, split geometry, desktop
+  paging and reordering, notification rows and toasts, per-widget state beyond the
+  retained-owner protocol, caller fields, spring convergence in `f32`, and the frame order
+  that runs each tick. egui is assumed to keep one map entry per type and id.
 - Formal input realization through layout, clipping, z-order, hit testing and
   upstream focus/capture. The concrete witnesses and mutation controls are tests.
 - Machine-checked termination/effect contracts for arbitrary application, painter,

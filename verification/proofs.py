@@ -62,6 +62,11 @@ results.append(execute("verus-back", [sys.executable, ROOT / "verification/verus
 results.append(execute("kani-back", [kani, ROOT / "verification/kani_back.rs"], kani_env))
 if hashlib.sha256(back_checked_source.read_bytes()).hexdigest() != back_digest:
     raise SystemExit("Back source changed while proofs were running")
+from joint_state import inputs as joint_inputs
+
+joint_before = hashes(joint_inputs())
+results.append(execute("joint-state", [sys.executable, ROOT / "verification/joint_state.py"], dict(kani_env, KANI=str(kani))))
+receipt("joint-state", joint_inputs(), joint_before)
 receipt("back", [back_checked_source, ROOT / "verification/kani_back.rs", ROOT / "verification/verus/back.py"])
 interaction_source = ROOT / "crates/fairing-widgets/src/interaction/rules.rs"
 interaction_digest = hashlib.sha256(interaction_source.read_bytes()).hexdigest()

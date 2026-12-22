@@ -60,13 +60,14 @@ The actual retained `Session`/`Capture`/`HoldPhase` carriers and their conversio
 protocol state are now direct verifier inputs. The generic proof quantifies over
 all animation/value payload types; unbounded sequence composition is a separate
 lemma. Compiler-derived private type inventories guard declaration coverage in
-minimal/all-feature Linux builds. This does not prove the joint abstraction of
-the entire shell, layout, egui map and application callbacks; see
+minimal/all-feature Linux builds. The joint-state proof covers the shell owners that
+Back acts on, their closing states, the gesture recognizer and the egui map adapter,
+not the entire shell, layout and application callbacks; see
 [concrete correspondence](formal-operability.md#concrete-carrier-correspondence).
 
 ## Bounds and assumptions
 
-- The component pipeline verifies forty-five Kani harnesses and thirty-eight production Verus functions,
+- The component pipeline verifies sixty-two Kani harnesses and thirty-eight production Verus functions,
   quiet-pass progress, four concrete-carrier obligations and two session-history/SC-trace lemmas.
   The common mediation gate adds four source-bound Kani harnesses, among them the nested
   scope composition, and the unbounded ancestor-path, scope-node and scope-chain proofs; its compiler
