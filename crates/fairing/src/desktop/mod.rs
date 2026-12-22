@@ -34,6 +34,8 @@ mod rail_render;
 mod render;
 
 mod info;
+#[cfg(test)]
+mod reachable;
 mod swipe;
 
 use info::{IconInfo, LongPressMode};

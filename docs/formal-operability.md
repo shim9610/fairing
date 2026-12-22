@@ -330,10 +330,34 @@ it to refuse each injected defect.
 The search and the review that led to it found defects where something was asked during a
 transition. They are listed in the changelog.
 
+The desktop has a search of its own, [`desktop/reachable.rs`](../crates/fairing/src/desktop/reachable.rs),
+run and challenged by the same script. It has two parts.
+
+- **Placement.** Every way three icons can be declared (`.desktop()`, `.desktop_at`, `.dock()`)
+  and configured (`[[desktop.pages]]` with and without a cell, `desktop.dock`), on every grid up
+  to two by two, goes through the production `rebuild`. The result is held to a separate
+  statement of where each icon belongs: the dock holds what was asked in order, every other
+  icon asked for is on the grid once, a pinned icon is in its cell unless an earlier one took
+  it, and the rest fill the first page with room from their own page on. That is 3,538,944
+  placements.
+- **Paging.** The production view runs from its first state through a frame's layout and
+  finger, a tick, `set_page`, `swipe_to`, the shell's settle and a rebuild with one to four
+  icons, until no new state appears. After each step the settled page exists, a page is
+  drawn, the page heads for a page there is, and at rest the settled page is the one on show.
+  From each state, every page can be gone to and comes to rest there.
+
+Placement is complete within its bounds. Paging is complete only for its samples: three
+widths, nine finger distances, five release velocities and 60 Hz ticks, with states told
+apart by the page position to an eighth of a page. It proves nothing about positions and
+frame times between them, more icons, or larger grids.
+
+The paging search found one defect: an automatic grid that grew until its icons took fewer
+pages left the desktop on a page that was gone, with nothing drawn.
+
 The whole-application theorem still needs:
 
 - The rest of the joint abstraction: task and stack transitions with more than three live
-  instances, desktop paging and reordering, notification rows and toasts, per-widget state
+  instances, desktop placement and paging beyond the bounds above, notification rows and toasts, per-widget state
   beyond the retained-owner protocol, caller fields, spring convergence in `f32`, and the
   frame order that runs each tick. egui is assumed to keep one map entry per type and id.
 - Formal input realization through layout, clipping, z-order, hit testing and

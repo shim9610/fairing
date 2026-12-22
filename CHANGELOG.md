@@ -73,6 +73,8 @@ Notable changes to the fairing crates are recorded here. The format follows
   `reduce` off. Back no longer stays on the overview, and split panes get their lifecycle events.
 - A split in a window squeezed smaller than its divider no longer panics under a very thin
   status bar.
+- A desktop with an automatic grid no longer goes blank when its window grows until the icons
+  take fewer pages while a later page is on show. It shows the last page.
 - What is asked during a workspace transition now reaches its target:
   - Launching a screen whose split pane is closing, or while a task slide lands, shows that screen.
   - Back or `cx.finish` during a task slide or on the way home ends that one screen, not

@@ -78,7 +78,8 @@ impl PageSwipe {
     /// does not shake the value — the px driving value is re-anchored **only on a frame where the
     /// width actually changed** (a rare event, like a screen rotation or a split). A drag in
     /// progress then stops where it is; a spring in progress carries on to its page at the new
-    /// width, rather than leaving the desktop parked between two pages.
+    /// width, rather than leaving the desktop parked between two pages. One left past the last
+    /// page, by a count that dropped, settles on the last page.
     pub fn configure(&mut self, pages: usize, width: f32) {
         let width = width.max(1.0);
         self.pages = pages.max(1);
@@ -106,6 +107,10 @@ impl PageSwipe {
             }
         } else {
             self.pos.set_range(0.0, max * self.width);
+        }
+        // Fewer pages than the one it rests on or heads for: the last page there is.
+        if !self.pos.is_dragging() && self.pos.target() > max * self.width {
+            self.pos.snap(max * self.width);
         }
     }
 

@@ -634,3 +634,65 @@ fn clear_top_reuse_crossfades_160ms() -> fairing::Result<()> {
     assert!(!h.shell.is_animating());
     Ok(())
 }
+
+/// A desktop with an automatic grid and `icons` icons.
+fn auto_grid(icons: usize) -> fairing::Result<Harness> {
+    let services = Services::builder()
+        .clock(fairing::services::null::NullClock)
+        .build();
+    let mut cfg = single_level_access();
+    cfg.desktop.columns = 0;
+    cfg.desktop.rows = 0;
+    let mut h = Harness::new(cfg, services)?;
+    for index in 0..icons {
+        h.shell.add(
+            screen(format!("i{index}"), |ui: &mut egui::Ui, _: &mut Cx| {
+                ui.label("page");
+            })
+            .icon(fairing::icon::FOLDER)
+            .desktop(),
+        );
+    }
+    h.frames(3);
+    Ok(h)
+}
+
+/// A window grown until its icons fit fewer pages shows the last page there is, not the
+/// place where the page it was on used to be.
+#[test]
+fn a_desktop_with_fewer_pages_after_a_resize_still_shows_icons() -> fairing::Result<()> {
+    let mut h = auto_grid(40)?;
+    h.set_size(360.0, 480.0);
+    h.frames(3);
+    let pages = h.shell.desktop().pages().len();
+    assert!(pages > 2, "a small window takes several pages: {pages}");
+    h.shell.set_desktop_page(pages - 1);
+    h.frames(2);
+    for (width, height) in [(900.0, 600.0), (2400.0, 1600.0)] {
+        h.set_size(width, height);
+        h.frames(3);
+        let desktop = h.shell.desktop();
+        let last = desktop.pages().len() - 1;
+        assert!(
+            last < pages - 1,
+            "fewer pages at {width}: {last} of {pages}"
+        );
+        assert_eq!(desktop.page(), last);
+        let at_rest = desktop
+            .swipe()
+            .visible()
+            .iter()
+            .any(|(page, x)| *page == last && x.abs() < 0.5);
+        assert!(
+            at_rest,
+            "the last page is where the desktop rests: {}",
+            desktop.page_pos()
+        );
+        let shown = desktop
+            .icons()
+            .iter()
+            .any(|icon| desktop.icon_rect(&icon.id).is_some());
+        assert!(shown, "an icon is on the glass at {width}");
+    }
+    Ok(())
+}
