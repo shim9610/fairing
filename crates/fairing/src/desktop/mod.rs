@@ -34,8 +34,6 @@ mod rail_render;
 mod render;
 
 mod info;
-#[cfg(test)]
-mod reachable;
 mod swipe;
 
 use info::{IconInfo, LongPressMode};
@@ -1312,6 +1310,9 @@ const RAIL_GAP: f32 = 0.16;
 const RAIL_RADIUS: f32 = 2.2;
 
 impl DesktopView {}
+
+#[cfg(test)]
+mod reachable;
 
 #[cfg(test)]
 mod tests {
