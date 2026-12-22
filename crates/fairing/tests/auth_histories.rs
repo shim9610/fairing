@@ -90,7 +90,6 @@ enum Ask {
     Cancel,
     /// Past the session timeout.
     Sleep,
-    Frame,
 }
 
 struct Rig {
@@ -151,7 +150,6 @@ fn ask(rig: &mut Rig, ask: Ask) {
         Ask::Logout => rig.h.shell.launch(LaunchAction::Logout),
         Ask::Cancel => rig.h.shell.cancel_authentication(),
         Ask::Sleep => rig.h.sleep(f64::from(TIMEOUT) + 1.0),
-        Ask::Frame => {}
     }
     rig.h.frames(2);
     rig.wire.borrow_mut().answer = None;
@@ -163,6 +161,8 @@ fn ask(rig: &mut Rig, ask: Ask) {
 struct Model {
     level: u16,
     locked: bool,
+    /// A grant has been taken since the session last went back to its start.
+    signed: bool,
     waiting: Option<u16>,
     runs: Vec<u16>,
 }
@@ -179,6 +179,7 @@ impl Model {
             return;
         }
         self.level = level;
+        self.signed = true;
         self.locked = false;
         if let Some(gate) = self.waiting {
             if self.level >= gate {
@@ -197,20 +198,24 @@ impl Model {
             Ask::Replay(level) if self.asked() && first_is_newest => self.granted(level),
             Ask::Lock => {
                 self.level = 0;
+                self.signed = false;
                 self.locked = true;
                 self.waiting = None;
             }
             Ask::Logout => {
                 self.level = 0;
+                self.signed = false;
                 self.waiting = None;
             }
             // A lock screen is not cancelled away; what waited behind it is.
             Ask::Cancel => self.waiting = None,
-            Ask::Sleep if self.level > 0 => {
+            // A session that was signed in to times out, at whatever level, and its check with it.
+            Ask::Sleep if self.signed => {
                 self.level = 0;
+                self.signed = false;
                 self.waiting = None;
             }
-            Ask::Key | Ask::Frame | Ask::Sleep | Ask::Answer(_) | Ask::Replay(_) => {}
+            Ask::Key | Ask::Sleep | Ask::Answer(_) | Ask::Replay(_) => {}
         }
     }
 }
@@ -237,17 +242,23 @@ fn check(history: &[Ask]) -> Result<(), String> {
         let first_is_newest = rig.wire.borrow().requests.len() == 1;
         model.step(a, first_is_newest);
         ask(&mut rig, a);
-        let seen = (
-            rig.h.shell.access().session().subject.level.0,
-            rig.h.shell.lock_screen_visible(),
-            rig.h.shell.unlock_prompt_visible(),
-            rig.runs.borrow().clone(),
-        );
-        let stated = (model.level, model.locked, model.asked(), model.runs.clone());
-        if seen != stated {
+        let level = rig.h.shell.access().session().subject.level.0;
+        let wrong = if *rig.runs.borrow() != model.runs {
+            Some("what ran")
+        } else if level != model.level {
+            Some("the level held")
+        } else if rig.h.shell.lock_screen_visible() != model.locked {
+            Some("the lock screen")
+        } else if rig.h.shell.unlock_prompt_visible() != model.asked() {
+            Some("the prompt")
+        } else {
+            None
+        };
+        if let Some(statement) = wrong {
             return Err(format!(
-                "{:?}: (level, locked, asked, runs) is {seen:?}, stated {stated:?}",
-                &history[..=at]
+                "{statement}: {:?} leaves level {level}, ran {:?}; stated {model:?}",
+                history.get(..=at),
+                rig.runs.borrow()
             ));
         }
     }
@@ -271,19 +282,43 @@ fn all(length: usize) -> Vec<Vec<Ask>> {
     histories
 }
 
-/// Work in progress: prints where the shell and the statement part ways.
+fn every(length: usize) {
+    let histories = all(length);
+    let refused = histories.iter().find_map(|history| check(history).err());
+    assert_eq!(refused, None, "of {} histories", histories.len());
+}
+
 #[test]
-#[ignore = "exploration under way"]
-fn explore() {
-    let mut shown = std::collections::BTreeSet::new();
-    for length in 1..=4 {
-        for history in all(length) {
-            if let Err(e) = check(&history) {
-                let key = format!("{:?}", history.last());
-                if shown.insert((length, key)) {
-                    println!("{e}");
-                }
-            }
-        }
-    }
+fn every_history_of_three_asks_leaves_the_session_and_the_prompt_as_stated() {
+    every(3);
+}
+
+#[test]
+#[ignore = "20,736 histories: `verification/workspace_states.py access` runs it optimised"]
+fn every_history_of_four_asks_leaves_the_session_and_the_prompt_as_stated() {
+    every(4);
+}
+
+#[test]
+#[ignore = "248,832 histories: `verification/workspace_states.py access` runs it optimised"]
+fn every_history_of_five_asks_leaves_the_session_and_the_prompt_as_stated() {
+    every(5);
+}
+
+/// The host's cancel is not a way past the lock screen.
+#[test]
+fn cancelling_authentication_leaves_the_lock_screen_up() -> fairing::Result<()> {
+    let mut rig = rig()?;
+    ask(&mut rig, Ask::Lock);
+    assert!(rig.h.shell.lock_screen_visible());
+    let asked = rig.wire.borrow().requests.len();
+    ask(&mut rig, Ask::Cancel);
+    assert!(rig.h.shell.lock_screen_visible());
+    assert!(
+        rig.wire.borrow().requests.len() > asked,
+        "the check under way was cancelled and a new one asked for"
+    );
+    ask(&mut rig, Ask::Answer(Some(1)));
+    assert!(!rig.h.shell.lock_screen_visible());
+    Ok(())
 }

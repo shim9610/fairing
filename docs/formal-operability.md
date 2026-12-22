@@ -391,7 +391,22 @@ shade was last opened.
 [`workspace_states.py`](../verification/workspace_states.py) requires these to refuse
 forty-five injected defects, at least one for each statement checked.
 
-They found four defects: a notification the host dismissed kept its banner; a toast stayed
+The built-in prompt has one too, [`auth_histories.rs`](../crates/fairing/tests/auth_histories.rs).
+It runs every history of five asks through the real shell in `prompt` mode with three levels,
+248,832 histories: two actions behind different gates, a key into the prompt, the
+authenticator granting each level or denying, an answer for a request long retired, lock,
+logout, the host's cancel and the session timeout. After each ask four things are held to a
+separate statement: what ran, the level held, the lock screen and the prompt. An action runs
+only at or above its gate, once, and after a grant only if it is the one that grant was asked
+for; a grant counts only for the request that is current; lock, logout and the timeout put
+the session back and drop what waited. `workspace_states.py access` requires it to refuse
+seven injected defects. It found one: the host's `cancel_authentication` took the lock screen
+down with no answer. It covers the default `temporary` unlock within its hold, one
+authenticator with one method, and no token sessions, lockout, idle lock, subject
+replacement or authenticator replacement; `verification/src/sessions.rs` samples the routed
+token flow.
+
+The notification searches found four defects: a notification the host dismissed kept its banner; a toast stayed
 lifted after the one above it had gone; with `reduce` a tapped toast kept its place, and the
 next one waiting, until some other frame came; and a banner a layout took off the screen
 under a resting finger never timed out.

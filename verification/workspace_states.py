@@ -118,6 +118,19 @@ SHELL_CONTROLS = [
 ]
 
 # Each module: the searches to pass, the searches a control is put to in turn, and its controls.
+ACCESS = ('every_history_of_four_asks_leaves_the_session_and_the_prompt_as_stated',)
+A = 'shell/authentication.rs'
+ACCESS_CONTROLS = [
+    ('lock-screen-cancelled-away', A, '        if self.prompt.is_lock_screen() {\n            if let Some(methods) = self.prompt_methods() {\n                self.show_lock(methods);\n                return;', '        if false {\n            if let Some(methods) = self.prompt_methods() {\n                self.show_lock(methods);\n                return;', 'the lock screen'),
+    ('lower-grant-lowers-the-session', 'access/rules.rs', '            candidate > held', '            candidate != held', 'the level held'),
+    ('lock-keeps-the-level', A, '        let now = self.mono;\n        if self.access.away_from_start() {\n            let from = self.access.reset(now, SessionEnd::Lock);', '        let now = self.mono;\n        if false {\n            let from = self.access.reset(now, SessionEnd::Lock);', 'the level held'),
+    ('relock-keeps-what-waited', A, '        // A new lock starts with nothing waiting behind it.\n        self.after_lock = None;\n', '        // A new lock starts with nothing waiting behind it.\n', 'the prompt'),
+    ('action-runs-below-its-gate', 'shell/navigation.rs', '        if !self.access.allows(&gate) {\n            self.request_unlock(gate, Some(LaunchAction::run(id)));', '        if false {\n            self.request_unlock(gate, Some(LaunchAction::run(id)));', 'what ran'),
+    ('logout-keeps-the-prompt', A, '        } else if self.prompt.is_open() {\n            self.cancel_prompt();\n        }\n        if !self.access.away_from_start() {', '        }\n        if !self.access.away_from_start() {', 'the prompt'),
+    ('answer-taken-for-a-retired-request', 'access/auth.rs', '        super::rules::transition_response(\n            active.map(|(id, request)| (id.0, request)),\n            self.0,', '        let answered = active.as_ref().map_or(self.0, |(id, _)| id.0);\n        super::rules::transition_response(\n            active.map(|(id, request)| (id.0, request)),\n            answered,', 'what ran'),
+]
+# Searches that are integration tests; the rest are in the crate.
+SUITES = {'shell': 'm7_notify_fixes', 'access': 'auth_histories'}
 MODULES = {
     # Three alive only where two do not reach the defect.
     'workspace': (('two_alive', 'two_alive_reduced', 'three_alive', 'three_alive_reduced'),
@@ -126,6 +139,7 @@ MODULES = {
     'notify': (NOTIFY, (NOTIFY,), NOTIFY_CONTROLS),
     'shell': (('histories::every_history_of_five_asks_keeps_the_centre_the_banner_and_the_shade_together',), (SHELL,),
               SHELL_CONTROLS),
+    'access': (('every_history_of_four_asks_leaves_the_session_and_the_prompt_as_stated', 'every_history_of_five_asks_leaves_the_session_and_the_prompt_as_stated'), (ACCESS,), ACCESS_CONTROLS),
 }
 
 
@@ -133,8 +147,7 @@ def search(root, module, *tests):
     """Run `module`'s named searches on `root`'s crate; the exit code and the output."""
     env = dict(os.environ, CARGO_TARGET_DIR=str(OUT / 'build'), CARGO_PROFILE_TEST_OPT_LEVEL='2',
                CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_TEST_DEBUG='0')
-    # The shell's histories are an integration test; the rest are in the crate.
-    where, names = ((['--test', 'm7_notify_fixes'], tests) if module == 'shell' else
+    where, names = ((['--test', SUITES[module]], tests) if module in SUITES else
                     (['--lib'], [f'{module}::reachable::{name}' for name in tests]))
     command = ['cargo', 'test', '--locked', '-p', 'fairing', '--all-features', *where, '--', '--include-ignored',
                '--exact', '--nocapture', *names]

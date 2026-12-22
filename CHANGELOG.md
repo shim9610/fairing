@@ -67,6 +67,7 @@ Notable changes to the fairing crates are recorded here. The format follows
 
 ### Fixed
 
+- `Shell::cancel_authentication` no longer takes the lock screen down. It cancels the check under way, drops what waited behind the lock and asks again; only an answer, or the screen's own Continue, leaves it.
 - The overview, a thrown card and a split finish when their `[motion]` duration is 0 with
   `reduce` off. Back no longer stays on the overview, and split panes get their lifecycle events.
 - A split in a window squeezed smaller than its divider no longer panics under a very thin
