@@ -288,12 +288,36 @@ This proof found a defect: with `[motion.overview]` or `[motion.panes]` duration
 `reduce` off, a closing overview, a thrown card or a split never finished, and Back stayed on
 the overview. The regression tests are in `m7_workspace_fixes.rs`.
 
+### Workspace states
+
+[`reachable.rs`](../crates/fairing/src/workspace/reachable.rs) runs the production `Workspace`
+from its first state through every launch, back, home, finish, eviction, revocation, split,
+overview and gesture call, at every point of every transition, until no new state appears.
+Running motions may end in any order. For each step it checks:
+
+- the panes, tasks and focus agree, and no task is empty or in two panes;
+- exactly the screens asked to end do end, each through `Destroyed`, and what was asked for is
+  on show;
+- a revoked screen is off the glass at once, on its way out or not;
+- at rest, a screen on show is `Resumed`, a covered one `Paused` and any other `Stopped`.
+
+The search is complete for three declared screens and three live instances, with animations on
+and with `reduce`. It is a bounded check and proves nothing about more. Cards
+thrown by a finger are left to the joint-state proof. The order of calls the
+shell makes is written out in the search, and `m7_workspace_fixes.rs` checks it on the real
+shell. The test suite runs the search with two live instances.
+[`workspace_states.py`](../verification/workspace_states.py) runs it with three, then requires
+it to refuse each injected defect.
+
+The search and the review that led to it found defects where something was asked during a
+transition. They are listed in the changelog.
+
 The whole-application theorem still needs:
 
-- The rest of the joint abstraction: task and stack transitions, split geometry, desktop
-  paging and reordering, notification rows and toasts, per-widget state beyond the
-  retained-owner protocol, caller fields, spring convergence in `f32`, and the frame order
-  that runs each tick. egui is assumed to keep one map entry per type and id.
+- The rest of the joint abstraction: task and stack transitions with more than three live
+  instances, split geometry, desktop paging and reordering, notification rows and toasts,
+  per-widget state beyond the retained-owner protocol, caller fields, spring convergence in
+  `f32`, and the frame order that runs each tick. egui is assumed to keep one map entry per type and id.
 - Formal input realization through layout, clipping, z-order, hit testing and
   upstream focus/capture. The concrete witnesses and mutation controls are tests.
 - Machine-checked termination/effect contracts for arbitrary application, painter,

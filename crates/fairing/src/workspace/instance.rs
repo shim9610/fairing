@@ -282,11 +282,10 @@ impl Instance {
     /// Whether it is out of sight (after `Stopped`).
     #[must_use]
     pub fn is_stopped(&self) -> bool {
-        matches!(self.last, Some(Lifecycle::Stopped | Lifecycle::Destroyed))
-            || self
-                .pending
-                .back()
-                .is_some_and(|e| matches!(e, Lifecycle::Stopped | Lifecycle::Destroyed))
+        match self.pending.iter().rev().find(|e| is_visibility(e)) {
+            Some(event) => matches!(event, Lifecycle::Stopped | Lifecycle::Destroyed),
+            None => self.stopped_at.is_some() || self.last == Some(Lifecycle::Destroyed),
+        }
     }
 
     /// The time of the last `ui` call.
@@ -294,6 +293,25 @@ impl Instance {
     #[cfg(test)]
     pub(crate) fn last_ui_at(&self) -> Option<Instant> {
         self.last_ui
+    }
+
+    /// The last event queued or notified that says whether it is on show.
+    #[cfg(test)]
+    pub(crate) fn visibility(&self) -> Lifecycle {
+        let mut events = self.pending.iter().rev().chain(&self.last);
+        let latest = events.find(|e| is_visibility(e)).copied();
+        latest.unwrap_or(Lifecycle::Created)
+    }
+
+    /// The same instance over `screen`, with everything queued so far delivered.
+    #[cfg(test)]
+    pub(crate) fn fork(&self, decl: &ScreenDecl, screen: InstanceScreen) -> Self {
+        let mut fork = Self::new(self.id, decl, screen);
+        fork.pending.clear();
+        fork.for_closure.clear();
+        fork.last = Some(self.visibility());
+        fork.stopped_at = self.is_stopped().then(Instant::now);
+        fork
     }
 
     /// Tell it its pane is `size` — a `Resized`, and the size remembered.
@@ -460,6 +478,11 @@ impl Instance {
             ),
         );
     }
+}
+
+/// Whether an event says if the screen is on show, unlike a resize or a session change.
+fn is_visibility(event: &Lifecycle) -> bool {
+    !matches!(event, Lifecycle::Resized(_) | Lifecycle::AccessChanged)
 }
 
 /// Give a `Resized` waiting in `queue` the size `event` carries. `true` if there was one.

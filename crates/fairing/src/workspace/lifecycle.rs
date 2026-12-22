@@ -184,7 +184,9 @@ impl Workspace {
         if index >= self.tasks.len() {
             return false;
         }
+        // A pane still moving lands first: it may be the one showing this task.
         self.settle_stack();
+        self.settle_split();
         let from_home = self.view == WorkspaceView::Home;
         let previous = self.pane_task_index();
         if !from_home && previous == Some(index) {
@@ -247,6 +249,7 @@ impl Workspace {
             return false;
         }
         self.settle();
+        let on_show = self.on_show();
         let Some(task) = self.active_task_mut() else {
             return false;
         };
@@ -257,7 +260,7 @@ impl Workspace {
         if popped.is_empty() {
             // Already at the top — nothing to clear away, so no transition either.
             if let Some(top) = task.top_mut() {
-                top.queue(Lifecycle::Resumed);
+                top.queue(on_show);
             }
             return true;
         }
@@ -326,12 +329,13 @@ impl Workspace {
     /// Close a particular instance (`cx.finish`). On the top it is the same as a pop; otherwise it is
     /// removed quietly (with no animation — a transition in progress is finished).
     pub(crate) fn close_instance(&mut self, id: InstanceId, tokens: &MotionTokens) -> bool {
-        if self
-            .active_task()
-            .and_then(Task::top)
-            .is_some_and(|t| t.id() == id)
-        {
-            return self.pop(tokens);
+        let on_top = |ws: &Self| ws.active_task().and_then(Task::top).map(Instance::id) == Some(id);
+        // What was moving may land another task in the pane, or none: the pop is for `id` alone.
+        if on_top(self) {
+            self.settle();
+            if on_top(self) {
+                return self.pop(tokens);
+            }
         }
         !self
             .close_matching(CloseRule::Instance(id), tokens)
@@ -501,7 +505,12 @@ impl Workspace {
                 .iter()
                 .flat_map(Task::iter)
                 .any(|v| rule.matches(v))
-            || matches!(&self.stack, StackTransition::Popping { outgoing: Some(out), .. } if rule.matches(out));
+            || self.clearing.iter().any(|v| rule.matches(v))
+            || matches!(
+                &self.stack,
+                StackTransition::Popping { outgoing: Some(out), .. }
+                | StackTransition::DraggingBack { outgoing: Some(out), .. } if rule.matches(out)
+            );
         if !in_stacks && !in_transit {
             return Vec::new();
         }
@@ -649,11 +658,9 @@ impl Workspace {
             if let Some(task) = self.closing_task.take() {
                 self.bury_task(task);
             }
-        } else if let Some(top) = index
-            .and_then(|i| self.tasks.get_mut(i))
-            .and_then(Task::top_mut)
-        {
-            top.queue(Lifecycle::Resumed);
+        } else {
+            // Split, the other pane went home with it and is back too.
+            self.resume_focused();
         }
     }
     /// Handle the end of a stack transition: `Resumed` on the top, `Stopped` below it.

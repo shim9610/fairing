@@ -39,6 +39,7 @@ FRAME = [
     (OSK, 'pub(crate) fn revoke_edits(', KEYBOARD),
     ('crates/fairing/src/workspace/overview_flow.rs', 'pub(super) fn close_card(', REPLACES),
     ('crates/fairing/src/workspace/mod.rs', 'pub(crate) fn queue_focused(', REPLACES),
+    ('crates/fairing/src/workspace/mod.rs', 'fn resume_focused(', REPLACES),
 ]
 
 

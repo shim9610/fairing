@@ -205,6 +205,9 @@ impl Shell {
             }
             back_route::BackTarget::Workspace => {}
         }
+        // A slide let go through lands first: back is for the screen it brings, not the one it
+        // takes away.
+        self.workspace.drop_gestures();
         let consumed = self
             .with_parts(
                 app,
@@ -404,6 +407,7 @@ impl Shell {
         let tokens = self.theme.motion;
         // What opens is on show: the overview, if it is up, gets out of the way first.
         self.workspace.clear_overview();
+        self.workspace.drop_gestures();
         let icon_rect = self.desktop.icon_rect(id);
         if mode == LaunchMode::Single {
             // Single: ① inside the current task → clear-top, ② in another task → bring that task

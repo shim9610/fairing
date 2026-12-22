@@ -131,6 +131,12 @@ impl Lift {
         self.released.is_some() && !moving
     }
 
+    /// Put a release at its end, for the next tick to finish.
+    #[cfg(test)]
+    pub(crate) fn land(&mut self) {
+        self.p.snap(self.p.target());
+    }
+
     /// Whether it moves on its own (a release springing back).
     pub(crate) fn is_moving(&self) -> bool {
         self.p.is_animating()
@@ -239,6 +245,12 @@ impl Switch {
     pub(crate) fn tick(&mut self, dt: f32) -> bool {
         let moving = self.p.tick(dt);
         self.confirmed.is_some() && !moving
+    }
+
+    /// Put a release at its end, for the next tick to finish.
+    #[cfg(test)]
+    pub(crate) fn land(&mut self) {
+        self.p.snap(self.p.target());
     }
 
     /// Whether it moves on its own (a release landing).

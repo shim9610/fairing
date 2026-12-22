@@ -469,6 +469,12 @@ impl Workspace {
         }
     }
 
+    /// The screens on show hear that they are ([`Workspace::on_show`]).
+    fn resume_focused(&mut self) {
+        let event = self.on_show();
+        self.queue_focused(event);
+    }
+
     /// The first layer slot pane `pane` borrows.
     fn slot_base(pane: usize) -> u64 {
         u64::try_from(pane).unwrap_or(0).saturating_mul(PANE_SLOTS)
@@ -1153,5 +1159,7 @@ fn scrim_alpha(scrim: Color32, alpha: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(scrim.r(), scrim.g(), scrim.b(), alpha_u8(alpha))
 }
 
+#[cfg(test)]
+mod reachable;
 #[cfg(test)]
 mod tests;

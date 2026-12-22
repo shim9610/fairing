@@ -34,6 +34,8 @@ Notable changes to the fairing crates are recorded here. The format follows
 
 ### Security
 
+- A screen the session may no longer see is taken off the display at once even when it was
+  already closing through a back swipe or a relaunch fade. It was drawn until the animation ended.
 - Every built-in control call checks the live authority path and renders only from a
   single-use approval. Revoking the session between two controls denies the second.
 - Each call of a registered callback checks the current policy again, and the carrier
@@ -69,6 +71,16 @@ Notable changes to the fairing crates are recorded here. The format follows
 
 - The overview, a thrown card and a split finish when their `[motion]` duration is 0 with
   `reduce` off. Back no longer stays on the overview, and split panes get their lifecycle events.
+- What is asked during a workspace transition now reaches its target:
+  - Launching a screen whose split pane is closing, or while a task slide lands, shows that screen.
+  - Back or `cx.finish` during a task slide or on the way home ends that one screen, not
+    screens of another task, and is no longer dropped.
+  - Pressing the split control on the way home no longer leaves later launches hidden.
+  - A split called back on its way home resumes both screens.
+  - A screen that opens another from its own pane does so while a pane is still coming in.
+  - Evicting a background screen no longer cuts a closing pane's animation short.
+- A screen that comes up under the shade or the unlock prompt is `Paused` until they go. A screen
+  sent to the background before it heard `Resumed` is `Stopped`, so `evict_after` applies to it.
 - The on-screen keyboard stays above the login card on repeated unlock prompts and the lock screen.
 - Keyboard touches no longer signal a false focus loss to native egui text editors in shell screens.
 - Fractional display scaling no longer dismisses the keyboard. Resizing cancels a key without clearing editor focus.

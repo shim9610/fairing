@@ -122,11 +122,11 @@ impl Workspace {
         if pane == self.focus || pane >= self.panes.len() {
             return;
         }
-        if !matches!(self.split.as_ref().map(Split::phase), Some(Phase::Split)) {
-            return;
-        }
         self.settle();
-        self.focus = pane;
+        // A split on its way out, or home, ended there.
+        if pane < self.panes.len() {
+            self.focus = pane;
+        }
     }
     /// Take a back gesture the finger is still dragging out of the way, while the other pane acts
     /// on its own: focusing that pane for a moment settles every transition, and the user's drag
@@ -161,8 +161,18 @@ impl Workspace {
             self.stack = held.stack;
             return;
         }
-        if let Some(instance) = held.top.and_then(|id| self.instance_mut(id)) {
-            instance.queue(Lifecycle::Resumed);
+        // Off show by now, it has heard so already.
+        let on_show = self.on_show();
+        let tasks_view = self.view == WorkspaceView::Tasks;
+        let top = (0..self.panes.len()).find(|&pane| {
+            let top = self.task_of_pane(pane).and_then(Task::top);
+            tasks_view && top.is_some_and(|top| Some(top.id()) == held.top)
+        });
+        if let Some(top) = top
+            .and_then(|pane| self.task_of_pane_mut(pane))
+            .and_then(Task::top_mut)
+        {
+            top.queue(on_show);
         }
     }
     /// Focus the pane showing `instance` — a screen asking for something from its own pane.
@@ -267,11 +277,11 @@ impl Workspace {
     /// slides in (A8); with two, a push onto the pane not focused. Focus moves to it. The caller
     /// asks [`Workspace::can_split`] first; where no split can hold this opens in the same pane.
     pub(crate) fn open_in_other_pane(&mut self, instance: Instance, tokens: &MotionTokens) {
+        self.settle();
         let Some(ratio) = self.entering_ratio(instance.split_support()) else {
             self.open(instance, None, tokens);
             return;
         };
-        self.settle();
         if self.split.is_some() {
             self.focus = 1 - self.focus;
             self.open(instance, None, tokens);
@@ -286,6 +296,8 @@ impl Workspace {
     /// (`Paused`, then `Stopped`) and this one comes forward (`Resumed`), at once. `false` where it
     /// is the focused task itself, or no split can hold.
     pub(crate) fn show_in_other_pane(&mut self, task: usize, tokens: &MotionTokens) -> bool {
+        // What was moving lands first: a slide may be bringing this very task into the pane.
+        self.settle();
         if task >= self.tasks.len() || self.pane_task_index() == Some(task) {
             return false;
         }
@@ -297,7 +309,6 @@ impl Workspace {
         let Some(ratio) = self.entering_ratio(support) else {
             return false;
         };
-        self.settle();
         if self.split.is_none() {
             self.enter_split(task, ratio, tokens);
             return true;
@@ -318,10 +329,8 @@ impl Workspace {
         self.set_pane_task(Some(task));
         if let Some(shown) = self.tasks.get_mut(task) {
             shown.touch();
-            if let Some(top) = shown.top_mut() {
-                top.queue(Lifecycle::Resumed);
-            }
         }
+        self.resume_focused();
         self.layers_dirty = true;
         true
     }
@@ -372,7 +381,7 @@ impl Workspace {
         }
         self.drop_overview();
         if self.view == WorkspaceView::Tasks {
-            self.queue_focused(Lifecycle::Resumed);
+            self.resume_focused();
         }
     }
     /// One pane becomes two: task `task` in the second pane, sliding in (A8). Its top is
@@ -397,23 +406,24 @@ impl Workspace {
     }
     /// The split is in: the pane that came in is `Resumed`.
     pub(super) fn finish_entering(&mut self) {
+        let on_show = self.on_show();
         if let Some(top) = self.task_of_pane_mut(1).and_then(Task::top_mut) {
-            top.queue(Lifecycle::Resumed);
+            top.queue(on_show);
         }
     }
     /// **Back to one pane**, keeping pane `keep` (by the split control, or the divider pushed to
     /// an end). The other pane slides out (A8); its task stays alive in the background — `Paused`
     /// now, `Stopped` once it is out. `false` with one pane, or a pane already leaving.
     pub(crate) fn unsplit(&mut self, keep: usize, tokens: &MotionTokens) -> bool {
-        if keep > 1
-            || !matches!(
-                self.split.as_ref().map(Split::phase),
-                Some(Phase::Split | Phase::Entering(_))
-            )
-        {
+        let phase = self.split.as_ref().map(Split::phase);
+        if keep > 1 || !matches!(phase, Some(Phase::Split | Phase::Entering(_))) {
             return false;
         }
         self.settle();
+        // On its way home the split ends there: one pane already, and none of it on show.
+        if self.split.is_none() {
+            return true;
+        }
         let leaving = 1 - keep;
         if let Some(top) = self.task_of_pane_mut(leaving).and_then(Task::top_mut) {
             top.queue(Lifecycle::Paused);
@@ -464,10 +474,15 @@ impl Workspace {
             return;
         }
         let live = self.panes.iter().position(|p| p.task.is_some());
-        let both = self.panes.iter().all(|p| p.task.is_some());
+        let both = (0..self.panes.len()).all(|pane| self.task_of_pane(pane).is_some());
+        // A task sliding out with its pane keeps it to the end, while the other pane has one.
         if both {
             return;
         }
+        let entering = matches!(
+            self.split.as_ref().map(Split::phase),
+            Some(Phase::Entering(_))
+        );
         let keep = live.unwrap_or(0);
         let kept = self.panes.get(keep).copied();
         self.panes.clear();
@@ -480,6 +495,10 @@ impl Workspace {
         }
         self.split = None;
         self.focus = 0;
+        if entering {
+            // Cut short, the pane coming in is in.
+            self.resume_focused();
+        }
         self.layers_dirty = true;
         self.queue_pane_resize(0, self.last_content);
     }

@@ -664,9 +664,6 @@ pub mod overview {
         Home,
         Tasks,
     }
-    pub enum Lifecycle {
-        Resumed,
-    }
     /// The overview's share of the workspace; the called helpers never replace it (`FRAME`).
     pub struct Workspace {
         pub view: WorkspaceView,
@@ -681,7 +678,7 @@ pub mod overview {
             self.ended = Some(key);
             None
         }
-        fn queue_focused(&mut self, _: Lifecycle) {
+        fn resume_focused(&mut self) {
             self.resumed = true;
         }
         fn tick(&mut self, dt: f32) {

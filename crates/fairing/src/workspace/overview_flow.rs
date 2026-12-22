@@ -83,7 +83,7 @@ impl Workspace {
             self.overview_closed.extend(closed);
         }
         if self.view == WorkspaceView::Tasks {
-            self.queue_focused(Lifecycle::Resumed);
+            self.resume_focused();
         }
     }
     /// The overview gone at once — something else takes over the motion.
@@ -200,7 +200,7 @@ impl Workspace {
                     if self.show_in_other_pane(index, &tokens) {
                         self.drop_overview();
                         // Everything the cards covered is on show again.
-                        self.queue_focused(Lifecycle::Resumed);
+                        self.resume_focused();
                     } else {
                         log::info!("overview: that screen does not fit beside this one here");
                     }
@@ -234,8 +234,9 @@ impl Workspace {
         if self.view == WorkspaceView::Tasks && self.split.is_some() {
             // The other pane's screen was covered too; it is on show again.
             let other = 1 - self.focus.min(1);
+            let on_show = self.on_show();
             if let Some(top) = self.task_of_pane_mut(other).and_then(Task::top_mut) {
-                top.queue(Lifecycle::Resumed);
+                top.queue(on_show);
             }
             self.resume_task(index, None, tokens);
             return;
