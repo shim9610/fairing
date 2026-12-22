@@ -351,6 +351,9 @@ widths, nine finger distances, five release velocities and 60 Hz ticks, with sta
 apart by the page position to an eighth of a page. It proves nothing about positions and
 frame times between them, more icons, or larger grids.
 
+[`workspace_states.py`](../verification/workspace_states.py) requires the two parts to refuse
+twenty injected defects, at least one for each statement checked.
+
 The paging search found one defect: an automatic grid that grew until its icons took fewer
 pages left the desktop on a page that was gone, with nothing drawn.
 

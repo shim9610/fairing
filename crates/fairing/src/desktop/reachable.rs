@@ -397,6 +397,9 @@ fn well_formed(view: &DesktopView) -> Result<(), &'static str> {
     if view.page_index >= pages {
         return Err("the settled page exists");
     }
+    if !view.swipe().is_dragging() && view.swipe().page() >= pages {
+        return Err("the page heads for a page there is");
+    }
     if !view
         .swipe()
         .visible()
@@ -404,9 +407,6 @@ fn well_formed(view: &DesktopView) -> Result<(), &'static str> {
         .any(|(index, _)| *index < pages)
     {
         return Err("a page is drawn");
-    }
-    if !view.swipe().is_dragging() && view.swipe().page() >= pages {
-        return Err("the page heads for a page there is");
     }
     if view.swipe().is_dragging() && !view.drag.active {
         return Err("a page is dragged only by a finger");

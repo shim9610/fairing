@@ -38,7 +38,7 @@ DESKTOP_CONTROLS = [
     ('page-left-past-the-last', 'desktop/swipe.rs', 'if !self.pos.is_dragging() && self.pos.target() > max * self.width {', 'if false {', 'the page heads for a page there is'),
     ('settled-page-past-the-last', 'desktop/page_state.rs', '        *page_index = (*page_index).min(pages.len() - 1);\n', '', 'the settled page exists'),
     ('page-set-past-the-last', 'desktop/page_state.rs', 'if index < self.pages.len() {\n            self.page_index = index;', 'if true {\n            self.page_index = index;', 'the settled page exists'),
-    ('fling-past-the-end', 'desktop/swipe.rs', '        .clamp(0.0, max);\n        self.spring = tokens.spring;', '        .max(0.0);\n        self.spring = tokens.spring;', 'the page heads for a page there is'),
+    ('fling-past-the-end', 'desktop/swipe.rs', '        .clamp(0.0, max);\n        self.spring = tokens.spring;', '        .max(0.0);\n        self.spring = tokens.spring;', 'the settled page exists'),
     ('spring-never-lands', 'desktop/page_state.rs', 'if !moving && !self.swipe.is_dragging() {', 'if false {', 'every page can be gone to'),
     ('docked-icon-also-on-the-grid', 'desktop/page_state.rs', 'dock.push(entry.slot.clone()) {\n                entry.placed = true;\n            }', 'dock.push(entry.slot.clone()) {\n            }', 'no icon is in two places'),
     ('full-desktop-drops-an-icon', 'desktop/mod.rs', '    pages.push(Page::new(columns, rows));\n    let last = pages.len() - 1;', '    let last = pages.len() - 1;', 'every icon asked for is on the desktop once'),
@@ -46,6 +46,14 @@ DESKTOP_CONTROLS = [
     ('free-cell-read-sideways', 'desktop/mod.rs', '        Some((col, row))\n    }\n\n    /// Place.', '        Some((row, col))\n    }\n\n    /// Place.', 'every icon asked for is on the desktop once'),
     ('taken-cell-loses-the-icon', 'desktop/page_state.rs', '            if put {\n                entry.placed = true;\n            } else {', '            entry.placed = true;\n            if !put {', 'every icon asked for is on the desktop once'),
     ('page-hint-ignored', 'desktop/page_state.rs', 'entry.page_hint.unwrap_or(0),', '0,', 'an icon fills the first page with room, from its own page on'),
+    ('pinned-icon-read-sideways', 'desktop/page_state.rs', 'page.put(p.col, p.row, entry.slot.clone())', 'page.put(p.row, p.col, entry.slot.clone())', 'a pinned icon is in its cell'),
+    ('docked-icon-has-no-record', 'desktop/page_state.rs', '            .chain(dock.slots.iter())\n', '', 'nothing is on the desktop that was not asked for'),
+    ('last-page-cannot-be-set', 'desktop/page_state.rs', 'if index < self.pages.len() {\n            self.page_index = index;', 'if index + 1 < self.pages.len() {\n            self.page_index = index;', 'the page asked for is the page shown'),
+    ('settle-forgets-the-page', 'desktop/page_state.rs', '        self.swipe.snap(page);\n        self.page_index = page;\n', '        self.swipe.snap(page);\n', 'at rest the settled page is on show'),
+    ('release-skips-a-page', 'desktop/swipe.rs', '                from + 1.0\n', '                from + 2.0\n', 'a release moves one page at most'),
+    ('press-off-the-grid-turns-the-page', 'desktop/page_state.rs', ' && self.pages.len() > 1 && grid.contains(origin) {', ' && self.pages.len() > 1 {', 'what cannot turn the page leaves it'),
+    ('lifted-finger-keeps-the-page', 'desktop/page_state.rs', '            if self.drag.active {\n                let target = self.swipe.release', '            if false {\n                let target = self.swipe.release', 'a page is dragged only by a finger'),
+    ('spring-never-rests', 'desktop/swipe.rs', '        self.pos.tick(dt)\n', '        self.pos.tick(dt);\n        true\n', 'the page comes to rest'),
     ('dock-list-order-ignored', 'desktop/mod.rs', 'Some(entry) => entry.dock_order = Some(order),', 'Some(entry) => entry.dock_order = Some(0),', 'the dock holds what was asked, in order'),
 ]
 
