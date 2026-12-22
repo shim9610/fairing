@@ -365,7 +365,7 @@ with three parts on the production types.
   statement of the rows and the unread count it leaves, and the centre's own readings
   (`groups`, `group_len`, `unread`, `get`) to the rows it holds. That is 37,105 states,
   exhaustive within those bounds.
-- **The toasts.** Two places and one waiting, four texts of which one has no timed expiry,
+- **The toasts.** Two places and two waiting, five texts of which one has no timed expiry,
   with both overflow policies: a push, a tap, a frame, and a sleep until the next deadline.
   Toasts come up in their order with their whole hold, go only when their time is up or they
   were tapped, an older one is lifted by each one after it, every toast gets its turn, and a

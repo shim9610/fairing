@@ -320,11 +320,11 @@ fn eighths(value: f32) -> i32 {
 // ── The toasts ───────────────────────────────────────────────────────────────
 
 /// The toasts pushed; the last has no timed expiry.
-const TEXTS: [&str; 4] = ["a", "b", "c", "d"];
+const TEXTS: [&str; 5] = ["a", "b", "c", "d", "e"];
 /// The toasts on screen at once, and the toasts that wait: one fewer than there are to push,
 /// so the queue overflows.
 const PLACES: usize = 2;
-const WAITING: usize = 1;
+const WAITING: usize = 2;
 /// A toast's hold, in frames.
 const HOLD: i64 = 3;
 
