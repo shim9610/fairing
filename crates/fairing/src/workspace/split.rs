@@ -19,6 +19,7 @@
 //! divider, dimmed more the further it goes — what letting go there does (closing that pane) is on
 //! the glass before the finger lifts.
 
+use super::pane_of;
 use crate::motion::{Animated, Mode, Spring};
 use crate::screen::SplitSupport;
 use crate::theme::MotionTokens;
@@ -75,14 +76,6 @@ impl SplitAxis {
         match self {
             Self::SideBySide => p.x,
             Self::Stacked => p.y,
-        }
-    }
-
-    /// One unit along the axis.
-    fn unit(self) -> Vec2 {
-        match self {
-            Self::SideBySide => Vec2::X,
-            Self::Stacked => Vec2::Y,
         }
     }
 }
@@ -324,28 +317,21 @@ impl Split {
             Phase::Entering(pane) | Phase::Leaving(pane) => (pane.min(1), self.presence.value()),
         };
         let stay = 1 - moving;
-        // The pane coming or going is drawn at its share and slid out past the content's edge.
-        let outward = if moving == 0 {
-            -axis.unit()
-        } else {
-            axis.unit()
-        };
-        let away = outward * ((1.0 - p) * (axis.along(pick(rest, moving).size()) + divider));
-        let mut visible = rest;
-        let mut laid = laid_at_rest;
-        set(&mut visible, moving, pick(rest, moving).translate(away));
+        // The one staying grows between its share and the whole content.
+        let staying = lerp_rect(content, pane_of(rest, stay), p);
+        // The band rides its inner edge, and past the band the pane coming or going keeps its
+        // share, out over the content's edge.
+        let after = stay == 0;
+        let band = beside(staying, axis, axis.along(band.size()), after);
+        let sliding = beside(band, axis, axis.along(pane_of(rest, moving).size()), after);
+        let mut visible = [staying; 2];
+        let mut laid = visible;
+        set(&mut visible, moving, sliding);
         set(
             &mut laid,
             moving,
-            pick(laid_at_rest, moving).translate(away),
+            grow_to(sliding, pane_of(mins, moving), axis, after),
         );
-        // The one staying grows between its share and the whole content.
-        let staying = lerp_rect(content, pick(rest, stay), p);
-        set(&mut visible, stay, staying);
-        set(&mut laid, stay, staying);
-        // The band rides the staying pane's inner edge — left at its resting place it would cross
-        // the pane still shrinking towards it.
-        let band = band_beside(staying, axis, axis.along(band.size()), stay == 0);
         Geometry {
             visible,
             laid,
@@ -356,29 +342,31 @@ impl Split {
     }
 }
 
-/// The two panes and the divider's band at rest at `ratio`.
+/// The two panes and the divider's band at rest at `ratio`. They share the content edge to edge
+/// whatever is asked: in content shorter than the divider, the band is all there is.
 pub(crate) fn rest(content: Rect, axis: SplitAxis, ratio: f32, divider: f32) -> [Rect; 3] {
     let len = axis.along(content.size());
-    let half = (divider / 2.0).min(len / 2.0).max(0.0);
-    let start = axis.coord(content.min);
-    let mid = (start + len * ratio).clamp(start + half, start + len - half);
+    let band = divider.min(len).max(0.0);
+    let (start, end) = (axis.coord(content.min), axis.coord(content.max));
+    // Not `clamp`: rounded, the two bounds can pass each other, and it panics.
+    let first = (start + len * ratio - band / 2.0)
+        .min(end - band)
+        .max(start);
+    let second = (first + band).min(end);
+    let share = |from, to| spanning(content, axis, from, to);
+    [
+        share(start, first),
+        share(second, end),
+        share(first, second),
+    ]
+}
+
+/// `rect` with its ends along the axis put at `from` and `to`.
+fn spanning(rect: Rect, axis: SplitAxis, from: f32, to: f32) -> Rect {
+    let (min, max) = (rect.min, rect.max);
     match axis {
-        SplitAxis::SideBySide => [
-            Rect::from_min_max(content.min, egui::pos2(mid - half, content.max.y)),
-            Rect::from_min_max(egui::pos2(mid + half, content.min.y), content.max),
-            Rect::from_min_max(
-                egui::pos2(mid - half, content.min.y),
-                egui::pos2(mid + half, content.max.y),
-            ),
-        ],
-        SplitAxis::Stacked => [
-            Rect::from_min_max(content.min, egui::pos2(content.max.x, mid - half)),
-            Rect::from_min_max(egui::pos2(content.min.x, mid + half), content.max),
-            Rect::from_min_max(
-                egui::pos2(content.min.x, mid - half),
-                egui::pos2(content.max.x, mid + half),
-            ),
-        ],
+        SplitAxis::SideBySide => Rect::from_min_max(egui::pos2(from, min.y), egui::pos2(to, max.y)),
+        SplitAxis::Stacked => Rect::from_min_max(egui::pos2(min.x, from), egui::pos2(max.x, to)),
     }
 }
 
@@ -391,6 +379,7 @@ pub(crate) fn bounds(
     mins: [f32; 2],
 ) -> Option<(f32, f32)> {
     let len = axis.along(content.size());
+    let divider = divider.max(0.0);
     if len <= divider {
         return None;
     }
@@ -420,38 +409,27 @@ pub(crate) fn min_len(
     }
 }
 
-/// The band `thick` across just past `rect`'s edge along the axis: after its end (`after`), or
-/// before its start.
-fn band_beside(rect: Rect, axis: SplitAxis, thick: f32, after: bool) -> Rect {
-    let (min, max) = (rect.min, rect.max);
-    match (axis, after) {
-        (SplitAxis::SideBySide, true) => {
-            Rect::from_min_max(egui::pos2(max.x, min.y), egui::pos2(max.x + thick, max.y))
-        }
-        (SplitAxis::SideBySide, false) => {
-            Rect::from_min_max(egui::pos2(min.x - thick, min.y), egui::pos2(min.x, max.y))
-        }
-        (SplitAxis::Stacked, true) => {
-            Rect::from_min_max(egui::pos2(min.x, max.y), egui::pos2(max.x, max.y + thick))
-        }
-        (SplitAxis::Stacked, false) => {
-            Rect::from_min_max(egui::pos2(min.x, min.y - thick), egui::pos2(max.x, min.y))
-        }
+/// A rect `thick` along the axis just past `rect`'s edge: after its end (`after`), or before its
+/// start.
+fn beside(rect: Rect, axis: SplitAxis, thick: f32, after: bool) -> Rect {
+    let (start, end) = (axis.coord(rect.min), axis.coord(rect.max));
+    if after {
+        spanning(rect, axis, end, end + thick)
+    } else {
+        spanning(rect, axis, start - thick, start)
     }
 }
 
 /// `rect` grown to `min` along the axis, from its outer edge: the start for the first pane, the
 /// end for the second (`from_end`).
 fn grow_to(rect: Rect, min: f32, axis: SplitAxis, from_end: bool) -> Rect {
-    let short = min - axis.along(rect.size());
-    if short <= 0.0 {
-        return rect;
-    }
-    let grow = axis.unit() * short;
-    if from_end {
-        Rect::from_min_max(rect.min - grow, rect.max)
+    let (start, end) = (axis.coord(rect.min), axis.coord(rect.max));
+    if axis.along(rect.size()) >= min {
+        rect
+    } else if from_end {
+        spanning(rect, axis, end - min, end)
     } else {
-        Rect::from_min_max(rect.min, rect.max + grow)
+        spanning(rect, axis, start, start + min)
     }
 }
 
@@ -466,15 +444,6 @@ fn squeeze(rect: Rect, min: f32, axis: SplitAxis) -> f32 {
 /// `a` towards `b` by `t`.
 fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
     Rect::from_min_max(a.min.lerp(b.min, t), a.max.lerp(b.max, t))
-}
-
-/// The rect at `index` of a pair.
-fn pick(pair: [Rect; 2], index: usize) -> Rect {
-    if index == 0 {
-        pair[0]
-    } else {
-        pair[1]
-    }
 }
 
 /// Set the rect at `index` of a pair.
@@ -561,6 +530,28 @@ mod tests {
             bounds(content(), axis, 8.0, [600.0, 450.0]).is_none(),
             "600 and 450 do not"
         );
+    }
+
+    /// Every content of up to 4096 whole pixels with every whole minimum, at both ends of the
+    /// bounds. Between them the panes only grow: each step of [`rest`] rounds in order.
+    #[test]
+    fn inside_the_bounds_both_panes_keep_their_minimums() {
+        let axis = SplitAxis::SideBySide;
+        for len in 9_u16..=4096 {
+            let content = Rect::from_min_size(pos2(48.0, 0.0), vec2(f32::from(len), 1.0));
+            // What the divider leaves, less a pixel: rounding may refuse the exact fit.
+            for least in 0..=len - 9 {
+                let mins = [f32::from(least), f32::from(len - 9 - least)];
+                let within = bounds(content, axis, 8.0, mins);
+                assert!(within.is_some(), "there is room for {mins:?} in {len}");
+                let (lo, hi) = within.unwrap_or_default();
+                for ratio in [lo, hi] {
+                    let [a, b, band] = rest(content, axis, ratio, 8.0);
+                    assert!(a.width() >= mins[0] - 0.01 && b.width() >= mins[1] - 0.01);
+                    assert!(close(band.width(), 8.0));
+                }
+            }
+        }
     }
 
     #[test]

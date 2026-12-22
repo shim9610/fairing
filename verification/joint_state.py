@@ -143,6 +143,20 @@ CONTROLS = [
      OVERVIEW, 'self.gone = Some(earlier.key);', ''),
     ('split-waits-forever', 'split::a_split_never_waits_on_a_stopped_animation',
      SPLIT, 'if !split.presence.is_animating() {', 'if tokens.reduce {'),
+    ('panes-leave-a-gap', 'split::geometry::the_panes_and_the_band_tile_the_content',
+     SPLIT, 'let second = (first + band).min(end);', 'let second = first + divider;'),
+    ('edges-round-past-each-other', 'split::geometry::the_panes_and_the_band_tile_the_content',
+     SPLIT, '.min(end - band)\n        .max(start);', '.clamp(start, end - band);'),
+    ('minimum-moves-the-outer-edge', 'split::geometry::a_screen_is_never_laid_out_below_its_minimum',
+     SPLIT, 'spanning(rect, axis, end - min, end)', 'spanning(rect, axis, start, start + min)'),
+    ('dim-runs-backwards', 'split::geometry::a_pane_is_dimmed_only_below_its_minimum',
+     SPLIT, '((min - axis.along(rect.size())) / min)', '(axis.along(rect.size()) / min)'),
+    ('pane-slides-over-the-other', 'split::geometry::frame::panes_never_overlap',
+     SPLIT, 'let sliding = beside(band, axis,', 'let sliding = beside(staying, axis,'),
+    ('release-ignores-the-bounds', 'split::geometry::the_divider_comes_to_rest_inside_the_bounds',
+     SPLIT, 'let target = ratio.clamp(lo, hi);', 'let target = ratio;'),
+    ('screen-taller-than-the-pane', 'split::geometry::a_minimum_is_a_touch_target_or_a_refusal',
+     SPLIT, '(axis.across(size) <= axis.across(content.size()))', '(axis.across(size) >= 0.0)'),
     ('shade-never-closes', 'shade::a_closing_shade_closes_when_it_stops',
      'crates/fairing/src/overlay/shade.rs', 'if !moving {', 'if !moving && opening {'),
     ('popover-never-goes', 'info::a_closing_popover_goes_when_it_stops',
@@ -178,8 +192,8 @@ def main():
     (OUT / 'joint-state.rs').write_text(harness)
     if args.generate_only:
         return
-    proofs = set(re.findall(r'#\[kani::proof\]\s+fn (\w+)', template))
-    if proofs != {harness.split('::')[1] for _, harness, *_ in CONTROLS}:
+    proofs = set(re.findall(r'#\[kani::proof\]\s+(?:#\[.*\]\s+)?fn (\w+)', template))
+    if proofs != {harness.split('::')[-1] for _, harness, *_ in CONTROLS}:
         raise SystemExit('Every joint-state proof needs a defect that it rejects')
     env = dict(os.environ, RUSTFLAGS='--cfg feature="osk"')
 

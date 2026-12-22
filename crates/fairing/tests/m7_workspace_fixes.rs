@@ -943,3 +943,29 @@ fn a_revoked_screen_on_its_way_out_is_not_drawn_again() -> fairing::Result<()> {
     }
     Ok(())
 }
+
+/// A window squeezed until the panes have less room than the divider keeps the shell running,
+/// under a status bar thin enough that the edges round towards each other.
+#[test]
+fn a_split_outlives_a_window_smaller_than_its_divider() -> fairing::Result<()> {
+    let log = Log::default();
+    let mut config = fairing::ShellConfig::default();
+    "stacked".clone_into(&mut config.workspace.split_axis);
+    let mut h = moving(&log, config)?;
+    assert!(h.shell.set_status_bar_height(1.1));
+    h.frame();
+    let size = h.screen_rect().size();
+    let bars = size.y - h.shell.layout().content.height();
+    for step in [21_u8, 26, 31] {
+        h.shell.launch(beside("a"));
+        h.run_for(0.6);
+        assert!(h.shell.workspace().is_split());
+        h.set_size(size.x, bars + f32::from(step) * 0.1);
+        h.frame();
+        h.set_size(size.x, size.y);
+        h.shell.launch(LaunchAction::open("b"));
+        h.run_for(0.6);
+        assert_eq!(on_show(&h).as_deref(), Some("b"));
+    }
+    Ok(())
+}

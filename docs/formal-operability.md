@@ -266,7 +266,7 @@ partition/refinement, unbounded capture-product partition and payload noninterfe
 [`joint_state.py`](../verification/joint_state.py) copies production function bodies into
 [`kani_joint_state.rs`](../verification/kani_joint_state.rs) and runs Kani on them. A missing
 or ambiguous body stops the run. Distances, easing and spring values are arbitrary, so the
-results do not depend on widget geometry.
+results do not depend on widget geometry. The split's geometry is proved on its own, below.
 
 - Every joint value of the fault, prompt, popover, shade, keyboard, overview and view state
   has one Back owner. Back starts putting that owner away and changes no other. Gesture
@@ -279,14 +279,32 @@ results do not depend on widget geometry.
 - The egui memory adapter returns a payload only for its own id and only while its lease is
   live. A refused or taken entry is gone.
 
-The overview and split results use an invariant. A source check requires every write to its
+- Two panes and their divider tile the content on either axis, for any ratio and any lengths
+  of up to 1e9 px: no overlap and no gap, at rest and at every step of coming and going. A
+  screen is laid out from its pane's outer edge at its minimum or more. The divider comes to
+  rest inside its bounds, and only a finger lifted at an end closes a pane.
+
+The split's motion proof runs over the results proved for the functions it calls. It assumes
+that `egui` lerps between the two ends it is given and that the enter and leave curves stay in
+`0..=1`; the ones `[motion.panes]` sets do.
+
+One part is tested, not proved: that a ratio inside the bounds gives both panes their
+minimums. Kani does not finish on that division at panel sizes. A test in `split.rs` runs every
+whole length up to 4096 px with every whole minimum, at both ends of the bounds, to 0.01 px.
+Between the ends it follows, because each rounded operation keeps order. Fractional lengths
+rest on a rounding estimate: a few operations, each off by at most one part in 2^24 of a
+coordinate, stay under 0.01 px at these sizes.
+
+The overview and split phase results use an invariant. A source check requires every write to its
 fields to lie inside a proved body, and requires the stubbed helpers to leave modelled fields
 alone. Each proof has at least one injected defect that Kani must reject, and the source
 checks have two.
 
 This proof found a defect: with `[motion.overview]` or `[motion.panes]` durations of 0 and
 `reduce` off, a closing overview, a thrown card or a split never finished, and Back stayed on
-the overview. The regression tests are in `m7_workspace_fixes.rs`.
+the overview. The split's geometry had another: in content shorter than the divider, two edges
+could round past each other and `clamp` panicked. The regression tests are in
+`m7_workspace_fixes.rs`.
 
 ### Workspace states
 
@@ -315,9 +333,9 @@ transition. They are listed in the changelog.
 The whole-application theorem still needs:
 
 - The rest of the joint abstraction: task and stack transitions with more than three live
-  instances, split geometry, desktop paging and reordering, notification rows and toasts,
-  per-widget state beyond the retained-owner protocol, caller fields, spring convergence in
-  `f32`, and the frame order that runs each tick. egui is assumed to keep one map entry per type and id.
+  instances, desktop paging and reordering, notification rows and toasts, per-widget state
+  beyond the retained-owner protocol, caller fields, spring convergence in `f32`, and the
+  frame order that runs each tick. egui is assumed to keep one map entry per type and id.
 - Formal input realization through layout, clipping, z-order, hit testing and
   upstream focus/capture. The concrete witnesses and mutation controls are tests.
 - Machine-checked termination/effect contracts for arbitrary application, painter,

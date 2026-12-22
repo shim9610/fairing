@@ -3,7 +3,8 @@
 //! `joint_state.py` replaces each marker comment (file, enclosing scope, item) with that item's exact
 //! source. Everything else here is a declaration the bodies need, or the specification.
 //! Geometry is havoced: every distance, product and spring coefficient is an arbitrary value,
-//! so no result below depends on where a widget is or how far an animation has moved.
+//! so no result below depends on where a widget is or how far an animation has moved. The one
+//! exception is `split::geometry`, which is about where the panes are.
 #![allow(dead_code, unused_variables, unused_mut, unused_imports, clippy::all)]
 
 pub use std::time::Duration;
@@ -772,11 +773,20 @@ pub mod split {
     use super::motion::*;
     #[derive(Clone, Copy, PartialEq, Eq, kani::Arbitrary)]
     /*@ crates/fairing/src/workspace/split.rs :: :: pub(crate) enum Phase { */
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    /*@ crates/fairing/src/workspace/split.rs :: :: pub(crate) enum Released { */
+    /*@ crates/fairing/src/workspace/split.rs :: :: pub(crate) const DISMISS_SHARE: */
     /*@ crates/fairing/src/workspace/split.rs :: :: pub(crate) struct Split { */
     impl Split {
         /*@ crates/fairing/src/workspace/split.rs :: impl Split { :: pub(crate) fn enter( */
         /*@ crates/fairing/src/workspace/split.rs :: impl Split { :: pub(crate) fn leave( */
         /*@ crates/fairing/src/workspace/split.rs :: impl Split { :: pub(crate) fn tick( */
+        /*@ crates/fairing/src/workspace/split.rs :: impl Split { :: pub(crate) fn ratio( */
+        /*@ crates/fairing/src/workspace/split.rs :: impl Split { :: pub(crate) fn is_dragging( */
+        /*@ crates/fairing/src/workspace/split.rs :: impl Split { :: pub(crate) fn drag( */
+        /*@ crates/fairing/src/workspace/split.rs :: impl Split { :: pub(crate) fn release( */
+        /*@ crates/fairing/src/workspace/split.rs :: impl Split { :: pub(crate) fn even( */
+        /*@ crates/fairing/src/workspace/split.rs :: impl Split { :: pub(crate) fn keep_within( */
         fn valid(&self) -> bool {
             self.phase == Phase::Split || self.presence.is_animating()
         }
@@ -805,6 +815,278 @@ pub mod split {
         match split.tick(kani::any()) {
             Some(gone) => assert!(was == Phase::Leaving(gone)),
             None => assert!(split.valid()),
+        }
+    }
+
+    /// Where the panes and the divider lie. Rects are computed here, not arbitrary.
+    pub mod geometry {
+        use super::*;
+        use crate::any_length;
+        use self::egui::{Pos2, Rect, Vec2};
+
+        /// `egui`'s own arithmetic, restated: what the bodies below use of it. Its `lerp` is any
+        /// value between the two ends, and each end at its own `t`.
+        pub mod egui {
+            #[derive(Clone, Copy, PartialEq, Debug)]
+            pub struct Pos2 {
+                pub x: f32,
+                pub y: f32,
+            }
+            #[derive(Clone, Copy, PartialEq, Debug)]
+            pub struct Vec2 {
+                pub x: f32,
+                pub y: f32,
+            }
+            #[derive(Clone, Copy, PartialEq, Debug)]
+            pub struct Rect {
+                pub min: Pos2,
+                pub max: Pos2,
+            }
+            pub const fn pos2(x: f32, y: f32) -> Pos2 {
+                Pos2 { x, y }
+            }
+            impl Pos2 {
+                pub fn lerp(&self, other: Self, t: f32) -> Self {
+                    assert!((0.0..=1.0).contains(&t));
+                    let lerp = |a: f32, b: f32| {
+                        let at: f32 = kani::any();
+                        kani::assume(a <= at && at <= b || b <= at && at <= a);
+                        kani::assume((t != 0.0 || at == a) && (t != 1.0 || at == b));
+                        at
+                    };
+                    pos2(lerp(self.x, other.x), lerp(self.y, other.y))
+                }
+            }
+            impl Rect {
+                pub fn from_min_max(min: Pos2, max: Pos2) -> Self {
+                    Self { min, max }
+                }
+                pub fn size(&self) -> Vec2 {
+                    Vec2 { x: self.max.x - self.min.x, y: self.max.y - self.min.y }
+                }
+                pub fn width(&self) -> f32 {
+                    self.max.x - self.min.x
+                }
+                pub fn height(&self) -> f32 {
+                    self.max.y - self.min.y
+                }
+            }
+        }
+
+        #[derive(Clone, Copy, Default)]
+        /*@ crates/fairing/src/screen/mod.rs :: :: pub enum SplitSupport { */
+        /*@ crates/fairing/src/workspace/split.rs :: :: const DEFAULT_MIN_SHARE: */
+        /*@ crates/fairing/src/workspace/split.rs :: :: const DEFAULT_MIN_TARGETS: */
+        #[derive(Clone, Copy, PartialEq, Eq, kani::Arbitrary)]
+        /*@ crates/fairing/src/workspace/split.rs :: :: pub enum SplitAxis { */
+        /*@ crates/fairing/src/workspace/split.rs :: :: impl SplitAxis { */
+        /*@ crates/fairing/src/workspace/split.rs :: :: pub(crate) struct Geometry { */
+        /*@ crates/fairing/src/workspace/split.rs :: :: pub(crate) fn rest( */
+        /*@ crates/fairing/src/workspace/split.rs :: :: pub(crate) fn bounds( */
+        /*@ crates/fairing/src/workspace/split.rs :: :: pub(crate) fn min_len( */
+        /*@ crates/fairing/src/workspace/split.rs :: :: fn spanning( */
+        /*@ crates/fairing/src/workspace/split.rs :: :: fn beside( */
+        /*@ crates/fairing/src/workspace/split.rs :: :: fn grow_to( */
+        /*@ crates/fairing/src/workspace/split.rs :: :: fn squeeze( */
+        /*@ crates/fairing/src/workspace/split.rs :: :: fn lerp_rect( */
+        /*@ crates/fairing/src/workspace/mod.rs :: :: fn pane_of<T: Copy>( */
+        /*@ crates/fairing/src/workspace/split.rs :: :: fn set( */
+
+        fn rect(axis: SplitAxis, along: (f32, f32), across: (f32, f32)) -> Rect {
+            let at = |a, b| match axis {
+                SplitAxis::SideBySide => egui::pos2(a, b),
+                SplitAxis::Stacked => egui::pos2(b, a),
+            };
+            Rect::from_min_max(at(along.0, across.0), at(along.1, across.1))
+        }
+        const AXES: [SplitAxis; 2] = [SplitAxis::SideBySide, SplitAxis::Stacked];
+        fn split_at(phase: Phase, presence: f32, ratio: f32) -> Split {
+            Split {
+                phase,
+                presence: Animated::new(presence),
+                ratio: Animated::new(ratio),
+                resize_owed: false,
+            }
+        }
+
+        /// The panes and the band tile the content for any length, ratio and thickness.
+        #[kani::proof]
+        fn the_panes_and_the_band_tile_the_content() {
+            let axis = kani::any();
+            let (along, across) = ((any_length(), any_length()), (any_length(), any_length()));
+            kani::assume(along.0 <= along.1 && across.0 <= across.1);
+            let content = rect(axis, along, across);
+            let [first, second, band] = rest(content, axis, any_length(), any_length());
+            let (from, to) = (axis.coord(band.min), axis.coord(band.max));
+            assert!(along.0 <= from && from <= to && to <= along.1);
+            assert!(first == rect(axis, (along.0, from), across));
+            assert!(band == rect(axis, (from, to), across));
+            assert!(second == rect(axis, (to, along.1), across));
+        }
+
+        /// A length of up to 16,384 pixels, to 1/64 of one.
+        fn pixels() -> f32 {
+            let n: u32 = kani::any();
+            kani::assume(n <= 1 << 20);
+            n as f32 / 64.0
+        }
+
+        /// Wherever the divider is, a screen is laid out at its minimum or more, from its pane's
+        /// outer edge.
+        #[kani::proof]
+        #[kani::unwind(5)]
+        fn a_screen_is_never_laid_out_below_its_minimum() {
+            for (axis, from_end) in [(AXES[0], false), (AXES[0], true), (AXES[1], false), (AXES[1], true)] {
+                let (start, end, min) = (any_length(), any_length(), any_length());
+                kani::assume(start <= end);
+                let pane = rect(axis, (start, end), (0.0, 1.0));
+                let laid = grow_to(pane, min, axis, from_end);
+                if min <= axis.along(pane.size()) {
+                    assert!(laid == pane);
+                } else if from_end {
+                    assert!(laid == rect(axis, (end - min, end), (0.0, 1.0)));
+                } else {
+                    assert!(laid == rect(axis, (start, start + min), (0.0, 1.0)));
+                }
+            }
+        }
+
+        /// The dim is a share of one, and there only while the pane is smaller than its minimum.
+        #[kani::proof]
+        fn a_pane_is_dimmed_only_below_its_minimum() {
+            let (len, min) = (pixels(), pixels());
+            for axis in AXES {
+                let dim = squeeze(rect(axis, (0.0, len), (0.0, 1.0)), min, axis);
+                assert!((0.0..=1.0).contains(&dim) && (dim == 0.0) == (len >= min));
+            }
+        }
+
+        /// Letting go, evening out and holding the divider aim inside the bounds; only a finger
+        /// lifted at an end closes a pane, and it is the one pushed into.
+        #[kani::proof]
+        fn the_divider_comes_to_rest_inside_the_bounds() {
+            let axis = kani::any();
+            let (start, end) = (any_length(), any_length());
+            kani::assume(start <= end);
+            let content = rect(axis, (start, end), (0.0, 1.0));
+            // As `min_len` has them.
+            let mins = [any_length(), any_length()];
+            kani::assume(mins[0] >= 0.0 && mins[1] >= 0.0);
+            let within = bounds(content, axis, any_length(), mins);
+            let aims_inside = |split: &Split| {
+                let (lo, hi) = within.unwrap_or((0.5, 0.5));
+                let at = if split.ratio.is_animating() { split.ratio.target() } else { split.ratio() };
+                lo <= at && at <= hi
+            };
+            let mut split = any_split();
+            match kani::any::<u8>() % 3 {
+                0 => {
+                    let (was, dismiss) = (split.ratio(), kani::any());
+                    match split.release(within, Spring, kani::any(), any_length(), dismiss) {
+                        Released::Close(pane) => {
+                            assert!(dismiss);
+                            assert!(if pane == 0 { was < DISMISS_SHARE } else { was > 1.0 - DISMISS_SHARE });
+                            assert!(pane < 2);
+                        }
+                        Released::Rest => {
+                            assert!(aims_inside(&split) && !split.is_dragging() && split.resize_owed);
+                        }
+                    }
+                }
+                1 => {
+                    split.even(within, &any_tokens());
+                    assert!(aims_inside(&split) && !split.is_dragging() && split.resize_owed);
+                }
+                _ => {
+                    split.keep_within(within);
+                    let left_alone = within.is_none() || split.is_dragging() || split.ratio.is_animating();
+                    assert!(left_alone || (within.is_some_and(|(lo, hi)| {
+                        let at = split.ratio();
+                        at >= lo - 2.0 * f32::EPSILON && at <= hi + 2.0 * f32::EPSILON
+                    })));
+                }
+            }
+            split.drag(any_length(), any_length());
+            assert!((0.0..=1.0).contains(&split.ratio()) && split.is_dragging());
+        }
+
+        /// [`Split::geometry`] over what is proved of the functions it calls, above.
+        mod frame {
+            use super::*;
+
+            impl Split {
+                /*@ crates/fairing/src/workspace/split.rs :: impl Split { :: pub(crate) fn geometry( */
+            }
+            /// Any tiling: here the ratio and the thickness are where the band begins and ends.
+            fn rest(content: Rect, axis: SplitAxis, from: f32, to: f32) -> [Rect; 3] {
+                let (start, end) = (axis.coord(content.min), axis.coord(content.max));
+                kani::assume(start <= from && from <= to && to <= end);
+                let share = |from, to| spanning(content, axis, from, to);
+                [share(start, from), share(to, end), share(from, to)]
+            }
+            /// Keeps the outer edge. The inner one says which minimum was asked for.
+            fn grow_to(rect: Rect, min: f32, axis: SplitAxis, from_end: bool) -> Rect {
+                if from_end {
+                    spanning(rect, axis, min, axis.coord(rect.max))
+                } else {
+                    spanning(rect, axis, axis.coord(rect.min), min)
+                }
+            }
+            /// Tells apart what it is asked of.
+            fn squeeze(rect: Rect, min: f32, axis: SplitAxis) -> f32 {
+                f32::from(u8::from(axis.coord(rect.min) == min))
+            }
+
+            /// At rest each pane is its share of the content, grown and dimmed by its own minimum.
+            /// Coming in or going out, the pane that stays is inside the content and the other is
+            /// past the band at its edge: they never overlap, whatever the curve and the lengths.
+            #[kani::proof]
+            #[kani::unwind(4)]
+            fn panes_never_overlap() {
+                let axis = kani::any();
+                let (along, across) = ((any_length(), any_length()), (any_length(), any_length()));
+                let content = rect(axis, along, across);
+                let phase = kani::any();
+                let p: f32 = kani::any();
+                kani::assume((0.0..=1.0).contains(&p));
+                let (from, to, mins) = (any_length(), any_length(), [any_length(), any_length()]);
+                let g = split_at(phase, p, from).geometry(content, axis, to, mins);
+                let tiles = rest(content, axis, from, to);
+                let span = |r: Rect| (axis.coord(r.min), axis.coord(r.max));
+                let (first, band, second) = (span(g.visible[0]), span(g.divider), span(g.visible[1]));
+                assert!(first.0 <= first.1 && first.1 == band.0 && band.0 <= band.1);
+                assert!(band.1 == second.0 && second.0 <= second.1);
+                assert!((0.0..=1.0).contains(&g.divider_alpha));
+                let laid = [grow_to(g.visible[0], mins[0], axis, false), grow_to(g.visible[1], mins[1], axis, true)];
+                let (Phase::Entering(moving) | Phase::Leaving(moving)) = phase else {
+                    assert!([g.visible[0], g.visible[1], g.divider] == tiles && g.laid == laid);
+                    assert!(g.squeeze == [squeeze(tiles[0], mins[0], axis), squeeze(tiles[1], mins[1], axis)]);
+                    return;
+                };
+                let (stays, slides) = if moving == 0 { (1, 0) } else { (0, 1) };
+                let kept = span(g.visible[stays]);
+                assert!(along.0 <= kept.0 && kept.1 <= along.1);
+                assert!(p != 0.0 || kept == along);
+                assert!(p != 1.0 || g.visible[stays] == tiles[stays]);
+                assert!(g.laid[stays] == g.visible[stays] && g.laid[slides] == laid[slides]);
+            }
+        }
+
+        /// A pane that may be split keeps a touch target or more; one that has no room across, or
+        /// never shares, is refused.
+        #[kani::proof]
+        fn a_minimum_is_a_touch_target_or_a_refusal() {
+            let (axis, target) = (kani::any(), any_length());
+            let (along, across) = ((any_length(), any_length()), (any_length(), any_length()));
+            kani::assume(along.0 <= along.1 && across.0 <= across.1 && target >= 0.0);
+            let content = rect(axis, along, across);
+            let size = egui::Vec2 { x: kani::any(), y: kani::any() };
+            let least = min_len(SplitSupport::MinSize(size), content, axis, target);
+            let (wants, needs) = (axis.along(size), axis.across(size));
+            assert!(least.is_some() == (needs <= axis.across(content.size())));
+            assert!(least.is_none_or(|least| least >= target && !(least < wants)));
+            assert!(min_len(SplitSupport::Yes, content, axis, target).is_some_and(|l| l >= target));
+            assert!(min_len(SplitSupport::No, content, axis, target).is_none());
         }
     }
 }

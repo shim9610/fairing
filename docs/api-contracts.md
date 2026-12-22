@@ -67,7 +67,7 @@ not the entire shell, layout and application callbacks; see
 
 ## Bounds and assumptions
 
-- The component pipeline verifies sixty-two Kani harnesses and thirty-eight production Verus functions,
+- The component pipeline verifies seventy-three Kani harnesses and thirty-eight production Verus functions,
   quiet-pass progress, four concrete-carrier obligations and two session-history/SC-trace lemmas.
   The common mediation gate adds four source-bound Kani harnesses, among them the nested
   scope composition, and the unbounded ancestor-path, scope-node and scope-chain proofs; its compiler

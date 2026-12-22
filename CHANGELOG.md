@@ -71,6 +71,8 @@ Notable changes to the fairing crates are recorded here. The format follows
 
 - The overview, a thrown card and a split finish when their `[motion]` duration is 0 with
   `reduce` off. Back no longer stays on the overview, and split panes get their lifecycle events.
+- A split in a window squeezed smaller than its divider no longer panics under a very thin
+  status bar.
 - What is asked during a workspace transition now reaches its target:
   - Launching a screen whose split pane is closing, or while a task slide lands, shows that screen.
   - Back or `cx.finish` during a task slide or on the way home ends that one screen, not
