@@ -1317,6 +1317,14 @@ impl Shell {
         }
         self.events.push(ShellEvent::NotificationTapped(id));
     }
+    /// A notification was dismissed, with room for its event already reserved. Its banner goes
+    /// with it: nothing is shown, or offered to a tap, that is not held.
+    pub(super) fn notification_dismissed(&mut self, id: NotificationId) {
+        if self.heads_up.visible() == Some(id) {
+            self.heads_up.dismiss(&self.theme.motion);
+        }
+        self.events.push(ShellEvent::NotificationDismissed(id));
+    }
     /// Toggle the shade. Opening it passes the `overlay.open` gate.
     pub(super) fn toggle_overlay(&mut self, app: &mut AppRef<'_>) {
         if self.overlay.is_closed() {

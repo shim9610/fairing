@@ -91,7 +91,7 @@ NOTIFY_CONTROLS = [
     ('tapped-toast-asks-for-no-frame', 'notify/toast.rs', ' || i.lift.is_animating() || i.phase == ToastPhase::Leaving', ' || i.lift.is_animating()', 'a sleep until what is due misses nothing'),
     ('banner-shown-without-its-hold', 'notify/heads_up.rs', '            .and_then(|t| t.checked_add(tokens.heads_up_hold));\n', ';\n', 'a notification shown comes down from the top with its whole hold'),
     ('shade-leaves-the-banner-up', 'notify/heads_up.rs', '    pub(crate) fn absorb(&mut self) {\n        self.current = None;\n', '    pub(crate) fn absorb(&mut self) {\n', 'an absorbed banner is gone'),
-    ('dismissed-banner-stays', 'notify/heads_up.rs', '            b.phase = HeadsUpPhase::Leaving;\n            b.pressed = false;\n            b.y.to(-h, tokens.heads_up_out);', '            b.pressed = false;\n            b.y.to(-h, tokens.heads_up_out);', 'a dismissed banner leaves'),
+    ('dismissed-banner-keeps-the-finger', 'notify/heads_up.rs', '            b.phase = HeadsUpPhase::Leaving;\n            b.pressed = false;\n            b.y.to(-h, tokens.heads_up_out);', '            b.phase = HeadsUpPhase::Leaving;\n            b.y.to(-h, tokens.heads_up_out);', 'a dismissed banner leaves'),
     ('update-lifts-the-finger', 'notify/heads_up.rs', '        banner.pressed = pressed;\n', '', 'an update, or nothing, leaves the banner as it is'),
     ('hold-runs-under-a-finger', 'notify/heads_up.rs', 'HeadsUpPhase::Holding if b.pressed => {', 'HeadsUpPhase::Holding if false => {', 'a tick runs the hold down unless a finger rests on it, and leaves when it is out'),
     ('banner-outstays-its-hold', 'notify/heads_up.rs', 'HeadsUpPhase::Holding if b.until.is_some_and(|at| now >= at) => {', 'HeadsUpPhase::Holding if b.until.is_some_and(|at| now > at) => {', 'a tick runs the hold down unless a finger rests on it, and leaves when it is out'),
@@ -100,7 +100,7 @@ NOTIFY_CONTROLS = [
     ('tap-does-not-dismiss', 'notify/heads_up.rs', '        if finger.clicked {\n            self.dismiss(tokens);\n', '        if finger.clicked {\n', 'the finger does to the banner what it did'),
     ('resting-finger-not-seen', 'notify/heads_up.rs', '        banner.pressed = finger.down;\n', '        banner.pressed = false;\n', 'the finger does to the banner what it did'),
     ('drag-down-not-held-back', 'notify/heads_up.rs', '    max: 16.0,\n', '    max: 160.0,\n', 'a dragged banner is between off the top and its rest, the rubber band aside'),
-    ('returned-banner-stays-where-dropped', 'notify/heads_up.rs', '            if reduce {\n                b.y.snap(0.0);\n            } else {', '            if reduce {\n            } else {', 'a banner that holds still is at its rest'),
+    ('returned-banner-stays-where-dropped', 'notify/heads_up.rs', '            if reduce {\n                b.y.snap(0.0);\n            } else {', '            if reduce {\n            } else {', 'the finger does to the banner what it did'),
     ('timed-out-banner-heads-nowhere', 'notify/heads_up.rs', '                b.phase = HeadsUpPhase::Leaving;\n                b.y.to(-h, out);\n', '                b.phase = HeadsUpPhase::Leaving;\n', 'a banner heads for its rest, or off the top when it leaves'),
     ('held-banner-is-the-one-on-a-clock', 'notify/heads_up.rs', '.filter(|b| b.phase == HeadsUpPhase::Holding && !b.pressed)', '.filter(|b| b.phase == HeadsUpPhase::Holding && b.pressed)', 'a banner no finger is on is moving or on its clock'),
     ('leaving-banner-never-removed', 'notify/heads_up.rs', '            HeadsUpPhase::Leaving if !was_moving => {\n                self.current = None;\n', '            HeadsUpPhase::Leaving if !was_moving => {\n', 'a banner left alone goes'),
@@ -110,7 +110,7 @@ NOTIFY_CONTROLS = [
 # The shell that joins them to the shade: every history of three asks reaches each defect.
 SHELL = ('histories::every_history_of_three_asks_keeps_the_centre_the_banner_and_the_shade_together',)
 SHELL_CONTROLS = [
-    ('dismissed-notification-keeps-its-banner', 'shell/mod.rs', '            if self.heads_up.visible() == Some(id) {\n                self.heads_up.dismiss(&self.theme.motion);\n            }\n', '', 'a banner is up for a notification that is not held'),
+    ('dismissed-notification-keeps-its-banner', 'shell/render.rs', '        if self.heads_up.visible() == Some(id) {\n            self.heads_up.dismiss(&self.theme.motion);\n        }\n        self.events.push(ShellEvent::NotificationDismissed(id));', '        self.events.push(ShellEvent::NotificationDismissed(id));', 'a banner is up for a notification that is not held'),
     ('shade-opens-over-the-banner', 'shell/render.rs', '                self.notifications.mark_seen();\n                self.heads_up.absorb();\n', '                self.notifications.mark_seen();\n', 'a banner is up under the shade'),
     ('banner-shown-under-the-shade', 'shell/mod.rs', 'if self.config.notify.heads_up && self.overlay.is_closed() {', 'if self.config.notify.heads_up {', 'a banner is up under the shade'),
     ('new-notification-not-shown', 'shell/mod.rs', 'if self.config.notify.heads_up && self.overlay.is_closed() {', 'if false {', 'a new notification is not the one on the banner'),

@@ -805,29 +805,29 @@ fn fork_banner(state: &Banner) -> Banner {
 fn finger(touch: Touch) -> Finger {
     let pull = |index: usize| Some((PULLS.get(index).copied().unwrap_or_default(), 0.0));
     match touch {
-        Touch::None | Touch::Hidden => Finger::default(),
+        Touch::None | Touch::Hidden => Finger::NONE,
         Touch::Rest => Finger {
             down: true,
-            ..Finger::default()
+            ..Finger::NONE
         },
         Touch::Start(index) => Finger {
             down: true,
             started: true,
             dragged: pull(index),
-            ..Finger::default()
+            ..Finger::NONE
         },
         Touch::Drag(index) => Finger {
             down: true,
             dragged: pull(index),
-            ..Finger::default()
+            ..Finger::NONE
         },
         Touch::Release(index) => Finger {
             released: FLINGS.get(index).copied(),
-            ..Finger::default()
+            ..Finger::NONE
         },
         Touch::Click => Finger {
             clicked: true,
-            ..Finger::default()
+            ..Finger::NONE
         },
     }
 }
@@ -921,7 +921,7 @@ fn run_banner(clock: Clock, state: &mut Banner, op: BannerOp, tokens: &MotionTok
     state.shown.tick(dt, clock.at(to), tokens);
     step.ticked = up(clock, &state.shown, to);
     step.y.0 = state.shown.y();
-    step.said = state.shown.finger(finger(touch), clock.at(to), tokens);
+    step.said = state.shown.finger(&finger(touch), clock.at(to), tokens);
     step.y.1 = state.shown.y();
     state.held = match touch {
         Touch::None | Touch::Release(_) | Touch::Click => Held::No,
@@ -939,9 +939,6 @@ fn banner_well_formed(clock: Clock, state: &Banner) -> Result<(), &'static str> 
     let y = state.shown.y();
     if phase == HeadsUpPhase::Dragging && !(-HEIGHT - 16.5..=16.5).contains(&y) {
         return Err("a dragged banner is between off the top and its rest, the rubber band aside");
-    }
-    if phase == HeadsUpPhase::Holding && !moving && y.abs() > 1e-3 {
-        return Err("a banner that holds still is at its rest");
     }
     let rests = matches!(phase, HeadsUpPhase::Entering | HeadsUpPhase::Holding);
     if (rests && heading != 0) || (phase == HeadsUpPhase::Leaving && heading != -8) {

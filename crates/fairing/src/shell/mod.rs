@@ -1148,11 +1148,7 @@ impl Shell {
         }
         let dismissed = self.notifications.dismiss(id);
         if dismissed {
-            // Its banner goes with it: nothing is shown, or offered to a tap, that is not held.
-            if self.heads_up.visible() == Some(id) {
-                self.heads_up.dismiss(&self.theme.motion);
-            }
-            self.events.push(ShellEvent::NotificationDismissed(id));
+            self.notification_dismissed(id);
         }
         Ok(dismissed)
     }

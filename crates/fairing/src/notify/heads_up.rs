@@ -59,8 +59,8 @@ pub(crate) enum HeadsUpAction {
     Swiped(NotificationId),
 }
 
-/// What the pointer did to the banner in one frame.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+/// What the pointer did to the banner in one frame. It derives nothing: the compiled-signature
+/// check counts every trait implementation.
 pub(super) struct Finger {
     /// It rests on the banner.
     pub down: bool,
@@ -72,6 +72,17 @@ pub(super) struct Finger {
     pub released: Option<f32>,
     /// A tap.
     pub clicked: bool,
+}
+
+impl Finger {
+    /// No finger on the banner.
+    pub(super) const NONE: Self = Self {
+        down: false,
+        started: false,
+        dragged: None,
+        released: None,
+        clicked: false,
+    };
 }
 
 /// One heads-up banner (only ever one at a time).
@@ -531,7 +542,7 @@ impl HeadsUp {
         // on what is not drawn.
         if !place.is_positive() {
             banner.rect = Rect::NOTHING;
-            return self.finger(Finger::default(), now, tokens);
+            return self.finger(&Finger::NONE, now, tokens);
         }
         let rect = place.translate(egui::vec2(0.0, y));
         banner.rect = rect;
@@ -584,14 +595,14 @@ impl HeadsUp {
                 .then(|| ctx.input(|i| i.pointer.velocity().y)),
             clicked: response.clicked(),
         };
-        self.finger(finger, now, tokens)
+        self.finger(&finger, now, tokens)
     }
 
     /// The frame's finger on the banner: the press that stops the hold timer, the drag, the
     /// release and the tap.
     pub(super) fn finger(
         &mut self,
-        finger: Finger,
+        finger: &Finger,
         now: Instant,
         tokens: &MotionTokens,
     ) -> Option<HeadsUpAction> {
