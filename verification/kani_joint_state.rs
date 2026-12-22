@@ -820,9 +820,9 @@ pub mod split {
 
     /// Where the panes and the divider lie. Rects are computed here, not arbitrary.
     pub mod geometry {
+        use self::egui::{Pos2, Rect, Vec2};
         use super::*;
         use crate::any_length;
-        use self::egui::{Pos2, Rect, Vec2};
 
         /// `egui`'s own arithmetic, restated: what the bodies below use of it. Its `lerp` is any
         /// value between the two ends, and each end at its own `t`.
@@ -862,7 +862,10 @@ pub mod split {
                     Self { min, max }
                 }
                 pub fn size(&self) -> Vec2 {
-                    Vec2 { x: self.max.x - self.min.x, y: self.max.y - self.min.y }
+                    Vec2 {
+                        x: self.max.x - self.min.x,
+                        y: self.max.y - self.min.y,
+                    }
                 }
                 pub fn width(&self) -> f32 {
                     self.max.x - self.min.x
@@ -936,7 +939,12 @@ pub mod split {
         #[kani::proof]
         #[kani::unwind(5)]
         fn a_screen_is_never_laid_out_below_its_minimum() {
-            for (axis, from_end) in [(AXES[0], false), (AXES[0], true), (AXES[1], false), (AXES[1], true)] {
+            for (axis, from_end) in [
+                (AXES[0], false),
+                (AXES[0], true),
+                (AXES[1], false),
+                (AXES[1], true),
+            ] {
                 let (start, end, min) = (any_length(), any_length(), any_length());
                 kani::assume(start <= end);
                 let pane = rect(axis, (start, end), (0.0, 1.0));
@@ -975,7 +983,11 @@ pub mod split {
             let within = bounds(content, axis, any_length(), mins);
             let aims_inside = |split: &Split| {
                 let (lo, hi) = within.unwrap_or((0.5, 0.5));
-                let at = if split.ratio.is_animating() { split.ratio.target() } else { split.ratio() };
+                let at = if split.ratio.is_animating() {
+                    split.ratio.target()
+                } else {
+                    split.ratio()
+                };
                 lo <= at && at <= hi
             };
             let mut split = any_split();
@@ -985,11 +997,17 @@ pub mod split {
                     match split.release(within, Spring, kani::any(), any_length(), dismiss) {
                         Released::Close(pane) => {
                             assert!(dismiss);
-                            assert!(if pane == 0 { was < DISMISS_SHARE } else { was > 1.0 - DISMISS_SHARE });
+                            assert!(if pane == 0 {
+                                was < DISMISS_SHARE
+                            } else {
+                                was > 1.0 - DISMISS_SHARE
+                            });
                             assert!(pane < 2);
                         }
                         Released::Rest => {
-                            assert!(aims_inside(&split) && !split.is_dragging() && split.resize_owed);
+                            assert!(
+                                aims_inside(&split) && !split.is_dragging() && split.resize_owed
+                            );
                         }
                     }
                 }
@@ -999,11 +1017,15 @@ pub mod split {
                 }
                 _ => {
                     split.keep_within(within);
-                    let left_alone = within.is_none() || split.is_dragging() || split.ratio.is_animating();
-                    assert!(left_alone || (within.is_some_and(|(lo, hi)| {
-                        let at = split.ratio();
-                        at >= lo - 2.0 * f32::EPSILON && at <= hi + 2.0 * f32::EPSILON
-                    })));
+                    let left_alone =
+                        within.is_none() || split.is_dragging() || split.ratio.is_animating();
+                    assert!(
+                        left_alone
+                            || (within.is_some_and(|(lo, hi)| {
+                                let at = split.ratio();
+                                at >= lo - 2.0 * f32::EPSILON && at <= hi + 2.0 * f32::EPSILON
+                            }))
+                    );
                 }
             }
             split.drag(any_length(), any_length());
@@ -1053,14 +1075,24 @@ pub mod split {
                 let g = split_at(phase, p, from).geometry(content, axis, to, mins);
                 let tiles = rest(content, axis, from, to);
                 let span = |r: Rect| (axis.coord(r.min), axis.coord(r.max));
-                let (first, band, second) = (span(g.visible[0]), span(g.divider), span(g.visible[1]));
+                let (first, band, second) =
+                    (span(g.visible[0]), span(g.divider), span(g.visible[1]));
                 assert!(first.0 <= first.1 && first.1 == band.0 && band.0 <= band.1);
                 assert!(band.1 == second.0 && second.0 <= second.1);
                 assert!((0.0..=1.0).contains(&g.divider_alpha));
-                let laid = [grow_to(g.visible[0], mins[0], axis, false), grow_to(g.visible[1], mins[1], axis, true)];
+                let laid = [
+                    grow_to(g.visible[0], mins[0], axis, false),
+                    grow_to(g.visible[1], mins[1], axis, true),
+                ];
                 let (Phase::Entering(moving) | Phase::Leaving(moving)) = phase else {
                     assert!([g.visible[0], g.visible[1], g.divider] == tiles && g.laid == laid);
-                    assert!(g.squeeze == [squeeze(tiles[0], mins[0], axis), squeeze(tiles[1], mins[1], axis)]);
+                    assert!(
+                        g.squeeze
+                            == [
+                                squeeze(tiles[0], mins[0], axis),
+                                squeeze(tiles[1], mins[1], axis)
+                            ]
+                    );
                     return;
                 };
                 let (stays, slides) = if moving == 0 { (1, 0) } else { (0, 1) };
@@ -1080,7 +1112,10 @@ pub mod split {
             let (along, across) = ((any_length(), any_length()), (any_length(), any_length()));
             kani::assume(along.0 <= along.1 && across.0 <= across.1 && target >= 0.0);
             let content = rect(axis, along, across);
-            let size = egui::Vec2 { x: kani::any(), y: kani::any() };
+            let size = egui::Vec2 {
+                x: kani::any(),
+                y: kani::any(),
+            };
             let least = min_len(SplitSupport::MinSize(size), content, axis, target);
             let (wants, needs) = (axis.along(size), axis.across(size));
             assert!(least.is_some() == (needs <= axis.across(content.size())));
