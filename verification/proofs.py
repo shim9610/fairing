@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run source-bound component proofs and require both verifiers to reject a broken acknowledgement check."""
+from concurrent.futures import Future, ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -12,9 +13,17 @@ import install
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "target/assurance/proofs"
 OUT.mkdir(parents=True, exist_ok=True)
+pool = ThreadPoolExecutor(3)
 
 
 def execute(name, command, env, expected_failure=False, marker=""):
+    """Run one proof or control. Kani's controls are the slow ones and stand alone: they go to `pool`."""
+    if expected_failure and command[0] == kani:
+        return pool.submit(run, name, command, env, expected_failure, marker)
+    return run(name, command, env, expected_failure, marker)
+
+
+def run(name, command, env, expected_failure, marker):
     log = OUT / (name + ".log")
     with log.open("w") as output:
         result = subprocess.run(list(map(str, command)), cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT)
@@ -398,6 +407,8 @@ for name, old, new in [
     path.write_text(harness)
     results.append(execute("kani-" + name, [kani, path], kani_env,
                            expected_failure=True, marker="VERIFICATION:- FAILED"))
+# Every control has to end refused; `result` raises for one that did not.
+results = [r.result() if isinstance(r, Future) else r for r in results]
 (OUT / "summary.json").write_text(json.dumps(results, indent=2) + "\n")
 
 # Keep component-proof status separate from the whole-application theorem.
