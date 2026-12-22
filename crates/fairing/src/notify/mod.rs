@@ -29,3 +29,6 @@ pub use model::{Level, Notification, NotificationId, Toast, ToastInput};
 pub(crate) use toast::ToastAction;
 #[doc(hidden)]
 pub use toast::{ActiveToast, ToastPhase, ToastQueue};
+
+#[cfg(test)]
+mod reachable;

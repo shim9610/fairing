@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Search every state the workspace and the desktop reach within their bounds, on the production code.
+"""Search every state the workspace, the desktop and the notifications reach within their bounds, on
+the production code.
 
-`workspace/reachable.rs` holds the workspace's search, with three screens alive, and
-`desktop/reachable.rs` the desktop's: three icons placed every way, and the pages. This runs them
-optimized, then puts one defect at a time into a copy of the crate and requires a search to refuse
-each.
+`workspace/reachable.rs` holds the workspace's search, with three screens alive,
+`desktop/reachable.rs` the desktop's: three icons placed every way, and the pages, and
+`notify/reachable.rs` the notification centre's, the toast queue's and the heads-up banner's;
+`tests/m7_notify_fixes.rs` runs every history of five asks through the shell that joins those
+three to the shade. This runs them optimized, then puts one defect at a time into a copy of the
+crate and requires a search to refuse each. Name modules to run only those.
 """
 import os
+import sys
 from pathlib import Path
 import shutil
 import subprocess
@@ -58,12 +62,82 @@ DESKTOP_CONTROLS = [
 ]
 
 
+# The centre, the toasts and the banner: a defect for every statement their searches check.
+NOTIFY = ('center', 'toasts_reduced', 'toasts_tweened', 'banner_reduced', 'banner_sprung')
+NOTIFY_CONTROLS = [
+    ('centre-holds-one-too-many', 'notify/center.rs', 'max_items.min(65_536)\n', 'max_items.min(65_536) + 1\n', 'the centre holds no more than its cap'),
+    ('same-id-held-twice', 'notify/center.rs', 'if let Some(index) = self.items.iter().position(|n| n.id == notification.id) {', 'if let Some(index) = self.items.iter().position(|_| false) {', 'no notification is held twice'),
+    ('unread-counts-what-is-held', 'notify/center.rs', '    pub fn unread(&self) -> usize {\n        self.unread.len()', '    pub fn unread(&self) -> usize {\n        self.items.len()', 'only a notification that is held is unread, once'),
+    ('evicted-row-stays-unread', 'notify/center.rs', '            let removed = self.items.remove(index);\n            self.unread.retain(|id| *id != removed.id);\n        }\n        self.unread.push', '            self.items.remove(index);\n        }\n        self.unread.push', 'only a notification that is held is unread, once'),
+    ('last-group-left-out', 'notify/center.rs', '            .filter_map(|chunk| Some((chunk.first()?.source.as_str(), chunk)))', '            .filter_map(|chunk| Some((chunk.first()?.source.as_str(), chunk)))\n            .skip(1)', 'the groups are the rows, in order'),
+    ('sourceless-rows-grouped', 'notify/center.rs', '.chunk_by(|a, b| !a.source.is_empty() && a.source == b.source)', '.chunk_by(|a, b| a.source == b.source)', "a source's notifications are one group"),
+    ('persistent-row-not-found', 'notify/center.rs', 'self.items.iter().find(|n| n.id == id)', 'self.items.iter().find(|n| n.id == id && !n.persistent)', 'a notification that is held is found'),
+    ('group-not-brought-forward', 'notify/center.rs', '                    prefix.rotate_right(end - start);\n', '', 'the centre does what was asked of it'),
+    ('persistent-row-dismissed', 'notify/center.rs', 'Some(pos) if !self.items.get(pos).is_some_and(|n| n.persistent) => {', 'Some(pos) => {', 'the centre does what was asked of it'),
+    ('full-centre-evicts-a-persistent-row', 'notify/center.rs', 'let Some(index) = self.items.iter().rposition(|n| !n.persistent) else {\n                return Err', 'let Some(index) = self.items.iter().rposition(|_| true) else {\n                return Err', 'the centre does what was asked of it'),
+    ('clear-all-keeps-the-unread-count', 'notify/center.rs', '        self.items.retain(|n| n.persistent);\n        self.unread.clear();', '        self.items.retain(|n| n.persistent);\n        self.unread.retain(|id| self.items.iter().any(|n| n.id == *id));', 'the centre does what was asked of it'),
+    ('toast-over-the-places', 'notify/toast.rs', '&& self.visible.len() < self.max_visible\n        {\n            if self.visible.try_reserve(1)', '&& self.visible.len() <= self.max_visible\n        {\n            if self.visible.try_reserve(1)', 'no more toasts are up than there are places'),
+    ('toast-over-the-queue', 'notify/toast.rs', 'if self.queue.len() >= self.pending_capacity\n', 'if self.queue.len() > self.pending_capacity\n', 'no more toasts wait than the queue holds'),
+    ('same-toast-waits-twice', 'notify/toast.rs', '            .any(|item| item.text == toast.text && item.level == toast.level)\n        {\n            return Ok(());', '            .any(|_| false)\n        {\n            return Ok(());', 'the same toast is not there twice'),
+    ('lift-counted-from-the-front', 'notify/toast.rs', 'let later = u16::try_from(count - 1 - index).unwrap_or(u16::MAX);', 'let later = u16::try_from(index).unwrap_or(u16::MAX);', 'a toast is lifted by each one after it'),
+    ('last-toast-to-wait-comes-up-first', 'notify/toast.rs', 'let Some(toast) = self.queue.pop_front() else {', 'let Some(toast) = self.queue.pop_back() else {', 'the toasts that wait come up in their order, as places allow'),
+    ('keep-latest-drops-the-newest', 'notify/toast.rs', '        if self.queue.pop_front().is_none() {', '        if self.queue.pop_back().is_none() {', 'the toasts that wait come up in their order, as places allow'),
+    ('holding-toast-swept-away', 'notify/toast.rs', '.retain(|item| item.phase != ToastPhase::Leaving || item.t.is_animating());', '.retain(|item| item.t.is_animating());', 'a toast goes only when its time is up or it was tapped'),
+    ('pushed-again-keeps-the-old-hold', 'notify/toast.rs', '            item.until = now.checked_add(duration);\n', '', 'a toast pushed again starts its hold over'),
+    ('toast-outstays-its-hold', 'notify/toast.rs', 'ToastPhase::Holding if item.until.is_some_and(|until| now >= until) => {', 'ToastPhase::Holding if item.until.is_some_and(|until| now > until) => {', 'a toast whose time is up leaves'),
+    ('toast-comes-up-without-its-hold', 'notify/toast.rs', '                    .and_then(|t| t.checked_add(duration)),\n', '', 'a toast that comes up is the next that waited, with its whole hold'),
+    ('tapped-toast-stays', 'notify/toast.rs', '            item.phase = ToastPhase::Leaving;\n            item.t.to(0.0, tokens.toast_out);\n        }\n    }\n\n    /// The toasts on screen', '            item.t.to(0.0, tokens.toast_out);\n        }\n    }\n\n    /// The toasts on screen', 'a tapped toast leaves, and no other'),
+    ('leaving-toast-never-removed', 'notify/toast.rs', '.retain(|item| item.phase != ToastPhase::Leaving || item.t.is_animating());', '.retain(|_| true);', 'every toast comes up, and a timed one goes'),
+    ('tapped-toast-asks-for-no-frame', 'notify/toast.rs', ' || i.lift.is_animating() || i.phase == ToastPhase::Leaving', ' || i.lift.is_animating()', 'a sleep until what is due misses nothing'),
+    ('banner-shown-without-its-hold', 'notify/heads_up.rs', '            .and_then(|t| t.checked_add(tokens.heads_up_hold));\n', ';\n', 'a notification shown comes down from the top with its whole hold'),
+    ('shade-leaves-the-banner-up', 'notify/heads_up.rs', '    pub(crate) fn absorb(&mut self) {\n        self.current = None;\n', '    pub(crate) fn absorb(&mut self) {\n', 'an absorbed banner is gone'),
+    ('dismissed-banner-stays', 'notify/heads_up.rs', '            b.phase = HeadsUpPhase::Leaving;\n            b.pressed = false;\n            b.y.to(-h, tokens.heads_up_out);', '            b.pressed = false;\n            b.y.to(-h, tokens.heads_up_out);', 'a dismissed banner leaves'),
+    ('update-lifts-the-finger', 'notify/heads_up.rs', '        banner.pressed = pressed;\n', '', 'an update, or nothing, leaves the banner as it is'),
+    ('hold-runs-under-a-finger', 'notify/heads_up.rs', 'HeadsUpPhase::Holding if b.pressed => {', 'HeadsUpPhase::Holding if false => {', 'a tick runs the hold down unless a finger rests on it, and leaves when it is out'),
+    ('banner-outstays-its-hold', 'notify/heads_up.rs', 'HeadsUpPhase::Holding if b.until.is_some_and(|at| now >= at) => {', 'HeadsUpPhase::Holding if b.until.is_some_and(|at| now > at) => {', 'a tick runs the hold down unless a finger rests on it, and leaves when it is out'),
+    ('resting-banner-swept-away', 'notify/heads_up.rs', 'HeadsUpPhase::Leaving if !was_moving => {', '_ if !was_moving => {', 'a banner goes only by leaving'),
+    ('release-ignores-the-fling', 'notify/heads_up.rs', 'if rule.confirm(progress, -vy) {', 'if rule.confirm(progress, 0.0) {', 'the finger does to the banner what it did'),
+    ('tap-does-not-dismiss', 'notify/heads_up.rs', '        if finger.clicked {\n            self.dismiss(tokens);\n', '        if finger.clicked {\n', 'the finger does to the banner what it did'),
+    ('resting-finger-not-seen', 'notify/heads_up.rs', '        banner.pressed = finger.down;\n', '        banner.pressed = false;\n', 'the finger does to the banner what it did'),
+    ('drag-down-not-held-back', 'notify/heads_up.rs', '    max: 16.0,\n', '    max: 160.0,\n', 'a dragged banner is between off the top and its rest, the rubber band aside'),
+    ('returned-banner-stays-where-dropped', 'notify/heads_up.rs', '            if reduce {\n                b.y.snap(0.0);\n            } else {', '            if reduce {\n            } else {', 'a banner that holds still is at its rest'),
+    ('timed-out-banner-heads-nowhere', 'notify/heads_up.rs', '                b.phase = HeadsUpPhase::Leaving;\n                b.y.to(-h, out);\n', '                b.phase = HeadsUpPhase::Leaving;\n', 'a banner heads for its rest, or off the top when it leaves'),
+    ('held-banner-is-the-one-on-a-clock', 'notify/heads_up.rs', '.filter(|b| b.phase == HeadsUpPhase::Holding && !b.pressed)', '.filter(|b| b.phase == HeadsUpPhase::Holding && b.pressed)', 'a banner no finger is on is moving or on its clock'),
+    ('leaving-banner-never-removed', 'notify/heads_up.rs', '            HeadsUpPhase::Leaving if !was_moving => {\n                self.current = None;\n', '            HeadsUpPhase::Leaving if !was_moving => {\n', 'a banner left alone goes'),
+    ('drag-lost-off-the-screen', 'notify/heads_up.rs', 'finger.released.or(lost.then_some(0.0))', 'finger.released', 'a banner kept off the screen still goes'),
+]
+
+# The shell that joins them to the shade: every history of three asks reaches each defect.
+SHELL = ('histories::every_history_of_three_asks_keeps_the_centre_the_banner_and_the_shade_together',)
+SHELL_CONTROLS = [
+    ('dismissed-notification-keeps-its-banner', 'shell/mod.rs', '            if self.heads_up.visible() == Some(id) {\n                self.heads_up.dismiss(&self.theme.motion);\n            }\n', '', 'a banner is up for a notification that is not held'),
+    ('shade-opens-over-the-banner', 'shell/render.rs', '                self.notifications.mark_seen();\n                self.heads_up.absorb();\n', '                self.notifications.mark_seen();\n', 'a banner is up under the shade'),
+    ('banner-shown-under-the-shade', 'shell/mod.rs', 'if self.config.notify.heads_up && self.overlay.is_closed() {', 'if self.config.notify.heads_up {', 'a banner is up under the shade'),
+    ('new-notification-not-shown', 'shell/mod.rs', 'if self.config.notify.heads_up && self.overlay.is_closed() {', 'if false {', 'a new notification is not the one on the banner'),
+    ('opened-shade-leaves-them-unread', 'shell/render.rs', '                self.notifications.mark_seen();\n                self.heads_up.absorb();\n', '                self.heads_up.absorb();\n', 'the unread count'),
+]
+
+# Each module: the searches to pass, the searches a control is put to in turn, and its controls.
+MODULES = {
+    # Three alive only where two do not reach the defect.
+    'workspace': (('two_alive', 'two_alive_reduced', 'three_alive', 'three_alive_reduced'),
+                  (('two_alive', 'two_alive_reduced'), ('three_alive',)), CONTROLS),
+    'desktop': (DESKTOP[0], DESKTOP, DESKTOP_CONTROLS),
+    'notify': (NOTIFY, (NOTIFY,), NOTIFY_CONTROLS),
+    'shell': (('histories::every_history_of_five_asks_keeps_the_centre_the_banner_and_the_shade_together',), (SHELL,),
+              SHELL_CONTROLS),
+}
+
+
 def search(root, module, *tests):
     """Run `module`'s named searches on `root`'s crate; the exit code and the output."""
     env = dict(os.environ, CARGO_TARGET_DIR=str(OUT / 'build'), CARGO_PROFILE_TEST_OPT_LEVEL='2',
                CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_TEST_DEBUG='0')
-    command = ['cargo', 'test', '--locked', '-p', 'fairing', '--all-features', '--lib', '--', '--include-ignored',
-               '--exact', '--nocapture', *(f'{module}::reachable::{name}' for name in tests)]
+    # The shell's histories are an integration test; the rest are in the crate.
+    where, names = ((['--test', 'm7_notify_fixes'], tests) if module == 'shell' else
+                    (['--lib'], [f'{module}::reachable::{name}' for name in tests]))
+    command = ['cargo', 'test', '--locked', '-p', 'fairing', '--all-features', *where, '--', '--include-ignored',
+               '--exact', '--nocapture', *names]
     result = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
     return result.returncode, result.stdout + result.stderr
 
@@ -78,17 +152,17 @@ def main():
         (copy / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, copy / name)
 
-    for module, tests in (('workspace', ('two_alive', 'two_alive_reduced', 'three_alive', 'three_alive_reduced')),
-                          ('desktop', DESKTOP[0])):
+    chosen = sys.argv[1:] or list(MODULES)
+    for module in chosen:
+        tests = MODULES[module][0]
         code, log = search(copy, module, *tests)
         (OUT / f'{module}.log').write_text(log)
         if code or f'{len(tests)} passed; 0 failed' not in log:
             raise SystemExit(log[-6000:])
         print('\n'.join(line for line in log.splitlines() if ' states, ' in line), flush=True)
 
-    # Three alive only where two do not reach the defect.
-    workspace = (('two_alive', 'two_alive_reduced'), ('three_alive',))
-    for module, runs, controls in (('workspace', workspace, CONTROLS), ('desktop', DESKTOP, DESKTOP_CONTROLS)):
+    for module in chosen:
+        _, runs, controls = MODULES[module]
         for name, path, old, new, refusal in controls:
             target = copy / SOURCE / path
             original = target.read_text()

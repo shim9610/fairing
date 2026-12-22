@@ -1492,3 +1492,38 @@ mod shade {
         Ok(())
     }
 }
+
+/// A banner a layout takes off the screen while a finger rests on it is still timed: the press
+/// that stopped its hold is not kept for a banner nobody can touch.
+#[test]
+fn a_banner_taken_off_the_screen_under_a_finger_still_goes() -> fairing::Result<()> {
+    let hidden = Rc::new(std::cell::Cell::new(false));
+    let hide = Rc::clone(&hidden);
+    let mut h = shell_with(config(), move |b| {
+        b.heads_up_layout(fairing::once(Box::new(
+            move |_: &HeadsUpLayoutCx<'_>, rect: &mut egui::Rect| {
+                if hide.get() {
+                    *rect = egui::Rect::NOTHING;
+                }
+            },
+        )))
+    })?;
+    post(&mut h);
+    h.frames(3);
+    let rect = h
+        .shell
+        .heads_up()
+        .rect()
+        .ok_or_else(|| fairing::Error::Config("no banner".to_owned()))?;
+    h.press(rect.center());
+    h.frames(2);
+    assert!(h.shell.heads_up().is_pressed(), "precondition: held");
+    hidden.set(true);
+    h.run_for(6.0);
+    assert_eq!(
+        h.shell.heads_up().visible(),
+        None,
+        "the hold stayed stopped for a banner that is not on the screen"
+    );
+    Ok(())
+}

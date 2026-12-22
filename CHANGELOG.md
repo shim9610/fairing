@@ -65,8 +65,6 @@ Notable changes to the fairing crates are recorded here. The format follows
   command is no longer sent after the session drops below the setting's gate, and
   airplane mode is refused when the session may not switch both radios.
 
-## 0.2.0-beta.4 — 2026-12-14
-
 ### Fixed
 
 - The overview, a thrown card and a split finish when their `[motion]` duration is 0 with
@@ -85,6 +83,19 @@ Notable changes to the fairing crates are recorded here. The format follows
   - Evicting a background screen no longer cuts a closing pane's animation short.
 - A screen that comes up under the shade or the unlock prompt is `Paused` until they go. A screen
   sent to the background before it heard `Resumed` is `Stopped`, so `evict_after` applies to it.
+- `dismiss_notification` takes the notification's heads-up banner down with it. The banner
+  used to stay up, and offer a tap, for a notification the centre no longer held.
+- A toast comes back down on the frame the one above it goes. It used to stay lifted until
+  some other frame came.
+- With `motion.reduce`, a tapped toast asks for the frame that removes it. It used to keep its
+  place, and the next toast waiting, until some other frame came.
+- A heads-up banner that a layout takes off the screen while a finger rests on it still times
+  out.
+
+## 0.2.0-beta.4 — 2026-12-14
+
+### Fixed
+
 - The on-screen keyboard stays above the login card on repeated unlock prompts and the lock screen.
 - Keyboard touches no longer signal a false focus loss to native egui text editors in shell screens.
 - Fractional display scaling no longer dismisses the keyboard. Resizing cancels a key without clearing editor focus.

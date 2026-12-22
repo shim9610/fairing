@@ -59,6 +59,21 @@ pub(crate) enum HeadsUpAction {
     Swiped(NotificationId),
 }
 
+/// What the pointer did to the banner in one frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) struct Finger {
+    /// It rests on the banner.
+    pub down: bool,
+    /// A drag began.
+    pub started: bool,
+    /// Mid-drag: how far from the press (negative upward), and how fast.
+    pub dragged: Option<(f32, f32)>,
+    /// The drag ended, at this velocity.
+    pub released: Option<f32>,
+    /// A tap.
+    pub clicked: bool,
+}
+
 /// One heads-up banner (only ever one at a time).
 #[doc(hidden)]
 pub struct HeadsUp {
@@ -85,6 +100,7 @@ impl std::fmt::Debug for HeadsUp {
 }
 
 #[derive(Debug)]
+#[cfg_attr(test, derive(Clone))]
 struct Banner {
     id: NotificationId,
     title: String,
@@ -172,6 +188,26 @@ impl HeadsUp {
             painter: None,
             layout: None,
         }
+    }
+
+    /// A copy without the integrator's hooks, for the state search.
+    #[cfg(test)]
+    pub(super) fn fork(&self) -> Self {
+        let mut copy = Self::new(self.height);
+        copy.current.clone_from(&self.current);
+        copy
+    }
+
+    /// The banner's hold: when it runs out, and whether a resting finger has stopped it.
+    #[cfg(test)]
+    pub(super) fn hold(&self) -> Option<(Option<Instant>, bool)> {
+        self.current.as_ref().map(|b| (b.until, b.pressed))
+    }
+
+    /// Where the banner is headed.
+    #[cfg(test)]
+    pub(super) fn heading(&self) -> Option<f32> {
+        self.current.as_ref().map(|b| b.y.target())
     }
 
     /// Draw the banner with `painter` instead of the built-in one.
@@ -481,7 +517,7 @@ impl HeadsUp {
         access: &Access,
     ) -> Option<HeadsUpAction> {
         let h = self.h();
-        let id = self.current.as_ref()?.id;
+        self.current.as_ref()?;
         let y = self.y();
         let place = self.at_rest(screen, theme, h);
         let Self {
@@ -491,10 +527,11 @@ impl HeadsUp {
             ..
         } = self;
         let banner = current.as_mut()?;
-        // A rect the layout emptied keeps the banner off the screen, still timed.
+        // A rect the layout emptied keeps the banner off the screen, still timed: no finger is
+        // on what is not drawn.
         if !place.is_positive() {
             banner.rect = Rect::NOTHING;
-            return None;
+            return self.finger(Finger::default(), now, tokens);
         }
         let rect = place.translate(egui::vec2(0.0, y));
         banner.rect = rect;
@@ -526,31 +563,56 @@ impl HeadsUp {
                 banner.y.to(0.0, tokens.heads_up_in);
             }
         }
-        banner.pressed = response.is_pointer_button_down_on();
         // Its drag — up and away — is its own, and it says so.
         crate::drag::claim_if_held(&response, crate::SHELL_UI);
-        if response.drag_started() {
+        let finger = Finger {
+            down: response.is_pointer_button_down_on(),
+            started: response.drag_started(),
+            dragged: response.dragged().then(|| {
+                ctx.input(|i| {
+                    (
+                        i.pointer
+                            .press_origin()
+                            .and_then(|o| i.pointer.interact_pos().map(|p| p.y - o.y))
+                            .unwrap_or(0.0),
+                        i.pointer.velocity().y,
+                    )
+                })
+            }),
+            released: response
+                .drag_stopped()
+                .then(|| ctx.input(|i| i.pointer.velocity().y)),
+            clicked: response.clicked(),
+        };
+        self.finger(finger, now, tokens)
+    }
+
+    /// The frame's finger on the banner: the press that stops the hold timer, the drag, the
+    /// release and the tap.
+    pub(super) fn finger(
+        &mut self,
+        finger: Finger,
+        now: Instant,
+        tokens: &MotionTokens,
+    ) -> Option<HeadsUpAction> {
+        let banner = self.current.as_mut()?;
+        let id = banner.id;
+        banner.pressed = finger.down;
+        // A drag whose finger is gone without a release — the banner went off the screen under
+        // it — is let go where it stands.
+        let lost = banner.phase == HeadsUpPhase::Dragging && !finger.down;
+        if finger.started {
             self.begin_drag();
         }
-        if response.dragged() {
-            let (dy, vy) = ctx.input(|i| {
-                (
-                    i.pointer
-                        .press_origin()
-                        .and_then(|o| i.pointer.interact_pos().map(|p| p.y - o.y))
-                        .unwrap_or(0.0),
-                    i.pointer.velocity().y,
-                )
-            });
+        if let Some((dy, vy)) = finger.dragged {
             self.drag(dy, vy);
         }
-        if response.drag_stopped() {
-            let vy = ctx.input(|i| i.pointer.velocity().y);
+        if let Some(vy) = finger.released.or(lost.then_some(0.0)) {
             if self.release(vy, now, tokens) {
                 return Some(HeadsUpAction::Swiped(id));
             }
         }
-        if response.clicked() {
+        if finger.clicked {
             self.dismiss(tokens);
             return Some(HeadsUpAction::Tapped(id));
         }

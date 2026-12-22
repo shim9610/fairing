@@ -357,10 +357,50 @@ twenty injected defects, at least one for each statement checked.
 The paging search found one defect: an automatic grid that grew until its icons took fewer
 pages left the desktop on a page that was gone, with nothing drawn.
 
+The notifications have a search too, [`notify/reachable.rs`](../crates/fairing/src/notify/reachable.rs),
+with three parts on the production types.
+
+- **The centre.** Up to three rows of four ids from three sources, persistent or not, through
+  every push, dismissal, clear-all and opening of the shade. Each step is held to a separate
+  statement of the rows and the unread count it leaves, and the centre's own readings
+  (`groups`, `group_len`, `unread`, `get`) to the rows it holds. That is 37,105 states,
+  exhaustive within those bounds.
+- **The toasts.** Two places and two waiting, three texts of which one has no timed expiry,
+  with both overflow policies: a push, a tap, a frame, and a sleep until the next deadline.
+  Toasts come up in their order with their whole hold, go only when their time is up or they
+  were tapped, an older one is lifted by each one after it, every toast gets its turn, and a
+  sleep the queue allows leaves it as every frame in between would have.
+- **The banner.** Shown, updated, absorbed and dismissed, with a finger that rests, drags,
+  lets go and taps, and a layout that keeps it off the screen. The hold runs down unless a
+  finger rests on it, a release follows the third-of-the-way and fling rule, a banner goes
+  only by leaving, one no finger is on is moving or on its clock, and it goes when left alone
+  or kept off the screen.
+
+The toasts and the banner run on whole 16 ms frames with two-frame tweens and holds of three
+and four frames, with animations on and with `reduce`. A state is told apart by the frames
+left on a hold and a position to an eighth of its travel; the drags and release velocities
+are three samples each. The searches are complete for those and prove nothing about other
+durations, frame times or fingers.
+
+The shell joins the three to the shade. `m7_notify_fixes.rs` runs every history of five asks
+— two notifications, their dismissal, the shade and time — through the real shell, 7,776
+histories: a banner is up only for a notification that is held and never under the shade, a
+new notification is the one on the banner, and the unread count is what arrived since the
+shade was last opened.
+
+[`workspace_states.py`](../verification/workspace_states.py) requires these to refuse
+forty-five injected defects, at least one for each statement checked.
+
+They found four defects: a notification the host dismissed kept its banner; a toast stayed
+lifted after the one above it had gone; with `reduce` a tapped toast kept its place, and the
+next one waiting, until some other frame came; and a banner a layout took off the screen
+under a resting finger never timed out.
+
 The whole-application theorem still needs:
 
 - The rest of the joint abstraction: task and stack transitions with more than three live
-  instances, desktop placement and paging beyond the bounds above, notification rows and toasts, per-widget state
+  instances, desktop placement and paging beyond the bounds above, notifications beyond the
+  bounds above, per-widget state
   beyond the retained-owner protocol, caller fields, spring convergence in `f32`, and the
   frame order that runs each tick. egui is assumed to keep one map entry per type and id.
 - Formal input realization through layout, clipping, z-order, hit testing and
