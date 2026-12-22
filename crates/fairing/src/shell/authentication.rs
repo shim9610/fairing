@@ -395,8 +395,21 @@ impl Shell {
     }
 
     /// Cancel either a built-in prompt or a host-owned token authentication challenge.
+    ///
+    /// A lock screen stays up: the check under way is cancelled, what waited behind it is
+    /// dropped, and it asks again. Only an answer, or its own Continue, takes it down.
     pub fn cancel_authentication(&mut self) {
-        self.contain_fault(crate::once(Self::cancel_prompt));
+        self.contain_fault(crate::once(Self::cancel_challenge));
+    }
+
+    fn cancel_challenge(&mut self) {
+        if self.prompt.is_lock_screen() {
+            if let Some(methods) = self.prompt_methods() {
+                self.show_lock(methods);
+                return;
+            }
+        }
+        self.cancel_prompt();
     }
 
     fn receive_timed_auth_response(
