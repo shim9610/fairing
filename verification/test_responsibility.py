@@ -49,15 +49,24 @@ class Responsibility(unittest.TestCase):
         self.assertEqual(result['obligations'], {'authentication': 1})
         self.assertEqual(pending, [dict(row, responsibility='authentication')])
         for gaps, proved, policy in [
-            ([], [], []), ([row], [row], [entry]), ([row], [], []),
+            ([], [], []), ([row], [row], [entry]),
             ([row], [], [entry, entry]), ([row], [], [['exempt', *entry[1:]]]),
             ([row], [], [['authentication', *entry[1:]], ['storage', *entry[1:]]]),
             ([dict(row, block=3)], [], [entry]), ([dict(row, callee='other')], [], [entry]),
-            ([row, dict(row, block=3)], [], [entry]),
             ([], [row], [entry]),
         ]:
             with self.subTest(gaps=gaps, policy=policy), self.assertRaises(AssertionError):
                 boundary.account(calls, gaps, proved, policy)
+        # A call nobody reviewed is not credited and not dropped: it stays open under its
+        # own lane, which the gate counts with the rest of what is unresolved.
+        for gaps, policy, unreviewed in [([row.copy()], [], 1),
+                                         ([row.copy(), dict(row, block=3)], [entry], 1)]:
+            with self.subTest(gaps=gaps, policy=policy):
+                wider = calls + [[name, 3, 'fairing::Auth', callee]] if len(gaps) == 2 else calls
+                result = boundary.account(wider, gaps, [], policy)
+                self.assertEqual(result['open_by_gate']['unreviewed'], unreviewed)
+                self.assertEqual(sum(result['open_by_gate'].values()), len(gaps))
+                self.assertEqual([g['responsibility'] for g in gaps][-1], 'unreviewed')
 
     def test_local_default_and_concrete_impl_are_in_scope(self):
         trait = 'fairing::Auth'

@@ -20,7 +20,7 @@ def receipt(path,status):
 
 def accepted(result):
     return (result.get('responsibility', {}).get('open_by_gate') == {
-                'kernel': 0, 'caller_contracts': 0, 'calculation_and_host': 0}
+                'kernel': 0, 'caller_contracts': 0, 'calculation_and_host': 0, 'unreviewed': 0}
             and result['unresolved_effects'] == []
             and result['status'] == 'registered-payload-confinement-checked'
             and result['routing_certificate']['solver'] == 'unsat')

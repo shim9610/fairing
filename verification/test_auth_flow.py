@@ -88,6 +88,16 @@ impl Shell {
     }
 }
 '''),
+    'level granted where the rule refused': (
+        AUTH, '|| !crate::access::rules::grant_allowed(!unknown, lock, held.0, level.0)',
+        '|| (lock && !crate::access::rules::grant_allowed(!unknown, lock, held.0, level.0))'),
+    'level granted outside the completion': (AUTH, None, '''
+impl Shell {
+    pub(super) fn raise(&mut self, subject: crate::access::Subject) {
+        let _ = self.access.unlock(subject, std::time::Instant::now());
+    }
+}
+'''),
     'lock does not revoke edits': (
         AUTH, '''    pub(super) fn lock_now(&mut self, idle: bool) {
         #[cfg(feature = "osk")]
@@ -186,4 +196,4 @@ def check(data):
 
 
 if __name__ == '__main__':
-    run(SimpleNamespace(check=check), CASES, AUTH, 14 + 47, whole=True)
+    run(SimpleNamespace(check=check), CASES, AUTH, 15 + 47, whole=True)
