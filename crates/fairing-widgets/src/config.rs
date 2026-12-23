@@ -94,6 +94,12 @@ pub struct MotionConfig {
     pub panes: PanesMotionConfig,
     /// `[motion.overview]` (A10) — the recent screens.
     pub overview: OverviewMotionConfig,
+    /// `[motion.rail]` — the rail-and-alarm-band structure's destination change.
+    pub rail: RailMotionConfig,
+    /// `[motion.band]` — the alarm band.
+    pub band: BandMotionConfig,
+    /// `[motion.panel]` — the docked unlock panel.
+    pub panel: PanelMotionConfig,
 }
 
 impl Default for MotionConfig {
@@ -121,6 +127,113 @@ impl Default for MotionConfig {
             split_crossfade_ms: 180,
             panes: PanesMotionConfig::default(),
             overview: OverviewMotionConfig::default(),
+            rail: RailMotionConfig::default(),
+            band: BandMotionConfig::default(),
+            panel: PanelMotionConfig::default(),
+        }
+    }
+}
+
+/// `[motion.rail]`: a destination change in the rail-and-alarm-band structure.
+///
+/// The leaving screen moves `swap_offset` and fades out while the entering one comes the same
+/// distance the other way and fades in; the rail's selected mark slides to its new button.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct RailMotionConfig {
+    /// The leaving screen's move and fade (`CubicIn`).
+    pub swap_out_ms: u64,
+    /// The entering screen's move and fade (`CubicOut`).
+    pub swap_in_ms: u64,
+    /// How far either screen moves, in egui points (du).
+    pub swap_offset: f32,
+    /// The selected mark sliding to its new button.
+    pub select_ms: u64,
+}
+
+impl Default for RailMotionConfig {
+    fn default() -> Self {
+        Self {
+            swap_out_ms: 120,
+            swap_in_ms: 200,
+            swap_offset: 48.0,
+            select_ms: 160,
+        }
+    }
+}
+
+/// `[motion.band]`: the alarm band.
+///
+/// Only the band's height and a few opacities move. What an alarm says is drawn at its final
+/// value on the frame it arrives.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct BandMotionConfig {
+    /// The strip growing into the band when an alarm arrives (`CubicOut`).
+    pub grow_ms: u64,
+    /// The band shrinking back to the strip after the last acknowledgement (`CubicIn`).
+    pub shrink_ms: u64,
+    /// How long the band stays at full height after the last acknowledgement before it shrinks.
+    pub shrink_delay_ms: u64,
+    /// The line on the band's top edge fading out when a more severe alarm arrives (linear).
+    /// It stays under `reduce`: it is the one opacity blink that marks an escalation.
+    pub flash_ms: u64,
+    /// Each half of the text's fade when an acknowledgement brings the next alarm up.
+    pub swap_ms: u64,
+    /// How long the acknowledge button ignores presses after one was taken. It stays under
+    /// `reduce`: it guards against acknowledging the next alarm with the same tap.
+    pub ack_guard_ms: u64,
+}
+
+impl Default for BandMotionConfig {
+    fn default() -> Self {
+        Self {
+            grow_ms: 220,
+            shrink_ms: 200,
+            shrink_delay_ms: 120,
+            flash_ms: 320,
+            swap_ms: 80,
+            ack_guard_ms: 250,
+        }
+    }
+}
+
+/// `[motion.panel]`: the unlock panel docked beside the rail.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct PanelMotionConfig {
+    /// The panel sliding in (`CubicOut`).
+    pub in_ms: u64,
+    /// The panel sliding out (`CubicIn`).
+    pub out_ms: u64,
+    /// The dim over the part of the main area the panel leaves uncovered, coming in.
+    pub dim_ms: u64,
+    /// That dim's alpha, `0..=1`.
+    pub dim: f32,
+    /// The keys fading while a lockout holds them.
+    pub lockout_ms: u64,
+    /// The keys' opacity under a lockout, `0..=1`.
+    pub lockout_alpha: f32,
+    /// A refusal's shake.
+    pub shake_ms: u64,
+    /// How far the shake swings, in egui points (du).
+    pub shake_du: f32,
+}
+
+impl Default for PanelMotionConfig {
+    fn default() -> Self {
+        Self {
+            in_ms: 220,
+            out_ms: 160,
+            dim_ms: 160,
+            dim: 0.15,
+            lockout_ms: 160,
+            lockout_alpha: 0.4,
+            shake_ms: 320,
+            shake_du: 8.0,
         }
     }
 }
@@ -400,6 +513,9 @@ configuration_builders!(
     MotionConfig,
     PanesMotionConfig,
     OverviewMotionConfig,
+    RailMotionConfig,
+    BandMotionConfig,
+    PanelMotionConfig,
     ShadeConfig,
     PageMotionConfig,
     OskMotionConfig,

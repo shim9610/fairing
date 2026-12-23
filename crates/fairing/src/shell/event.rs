@@ -192,4 +192,30 @@ pub enum ShellEvent {
     /// The emergency gesture completed (M2). If the gate passes the shade opened;
     /// otherwise `Access(UnlockRequested { gate: "chrome.emergency", .. })` comes with it.
     Emergency,
+    /// An alarm was latched on the alarm band (the rail-and-alarm-band structure). Not emitted
+    /// when an id already latched is raised again.
+    AlarmRaised {
+        /// The alarm.
+        id: crate::alarm::AlarmId,
+    },
+    /// **An alarm was acknowledged** by a session that passed `[rail_alarm] ack_gate`, and left
+    /// the band. This is the host's cue to tell the controller.
+    AlarmAcknowledged {
+        /// The alarm.
+        id: crate::alarm::AlarmId,
+    },
+    /// An acknowledgement was refused: the session did not pass `gate`. The alarm is still
+    /// latched. From the band's button the unlock prompt opens with it; nothing is carried out
+    /// after the unlock — the button has to be pressed again.
+    AlarmAckDenied {
+        /// The alarm.
+        id: crate::alarm::AlarmId,
+        /// The gate the session did not pass.
+        gate: crate::access::Gate,
+    },
+    /// An alarm could not be latched: `[rail_alarm] max_alarms` are already unacknowledged.
+    AlarmRefused {
+        /// The alarm.
+        id: crate::alarm::AlarmId,
+    },
 }

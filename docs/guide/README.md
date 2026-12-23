@@ -45,6 +45,7 @@ at a time as you need it.
 
 | What you want to do | Page · section |
 |---|---|
+| Build a machine panel with a fixed rail and a latched alarm band | [11 Rail and alarm band](11-rail-alarm.md) |
 | Put the first screen up | [01 §4 A minimal app](01-getting-started.md#4-a-minimal-app) |
 | Get the built-in settings screens, fonts, the panel's size | [01 §4.1–§4.3](01-getting-started.md#41-the-built-in-settings-screens) |
 | React to what the shell did (`ShellEvent`) | [01 §4.5](01-getting-started.md#45-every-shellevent) |
@@ -112,6 +113,7 @@ at a time as you need it.
 | [07 Config reference](07-config-reference.md) | Every section and key of `fairing.toml`, with defaults, validation rules and a complete example |
 | [08 Troubleshooting](08-troubleshooting.md) | Error messages · silent failures · idle repaint behavior · fonts · performance · the 14 audit stages · deployment · FAQ |
 | [09 Product branding](09-branding.md) | Image loaders · background, type, icon and mark requirements · the override table · the pre-ship review |
+| [11 Rail and alarm band](11-rail-alarm.md) | The opt-in structure for machine panels: destination rail, latched alarm band, the acknowledgement gate, the docked unlock panel, other panel shapes, motion rules |
 | [10 Migration](10-migration.md) | Request/session tokens · permission values and protected hooks · deferred factories/opaque screen ownership · command/display admission · transport and recovery |
 
 ## Examples and compatibility

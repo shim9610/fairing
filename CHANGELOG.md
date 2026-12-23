@@ -100,6 +100,17 @@ Notable changes to the fairing crates are recorded here. The format follows
 - Theme tokens `ControlMetrics::{stroke_rule, status_marks, surface_edge, fade_floor, text_floor, edge_floor}` with the former constants as defaults, and `Theme::{status_marks, status_text, text_on, quiet_fill, boundary}`.
 - `ControlMetrics::edge_floor` holds a resting control's boundary to a contrast against its ground (3:1 in Signal and Contrast, none elsewhere): a field's frame is drawn in `ControlEdge` where `Outline` is under it, and `theme::paint_control_edge` rims a keyboard key whose face does not stand off the keyboard.
 - Where a theme draws status marks (Contrast), a danger button's edge is doubled, a refused pattern's taken dots are danger's diamond on a solid path, and the status bar writes a named subject's level beside the name.
+- An opt-in shell structure for machine panels, `[shell] structure = "rail_alarm"`
+  (`ShellBuilder::structure`, `ShellBuilder::rail_alarm`): a fixed destination rail with a level
+  button, a latched alarm band with an ACK button behind `[rail_alarm] ack_gate`, and a main
+  area that is the only region to change. The unlock prompt docks beside the rail in it. The
+  default structure is unchanged. See guide 11 and the `machine_panel` example.
+- `ShellHandle::raise_alarm`, `acknowledge_alarm` and `set_machine_status`;
+  `ShellEvent::AlarmRaised`, `AlarmAcknowledged`, `AlarmAckDenied` and `AlarmRefused`;
+  `Shell::rail_alarm` for the structure's geometry and unacknowledged alarms.
+- Motion tokens `[motion.rail]`, `[motion.band]` and `[motion.panel]`.
+- `PinPad::dots_nudge`, `dots_mark` and `dots_pop` for a keypad whose dot row answers by itself;
+  `PinPad::roomy` and `PinPad::measure_roomy` for one whose keys grow into a panel of their own.
 
 ### Changed
 

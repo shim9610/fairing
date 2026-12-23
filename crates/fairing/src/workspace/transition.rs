@@ -339,7 +339,22 @@ impl StackTransition {
 
     /// Start a pop. `t` is the raw progress (the easing is `tokens.pop.easing`).
     pub fn pop(&mut self, outgoing: Instance, tween: Tween) {
-        let t = linear_driver(0.0, tween);
+        self.pop_from(outgoing, tween, 0.0);
+    }
+
+    /// The raw progress a pop starts from when it reverses this transition: mid-`Pushing` it is
+    /// `1 − t`, as [`HomeTransition::close`] continues an opening; otherwise the beginning.
+    #[must_use]
+    pub(crate) fn reversed(&self) -> f32 {
+        match self {
+            Self::Pushing { t } => (1.0 - t.value()).clamp(0.0, 1.0),
+            _ => 0.0,
+        }
+    }
+
+    /// Start a pop part-way: `from` is the raw progress it starts at ([`Self::reversed`]).
+    pub(crate) fn pop_from(&mut self, outgoing: Instance, tween: Tween, from: f32) {
+        let t = linear_driver(from.clamp(0.0, 1.0), tween);
         *self = Self::Popping {
             t,
             outgoing: Some(Box::new(outgoing)),

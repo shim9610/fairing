@@ -44,6 +44,10 @@ pub struct Guide09Branding;
 pub struct Guide10Migration;
 
 #[cfg(doctest)]
+#[doc = include_str!("../../../docs/guide/11-rail-alarm.md")]
+pub struct Guide11RailAlarm;
+
+#[cfg(doctest)]
 #[doc = include_str!("../../../docs/guide/README.md")]
 pub struct GuideReadme;
 

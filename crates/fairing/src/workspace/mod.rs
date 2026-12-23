@@ -41,6 +41,7 @@ pub use lifecycle::ClosePredicate;
 mod overview_flow;
 mod render;
 mod split_flow;
+mod swap;
 
 mod gesture_nav;
 mod instance;
@@ -57,6 +58,7 @@ pub use painters::{
     RecentCardCx, RecentCardPainter, RecentsGroundCx, RecentsGroundPainter, RecentsOver,
 };
 pub use split::SplitAxis;
+pub(crate) use swap::SwapTarget;
 pub use task::Task;
 #[doc(hidden)]
 pub use transition::{HomeTransition, StackTransition};
@@ -121,6 +123,8 @@ pub(crate) struct WorkspaceOutput {
     /// The screens the overview closed (a card thrown away, "Close all") — the shell reports each
     /// as `ScreenClosed`.
     pub(crate) closed: Vec<(String, InstanceId)>,
+    /// The back control in a pushed screen's header strip was pressed.
+    pub(crate) back: bool,
 }
 
 /// A back gesture held out of the way ([`Workspace::hold_back_gesture`]): the drag, the pane it
@@ -203,6 +207,14 @@ pub struct Workspace {
     switch: Option<Switch>,
     /// The order a run of quick switches walks, while the run lasts.
     quick: Option<QuickOrder>,
+    /// The vertical swap between two tasks under way (the rail-and-alarm-band structure).
+    swap: Option<swap::Swap>,
+    /// No desktop is drawn under the tasks.
+    bare: bool,
+    /// The height of the header strip a pushed screen gets, with its back control. 0 for none.
+    deep_header: f32,
+    /// What of the content is in sight: the screens are cut here as well as at their pane.
+    view_clip: Option<Rect>,
 }
 
 impl std::fmt::Debug for Workspace {
@@ -260,6 +272,10 @@ impl Workspace {
             lift: None,
             switch: None,
             quick: None,
+            swap: None,
+            bare: false,
+            deep_header: 0.0,
+            view_clip: None,
         }
     }
 
@@ -399,6 +415,11 @@ impl Workspace {
             || self.overview.as_ref().is_some_and(Overview::is_moving)
             || self.lift.as_ref().is_some_and(Lift::is_moving)
             || self.switch.as_ref().is_some_and(Switch::is_moving)
+            || self.swap.is_some()
+            || self
+                .active_task()
+                .and_then(Task::top)
+                .is_some_and(Instance::header_moving)
     }
 
     /// Whether the screens stop taking input: a transition that moves them wholesale — A2, A3,
@@ -872,6 +893,89 @@ fn raises_outgoing(stack: &StackTransition) -> bool {
     )
 }
 
+/// The Rect `instance` receives: [`screen_rect`], below its header strip where it has one.
+fn screen_rect_of(content: Rect, instance: &Instance, metrics: &crate::theme::Metrics) -> Rect {
+    let mut rect = screen_rect(content, &instance.chrome(), metrics);
+    let header = instance.header();
+    if header > 0.0 {
+        rect.min.y = (content.min.y + header).min(rect.max.y);
+    }
+    rect
+}
+
+/// How wide a header strip's back control is, in points; never narrower than a touch target.
+const BACK_WIDTH: f32 = 64.0;
+
+/// A pushed screen's header strip: the back control at its leading end, the screen's title
+/// beside it. The control only reports the press; the workspace's owner decides what back is.
+fn draw_header(
+    ui: &mut egui::Ui,
+    draw: &mut Draw<'_, '_>,
+    instance: &mut Instance,
+    (content, clip, opacity): (Rect, Rect, f32),
+) {
+    let header = instance.header();
+    if header <= 0.0 {
+        return;
+    }
+    let mut strip = ui.new_child(egui::UiBuilder::new().max_rect(content));
+    strip.set_clip_rect(clip);
+    if opacity < 1.0 {
+        strip.set_opacity(opacity);
+    }
+    let ui = &strip;
+    let theme = draw.parts.theme;
+    let target = theme.metrics.touch_target;
+    let back = Rect::from_min_size(
+        content.min,
+        egui::vec2(BACK_WIDTH.max(target), header.max(target)),
+    );
+    let response = ui.interact(
+        back,
+        ui.scope_id().with("fairing.back"),
+        egui::Sense::click(),
+    );
+    let painter = ui.painter();
+    if response.is_pointer_button_down_on() {
+        // The press shows as a fill: the control does not move under the finger.
+        let radius = egui::CornerRadius::same(crate::unit::round_u8(theme.metrics.control_radius));
+        painter.rect_filled(back.shrink(4.0), radius, theme.color(ColorRole::Pressed));
+    }
+    let size = theme.metrics.nav_icon_size;
+    let mut faded = painter.clone();
+    faded.multiply_opacity(instance.header_opacity());
+    draw.parts.icons.paint(
+        &faded,
+        Rect::from_center_size(back.center(), egui::Vec2::splat(size)),
+        &crate::icon::BACK,
+        &IconStyle::sized(size),
+        theme,
+        crate::SHELL_UI,
+    );
+    let title = draw.parts.strings.get(instance.title()).to_owned();
+    let galley = painter.layout_job(egui::text::LayoutJob {
+        wrap: egui::text::TextWrapping {
+            max_rows: 1,
+            max_width: (content.max.x - back.max.x - theme.metrics.screen_inset).max(0.0),
+            overflow_character: Some('…'),
+            ..Default::default()
+        },
+        ..egui::text::LayoutJob::simple_singleline(
+            title,
+            theme.strong(theme.metrics.type_scale.button),
+            theme.color(ColorRole::OnSurface),
+        )
+    });
+    painter.galley(
+        egui::pos2(back.max.x, back.center().y - galley.size().y / 2.0),
+        galley,
+        theme.color(ColorRole::OnSurface),
+    );
+    if response.clicked() {
+        instance.note_back();
+    }
+}
+
 /// The screen Rect a [`Layout`] was built from — the union of the four edge zones (`edge_zones` is
 /// cut out of that Rect, so it is recovered exactly). The tween shield has to use **the same Rect**
 /// as the gesture shield, so that egui does not warn about an id clash when both are up on the same
@@ -1031,7 +1135,7 @@ fn draw_instance(
         None
     };
     // The Rect the screen receives is the inset one. The background, the card and the dim take `content` as it stands.
-    let inner = screen_rect(content, &instance.chrome(), &draw.parts.theme.metrics);
+    let inner = screen_rect_of(content, instance, &draw.parts.theme.metrics);
     let pane = pane_info(
         content,
         inner,
@@ -1094,6 +1198,7 @@ fn draw_instance(
                 let mut backdrop = ui.painter().clone();
                 backdrop.set_opacity(params.opacity);
                 backdrop.rect_filled(content, 0.0, background);
+                draw_header(ui, draw, instance, (content, clip, params.opacity));
                 // The screen's widgets are known by the instance, not by the layer slot it is
                 // lent this frame: a screen drawn on another slot — sliding in on the second
                 // pane's during a quick switch — keeps its scroll and focus, and two
@@ -1125,6 +1230,46 @@ fn draw_instance(
 
 /// The width of one step of the shadow band (px) = 8 px / 4 steps.
 const SHADOW_STEP_PX: f32 = transition::SHADOW_BAND_PX / 4.0;
+
+/// Draw `instance` laid out where it rests and **painted** `shift` away from there.
+///
+/// The layer keeps its own input coordinates: what the screen draws takes a press at its resting
+/// place — all of it, from the first frame — while its paint is still on the way. The moved
+/// paint is cut at `params.clip` again afterwards.
+fn draw_painted_at(
+    ctx: &egui::Context,
+    draw: &mut Draw<'_, '_>,
+    instance: &mut Instance,
+    content: Rect,
+    params: &DrawParams,
+    shift: egui::Vec2,
+) {
+    draw_instance(ctx, draw, instance, content, params, None, None);
+    shift_layer_paint(ctx, instance.layer_id(), shift, params.clip);
+}
+
+/// Move what `layer` has painted this frame by `shift` and cut it at `clip`. Only the paint
+/// moves: the layer's widgets keep the rectangles they were laid out with, so a press lands
+/// where the content will stand.
+pub(crate) fn shift_layer_paint(
+    ctx: &egui::Context,
+    layer: egui::LayerId,
+    shift: egui::Vec2,
+    clip: Rect,
+) {
+    if shift == egui::Vec2::ZERO {
+        return;
+    }
+    ctx.transform_layer_shapes(layer, TSTransform::from_translation(shift));
+    ctx.graphics_mut(|graphics| {
+        let list = graphics.entry(layer);
+        for index in 0..list.next_idx().0 {
+            list.mutate_shape(egui::layers::ShapeIdx(index), |shape| {
+                shape.clip_rect = shape.clip_rect.intersect(clip);
+            });
+        }
+    });
+}
 
 /// The A3 shadow band: four 2 px steps in the 8 px outside the layer's left edge — in layer
 /// coordinates, so it moves with the transform. Being outside the `Ui`'s clip (the content), a

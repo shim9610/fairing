@@ -69,6 +69,7 @@ use super::{
     UnlockPromptCx, UnlockPromptPainter,
 };
 use crate::i18n::{LabelKey, Strings};
+use crate::motion::Animated;
 use crate::screen::LaunchAction;
 use crate::theme::{control_height, paint_elevation, ColorRole, Elevation, Theme};
 use crate::widgets::{
@@ -174,6 +175,78 @@ pub(crate) enum PromptAction {
     Cancel,
     /// Leave the lock screen as the starting subject (`[access.lock_screen] allow_continue`).
     Continue,
+    /// A docked panel's level choice, by its index: ask for that level instead.
+    Choose(usize),
+    /// A docked panel's first choice, taken while the session is away from its start: end it.
+    SignOut,
+}
+
+/// Where the prompt goes on the glass.
+///
+/// [`Placement::whole`] is the prompt as it always was: it owns and covers the whole screen and
+/// its card is centred. A shell structure with fixed chrome narrows what is **painted** to
+/// `cover` — the scrim and the lock screen's ground stop there — while `screen` stays the
+/// region whose presses the prompt takes: nothing behind an open prompt is reachable, covered
+/// or not.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Placement<'a> {
+    /// The region whose presses the prompt takes while it is up.
+    pub(crate) screen: Rect,
+    /// The region it paints over. Within `screen`.
+    pub(crate) cover: Rect,
+    /// The unlock prompt as a panel docked to an edge instead of a centred card. The lock
+    /// screen is not docked.
+    pub(crate) dock: Option<Dock<'a>>,
+}
+
+impl Placement<'_> {
+    /// The whole screen, the card centred.
+    pub(crate) fn whole(screen: Rect) -> Self {
+        Self {
+            screen,
+            cover: screen,
+            dock: None,
+        }
+    }
+}
+
+/// The edge a docked panel slides in from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DockSide {
+    /// From the left, out from beside a rail.
+    Left,
+    /// Up from the bottom.
+    Bottom,
+}
+
+/// The unlock prompt docked as a panel.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Dock<'a> {
+    /// The panel at rest.
+    pub(crate) rect: Rect,
+    /// The edge it slides in from.
+    pub(crate) from: DockSide,
+    /// What it may be seen through: it is cut here while it slides.
+    pub(crate) clip: Rect,
+    /// A press here closes the panel — the control that opened it.
+    pub(crate) toggle: Rect,
+    /// The panel's title while it has nothing else to say.
+    pub(crate) title: &'a str,
+    /// The level choices, lowest first.
+    pub(crate) choices: &'a [DockChoice],
+    /// Whether the session is away from where it starts: the first choice then ends it.
+    pub(crate) away: bool,
+}
+
+/// One level a docked panel offers.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DockChoice {
+    /// What it says (a string-table key).
+    pub(crate) label: LabelKey,
+    /// The gate choosing it asks for.
+    pub(crate) gate: Gate,
+    /// Whether the session passes that gate now.
+    pub(crate) passed: bool,
 }
 
 /// What the modal draws with.
@@ -241,6 +314,10 @@ struct Open {
     /// Everything on the panel but the method's body, measured as drawn last frame — what the
     /// body has to leave room for (see [`panel`]).
     chrome: Option<f32>,
+    /// Drawn docked this frame: the refusal shake's offset, which moves the dot row alone.
+    docked: Option<f32>,
+    /// The docked panel's level buttons, on the glass.
+    choice_rects: Vec<Rect>,
 }
 
 impl Open {
@@ -322,6 +399,13 @@ pub(crate) struct Prompt {
     /// The methods last checked for what the pads cannot draw, so a misfit is logged once and
     /// not at every lock.
     checked: Vec<AuthMethod>,
+    /// A docked panel's slide, `0` out of sight and `1` at rest. It outlives a retarget, so a
+    /// panel asked for another level does not come in again.
+    slide: Animated<f32>,
+    /// The dim over what a docked panel leaves uncovered, `0..=1`.
+    dim: Animated<f32>,
+    /// When the slide was last advanced.
+    slide_at: Option<Instant>,
 }
 
 impl std::fmt::Debug for Prompt {
@@ -431,6 +515,25 @@ impl Prompt {
         ))
     }
 
+    /// A docked panel's level button on the glass.
+    pub(crate) fn choice_rect(&self, index: usize) -> Option<Rect> {
+        self.open.as_ref()?.choice_rects.get(index).copied()
+    }
+
+    /// How far in a docked panel is: `0` out of sight, `1` at rest.
+    pub(crate) fn slide(&self) -> f32 {
+        self.slide.value()
+    }
+
+    /// Whether what is on its way out is the lock screen.
+    pub(crate) fn closing_lock(&self) -> bool {
+        self.open.is_none()
+            && self
+                .closing
+                .as_ref()
+                .is_some_and(|closing| matches!(closing.open.purpose, Purpose::Lock))
+    }
+
     /// Whether what is up is the lock screen.
     pub(crate) fn is_lock_screen(&self) -> bool {
         matches!(self.open.as_ref().map(|o| &o.purpose), Some(Purpose::Lock))
@@ -520,6 +623,8 @@ impl Prompt {
             dot_centers: Vec::new(),
             tabs: None,
             chrome: None,
+            docked: None,
+            choice_rects: Vec::new(),
         });
     }
 
@@ -581,6 +686,9 @@ impl Prompt {
 
     /// Whether anything is moving: coming in, going out, shaking.
     pub(crate) fn is_animating(&self, now: Instant, reduce: bool) -> bool {
+        if self.slide.is_animating() || self.dim.is_animating() {
+            return true;
+        }
         if reduce {
             return self.closing.is_some()
                 || self.open.as_ref().is_some_and(|o| o.shaking() || o.fresh);
@@ -600,19 +708,58 @@ impl Prompt {
         until.checked_sub(Duration::from_secs(shown - 1))
     }
 
-    /// Frame stage 12. `screen` is the whole screen; `bottom` is where the room for the card ends
-    /// (the top of the on-screen keyboard, while it is up). `typing`: keys tapped on the keyboard
-    /// have still to reach their field.
-    pub(crate) fn ui(
+    /// Advance a docked panel's slide and dim towards where they belong, each from where it is.
+    fn advance_dock(&mut self, docked: bool, now: Instant, tokens: &crate::theme::MotionTokens) {
+        if !docked {
+            self.slide.snap(0.0);
+            self.dim.snap(0.0);
+            self.slide_at = None;
+            return;
+        }
+        let shown = self
+            .open
+            .as_ref()
+            .is_some_and(|open| matches!(open.purpose, Purpose::Unlock { .. }));
+        let target = if shown { 1.0 } else { 0.0 };
+        let retargeted = (self.slide.target() - target).abs() > f32::EPSILON;
+        if retargeted {
+            let panel = tokens.panel;
+            let (slide, dim) = if shown {
+                (panel.slide_in, panel.dim_in)
+            } else {
+                (panel.slide_out, panel.slide_out)
+            };
+            self.slide.to(target, slide);
+            self.dim.to(target, dim);
+        }
+        let dt = match self.slide_at {
+            // The frame a tween starts on shows where it starts from.
+            Some(at) if !retargeted => now.saturating_duration_since(at).as_secs_f32(),
+            _ => 0.0,
+        };
+        self.slide_at = Some(now);
+        let _ = self.slide.tick(dt);
+        let _ = self.dim.tick(dt);
+    }
+
+    /// Draw whichever of the two is up, placed as `placement` says. `bottom` is where the
+    /// keyboard starts.
+    pub(crate) fn ui_placed(
         &mut self,
         ctx: &egui::Context,
-        screen: Rect,
+        placement: &Placement<'_>,
         bottom: f32,
         cx: &mut PromptCx<'_>,
         typing: bool,
     ) -> Option<PromptAction> {
         let now = cx.now;
         let reduce = cx.widgets.theme.motion.reduce;
+        let tokens = cx.widgets.theme.motion;
+        self.advance_dock(placement.dock.is_some(), now, &tokens);
+        let moving = Moving {
+            slide: self.slide.value(),
+            dim: self.dim.value(),
+        };
         if let Some(open) = self.open.as_mut() {
             if open.fresh {
                 // A screen's field that had the focus would keep the keyboard up and keep typing
@@ -635,7 +782,15 @@ impl Prompt {
             }
             let look = Look::coming(open, now, reduce);
             let field = ctx.memory(egui::Memory::focused);
-            let action = draw(ctx, screen, bottom, cx, open, look, &mut self.painters);
+            let action = draw(
+                ctx,
+                placement,
+                bottom,
+                cx,
+                open,
+                (look, moving),
+                &mut self.painters,
+            );
             open.fresh = false;
             return match action {
                 // Enter comes after the keys tapped before it. While they are on their way the
@@ -655,11 +810,22 @@ impl Prompt {
             };
         }
         let closing = self.closing.as_mut()?;
-        let span = match closing.open.purpose {
-            Purpose::Lock => LOCK_OUT,
-            Purpose::Unlock { .. } => CARD_OUT,
+        let docked =
+            placement.dock.is_some() && matches!(closing.open.purpose, Purpose::Unlock { .. });
+        let t = if docked {
+            // A docked panel leaves by its slide, from wherever it had got to.
+            if self.slide.is_animating() {
+                0.0
+            } else {
+                1.0
+            }
+        } else {
+            let span = match closing.open.purpose {
+                Purpose::Lock => LOCK_OUT,
+                Purpose::Unlock { .. } => CARD_OUT,
+            };
+            progress(now, closing.at, span, reduce)
         };
-        let t = progress(now, closing.at, span, reduce);
         if t >= 1.0 {
             self.closing = None;
             return None;
@@ -667,18 +833,26 @@ impl Prompt {
         let look = Look::going(&closing.open, t);
         let _ = draw(
             ctx,
-            screen,
+            placement,
             bottom,
             cx,
             &mut closing.open,
-            look,
+            (look, moving),
             &mut self.painters,
         );
         None
     }
 }
 
-/// How present the modal is this frame.
+/// Where a docked panel's two tweens stand this frame.
+#[derive(Debug, Clone, Copy)]
+struct Moving {
+    /// The slide: `0` out of sight, `1` at rest.
+    slide: f32,
+    /// The dim: `0..=1` of the token's alpha.
+    dim: f32,
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Look {
     /// The backdrop's share of its full alpha.
@@ -752,24 +926,29 @@ fn transform(centre: egui::Pos2, scale: f32, shake: f32) -> TSTransform {
         * TSTransform::from_translation(-centre.to_vec2())
 }
 
-/// The modal, whichever it is.
+/// Draw the backdrop and the panel. Returns what the panel was asked to do.
 fn draw(
     ctx: &egui::Context,
-    screen: Rect,
+    placement: &Placement<'_>,
     bottom: f32,
     cx: &mut PromptCx<'_>,
     open: &mut Open,
-    look: Look,
+    (look, moving): (Look, Moving),
     painters: &mut Painters,
 ) -> Option<PromptAction> {
     let theme = cx.widgets.theme;
     let lock_screen = matches!(open.purpose, Purpose::Lock);
     let target = control_height(&theme.metrics, &theme.control);
+    // What takes the presses, and what is painted over: the same rectangle unless the shell's
+    // structure keeps some of its chrome in sight.
+    let screen = placement.screen;
+    let cover = placement.cover;
+    let dock = placement.dock.filter(|_| !lock_screen);
     let room = Rect::from_min_max(
-        screen.min,
+        cover.min,
         egui::pos2(
-            screen.max.x,
-            bottom.clamp(screen.min.y + target * 4.0, screen.max.y),
+            cover.max.x,
+            bottom.clamp(cover.min.y + target * 4.0, cover.max.y),
         ),
     )
     .shrink(theme.metrics.screen_inset);
@@ -794,8 +973,9 @@ fn draw(
     // pass, and egui keeps every area it has seen in its order — once is not enough (see the OSK).
     ctx.move_to_top(layer);
     let grow = if lock_screen { look.scale } else { 1.0 };
-    ctx.set_transform_layer(layer, transform(screen.center(), grow, 0.0));
-    egui::Area::new(egui::Id::unique(BACKDROP_ID))
+    let grown = transform(cover.center(), grow, 0.0);
+    ctx.set_transform_layer(layer, grown);
+    let behind = egui::Area::new(egui::Id::unique(BACKDROP_ID))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .default_size(screen.size())
@@ -804,26 +984,53 @@ fn draw(
         .show(ctx, |ui| {
             ui.set_clip_rect(screen);
             // While live, the backdrop registers a click target across the screen beneath the
-            // panel. Clicking that target does not dismiss the prompt.
+            // panel. Clicking that target does not dismiss the centred prompt.
             let sense = if look.live {
                 Sense::click()
             } else {
                 Sense::hover()
             };
-            let _ = ui.allocate_rect(screen, sense);
+            let glass = ui.allocate_rect(screen, sense);
+            let mut action = None;
+            if let Some(dock) = dock.filter(|_| look.live) {
+                // A docked panel is put away by the control that brought it out, or by a press
+                // on what it dims. Both only ever close it.
+                let toggle = ui.interact(
+                    dock.toggle,
+                    ui.scope_id().with("dock.toggle"),
+                    Sense::click(),
+                );
+                let outside = glass.clicked()
+                    && glass
+                        .interact_pointer_pos()
+                        .is_some_and(|at| cover.contains(at) && !dock.rect.contains(at));
+                if toggle.clicked() || outside {
+                    action = Some(PromptAction::Cancel);
+                }
+            }
+            if cover != screen {
+                // Painted no further than the cover, whatever the layer is scaled by.
+                ui.set_clip_rect(grown.inverse() * cover);
+            }
+            let dim = dock.map(|_| theme.motion.panel.dim * moving.dim);
             ground(
                 ui,
                 cx,
                 painters,
-                (screen, clock_room, panel_room),
+                (cover, clock_room, panel_room),
                 look,
-                lock_screen,
+                (lock_screen, dim),
             );
-        });
+            action
+        })
+        .inner;
+    if let Some(dock) = dock {
+        return docked_panel(ctx, cx, open, &dock, bottom, (look, moving)).or(behind);
+    }
     // `panel` draws a card for the unlock prompt only: the lock screen's way in stands on its
     // ground.
     let card_painter = painters.unlock.as_mut();
-    panel(ctx, cx, open, (screen, panel_room), look, card_painter)
+    panel(ctx, cx, open, (cover, panel_room), look, card_painter)
 }
 
 /// What the backdrop layer draws under the way in: the lock screen's ground, clock and date, or the
@@ -837,7 +1044,7 @@ fn ground(
     painters: &mut Painters,
     rooms: (Rect, Rect, Rect),
     look: Look,
-    lock_screen: bool,
+    (lock_screen, dim): (bool, Option<f32>),
 ) {
     let theme = cx.widgets.theme;
     let (screen, clock_room, panel_room) = rooms;
@@ -892,7 +1099,21 @@ fn ground(
         )
         .unwrap_or_default(),
         (false, _) => {
-            let fill = with_alpha(theme.color(ColorRole::Scrim), look.backdrop);
+            let scrim = theme.color(ColorRole::Scrim);
+            let fill = match dim {
+                // A docked panel dims what it leaves uncovered by its own token, lightly: the
+                // screen behind stays readable.
+                Some(alpha) => {
+                    let [r, g, b, _] = scrim.to_srgba_unmultiplied();
+                    Color32::from_rgba_unmultiplied(
+                        r,
+                        g,
+                        b,
+                        (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+                    )
+                }
+                None => with_alpha(scrim, look.backdrop),
+            };
             ui.painter().rect_filled(screen, 0.0, fill);
         }
     }
@@ -1036,6 +1257,388 @@ fn panel(
         .inner
 }
 
+/// The unlock prompt as a panel docked to an edge: a title, the level choices, and the method's
+/// body under them — the same body, the same submit, the same authenticator as the card's.
+///
+/// It is **laid out at rest and painted where its slide has got to**: the paint is moved after
+/// the panel is drawn, so a key takes a press where it will stand, and no key moves under a
+/// finger once it is down. A refusal shakes the title and the dot row, never the keys.
+fn docked_panel(
+    ctx: &egui::Context,
+    cx: &mut PromptCx<'_>,
+    open: &mut Open,
+    dock: &Dock<'_>,
+    bottom: f32,
+    (look, moving): (Look, Moving),
+) -> Option<PromptAction> {
+    let theme = cx.widgets.theme;
+    let target = control_height(&theme.metrics, &theme.control);
+    let gap = theme.control.gap;
+    let pad = theme.metrics.screen_inset;
+    // Clear of the keyboard: a panel from the side is cut short, one from below is lifted.
+    let rect = match dock.from {
+        DockSide::Left => Rect::from_min_max(
+            dock.rect.min,
+            egui::pos2(
+                dock.rect.max.x,
+                dock.rect
+                    .max
+                    .y
+                    .min(bottom)
+                    .max(dock.rect.min.y + target * 4.0),
+            ),
+        ),
+        DockSide::Bottom => {
+            let lift = (dock.rect.max.y - bottom).max(0.0);
+            dock.rect
+                .translate(Vec2::new(0.0, -lift.min(dock.rect.min.y - dock.clip.min.y)))
+        }
+    };
+    let away = 1.0 - moving.slide.clamp(0.0, 1.0);
+    let offset = match dock.from {
+        DockSide::Left => Vec2::new(-rect.width() * away, 0.0),
+        DockSide::Bottom => Vec2::new(0.0, rect.height() * away),
+    };
+    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique(CARD_ID));
+    ctx.move_to_top(layer);
+    ctx.set_transform_layer(layer, TSTransform::IDENTITY);
+    let action = egui::Area::new(egui::Id::unique(CARD_ID))
+        .order(egui::Order::Foreground)
+        .fixed_pos(rect.min)
+        .default_size(rect.size())
+        .constrain(false)
+        .fade_in(false)
+        .show(ctx, |ui| {
+            // Laid out where it rests: the panel takes a press at its final place from its
+            // first frame. Only its paint slides (below).
+            ui.set_clip_rect(dock.clip);
+            let _ = ui.allocate_rect(rect, Sense::click());
+            let painter = ui.painter();
+            painter.rect_filled(rect, 0.0, theme.color(ColorRole::Surface));
+            let edge = egui::Stroke::new(
+                theme.control.stroke_hairline,
+                theme.color(ColorRole::Outline),
+            );
+            match dock.from {
+                DockSide::Left => painter.vline(rect.max.x, rect.y_range(), edge),
+                DockSide::Bottom => painter.hline(rect.x_range(), rect.min.y, edge),
+            };
+            let inner_rect = rect.shrink(pad);
+            let width = inner_rect.width();
+            let mut inner = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(inner_rect)
+                    .layout(Layout::top_down(Align::Center)),
+            );
+            if !look.live {
+                inner.disable();
+            }
+            inner.spacing_mut().item_spacing = Vec2::splat(gap);
+
+            docked_title(&mut inner, cx, open, dock, (width, pad, look.shake));
+
+            // One row of choices; everything under it is the method's.
+            let tabs = if open.methods.len() > 1 {
+                target + gap
+            } else {
+                0.0
+            };
+            let mut action = choice_row(&mut inner, cx, open, dock, width);
+
+            let room = Vec2::new(
+                width,
+                (inner_rect.max.y - inner.cursor().min.y - tabs).max(0.0),
+            );
+            open.docked = Some(look.shake);
+            let body = body_size(open, &cx.widgets, room);
+            let submitted = method_column(&mut inner, cx, open, body, look.live);
+            open.docked = None;
+            if submitted.is_some() {
+                action = submitted;
+            }
+            action
+        })
+        .inner;
+    crate::workspace::shift_layer_paint(ctx, layer, offset, dock.clip);
+    action
+}
+
+/// A docked panel's title — or what the panel has to say instead: a refusal, a lockout's
+/// countdown. Whole on the frame it changes, and shaken with the dot row.
+fn docked_title(
+    inner: &mut egui::Ui,
+    cx: &PromptCx<'_>,
+    open: &Open,
+    dock: &Dock<'_>,
+    (width, pad, shake): (f32, f32, f32),
+) {
+    let theme = cx.widgets.theme;
+    let (line, role) = match (&open.message, open.awaiting) {
+        (None, false) => {
+            // The level being asked for, by its whole name: its button may have had to cut it.
+            let asked = match &open.purpose {
+                Purpose::Unlock { gate, .. } => dock
+                    .choices
+                    .iter()
+                    .find(|choice| !choice.passed && &choice.gate == gate),
+                Purpose::Lock => None,
+            };
+            let title = cx.strings.get(dock.title);
+            let line = match asked {
+                Some(choice) => format!("{title} · {}", cx.strings.get(&choice.label)),
+                None => title.to_owned(),
+            };
+            (line, ColorRole::OnSurface)
+        }
+        _ => headline(open, cx.now, cx.strings),
+    };
+    let font = theme.strong(theme.metrics.type_scale.heading);
+    let (title, _) = inner.allocate_exact_size(Vec2::new(width, font.size * LINE), Sense::hover());
+    let galley = inner.painter().layout(line, font, theme.color(role), width);
+    let at = egui::pos2(
+        title.min.x + shake,
+        title.center().y - galley.size().y / 2.0,
+    );
+    inner
+        .painter()
+        .with_clip_rect(
+            inner
+                .clip_rect()
+                .intersect(title.expand2(Vec2::new(pad, 0.0))),
+        )
+        .galley(at, galley, theme.color(role));
+}
+
+/// The padding either side of a level choice's label.
+fn choice_pad(theme: &Theme) -> f32 {
+    theme.control.gap * 0.5
+}
+
+/// The width a docked panel wants for its level row: every choice a touch target across at the
+/// least, and every label whole at the smallest label size. `labels` are already through the
+/// string table.
+pub(crate) fn choice_row_need<'a>(
+    ctx: &egui::Context,
+    theme: &Theme,
+    labels: impl Iterator<Item = &'a str>,
+) -> f32 {
+    let font = theme.strong(theme.metrics.type_scale.small);
+    let target = control_height(&theme.metrics, &theme.control);
+    let (mut count, mut widest) = (0.0_f32, 0.0_f32);
+    for label in labels {
+        let width = ctx.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE)
+                .size()
+                .x
+        });
+        widest = widest.max(width);
+        count += 1.0;
+    }
+    if count < 1.0 {
+        return 0.0;
+    }
+    let cell = (widest.ceil() + choice_pad(theme) * 2.0).max(target);
+    count * cell + (count - 1.0) * theme.control.gap + theme.metrics.screen_inset * 2.0
+}
+
+/// The size the row's labels are set at: the body size where every label is whole in a cell
+/// `room` across, the smallest label size otherwise. Never smaller.
+fn choice_font(ui: &egui::Ui, theme: &Theme, labels: &[String], room: f32) -> egui::FontId {
+    let body = theme.strong(theme.metrics.type_scale.body);
+    let fits = labels.iter().all(|label| {
+        ui.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(label.clone(), body.clone(), Color32::WHITE)
+                .size()
+                .x
+        }) <= room
+    });
+    if fits {
+        body
+    } else {
+        theme.strong(theme.metrics.type_scale.small)
+    }
+}
+
+/// A docked panel's level choices: **one horizontal row** of equal buttons, however many levels
+/// there are, so that the room under it goes to the keys.
+///
+/// A choice the session does not pass asks for it; the first, while the session is away from
+/// where it starts, ends the session. The others the session already passes only say so.
+fn choice_row(
+    ui: &mut egui::Ui,
+    cx: &mut PromptCx<'_>,
+    open: &mut Open,
+    dock: &Dock<'_>,
+    width: f32,
+) -> Option<PromptAction> {
+    open.choice_rects.clear();
+    let count = dock.choices.len();
+    if count == 0 {
+        return None;
+    }
+    let theme = cx.widgets.theme;
+    let target = control_height(&theme.metrics, &theme.control);
+    let gap = theme.control.gap;
+    let (area, _) = ui.allocate_exact_size(Vec2::new(width, target), Sense::hover());
+    let cell_w = (width - gap * (count as f32 - 1.0)) / count as f32;
+    let labels: Vec<String> = dock
+        .choices
+        .iter()
+        .map(|choice| cx.strings.get(&choice.label).to_owned())
+        .collect();
+    let font = choice_font(ui, theme, &labels, cell_w - choice_pad(theme) * 2.0);
+    let asked = match &open.purpose {
+        Purpose::Unlock { gate, .. } => Some(gate.clone()),
+        Purpose::Lock => None,
+    };
+    // The level the session stands at: the highest choice it passes.
+    let standing = dock.choices.iter().rposition(|choice| choice.passed);
+    let to_glass = to_screen(ui);
+    let live = ui.is_enabled();
+    let mut action = None;
+    for (index, (choice, label)) in dock.choices.iter().zip(labels).enumerate() {
+        let rect = Rect::from_min_size(
+            egui::pos2(area.min.x + index as f32 * (cell_w + gap), area.min.y),
+            Vec2::new(cell_w, target),
+        );
+        open.choice_rects.push(to_glass * rect);
+        let ends_session = index == 0 && dock.away && choice.passed;
+        let asks = !choice.passed;
+        let sense = if live && (asks || ends_session) {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let id = ui.scope_id().with(("dock.choice", index));
+        let response = ui.interact(rect, id, sense);
+        let look = if !asks {
+            if standing == Some(index) {
+                ChoiceLook::Standing
+            } else {
+                ChoiceLook::Passed
+            }
+        } else if asked.as_ref() == Some(&choice.gate) {
+            ChoiceLook::Asked
+        } else {
+            ChoiceLook::Locked
+        };
+        let pressed = response.is_pointer_button_down_on();
+        choice_cell(ui, cx, (label, font.clone()), (rect, id), (look, pressed));
+        if response.clicked() {
+            action = Some(if ends_session {
+                PromptAction::SignOut
+            } else {
+                PromptAction::Choose(index)
+            });
+        }
+    }
+    action
+}
+
+/// Where one level choice stands for the session.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChoiceLook {
+    /// The session stands at this level.
+    Standing,
+    /// A level under the one the session stands at.
+    Passed,
+    /// The session does not pass this level: choosing it asks for a credential.
+    Locked,
+    /// Not passed, and the one the prompt is asking for.
+    Asked,
+}
+
+/// Paint one level choice: its mark over its label. Only its fill and its border ever change;
+/// the button stays where it is under the finger.
+///
+/// Nothing is said by colour alone. The level in force carries a tick, one that has to be
+/// unlocked a padlock, and the one being asked for a heavier border and a bar along its foot.
+fn choice_cell(
+    ui: &egui::Ui,
+    cx: &mut PromptCx<'_>,
+    (label, font): (String, egui::FontId),
+    (rect, id): (Rect, egui::Id),
+    (look, pressed): (ChoiceLook, bool),
+) {
+    let theme = cx.widgets.theme;
+    let t = cx.widgets.animate(
+        id.with("selected"),
+        if look == ChoiceLook::Asked { 1.0 } else { 0.0 },
+        theme.motion.crossfade,
+    );
+    let radius = CornerRadius::same(crate::unit::round_u8(theme.metrics.control_radius));
+    let fill = if pressed {
+        theme.color(ColorRole::SurfaceVariant)
+    } else if look == ChoiceLook::Standing {
+        theme.color(ColorRole::SurfaceVariant).gamma_multiply(0.6)
+    } else {
+        Color32::TRANSPARENT
+    };
+    let outline = theme.color(ColorRole::Outline);
+    let primary = theme.color(ColorRole::Primary);
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
+    painter.rect_filled(rect, radius, fill);
+    let stroke = theme.control.stroke_hairline
+        + (theme.control.stroke_mark - theme.control.stroke_hairline) * t;
+    painter.rect_stroke(
+        rect,
+        radius,
+        egui::Stroke::new(stroke, outline.lerp_to_gamma(primary, t)),
+        egui::StrokeKind::Inside,
+    );
+    if t > 0.0 {
+        // A bar inside the button's foot, clear of its rounded corners.
+        let thick = theme.control.stroke_mark;
+        let inset = theme.metrics.control_radius.max(thick * 2.0);
+        let bar = Rect::from_min_max(
+            egui::pos2(rect.min.x + inset, rect.max.y - stroke - thick),
+            egui::pos2(rect.max.x - inset, rect.max.y - stroke),
+        );
+        painter.rect_filled(bar, thick / 2.0, primary.gamma_multiply(t));
+    }
+    let ink = if look == ChoiceLook::Passed {
+        ColorRole::Muted
+    } else {
+        ColorRole::OnSurface
+    };
+    let pad = choice_pad(theme);
+    let galley = painter.layout_job(egui::text::LayoutJob {
+        wrap: egui::text::TextWrapping {
+            max_rows: 1,
+            max_width: (rect.width() - pad * 2.0).max(0.0),
+            overflow_character: Some('…'),
+            ..Default::default()
+        },
+        ..egui::text::LayoutJob::simple_singleline(label, font, theme.color(ink))
+    });
+    let mark = theme.control.icon.min(rect.height() * 0.35);
+    let glyph = match look {
+        ChoiceLook::Standing => Some((&crate::icon::CHECK, ColorRole::Primary)),
+        ChoiceLook::Locked | ChoiceLook::Asked => Some((&crate::icon::LOCK, ColorRole::Muted)),
+        ChoiceLook::Passed => None,
+    };
+    // The mark's room is kept in every cell, so the labels share a baseline.
+    let stack = mark + galley.size().y;
+    let top = rect.center().y - stack / 2.0;
+    if let Some((glyph, role)) = glyph {
+        let at = Rect::from_min_size(
+            egui::pos2(rect.center().x - mark / 2.0, top),
+            Vec2::splat(mark),
+        );
+        let style = crate::icons::IconStyle::sized(mark).color(crate::icons::IconColor::Role(role));
+        cx.widgets
+            .icons
+            .paint(&painter, at, glyph, &style, theme, crate::SHELL_UI);
+    }
+    painter.galley(
+        egui::pos2(rect.center().x - galley.size().x / 2.0, top + mark),
+        galley,
+        theme.color(ink),
+    );
+}
+
 /// The unlock prompt's card under the way in: a painter's where one is given, the
 /// built-in floating plate in the surface colour where not. `faded` is the card layer's painter, at
 /// the card's fade.
@@ -1155,23 +1758,24 @@ fn body_size(open: &Open, cx: &WidgetCx<'_>, room: Vec2) -> Vec2 {
     let height = open
         .methods
         .iter()
-        .map(|m| method_size(m, cx, room).y)
+        .map(|m| method_size(m, cx, room, open.docked.is_some()).y)
         .fold(0.0, f32::max);
     let column = Vec2::new(room.x, height);
     let width = open
         .methods
         .iter()
-        .map(|m| method_size(m, cx, column).x)
+        .map(|m| method_size(m, cx, column, open.docked.is_some()).x)
         .fold(0.0, f32::max);
     Vec2::new(width.min(room.x), height)
 }
 
 /// One method's body in `room`.
-fn method_size(method: &AuthMethod, cx: &WidgetCx<'_>, room: Vec2) -> Vec2 {
+fn method_size(method: &AuthMethod, cx: &WidgetCx<'_>, room: Vec2, roomy: bool) -> Vec2 {
     let theme = cx.theme;
     let target = control_height(&theme.metrics, &theme.control);
     let gap = theme.control.gap;
     match method {
+        AuthMethod::Pin { .. } if roomy => PinPad::measure_roomy(cx, room),
         AuthMethod::Pin { .. } => PinPad::measure(cx, room),
         AuthMethod::Pattern { grid, .. } => PatternPad::measure(cx, room, *grid),
         AuthMethod::Password { needs_user, .. } => {
@@ -1245,7 +1849,9 @@ fn method_column(
     let own = open
         .methods
         .get(open.method)
-        .map_or(Vec2::ZERO, |m| method_size(m, &cx.widgets, body))
+        .map_or(Vec2::ZERO, |m| {
+            method_size(m, &cx.widgets, body, open.docked.is_some())
+        })
         .min(body);
     let mut slot = ui.new_child(
         UiBuilder::new()
@@ -1306,12 +1912,17 @@ fn pin_body(
         // The digits went with the submit; the shake shows as many dots, and the keys are deaf
         // until it stops (A9).
         let mut ghost = "0".repeat(open.shaken_digits);
+        // Docked, the dot row alone swings and turns to the danger colour; the keys stay put.
         let drawn = crate::widgets::show(
             PinPad::new(&mut ghost)
                 .len(len)
                 .max_len(max_len)
                 .order(open.order)
-                .keyboard(false),
+                .keyboard(false)
+                .dots_nudge(open.docked.unwrap_or(0.0))
+                .dots_mark(open.docked.map(|_| ColorRole::Danger))
+                .dots_pop(open.docked.is_some())
+                .roomy(open.docked.is_some()),
             ui,
             &mut cx.widgets,
         );
@@ -1323,6 +1934,9 @@ fn pin_body(
             Sense::click_and_drag(),
         );
         return None;
+    }
+    if open.docked.is_some() {
+        return docked_pin_body(ui, cx, open, length, live, locked);
     }
     // Live while an answer is awaited: a new PIN calls the old check off (see "Waiting for an
     // answer").
@@ -1339,6 +1953,63 @@ fn pin_body(
     let screen = to_screen(ui);
     for (digit, slot) in (0u8..).zip(open.digit_rects.iter_mut()) {
         *slot = pad.digit_rect(digit).map(|rect| screen * rect);
+    }
+    if pad.changed && !open.pin.is_empty() {
+        open.message = None;
+    }
+    if pad.submitted {
+        open.shaken_digits = open.pin.len();
+        return Some(PromptAction::Submit(Credential::Pin(std::mem::take(
+            &mut open.pin,
+        ))));
+    }
+    None
+}
+
+/// The PIN body in a docked panel: the dots pop in as they are typed, and a lockout fades the
+/// keys (`[motion.panel]`) under a cover that takes their presses, instead of switching them to
+/// the disabled look at once.
+fn docked_pin_body(
+    ui: &mut egui::Ui,
+    cx: &mut PromptCx<'_>,
+    open: &mut Open,
+    (len, max_len): (u8, u8),
+    live: bool,
+    locked: bool,
+) -> Option<PromptAction> {
+    let panel = cx.widgets.theme.motion.panel;
+    let held = cx.widgets.animate(
+        ui.scope_id().with("dock.lockout"),
+        if locked { 1.0 } else { 0.0 },
+        panel.lockout,
+    );
+    ui.set_opacity(1.0 - (1.0 - panel.lockout_alpha) * held);
+    let pad = crate::widgets::show(
+        PinPad::new(&mut open.pin)
+            .len(len)
+            .max_len(max_len)
+            .order(open.order)
+            .enabled(live)
+            .keyboard(live && !locked)
+            .dots_pop(true)
+            .roomy(true),
+        ui,
+        &mut cx.widgets,
+    );
+    let screen = to_screen(ui);
+    for (digit, slot) in (0u8..).zip(open.digit_rects.iter_mut()) {
+        *slot = pad.digit_rect(digit).map(|rect| screen * rect);
+    }
+    if locked {
+        // Deaf under the lockout: the cover is over the keys, so none dips as if heard. What a
+        // press already on a key did this frame is undone with it.
+        let _ = ui.interact(
+            pad.response.rect,
+            ui.scope_id().with("lock-cover"),
+            Sense::click_and_drag(),
+        );
+        open.pin.clear();
+        return None;
     }
     if pad.changed && !open.pin.is_empty() {
         open.message = None;
@@ -1903,7 +2574,13 @@ mod tests {
                     allow_continue: false,
                     strings: &strings,
                 };
-                let _ = prompt.ui(ui.ctx(), screen, screen.max.y, &mut cx, false);
+                let _ = prompt.ui_placed(
+                    ui.ctx(),
+                    &super::Placement::whole(screen),
+                    screen.max.y,
+                    &mut cx,
+                    false,
+                );
             },
         );
         output.drop_without_applying_deltas();

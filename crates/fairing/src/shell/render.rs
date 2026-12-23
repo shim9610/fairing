@@ -136,7 +136,8 @@ impl Shell {
             &ctx,
             FrameActions {
                 desktop: out.desktop_action,
-                nav: nav_action,
+                // A pushed screen's back control is the same back as the nav bar's.
+                nav: nav_action.or(out.back.then_some(NavAction::Back)),
                 status: status_action,
             },
             late,
@@ -220,6 +221,9 @@ impl Shell {
     }
     /// Current shell geometry, shared by gesture placement and final layout.
     pub(super) fn current_layout(&self, screen: egui::Rect) -> Layout {
+        if let Some(layout) = self.rail_layout() {
+            return layout;
+        }
         compute_layout(&LayoutInput {
             screen,
             policy: self.workspace.chrome_policy(),
@@ -240,6 +244,9 @@ impl Shell {
         app: &mut AppRef<'_>,
     ) {
         let tokens = self.theme.motion;
+        // The rail-and-alarm-band structure places itself first: the gestures and the layout
+        // below read where it stands this frame.
+        self.rail_tick(ctx, screen, now, dt);
         let policy = self.workspace.chrome_policy();
         let modal = self.prompt.is_open();
         // OSK (A5). The prompt is the shell's own, so the screen's keyboard policy does not
@@ -259,7 +266,7 @@ impl Shell {
         self.osk.set_bounds(
             self.theme.metrics.osk_max_key,
             self.theme.metrics.osk_key_gap,
-            screen.height() - nav,
+            self.rail_keyboard_room().unwrap_or(screen.height() - nav),
         );
         // The keys the focused field asked for — a PIN field gets the digits, a password the
         // letters, whatever the device's layout is. Nothing focused leaves the keys as they are,
@@ -298,7 +305,7 @@ impl Shell {
         }
         // The overlay takes the top pull first (the priority: the shade > a screen transition > a page).
         let status_hidden = policy.status_bar == BarMode::Hide && self.status_bar.enabled;
-        let allowed = self.access.allows(&OVERLAY_OPEN_GATE);
+        let allowed = self.has_shade() && self.access.allows(&OVERLAY_OPEN_GATE);
         let consumed = self.overlay.update(
             gesture,
             overlay_screen(&self.layout),
@@ -898,6 +905,8 @@ impl Shell {
             nav_bar_layout,
             recents_painters,
             bar_rows,
+            rail_alarm,
+            prompt,
             ..
         } = self;
         let mut parts = CxParts {
@@ -961,6 +970,8 @@ impl Shell {
         let rail_action = layout
             .rail
             .and_then(|rect| draw_rail(ui, rect, desktop, workspace, &mut parts));
+        // The rail-and-alarm-band structure's fixed chrome, under the screens.
+        super::rail_alarm::draw(ui, rail_alarm.as_deref_mut(), prompt, registry, &mut parts);
         let mut out = egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
@@ -995,7 +1006,6 @@ impl Shell {
         app: &mut AppRef<'_>,
     ) -> LateOutput {
         let frame_no = self.frame_no;
-        let status_opacity = 1.0;
         let screen = overlay_screen(layout);
         let Self {
             status_bar,
@@ -1022,6 +1032,7 @@ impl Shell {
             gestures,
             guard,
             prompt,
+            rail_alarm,
             ..
         } = self;
         let mut parts = CxParts {
@@ -1060,7 +1071,7 @@ impl Shell {
                 ctx,
                 rect,
                 clip,
-                status_opacity,
+                1.0,
                 status_bar,
                 &mut parts,
                 registry,
@@ -1082,7 +1093,8 @@ impl Shell {
         // The emergency gesture's progress ring (the A7 long-press convention) — a draw-only layer that takes no input.
         guard.ui(ctx, parts.theme);
         // 12. The prompt, over everything but the heads-up and the toasts (z-order 5).
-        late.prompt = draw_prompt(ctx, prompt, &mut parts, layout, root, osk.typing());
+        let dock = (osk.typing(), rail_alarm.as_deref());
+        late.prompt = draw_prompt(ctx, prompt, &mut parts, layout, root, dock);
         if modal {
             // The password card's fields want the keyboard, and the keyboard has to be **above**
             // the modal that is taking every press — so it goes up a layer for as long as the
@@ -1217,8 +1229,15 @@ impl Shell {
             Some(PromptAction::Submit(credential)) => self.submit_credential(credential, app),
             Some(PromptAction::Cancel) => self.cancel_prompt(),
             Some(PromptAction::Continue) => self.continue_from_lock(app),
+            // The docked panel's two extras, each through a path the shell already has.
+            Some(PromptAction::Choose(index)) => self.rail_choose_level(index, app),
+            Some(PromptAction::SignOut) => {
+                self.cancel_prompt();
+                self.launch_in(LaunchAction::Logout, app);
+            }
             None => {}
         }
+        self.rail_dispatch(app);
         self.settle_requests(app);
         let wake = FrameWake {
             next_wake: self.services.next_wake(),
@@ -1279,6 +1298,8 @@ impl Shell {
         include(&mut after, at(self.prompt.next_deadline(wake.now)));
         // A stopped screen's `evict_after` running out (checked at stage 5).
         include(&mut after, at(self.workspace.next_eviction()));
+        // The band's hold before it shrinks, and the acknowledge button coming back to life.
+        include(&mut after, at(self.rail_deadline()));
         if self.prompt.is_lock_screen() {
             // The lock screen's clock, at the next minute.
             include(

@@ -118,6 +118,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 pub mod access;
+pub mod alarm;
 #[cfg(feature = "brand")]
 pub mod brand;
 pub mod bridge;
@@ -172,6 +173,7 @@ pub(crate) const SHELL_UI: fairing_widgets::kernel::SecurityContext<'static> =
 pub use fairing_widgets::{drag, error, fonts, icons, memory, motion, theme, unit, widgets};
 
 pub use access::{AccessEvent, Gate, Level, LevelTable, Subject, Visibility};
+pub use alarm::{Alarm, AlarmId, AlarmSeverity, MachineStatus, StatusTone};
 pub use chrome::{
     nav_item, status_item, BarCx, BarItem, BarKind, NavLayoutCx, Slot, StatusLayoutCx,
 };

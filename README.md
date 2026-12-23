@@ -327,6 +327,7 @@ cargo run -p fairing --example console --features runner-x11 -- --size=1280x800
 | `kiosk` | Café ordering, portrait/counter/compact layouts and live language switching |
 | `custom_chrome` | Custom bar, desktop cells, wallpaper and tiles |
 | `motion_lab` | Interactive motion-token tuning and TOML export |
+| `machine_panel` | A production machine's panel in the rail-and-alarm-band structure: a fixed rail, a latched alarm band, the docked unlock panel |
 | `palette_sheet` | Widget palette comparison |
 | `bench` | Headless frame-time scenarios |
 

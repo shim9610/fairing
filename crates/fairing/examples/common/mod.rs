@@ -270,6 +270,21 @@ pub fn arg_legacy(args: &[String]) -> bool {
     args.iter().any(|a| a == "--legacy")
 }
 
+/// A tour's event hook: the event and the example's state.
+type EventHook = fn(&fairing::ShellEvent, &mut dyn std::any::Any);
+
+thread_local! {
+    /// What a tour's example wants to hear of the shell's events ([`on_tour_events`]).
+    static EVENT_HOOK: Cell<Option<EventHook>> = const { Cell::new(None) };
+}
+
+/// Hand a tour's shell events to `hook`, with the example's state. Outside a tour an example
+/// polls its own shell; in one the driver does, and this is how the example still hears them.
+#[allow(dead_code)]
+pub fn on_tour_events(hook: EventHook) {
+    EVENT_HOOK.set(Some(hook));
+}
+
 /// `--tour <dir>`, or `FAIRING_TOUR_DIR`.
 pub fn arg_tour(args: &[String]) -> Option<PathBuf> {
     let mut it = args.iter();
@@ -384,6 +399,9 @@ pub enum Act {
     Lock,
     /// `LaunchAction::Logout` — the session back to the subject it started as.
     Logout,
+    /// Do something to the shell that no other step says — raise an alarm, post a status.
+    #[allow(dead_code)]
+    Do(fn(&mut fairing::Shell)),
     /// A finger down on the desktop icon `id`, wherever it is drawn (`shell.desktop().icon_rect`),
     /// held until an [`Act::Release`] — a long press, with an [`Act::Wait`] between. With no such
     /// icon on screen it fails the tour and moves on.
@@ -898,6 +916,9 @@ impl<S: std::any::Any> Tour<S> {
             shell.frame_with(ui, state);
             for event in shell.poll_events() {
                 log::debug!("shell event: {event:?}");
+                if let Some(hook) = EVENT_HOOK.get() {
+                    hook(&event, state);
+                }
             }
         }
         self.collect(&ctx);
@@ -1237,6 +1258,7 @@ impl<S: std::any::Any> Tour<S> {
             Act::PatternHold(dots) => self.pattern_step(ctx, dots, false),
             Act::Lock => self.with_shell(|shell| shell.launch(LaunchAction::Lock)),
             Act::Logout => self.with_shell(|shell| shell.launch(LaunchAction::Logout)),
+            Act::Do(action) => self.with_shell(action),
             Act::PressIcon(id) => self.press_icon_step(ctx, id),
             Act::Expect(check) => self.expect_step(ctx, check),
             Act::Until(check, frames) => self.until_step(ctx, check, frames),
