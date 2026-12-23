@@ -278,18 +278,7 @@ impl<'a> Meter<'a> {
         });
         let cap = rect.width() * c.trailing_text_max;
         let text_w = readout.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
-        // A theme with status marks keeps a square beside the read-out for the verdict's shape —
-        // always, so the track does not change length when the verdict does. Elsewhere it is 0.
-        let mark_side = if cx.theme.status_marks() {
-            ui.text_style_height(&egui::TextStyle::Body) * VERDICT_MARK
-        } else {
-            0.0
-        };
-        let mark_w = if mark_side > 0.0 {
-            mark_side + if text_w > 0.0 { gap * 0.5 } else { 0.0 }
-        } else {
-            0.0
-        };
+        let (mark_side, mark_w) = verdict_mark_room(ui, cx, text_w > 0.0);
         let readout_w = text_w + mark_w;
         let track_w = (rect.width() - readout_w - if readout_w > 0.0 { gap } else { 0.0 }).max(0.0);
         let track = Rect::from_min_size(
@@ -339,22 +328,12 @@ impl<'a> Meter<'a> {
             if let (Some(galley), Some(pos)) = (readout, readout_at) {
                 painter.galley(pos.min, galley, ink.readout);
             }
-            let verdict_status = match state {
-                LampState::Warn => Some(Status::Warning),
-                LampState::Fault => Some(Status::Danger),
-                _ => None,
-            };
-            if let Some(status) = verdict_status.filter(|_| mark_side > 0.0) {
-                let fade = if self.enabled && !aged {
-                    1.0
-                } else {
-                    cx.theme.control.disabled_alpha
-                };
+            if mark_side > 0.0 {
                 let at = Rect::from_min_size(
                     Pos2::new(rect.max.x - readout_w, track.center().y - mark_side * 0.5),
                     Vec2::splat(mark_side),
                 );
-                paint_status_mark(painter, cx.theme, at, status, fade);
+                paint_verdict_mark(painter, cx, at, state, self.enabled && !aged);
             }
         }
         MeterReading {
@@ -500,6 +479,44 @@ impl<'a> Meter<'a> {
             );
         }
     }
+}
+
+/// The square kept beside the read-out for the verdict's status mark, and the width it takes with
+/// its gap. Both are 0 unless the theme draws status marks — and where it does the room is kept
+/// whatever the verdict, so the track does not change length when the verdict does.
+fn verdict_mark_room(ui: &egui::Ui, cx: &Cx<'_>, has_text: bool) -> (f32, f32) {
+    if !cx.theme.status_marks() {
+        return (0.0, 0.0);
+    }
+    let side = ui.text_style_height(&egui::TextStyle::Body) * VERDICT_MARK;
+    let gap = if has_text {
+        cx.theme.control.gap * 0.5
+    } else {
+        0.0
+    };
+    (side, side + gap)
+}
+
+/// The verdict's status mark in `at`: a triangle for a warning, a diamond for a fault, nothing
+/// for a reading that is in range or unknown. `live` is false for a disabled or stale reading.
+fn paint_verdict_mark(
+    painter: &egui::Painter,
+    cx: &Cx<'_>,
+    at: Rect,
+    state: LampState,
+    live: bool,
+) {
+    let status = match state {
+        LampState::Warn => Status::Warning,
+        LampState::Fault => Status::Danger,
+        _ => return,
+    };
+    let fade = if live {
+        1.0
+    } else {
+        cx.theme.control.disabled_alpha
+    };
+    paint_status_mark(painter, cx.theme, at, status, fade);
 }
 
 /// A limit's caption under the track: where it would sit, and what it says.

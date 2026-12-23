@@ -1034,6 +1034,14 @@ impl ShellBuilder {
     /// | [`Preset::Base`](crate::theme::Preset::Base) | Neutral dark/light | A flat `Background` role |
     /// | [`Preset::Abyss`](crate::theme::Preset::Abyss) | The deep sea drawn from the manta art | The procedural deep sea (feature `brand`) |
     /// | [`Preset::Linen`](crate::theme::Preset::Linen) | Warm neutral surfaces with a sage accent | A flat `Background` role |
+    /// | [`Preset::Signal`](crate::theme::Preset::Signal) | Achromatic dark chrome; colour only for status. **Dark only** | A flat `Background` role |
+    /// | [`Preset::Contrast`](crate::theme::Preset::Contrast) | Black on white, 2 du outlines, no shadows, statuses with a shape. **Light only** | A flat `Background` role |
+    ///
+    /// A preset is its tokens as well as its colours: the shell resolves
+    /// [`Preset::control_spec`](crate::theme::Preset::control_spec) and
+    /// [`Preset::elevation_spec`](crate::theme::Preset::elevation_spec) unless
+    /// [`ShellBuilder::control_spec`] / [`ShellBuilder::elevation_spec`] gave others. Under a
+    /// one-mode preset the dark/light switch is inert ([`Shell::set_theme_dark`]).
     ///
     /// Without a configured or builder-selected art preset, the default uses a
     /// neutral palette and flat background rather than the manta and deep-sea art.

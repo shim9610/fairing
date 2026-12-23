@@ -237,7 +237,9 @@ pub(super) fn draw_notification_row(
     };
     let icon_rect = Rect::from_center_size(puck.center(), Vec2::splat(icon_px));
     // A theme with status marks draws the severity's shape here; any other draws the icon.
-    if !(allowed && crate::notify::paint_level_mark(&painter, theme, icon_rect, item.level, 1.0)) {
+    if !(allowed
+        && crate::notify::model::paint_level_mark(&painter, theme, icon_rect, item.level, 1.0))
+    {
         parts
             .icons
             .paint(&painter, icon_rect, icon, &icon_style, theme);

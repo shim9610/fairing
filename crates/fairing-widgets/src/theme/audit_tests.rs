@@ -12,6 +12,15 @@ use super::{contrast, ColorRole, ControlSpec, ElevationSpec, Palette, Preset, Th
 use crate::unit::Scale;
 use egui::Color32;
 
+/// One line of the table on stdout (shown with `--nocapture`). Written through `io::Write`
+/// rather than `println!`, which the workspace's lints keep out of the crates.
+macro_rules! say {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+
 /// The theme a preset resolves to at the identity scale, with its own tokens.
 fn theme_of(preset: Preset) -> Theme {
     let dark = preset.fixed_mode().unwrap_or(true);
@@ -76,6 +85,10 @@ struct Row {
 }
 
 /// Measure every text pair and every boundary pair `preset` draws.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one table: a row for every pair the crates draw"
+)]
 fn audit(preset: Preset, text_floor: f32) -> Vec<Row> {
     let theme = theme_of(preset);
     let c = |role| theme.color(role);
@@ -204,12 +217,12 @@ fn audit(preset: Preset, text_floor: f32) -> Vec<Row> {
 
 /// Print the table and return the rows under their floor.
 fn report(preset: Preset, rows: &[Row]) -> Vec<String> {
-    println!("\n{} — measured WCAG contrast", preset.as_str());
-    println!("{:<28} {:<38} {:>7} {:>6}", "what", "on", "ratio", "floor");
+    say!("\n{} — measured WCAG contrast", preset.as_str());
+    say!("{:<28} {:<38} {:>7} {:>6}", "what", "on", "ratio", "floor");
     let mut failed = Vec::new();
     for row in rows {
         let ok = row.ratio >= row.floor;
-        println!(
+        say!(
             "{:<28} {:<38} {:>7.2} {:>6.1}{}",
             row.what,
             row.on,
@@ -234,21 +247,21 @@ fn exemptions(preset: Preset) {
     let theme = theme_of(preset);
     let c = |role| theme.color(role);
     let a = theme.control.disabled_alpha;
-    println!("{} — exempt, listed", preset.as_str());
+    say!("{} — exempt, listed", preset.as_str());
     for (name, ground) in [
         ("Surface", c(ColorRole::Surface)),
         ("SurfaceVariant", c(ColorRole::SurfaceVariant)),
     ] {
         for role in [ColorRole::OnSurface, ColorRole::Muted] {
             let ink = ground.blend(c(role).gamma_multiply(a));
-            println!(
+            say!(
                 "{:<28} {:<38} {:>7.2}",
                 format!("disabled text {role:?}"),
                 name,
                 contrast(ink, ground)
             );
         }
-        println!(
+        say!(
             "{:<28} {:<38} {:>7.2}",
             "decorative Outline",
             name,

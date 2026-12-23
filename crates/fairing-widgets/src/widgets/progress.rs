@@ -285,18 +285,29 @@ impl<'a> ProgressBar<'a> {
                 egui::pos2(rect.max.x - label_w, rect.center().y - mark_side * 0.5),
                 Vec2::splat(mark_side),
             );
-            let fade = if self.enabled {
-                1.0
-            } else {
-                cx.theme.control.disabled_alpha
-            };
-            crate::theme::paint_status_mark(ui.painter(), cx.theme, at, status, fade);
+            paint_tone_mark(ui.painter(), cx, at, status, self.enabled);
         }
         if let (Some(galley), Some(at)) = (label, readout_at) {
             ui.painter().galley(at.min, galley, ink.label);
         }
         response
     }
+}
+
+/// The status mark of a bar toned with a verdict's role, in `at`.
+fn paint_tone_mark(
+    painter: &egui::Painter,
+    cx: &Cx<'_>,
+    at: Rect,
+    status: crate::theme::Status,
+    enabled: bool,
+) {
+    let fade = if enabled {
+        1.0
+    } else {
+        cx.theme.control.disabled_alpha
+    };
+    crate::theme::paint_status_mark(painter, cx.theme, at, status, fade);
 }
 
 /// The indeterminate fill for this frame, and the repaint that keeps it running.

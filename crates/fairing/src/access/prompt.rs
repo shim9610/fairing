@@ -1572,17 +1572,17 @@ fn headline_line(
         return;
     };
     let height = font.size * LINE;
-    let side = font.size * 0.9;
-    let lead = side + font.size * 0.35;
+    let mark_side = font.size * 0.9;
+    let lead = mark_side + font.size * 0.35;
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width((width - lead).max(1.0));
     let galley = ui.painter().layout_job(job);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let size = galley.size();
-    let x = rect.center().x - (lead + size.x) / 2.0;
+    let x = rect.center().x - f32::midpoint(lead, size.x);
     let mark = Rect::from_center_size(
-        egui::pos2(x + side / 2.0, rect.center().y),
-        Vec2::splat(side),
+        egui::pos2(x + mark_side / 2.0, rect.center().y),
+        Vec2::splat(mark_side),
     );
     crate::theme::paint_status_mark(ui.painter(), theme, mark, status, 1.0);
     ui.painter().galley(

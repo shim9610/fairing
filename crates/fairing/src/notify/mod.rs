@@ -10,7 +10,7 @@ mod admission;
 mod center;
 mod heads_up;
 mod hooks;
-mod model;
+pub(crate) mod model;
 mod toast;
 
 pub use admission::{
@@ -25,7 +25,6 @@ pub use hooks::{
     HeadsUpCx, HeadsUpLayout, HeadsUpLayoutCx, HeadsUpPainter, ToastCx, ToastLayout, ToastLayoutCx,
     ToastPainter,
 };
-pub(crate) use model::paint_level_mark;
 pub use model::{Level, Notification, NotificationId, Toast, ToastInput};
 pub(crate) use toast::ToastAction;
 #[doc(hidden)]

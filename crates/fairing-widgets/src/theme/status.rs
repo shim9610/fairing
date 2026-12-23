@@ -138,6 +138,10 @@ const RING_MAX: f32 = 0.2;
 /// its own and an existing theme draws exactly what it drew.
 ///
 /// `rect` is the mark's outer extent; a non-square rect uses its shorter side, centred.
+#[expect(
+    clippy::must_use_candidate,
+    reason = "a caller with nothing else to draw in its place ignores the answer"
+)]
 pub fn paint_status_mark(
     painter: &Painter,
     theme: &Theme,
@@ -203,6 +207,10 @@ pub fn paint_status_mark(
 ///
 /// **Returns `false` and paints nothing unless the theme asks for status marks**, so the caller
 /// paints the pill it always painted.
+#[expect(
+    clippy::must_use_candidate,
+    reason = "a caller with nothing else to draw in its place ignores the answer"
+)]
 pub fn paint_status_plate(
     painter: &Painter,
     theme: &Theme,
@@ -256,17 +264,17 @@ pub fn paint_status_plate(
 const PLATE_POINT: f32 = 0.7;
 
 /// The check inside the circle, in `color`, sized off the box's `side`.
-fn paint_check(painter: &Painter, c: Pos2, side: f32, color: Color32) {
+fn paint_check(painter: &Painter, centre: Pos2, side: f32, color: Color32) {
     let span = side * TICK_SPAN;
-    let at = Rect::from_center_size(c, Vec2::splat(span));
-    let p = |u: f32, v: f32| Pos2::new(at.min.x + span * u, at.min.y + span * v);
-    let (a, b, d) = (p(0.0, 0.55), p(0.36, 0.95), p(1.0, 0.1));
+    let at = Rect::from_center_size(centre, Vec2::splat(span));
+    let point = |u: f32, v: f32| Pos2::new(at.min.x + span * u, at.min.y + span * v);
+    let (start, elbow, end) = (point(0.0, 0.55), point(0.36, 0.95), point(1.0, 0.1));
     let width = side * TICK_STROKE;
     let stroke = Stroke::new(width, color);
-    painter.line_segment([a, b], stroke);
-    painter.line_segment([b, d], stroke);
-    for point in [a, b, d] {
-        painter.circle_filled(point, width * 0.5, color);
+    painter.line_segment([start, elbow], stroke);
+    painter.line_segment([elbow, end], stroke);
+    for joint in [start, elbow, end] {
+        painter.circle_filled(joint, width * 0.5, color);
     }
 }
 
