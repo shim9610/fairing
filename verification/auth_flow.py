@@ -300,7 +300,7 @@ def unlock(bodies):
 KERNEL = "fairing::access::"
 SUBJECT = KERNEL + "Impl::set_subject_at"
 POLICY = KERNEL + "Impl::set_policy"
-ADMIN = KERNEL + "Impl::apply_admin"
+APPLY_ADMIN = KERNEL + "Impl::apply_admin"
 REDEEM = KERNEL + "operation_admission::Impl::redeem"
 INBOX = "fairing::inbox::bounded::Impl::try_recv"
 HOST_GIVEN = "host-supplied-authority"
@@ -334,7 +334,7 @@ def authority(bodies, gaps):
                       and source[1:] == ("Ok", 0, "SetSubject", 0) and gap["callee"] == SUBJECT)
             if (body["public"] and source == (("parameter", 2),)) or queued:
                 proof = HOST_GIVEN
-        elif gap["callee"] == ADMIN:
+        elif gap["callee"] == APPLY_ADMIN:
             if given[0][1][0][:2] == ("call", REDEEM):
                 proof = ADMITTED
         elif all(kind == "std::time::Instant" or (
