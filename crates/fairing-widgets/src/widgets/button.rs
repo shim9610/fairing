@@ -93,6 +93,9 @@ struct Ink {
     label: Color32,
     /// The label's words.
     text: Color32,
+    /// Whether the edge is drawn twice: an edge in a verdict's role, in a theme that tells a
+    /// status by more than its colour ([`Theme::status_marks`](crate::theme::Theme::status_marks)).
+    doubled: bool,
     /// The focus ring.
     focus: Color32,
 }
@@ -115,6 +118,10 @@ impl Ink {
             label: cx.theme.color(dress.label),
             text: cx.theme.status_text(dress.label),
             focus: cx.theme.color(ColorRole::Focus),
+            doubled: cx.theme.status_marks()
+                && dress
+                    .edge
+                    .is_some_and(|role| crate::theme::Status::of_role(role).is_some()),
         };
         if enabled {
             return ink;
@@ -126,6 +133,7 @@ impl Ink {
             label: ink.label.gamma_multiply(a),
             text: ink.text.gamma_multiply(a),
             focus: ink.focus.gamma_multiply(a),
+            doubled: ink.doubled,
         }
     }
 }
@@ -451,6 +459,20 @@ fn paint_face(painter: &egui::Painter, rect: Rect, t: Tokens, ink: Ink) {
             // than the width it allocated.
             StrokeKind::Inside,
         );
+        if ink.doubled {
+            // A second line inside the first, one stroke's width apart: a danger button is
+            // told from a plain one by its outline's shape, not only by the outline's colour.
+            let inset = t.stroke_edge * 2.0;
+            let inner = rect.shrink(inset);
+            if inner.is_positive() {
+                painter.rect_stroke(
+                    inner,
+                    CornerRadius::same(round_u8((t.radius - inset).max(0.0))),
+                    Stroke::new(t.stroke_edge, edge),
+                    StrokeKind::Inside,
+                );
+            }
+        }
     }
 }
 

@@ -1283,6 +1283,21 @@ fn cache_index(texts: &mut Vec<TextCache>, id: &str) -> usize {
 }
 
 /// Unchanged content is left alone. Otherwise the buffer is overwritten (with no allocation while the capacity holds) and `true`.
+/// The user item's words: the subject's name, and where the theme tells nothing by colour alone
+/// (`Theme::status_marks`) the level's label after a named subject, since there the level's
+/// colour dot is not allowed to be the only thing that says which level is signed in.
+fn user_text<'a>(parts: &'a CxParts<'_>) -> std::borrow::Cow<'a, str> {
+    let name = parts.access.subject_name(parts.strings);
+    let session = parts.access.session();
+    if !parts.theme.status_marks() || session.subject.id.is_none() {
+        return name.into();
+    }
+    match parts.access.table().get(session.subject.level) {
+        Some(def) => format!("{name} \u{b7} {}", parts.strings.get(&def.label)).into(),
+        None => name.into(),
+    }
+}
+
 fn set_text(cache: &mut TextCache, text: &str) -> bool {
     if cache.text == text {
         return false;
@@ -1359,10 +1374,7 @@ fn text_galley(
             spec.text_size.unwrap_or(text_size),
         ),
         StatusItem::User => (
-            set_text(
-                texts.get_mut(index)?,
-                parts.access.subject_name(parts.strings),
-            ),
+            set_text(texts.get_mut(index)?, &user_text(parts)),
             spec.text_size.unwrap_or(text_size),
         ),
         _ => return None,

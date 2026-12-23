@@ -1,11 +1,13 @@
 //! The Signal and Contrast presets, end to end through the public API: how they are chosen, the
 //! one mode each is drawn in, and what a frame of each actually paints.
 
+use fairing::access::Subject;
 use fairing::notify::Level;
 use fairing::settings::{keys, SettingValue};
 use fairing::testing::{single_level_access, Harness};
 use fairing::theme::{ElevationStyle, Palette, Preset};
-use fairing::{ColorRole, Services, Shell, ShellConfig, Toast};
+use fairing::widgets::{BigButton, ButtonKind, PatternPad};
+use fairing::{screen, ColorRole, Cx, LaunchAction, Services, Shell, ShellConfig, Toast};
 
 /// A shell built from `[theme] preset = <name>` and `[shell] theme = <mode>`.
 fn from_config(preset: &str, mode: &str) -> fairing::Result<Harness> {
@@ -203,6 +205,87 @@ fn a_toasts_level_is_a_status_mark_in_contrast_only() -> fairing::Result<()> {
                 "{name}: {level:?} toast, {corners}-cornered marks in {role:?}"
             );
         }
+    }
+    Ok(())
+}
+
+/// The rectangle outlines stroked in exactly `ink`.
+fn outlines(shapes: &[egui::epaint::ClippedShape], ink: egui::Color32) -> usize {
+    fn walk(shape: &egui::Shape, ink: egui::Color32) -> usize {
+        match shape {
+            egui::Shape::Vec(list) => list.iter().map(|s| walk(s, ink)).sum(),
+            egui::Shape::Rect(rect) => {
+                usize::from(rect.stroke.width > 0.0 && rect.stroke.color == ink)
+            }
+            _ => 0,
+        }
+    }
+    shapes.iter().map(|c| walk(&c.shape, ink)).sum()
+}
+
+/// A screen with one danger button and a pattern pad showing a refused two-dot path.
+fn verdicts(preset: &str) -> fairing::Result<Harness> {
+    let mut h = from_config(preset, "light")?;
+    h.shell
+        .add(screen("verdicts", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+            let mut w = cx.widgets();
+            let _ = BigButton::new("Power off")
+                .kind(ButtonKind::Danger)
+                .show(ui, &mut w);
+            let mut path = vec![0_u8, 3];
+            let _ = PatternPad::new(&mut path)
+                .mark(Some(ColorRole::Danger))
+                .show(ui, &mut w);
+        }));
+    h.shell.launch(LaunchAction::open("verdicts"));
+    h.frames(4);
+    Ok(h)
+}
+
+/// **In Contrast a danger button is told by its outline's shape and a refused pattern by its
+/// dots' shape**, not by red alone: the button's edge is drawn twice, and each taken dot of the
+/// refused path is danger's diamond. Base and Signal draw the one edge and round dots.
+#[test]
+fn contrast_tells_danger_by_shape_as_well_as_colour() -> fairing::Result<()> {
+    for (name, edges, diamonds) in [("contrast", 2, 2), ("base", 1, 0), ("signal", 1, 0)] {
+        let mut h = verdicts(name)?;
+        let danger = h.shell.theme().color(ColorRole::Danger);
+        let shapes = h.frame_shapes();
+        assert_eq!(outlines(&shapes, danger), edges, "{name}: danger edges");
+        assert_eq!(
+            polygons(&shapes, danger, 4),
+            diamonds,
+            "{name}: diamonds on the refused path"
+        );
+    }
+    Ok(())
+}
+
+/// **In Contrast the status bar names the level of a named subject in words**: there the
+/// level's colour dot may not be the only thing that says who is signed in at which level.
+/// The other presets keep the name alone beside the dot.
+#[test]
+fn contrast_writes_the_level_beside_a_named_subject() -> fairing::Result<()> {
+    for (name, labelled) in [("contrast", true), ("base", false), ("signal", false)] {
+        let mut config: ShellConfig = single_level_access();
+        config.motion.reduce = true;
+        name.clone_into(&mut config.theme.preset);
+        config.status_bar.right = vec!["status.user".to_owned()];
+        let mut h = Harness::from_builder(move |ctx| {
+            Shell::builder(config).services(Services::null()).build(ctx)
+        })?;
+        h.shell.handle().set_subject(Subject {
+            id: Some("kim".to_owned()),
+            ..Subject::default()
+        });
+        h.frames(4);
+        let texts = h.texts();
+        let alone = texts.iter().any(|(text, _)| text == "kim");
+        let with_level = texts
+            .iter()
+            .any(|(text, _)| text.starts_with("kim \u{b7} ") && text.len() > "kim \u{b7} ".len());
+        assert_eq!(with_level, labelled, "{name}: {texts:?}");
+        assert_eq!(alone, !labelled, "{name}: {texts:?}");
     }
     Ok(())
 }

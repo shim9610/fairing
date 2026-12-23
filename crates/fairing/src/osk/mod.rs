@@ -1221,6 +1221,15 @@ fn paint_key(
     let painter = ui.painter();
     painter.rect_filled(draw_rect, theme.metrics.corner_radius, fill);
     crate::theme::paint_surface_edge(painter, theme, draw_rect, theme.metrics.corner_radius, 1.0);
+    // A key is told from the keyboard by its face: where the theme holds a control's boundary
+    // to a floor and the face does not stand off by that much, it is rimmed.
+    crate::theme::paint_control_edge(
+        painter,
+        theme,
+        draw_rect,
+        theme.metrics.corner_radius,
+        (fill, theme.color(ColorRole::Surface)),
+    );
     let color = if look.locked_shift {
         theme.color(ColorRole::OnPrimary)
     } else {

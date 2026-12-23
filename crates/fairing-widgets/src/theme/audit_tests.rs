@@ -164,6 +164,8 @@ fn audit(preset: Preset, text_floor: f32) -> Vec<Row> {
             ground,
             3.0,
         );
+        // A resting field's frame, as `Theme::egui_style` and a widget ask for it.
+        push("field frame", name, theme.boundary(ground), ground, 3.0);
         if theme.control.surface_edge > 0.0 {
             // Where a filled surface is outlined, the outline is a boundary and is held to one.
             push("outline Outline", name, c(ColorRole::Outline), ground, 3.0);
@@ -202,6 +204,29 @@ fn audit(preset: Preset, text_floor: f32) -> Vec<Row> {
             c(role),
             3.0,
         );
+    }
+    // A keyboard key on the keyboard's ground: told by its face, or by the rim
+    // `paint_control_edge` gives a face that does not stand off — then the rim is the boundary,
+    // against the ground outside it and the face inside it.
+    let (face, board) = (c(ColorRole::SurfaceVariant), c(ColorRole::Surface));
+    let rimmed = theme.control.edge_floor > 0.0
+        && contrast(face, board) < theme.control.edge_floor
+        && !(theme.control.surface_edge > 0.0
+            && contrast(c(ColorRole::Outline), board) >= theme.control.edge_floor);
+    if rimmed {
+        let rim = c(ColorRole::ControlEdge);
+        push("key rim", "keyboard ground", rim, board, 3.0);
+        push("key rim", "key face", rim, face, 3.0);
+    } else if theme.control.surface_edge > 0.0 {
+        push(
+            "key outline",
+            "keyboard ground",
+            c(ColorRole::Outline),
+            board,
+            3.0,
+        );
+    } else {
+        push("key face", "keyboard ground", face, board, 3.0);
     }
     // The off switch: its knob on the quiet face, and that face's edge on the card.
     let knob = c(ColorRole::Muted);
@@ -242,7 +267,8 @@ fn report(preset: Preset, rows: &[Row]) -> Vec<String> {
 
 /// What the floors do not cover, measured and printed so the exemption is a number and not a
 /// silence: disabled text (one `disabled_alpha` over every colour of a disabled control), and —
-/// in Signal — the decorative `Outline`, which is not a control edge there.
+/// in Signal — `Outline` as a divider or a card's rim, which bounds no control there (a field's
+/// frame and a key are held to 3:1 above).
 fn exemptions(preset: Preset) {
     let theme = theme_of(preset);
     let c = |role| theme.color(role);
@@ -263,7 +289,7 @@ fn exemptions(preset: Preset) {
         }
         say!(
             "{:<28} {:<38} {:>7.2}",
-            "decorative Outline",
+            "divider Outline",
             name,
             contrast(c(ColorRole::Outline), ground)
         );
@@ -400,22 +426,25 @@ fn a_fixed_mode_preset_has_one_palette() {
         );
         assert_eq!(Preset::parse(preset.as_str()), Some(preset));
     }
-    // Contrast's boundaries are at least 2 du and its statuses carry a shape; Signal's differ in two ratios.
+    // Contrast's boundaries are at least 2 du and its statuses carry a shape; Signal's differ in three ratios.
     let contrast_control = Preset::Contrast.control_spec().resolve(&Scale::identity());
     assert!(contrast_control.stroke_hairline >= 2.0);
     assert!(contrast_control.stroke_edge >= 2.0);
     assert!((contrast_control.stroke_rule - 2.0).abs() < f32::EPSILON);
     assert!(contrast_control.status_marks);
     assert!(contrast_control.surface_edge >= 2.0);
-    // Signal differs from the default tokens in two ratios and nothing else.
+    // Signal differs from the default tokens in three ratios and nothing else.
     let signal = Preset::Signal.control_spec().resolve(&Scale::identity());
     let default = ControlSpec::default().resolve(&Scale::identity());
     assert!((signal.fill_alpha - 0.06).abs() < f32::EPSILON);
     assert!((signal.text_floor - 4.5).abs() < f32::EPSILON);
+    assert!((signal.edge_floor - 3.0).abs() < f32::EPSILON);
+    assert!((contrast_control.edge_floor - 3.0).abs() < f32::EPSILON);
     assert_eq!(
         super::ControlMetrics {
             fill_alpha: default.fill_alpha,
             text_floor: default.text_floor,
+            edge_floor: default.edge_floor,
             ..signal
         },
         default
@@ -428,4 +457,77 @@ fn a_fixed_mode_preset_has_one_palette() {
         assert!(ink.rim.width >= 2.0, "{level:?}");
         assert_eq!(ink.rim.color, theme.color(ColorRole::Outline), "{level:?}");
     }
+}
+
+/// What `paint_control_edge` lays over a key's face on the keyboard's ground: how many strokes,
+/// and in which colour.
+fn key_rims(preset: Preset) -> Vec<Color32> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<Color32>) {
+        match shape {
+            egui::Shape::Vec(list) => list.iter().for_each(|s| walk(s, out)),
+            egui::Shape::Rect(rect) if rect.stroke.width > 0.0 => out.push(rect.stroke.color),
+            _ => {}
+        }
+    }
+    let theme = theme_of(preset);
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let painter = ui.ctx().layer_painter(egui::LayerId::background());
+        super::paint_control_edge(
+            &painter,
+            &theme,
+            egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(60.0, 40.0)),
+            4.0,
+            (
+                theme.color(ColorRole::SurfaceVariant),
+                theme.color(ColorRole::Surface),
+            ),
+        );
+    });
+    let mut rims = Vec::new();
+    for clipped in &output.shapes {
+        walk(&clipped.shape, &mut rims);
+    }
+    output.textures_delta.clear();
+    rims
+}
+
+/// **Signal draws a resting control's boundary where it can be seen.** A field's frame is
+/// `ControlEdge` rather than the 1.4:1 `Outline`, and a key whose face is 1.19:1 off the
+/// keyboard gets a `ControlEdge` rim. The earlier presets draw what they always did, and
+/// Contrast, whose black outline already bounds every face, adds nothing.
+#[test]
+fn a_resting_controls_boundary_clears_the_edge_floor() {
+    let signal = theme_of(Preset::Signal);
+    let edge = signal.color(ColorRole::ControlEdge);
+    assert_eq!(
+        signal.egui_style().visuals.widgets.inactive.bg_stroke.color,
+        edge
+    );
+    assert_eq!(key_rims(Preset::Signal), vec![edge]);
+    for preset in [Preset::Base, Preset::Abyss, Preset::Linen] {
+        for dark in [false, true] {
+            let mut theme = theme_of(preset);
+            theme.dark = dark;
+            theme.palette = Palette::preset(preset, dark);
+            assert_eq!(
+                theme.egui_style().visuals.widgets.inactive.bg_stroke.color,
+                theme.color(ColorRole::Outline),
+                "{preset:?} keeps its field frame"
+            );
+        }
+        assert_eq!(key_rims(preset), Vec::new(), "{preset:?} rims no key");
+    }
+    let contrast = theme_of(Preset::Contrast);
+    assert_eq!(
+        contrast
+            .egui_style()
+            .visuals
+            .widgets
+            .inactive
+            .bg_stroke
+            .color,
+        contrast.color(ColorRole::Outline)
+    );
+    assert_eq!(key_rims(Preset::Contrast), Vec::new());
 }

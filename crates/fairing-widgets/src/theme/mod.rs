@@ -21,8 +21,8 @@ pub use components::{
     PopoverMetrics, ShadeMetrics, SliderMetrics, ToastMetrics,
 };
 pub use control::{
-    card_radius, control_height, lamp_size, paint_surface_edge, ControlMetrics, ControlRatios,
-    ControlSpec,
+    card_radius, control_height, lamp_size, paint_control_edge, paint_surface_edge, ControlMetrics,
+    ControlRatios, ControlSpec,
 };
 pub use elevation::{
     paint_elevation, Elevated, Elevation, ElevationMetrics, ElevationRatios, ElevationSpec,
@@ -267,7 +267,7 @@ impl Preset {
     /// [`ControlSpec::default`] for Base, Abyss and Linen. [`Contrast`](Self::Contrast) is
     /// [`ControlSpec::high_contrast`]: outlines, control edges and rules 2 du wide, statuses with
     /// a shape ([`ControlMetrics::status_marks`]). [`Signal`](Self::Signal) differs from the
-    /// default in two ratios, `fill_alpha` and `text_floor`. A preset is therefore more than its palette: the shell
+    /// default in three ratios, `fill_alpha`, `text_floor` and `edge_floor`. A preset is therefore more than its palette: the shell
     /// resolves this spec each frame unless `ShellBuilder::control_spec` gave another.
     #[must_use]
     pub fn control_spec(self) -> ControlSpec {
@@ -283,6 +283,7 @@ impl Preset {
                     ratios: ControlRatios {
                         fill_alpha: 0.06,
                         text_floor: 4.5,
+                        edge_floor: 3.0,
                         ..base.ratios
                     },
                     ..base
@@ -1285,7 +1286,9 @@ impl Theme {
         v.widgets.noninteractive.fg_stroke = Stroke::new(rule, p.on_surface);
         v.widgets.inactive.bg_fill = p.surface_variant;
         v.widgets.inactive.weak_bg_fill = p.surface_variant;
-        v.widgets.inactive.bg_stroke = Stroke::new(rule, p.outline);
+        // A resting field's frame is a control's boundary: where the theme holds those to a
+        // floor and `Outline` is under it on the field's own fill, it is drawn in `ControlEdge`.
+        v.widgets.inactive.bg_stroke = Stroke::new(rule, self.boundary(p.surface));
         v.widgets.inactive.fg_stroke = Stroke::new(rule, p.on_surface);
         // Touch has no hover: hovered is left the same as inactive and only active (pressed) is accented.
         v.widgets.hovered = v.widgets.inactive;

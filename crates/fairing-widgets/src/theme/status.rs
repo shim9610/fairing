@@ -105,6 +105,22 @@ impl Theme {
         }
     }
 
+    /// The colour for the **boundary of a resting control lying on `ground`** — a field's frame.
+    ///
+    /// `Outline`, unless the theme sets an [`edge_floor`](super::ControlMetrics::edge_floor) and
+    /// `Outline` measures under it against `ground`: then `ControlEdge`. With the default floor
+    /// of `0` this is `self.color(ColorRole::Outline)`.
+    #[must_use]
+    pub fn boundary(&self, ground: Color32) -> Color32 {
+        let outline = self.color(ColorRole::Outline);
+        let floor = self.control.edge_floor;
+        if floor > 0.0 && super::contrast(outline, ground) < floor {
+            self.color(ColorRole::ControlEdge)
+        } else {
+            outline
+        }
+    }
+
     /// The colour for **words** set in `role`.
     ///
     /// That is the role's own colour — a refusal is red, a warning amber — except in a theme with

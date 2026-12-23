@@ -136,6 +136,13 @@ pub struct ControlMetrics {
     /// against the ground it is given, the words are set in `OnSurface` instead. `0` by default,
     /// so a theme draws `Muted` wherever it always did; Signal sets 4.5 and Contrast 7.
     pub text_floor: f32,
+    /// The contrast the **boundary of a resting control keeps against the ground it lies on** —
+    /// a text field's frame, a key's face on the keyboard — or `0` to hold it to none.
+    /// [`Theme::boundary`](super::Theme::boundary) reads it: where `Outline` measures under this
+    /// against the ground, the boundary is drawn in `ControlEdge` instead, and
+    /// [`paint_control_edge`] rims a filled face that does not stand off its ground by as much.
+    /// `0` by default, so a theme draws what it always did; Signal and Contrast set 3.
+    pub edge_floor: f32,
 }
 
 impl Default for ControlMetrics {
@@ -243,6 +250,8 @@ pub struct ControlRatios {
     pub fade_floor: f32,
     /// [`ControlMetrics::text_floor`].
     pub text_floor: f32,
+    /// [`ControlMetrics::edge_floor`].
+    pub edge_floor: f32,
 }
 
 impl Default for ControlRatios {
@@ -273,6 +282,7 @@ impl Default for ControlRatios {
             surface_edge: 0.0,
             fade_floor: 0.15,
             text_floor: 0.0,
+            edge_floor: 0.0,
         }
     }
 }
@@ -425,6 +435,7 @@ impl ControlSpec {
             surface_edge: self.stroke_hairline.resolve(s) * x.surface_edge.max(0.0),
             fade_floor: x.fade_floor.clamp(0.0, 1.0),
             text_floor: x.text_floor.max(0.0),
+            edge_floor: x.edge_floor.max(0.0),
         }
     }
 
@@ -525,7 +536,7 @@ impl ControlSpec {
     /// **The control tokens of a high-contrast theme** — what
     /// [`Preset::Contrast`](super::Preset::Contrast) is drawn with.
     ///
-    /// Five things differ from [`ControlSpec::default`], and nothing else:
+    /// Six things differ from [`ControlSpec::default`], and nothing else:
     ///
     /// - every boundary is at least 2 du wide: [`stroke_hairline`](ControlMetrics::stroke_hairline)
     ///   (card outlines, dividers), [`stroke_edge`](ControlMetrics::stroke_edge) (a resting
@@ -536,7 +547,8 @@ impl ControlSpec {
     /// - a filled surface carries an outline ([`ControlMetrics::surface_edge`]), so nothing is set
     ///   apart by a fill or a shadow alone;
     /// - a decorative fade does not dim live text ([`ControlMetrics::fade_floor`]);
-    /// - a quiet text role is held to 7:1 on a composite ground ([`ControlMetrics::text_floor`]).
+    /// - a quiet text role is held to 7:1 on a composite ground ([`ControlMetrics::text_floor`]);
+    /// - a resting control's boundary is held to 3:1 on its ground ([`ControlMetrics::edge_floor`]).
     ///
     /// The widths are tokens, so no widget asks which theme it is in.
     #[must_use]
@@ -552,6 +564,7 @@ impl ControlSpec {
                 surface_edge: 1.0,
                 fade_floor: 1.0,
                 text_floor: 7.0,
+                edge_floor: 3.0,
                 ..base.ratios
             },
             ..base
@@ -581,6 +594,39 @@ pub fn paint_surface_edge(
         egui::Stroke::new(
             width,
             theme.color(super::ColorRole::Outline).gamma_multiply(alpha),
+        ),
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// Rim the filled face `rect` in `ControlEdge` where the theme sets an
+/// [`edge_floor`](ControlMetrics::edge_floor) and `fill` does not stand off `ground` by that much
+/// on its own. **Paints nothing where the floor is `0`**, or where the fill already clears it, or
+/// where [`paint_surface_edge`] outlines the face in a line that does.
+///
+/// The stroke is drawn inside `rect`, so the face keeps its size.
+pub fn paint_control_edge(
+    painter: &egui::Painter,
+    theme: &super::Theme,
+    rect: egui::Rect,
+    radius: impl Into<egui::CornerRadius>,
+    (fill, ground): (egui::Color32, egui::Color32),
+) {
+    let floor = theme.control.edge_floor;
+    if floor <= 0.0 || super::contrast(fill, ground) >= floor {
+        return;
+    }
+    let outlined = theme.control.surface_edge > 0.0
+        && super::contrast(theme.color(super::ColorRole::Outline), ground) >= floor;
+    if outlined {
+        return;
+    }
+    painter.rect_stroke(
+        rect,
+        radius,
+        egui::Stroke::new(
+            theme.control.stroke_edge,
+            theme.color(super::ColorRole::ControlEdge),
         ),
         egui::StrokeKind::Inside,
     );
