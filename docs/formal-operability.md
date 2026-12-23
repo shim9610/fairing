@@ -427,6 +427,40 @@ lifted after the one above it had gone; with `reduce` a tapped toast kept its pl
 next one waiting, until some other frame came; and a banner a layout took off the screen
 under a resting finger never timed out.
 
+### Changes to the access kernel's state
+
+The protected-contract check finds every call from outside `fairing::access` to a kernel
+body that writes `Access`, from the compiled MIR and whatever the method is called
+([`effect_gate.py`](../verification/effect_gate.py)). Each call is then settled by what it
+hands over ([`auth_flow.py`](../verification/auth_flow.py)):
+
+- `Access::unlock` is given the completed outcome's subject, on the true side of the branch
+  on `rules::grant_allowed` for that subject's level, and nowhere else.
+- A subject or policy comes from the host's own public method or command queue; a credential
+  batch is what the kernel's admission returned.
+- Every other call hands over a time and at most a constant reason. For those,
+  [`kernel_frame.py`](../verification/kernel_frame.py) reads the compiled body of the
+  method and of each kernel method it passes `self` to, and accepts it only when every write
+  is in its table: the subject set to the starting subject or to the one kept in the
+  session's own elevation; the token, the elevation or the pending subject change emptied;
+  quarantine or mediation set; a clock field set from the caller's time; or a field that no
+  compiled decision function (`allows`, `allows_name`, `still_allows_operation`,
+  `authority_stamp`) reads. The two id counters are accepted when their one atomic
+  operation is a `fetch_update` whose step is a `checked_add`.
+
+So a call that carries no authority leaves the session at the subject it had, the starting
+subject, or the subject held before a temporary unlock, with no token it did not have. The
+methods that do grant (`unlock`, `set_subject_at`, `install_session`, `set_policy`) are
+refused by the same table and stand on their call-site findings. Injected defects
+(`KernelFrameControls` in [`test_effect_gate.py`](../verification/test_effect_gate.py))
+cover a subject from the caller, quarantine lifted, a token put back, the policy, the
+starting subject or an elevation written, a clock set from stored state, the state handed
+to other code or borrowed out of sight, a decision function that starts to read a
+bookkeeping field, and a counter that wraps or is set.
+
+Not shown: that the time the shell passes is the present or never goes back, that reported
+activity was real input, or the order in which the shell calls these methods.
+
 ### Trust boundaries and what is left to prove
 
 The report keeps two lists apart. `trust_boundaries` is what Fairing does not implement:

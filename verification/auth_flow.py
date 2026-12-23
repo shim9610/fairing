@@ -7,6 +7,7 @@ constructions to confine where a sealed value is built.
 """
 import re
 
+import kernel_frame
 from validation import require
 
 AUTH = "fairing::shell::authentication::Impl::"
@@ -306,9 +307,11 @@ INBOX = "fairing::inbox::bounded::Impl::try_recv"
 HOST_GIVEN = "host-supplied-authority"
 ADMITTED = "admitted-operation-binding"
 NO_AUTHORITY = "no-authority-argument"
+FRAME = "kernel-frame"
+COUNTER = "counter-advance-only"
 
 
-def authority(bodies, gaps):
+def authority(bodies, schema, gaps):
     """What a caller outside the kernel hands a kernel method that changes its state.
 
     Three findings, each read from the compiled call. The host's own public method passes on
@@ -346,9 +349,24 @@ def authority(bodies, gaps):
             evidence.append(dict(gap, proof=proof))
         else:
             pending.append(gap)
-    # The method's own behaviour: open until its body is proved, however it is called.
-    pending.extend({"kind": "kernel-entry-behaviour", "body": callee, "callee": callee,
-                    "first_caller": gap["body"]} for callee, gap in sorted(entries.items()))
+    # The method's own behaviour, once for each method however often it is called: the
+    # writes its compiled body makes, or it stays open with the write that was refused.
+    for callee, gap in sorted(entries.items()):
+        caller = by_name[gap["body"]]
+        call = next(b for b in caller["blocks"] if b["block"] == gap["block"])["terminator"]
+        targets = [b for b in bodies if b["canonical_id"] == callee and b["id"] + "(" in call.split(" = ", 1)[-1]]
+        entry = {"kind": "kernel-entry-behaviour", "body": callee, "callee": callee, "first_caller": gap["body"]}
+        try:
+            require(len(targets) == 1, "Missing or ambiguous kernel method: " + callee)
+            target = targets[0]["id"]
+            if kernel_frame.Frame(bodies, schema).receiver(targets[0]):
+                kernel_frame.prove(bodies, schema, target)
+                evidence.append(dict(entry, proof=FRAME))
+            else:
+                kernel_frame.counter(bodies, target)
+                evidence.append(dict(entry, proof=COUNTER))
+        except AssertionError as refusal:
+            pending.append(dict(entry, refused=str(refusal)))
     return pending, evidence
 
 
@@ -800,5 +818,6 @@ def partition(profile, crates, gaps):
         else:
             pending.append(gap)
     require(not sites, "Missing authentication obligation: " + str(sorted(sites)))
-    pending, given = authority([b for crate in crates if crate["crate"] == "fairing" for b in crate["bodies"]], pending)
+    product = next(crate for crate in crates if crate["crate"] == "fairing")
+    pending, given = authority(product["bodies"], product["storage_schema"], pending)
     return pending, evidence + given

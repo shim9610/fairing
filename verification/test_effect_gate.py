@@ -274,6 +274,151 @@ class UnlockControls(unittest.TestCase):
                     flow.unlock(changed)
 
 
+class KernelFrameControls(unittest.TestCase):
+    """A kernel method reached with only a time writes what the table names, and nothing else."""
+
+    @classmethod
+    def setUpClass(cls):
+        import kernel_frame
+        cls.frame = kernel_frame
+        cls.data = {profile: json.loads((mediation.OUT / profile / "fairing.json").read_text())
+                    for profile in ("all", "minimal")}
+
+    def body(self, bodies, name):
+        return next(b for b in bodies if b["id"] == "access::Access::" + name)
+
+    def statement(self, body, text):
+        for block in body["blocks"]:
+            for index, statement in enumerate(block["statements"]):
+                if text in statement:
+                    return block, index
+        self.fail("statement not found: " + text)
+
+    def test_the_time_only_methods_are_accepted_and_the_granting_ones_are_not(self):
+        for profile, data in self.data.items():
+            present = {b["id"] for b in data["bodies"]}
+            for name in ("authenticator_mut", "idle_lock_due", "quarantine", "record_activity",
+                         "require_mediation", "reset", "start_clock", "sync_token",
+                         "take_subject_change", "tick", "has_admin", "mark_credentials_dirty",
+                         "refresh_credentials"):
+                if "access::Access::" + name in present:
+                    with self.subTest(profile=profile, method=name):
+                        self.frame.prove(data["bodies"], data["storage_schema"], "access::Access::" + name)
+            for name, refusal in [("unlock", "session.elevation written from other"),
+                                  ("set_subject_at", "session.subject written from other"),
+                                  ("install_session", "written from other"),
+                                  ("set_policy", "policy written from other")]:
+                with self.subTest(profile=profile, method=name), self.assertRaisesRegex(AssertionError, refusal):
+                    self.frame.prove(data["bodies"], data["storage_schema"], "access::Access::" + name)
+            for name in ("access::auth::AuthRequestId::issue", "access::session::SessionClock::new"):
+                self.assertTrue(self.frame.counter(data["bodies"], name))
+
+    def test_each_way_to_raise_the_session_is_refused(self):
+        def subject_from_the_caller(bodies):
+            block, index = self.statement(self.body(bodies, "reset"), ".0: access::Subject) = move ")
+            block["statements"][index] = block["statements"][index].rsplit(" = ", 1)[0] + " = move _3"
+            return "reset", "session.subject written from other"
+
+        def quarantine_lifted(bodies):
+            block, index = self.statement(self.body(bodies, "quarantine"), "((*_1).0: bool) = const true")
+            block["statements"][index] = "((*_1).0: bool) = const false"
+            return "quarantine", "quarantined written from false"
+
+        def token_put_back(bodies):
+            body = self.body(bodies, "reset")
+            body["blocks"][-1]["statements"].append(
+                "((*_1).4: std::option::Option<access::session::SessionToken>) = move _12")
+            return "reset", "token written from other"
+
+        def policy_replaced(bodies):
+            self.body(bodies, "record_activity")["blocks"][0]["statements"].append(
+                "((*_1).8: std::boxed::Box<dyn access::AccessPolicy>) = move _2")
+            return "record_activity", "policy written from"
+
+        def starting_subject_replaced(bodies):
+            self.body(bodies, "start_clock")["blocks"][0]["statements"].append(
+                "((*_1).12: access::Subject) = move _2")
+            return "start_clock", "initial written from"
+
+        def elevation_planted(bodies):
+            self.body(bodies, "start_clock")["blocks"][0]["statements"].append(
+                "(((*_1).10: access::Session).3: std::option::Option<access::Elevation>) = move _2")
+            return "start_clock", "session.elevation written from"
+
+        def restored_from_elsewhere(bodies):
+            block, index = self.statement(self.body(bodies, "tick"), " = move (_28.0: access::Subject)")
+            block["statements"][index] = block["statements"][index].split(" = ")[0] + " = move _2"
+            return "tick", "session.subject written from time"
+
+        def clock_from_the_state(bodies):
+            block, index = self.statement(self.body(bodies, "record_activity"), ".2: std::time::Instant) = copy _2")
+            block["statements"][index] = block["statements"][index].replace(
+                "copy _2", "copy ((*_1).6: std::time::Instant)")
+            return "record_activity", "session.last_activity written from other"
+
+        def state_handed_out(bodies):
+            body = self.body(bodies, "record_activity")
+            body["blocks"].append(dict(body["blocks"][0], block=len(body["blocks"]), kind="call", statements=[],
+                                       terminator="_0 = shell::Shell::poke(copy _1) -> [return: bb0, unwind continue]",
+                                       canonical_callee="fairing::shell::Shell::poke",
+                                       arguments=[{"value": "copy _1", "type": "&mut access::Access"}]))
+            return "record_activity", "Kernel state handed to"
+
+        def field_borrowed_out_of_sight(bodies):
+            self.body(bodies, "record_activity")["blocks"][0]["statements"] += [
+                "_9 = &mut ((*_1).8: std::boxed::Box<dyn access::AccessPolicy>)", "_8 = Keep { slot: move _9 }"]
+            return "record_activity", "borrowed out of sight"
+
+        def decision_reads_bookkeeping(bodies):
+            self.body(bodies, "allows_name")["blocks"][0]["statements"].append(
+                "_99 = copy ((*_1).5: std::option::Option<u64>)")
+            return "quarantine", "a decision reads token_revision"
+
+        for profile, data in self.data.items():
+            for defect in (subject_from_the_caller, quarantine_lifted, token_put_back, policy_replaced,
+                           starting_subject_replaced, elevation_planted, restored_from_elsewhere,
+                           clock_from_the_state, state_handed_out, field_borrowed_out_of_sight,
+                           decision_reads_bookkeeping):
+                bodies = deepcopy(data["bodies"])
+                method, refusal = defect(bodies)
+                with self.subTest(profile=profile, defect=defect.__name__), self.assertRaisesRegex(
+                        AssertionError, refusal):
+                    self.frame.prove(bodies, data["storage_schema"], "access::Access::" + method)
+
+    def test_a_counter_that_can_wrap_or_be_set_is_refused(self):
+        for profile, data in self.data.items():
+            name = "access::auth::AuthRequestId::issue"
+            bodies = deepcopy(data["bodies"])
+            step = next(b for b in bodies if b["id"].startswith(name + "::{closure") and any(
+                "::checked_add(" in block["terminator"] for block in b["blocks"]))
+            for block in step["blocks"]:
+                block["terminator"] = block["terminator"].replace("::checked_add(", "::wrapping_add(")
+            with self.subTest(profile=profile, defect="wraps"), self.assertRaisesRegex(
+                    AssertionError, "does not only advance"):
+                self.frame.counter(bodies, name)
+            bodies = deepcopy(data["bodies"])
+            body = next(b for b in bodies if b["id"] == name)
+            body["blocks"].append(dict(body["blocks"][0], block=len(body["blocks"]),
+                                       terminator="_9 = std::sync::atomic::Atomic::<usize>::store(move _4, const 0_usize, "
+                                                  "move _5) -> [return: bb1, unwind continue]"))
+            with self.subTest(profile=profile, defect="set"), self.assertRaisesRegex(
+                    AssertionError, "more than one use of an atomic"):
+                self.frame.counter(bodies, name)
+
+    def test_a_refused_method_stays_open_in_the_certificate(self):
+        import auth_flow
+        data = deepcopy(self.data["all"])
+        block, index = self.statement(self.body(data["bodies"], "quarantine"), "((*_1).0: bool) = const true")
+        block["statements"][index] = "((*_1).0: bool) = const false"
+        bodies = {"fairing::" + b["id"]: b for b in data["bodies"]}
+        gaps = [g for g in gate.authority_gaps(bodies) if g["callee"].endswith("::quarantine")]
+        self.assertTrue(gaps)
+        pending, evidence = auth_flow.authority(data["bodies"], data["storage_schema"], gaps)
+        self.assertEqual([(g["kind"], g["refused"]) for g in pending],
+                         [("kernel-entry-behaviour", "access::Access::quarantine: quarantined written from false")])
+        self.assertFalse([e for e in evidence if e["kind"] == "kernel-entry-behaviour"])
+
+
 class ClosureControls(unittest.TestCase):
     def evaluate(self, call=None, fields=(), locals_=()):
         name = "fairing::ordinary"
