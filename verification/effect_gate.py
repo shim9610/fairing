@@ -41,6 +41,69 @@ def inventory(bodies):
     return dict(sorted(sites.items()))
 
 
+ACCESS = "access::Access"
+KERNEL = "fairing::access::"
+ATOMIC = re.compile(r"core::sync::atomic::.*::(store|swap|fetch_\w+|compare_exchange\w*)$")
+
+
+def authority_writers(bodies):
+    """Find from MIR the bodies that can change what the access kernel holds.
+
+    A body writes when it assigns into, or mutably borrows part of, an `Access`
+    it holds by value or by `&mut`, or when it is kernel code that stores to an
+    atomic. A kernel body that calls a writer is one as well. No name selects
+    a body here: a new method that writes is found, whatever it is called.
+    """
+    writers, calls = set(), {}
+    for body in bodies:
+        owner = body["canonical_id"]
+        held = [local["local"] for local in body.get("locals", ()) if local["type"] in (ACCESS, "&mut " + ACCESS)]
+        places = tuple(text for n in held for text in (f"(*_{n})", f"(_{n}."))
+        for block in body.get("blocks", ()):
+            callee = block.get("canonical_callee", "")
+            if callee:
+                calls.setdefault(owner, set()).add(callee)
+            if owner.startswith(KERNEL) and ATOMIC.search(callee):
+                writers.add(owner)
+            for statement in block["statements"]:
+                target, _, value = statement.partition(" = ")
+                if (target.startswith("(") and any(place in target for place in places)) or (
+                        value.startswith("&mut ") and any(place in value for place in places)):
+                    writers.add(owner)
+    grew = True
+    while grew:
+        grew = False
+        for owner, callees in calls.items():
+            if owner not in writers and owner.startswith(KERNEL) and callees & writers:
+                writers.add(owner)
+                grew = True
+    return writers
+
+
+def authority_gaps(bodies):
+    """Every way code outside the kernel can change the kernel's state is an obligation."""
+    writers = authority_writers(bodies.values())
+    gaps = [{"kind": "authority-write-outside-kernel", "body": name}
+            for name, body in bodies.items() if body["canonical_id"] in writers
+            and not body["canonical_id"].startswith(KERNEL)]
+    for name, body in bodies.items():
+        if body["canonical_id"].startswith(KERNEL):
+            continue
+        for block in body.get("blocks", ()):
+            callee = block.get("canonical_callee", "")
+            site = {"body": name, "owner": body["canonical_id"], "block": block["block"],
+                    "callee": callee or block.get("callee", ""), "location": block["location"]}
+            if callee in writers:
+                gaps.append(dict(site, kind="authority-change"))
+            elif block["kind"] == "call" and not callee.startswith(KERNEL) and any(
+                    argument["type"] == "&mut " + ACCESS for argument in block.get("arguments", ())):
+                gaps.append(dict(site, kind="authority-handed-out"))
+            for statement in block["statements"]:
+                if statement.partition(" = ")[0].endswith(": " + ACCESS + ")"):
+                    gaps.append(dict(site, kind="authority-replaced", callee=""))
+    return gaps
+
+
 def delivery_cut(body):
     """Explore all compiled CFG paths with a single consumable approval."""
     blocks = {b["block"]: b for b in body["blocks"]}
@@ -115,6 +178,7 @@ def obligations(graph, legacy_fields):
         if mutable_input(body) and body["canonical_id"] != HOOK:
             gaps.append({"kind": "mutable-input", "body": name})
     candidates = set(callbacks)
+    named = set()
     for node, block in nodes.items():
         if block["kind"] != "call":
             continue
@@ -136,6 +200,7 @@ def obligations(graph, legacy_fields):
             kind = "unresolved-dispatch"
         else:
             continue
+        named.add(node)
         path = []
         step = node
         while step in previous:
@@ -145,6 +210,9 @@ def obligations(graph, legacy_fields):
         gaps.append({"kind": kind, "body": name, "owner": owner, "block": index,
                      "callee": callee or block["callee"], "location": block["location"],
                      "public_path_without_dispatch": path[::-1]})
+    # A site the names above already hold keeps its own proof; the rest are new.
+    gaps.extend(gap for gap in authority_gaps(bodies) if (gap["body"], gap.get("block")) not in named
+                or gap["kind"] != "authority-change")
     return gaps
 
 
@@ -578,7 +646,7 @@ def settle(crates, types, carriers, gaps):
     for gap in pending:
         item = types.get(gap.get('type'))
         loose = exposed(item, carriers, product, open_calls) if item and gap['kind'] == 'unbound-capability' else ['-']
-        named = any(gap.get('type') in json.dumps(other) for name, other in types.items() if name != gap.get('type'))
+        named = item and any(gap['type'] in json.dumps(other) for name, other in types.items() if name != gap['type'])
         if not loose:
             evidence.append(dict(gap, proof=STORED))
         elif item and item['kind'] == 'type_alias' and not named:

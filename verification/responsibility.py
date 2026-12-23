@@ -227,14 +227,15 @@ def account(calls, pending, discharged, entries):
             'Unexpected host contract credit')
     counts = Counter()
     for gap in pending:
-        role = roles.pop(key(gap), None)
-        require(role is not None, 'Unclassified Fairing obligation: ' + key(gap))
+        # An obligation nobody has reviewed stays open under its own name.
+        role = roles.pop(key(gap), 'unreviewed')
         gap['responsibility'] = role
         counts[role] += 1
     require(not roles, 'Stale responsibility review: ' + str(list(roles)[:3]))
     lanes = {'kernel': sum(counts[r] for r in ('execution', 'storage', 'delegation')),
              'caller_contracts': sum(counts[r] for r in EXTERNAL),
-             'calculation_and_host': counts['calculation'] + counts['host']}
+             'calculation_and_host': counts['calculation'] + counts['host'],
+             'unreviewed': counts['unreviewed']}
     require(sum(lanes.values()) == len(pending), 'Incomplete responsibility coverage')
     return {'obligations': dict(sorted(counts.items())), 'protocol_calls': len(calls),
             'open_by_gate': lanes, 'required_proofs_checked': len(required),

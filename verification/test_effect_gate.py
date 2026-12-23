@@ -810,6 +810,31 @@ class EffectControls(unittest.TestCase):
         body = {"canonical_id": "fairing::other", "locals": [], "blocks": [call]}
         self.assertTrue(gate.inventory([body]))
 
+    def test_authority_changes_are_found_whatever_they_are_called(self):
+        """The audit's bypasses: a new kernel method that writes, and a call to it from the shell."""
+        access = {"local": 1, "type": "&mut access::Access"}
+
+        def body(name, statements=(), callee="", arguments=()):
+            block = {"block": 0, "kind": "call" if callee else "return", "statements": list(statements),
+                     "location": "x.rs:1:1", "arguments": list(arguments)}
+            if callee:
+                block["canonical_callee"] = callee
+            return {"canonical_id": name, "locals": [{"local": 0, "type": "()"}, access], "blocks": [block]}
+
+        relax = body("fairing::access::knock::Impl::audit_relax", ["((*_1).0: bool) = const false"])
+        through = body("fairing::access::Impl::helper", callee=relax["canonical_id"])
+        frame = body("fairing::shell::update::Impl::update_cursor", callee=through["canonical_id"])
+        outside = body("fairing::shell::update::Impl::poke", ["((*_1).9: access::AccessMode) = const Off"])
+        swapped = body("fairing::shell::update::Impl::swap", callee="core::mem::swap",
+                       arguments=[{"type": "&mut access::Access"}])
+        named = {b["canonical_id"]: b for b in (relax, through, frame, outside, swapped)}
+        kinds = sorted((gap["kind"], gap["body"].rsplit("::", 1)[1]) for gap in gate.authority_gaps(named))
+        self.assertEqual(kinds, [("authority-change", "update_cursor"), ("authority-handed-out", "swap"),
+                                 ("authority-write-outside-kernel", "poke")])
+        # Without the write there is nothing to find, so the finding is the write's.
+        relax["blocks"][0]["statements"] = []
+        self.assertNotIn("update_cursor", [g["body"].rsplit("::", 1)[1] for g in gate.authority_gaps(named)])
+
     def test_new_or_changed_unmapped_type(self):
         for name in ("fairing::NewQueue", "fairing::osk::route::Route"):
             with self.assertRaisesRegex(SystemExit, "Unclassified state"):
