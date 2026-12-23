@@ -1566,7 +1566,7 @@ fn headline_line(
     role: ColorRole,
     width: f32,
 ) {
-    let color = theme.color(role);
+    let color = theme.status_text(role);
     let Some(status) = crate::theme::Status::of_role(role).filter(|_| theme.status_marks()) else {
         text_line(ui, text, font, color, width);
         return;

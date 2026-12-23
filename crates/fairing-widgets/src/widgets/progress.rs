@@ -687,8 +687,10 @@ mod tests {
                         "{name} {mode}: the track's edge measures {edge:.2} on the {label}"
                     );
                     let ghost = contrast(p.outline, ground);
+                    // A palette that draws its outlines in the control edge's own colour
+                    // (Contrast) has no ghost to keep out: there `Outline` *is* the boundary.
                     assert!(
-                        ghost < 3.0,
+                        ghost < 3.0 || p.outline == p.control_edge,
                         "{name} {mode}: `Outline` now measures {ghost:.2} on the {label} — if it \
                          has become a boundary, this element's reason for not using it is gone"
                     );

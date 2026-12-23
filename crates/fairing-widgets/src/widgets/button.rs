@@ -88,8 +88,11 @@ struct Ink {
     face: Color32,
     /// The identifying boundary.
     edge: Option<Color32>,
-    /// The label and the icon.
+    /// The icon — and the label, except that words in a verdict's role go through
+    /// [`Theme::status_text`](crate::theme::Theme::status_text) into `text`.
     label: Color32,
+    /// The label's words.
+    text: Color32,
     /// The focus ring.
     focus: Color32,
 }
@@ -110,6 +113,7 @@ impl Ink {
             face,
             edge: dress.edge.map(|role| cx.theme.color(role)),
             label: cx.theme.color(dress.label),
+            text: cx.theme.status_text(dress.label),
             focus: cx.theme.color(ColorRole::Focus),
         };
         if enabled {
@@ -120,6 +124,7 @@ impl Ink {
             face: ink.face.gamma_multiply(a),
             edge: ink.edge.map(|c| c.gamma_multiply(a)),
             label: ink.label.gamma_multiply(a),
+            text: ink.text.gamma_multiply(a),
             focus: ink.focus.gamma_multiply(a),
         }
     }
@@ -416,7 +421,7 @@ impl BigButton {
         ui.painter().galley(
             egui::pos2(x, inner.center().y - size.y / 2.0),
             galley,
-            ink.label,
+            ink.text,
         );
     }
 }

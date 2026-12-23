@@ -621,7 +621,8 @@ pub fn status_card(
             egui::Align2::LEFT_CENTER,
             detail,
             egui::FontId::proportional(detail_size),
-            cx.theme.color(ColorRole::Muted),
+            // `Muted`, unless the theme holds quiet text to a floor the tinted card breaks.
+            cx.theme.text_on(ColorRole::Muted, fill),
         );
     }
 }

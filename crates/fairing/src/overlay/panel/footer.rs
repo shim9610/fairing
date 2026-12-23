@@ -109,8 +109,11 @@ pub(super) fn draw_footer(
         } else {
             // epaint strokes a circle outside its path: pull the radius in by the whole width.
             let w = (dot_r * 0.45).max(1.0);
-            ui.painter()
-                .circle_stroke(dot_at, (dot_r - w).max(0.0), egui::Stroke::new(w, dot_color));
+            ui.painter().circle_stroke(
+                dot_at,
+                (dot_r - w).max(0.0),
+                egui::Stroke::new(w, dot_color),
+            );
         }
         if let Some(g) = galley(row.texts, TextKey::FooterName) {
             let size = g.size();

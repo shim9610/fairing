@@ -25,8 +25,8 @@ pub use hooks::{
     HeadsUpCx, HeadsUpLayout, HeadsUpLayoutCx, HeadsUpPainter, ToastCx, ToastLayout, ToastLayoutCx,
     ToastPainter,
 };
-pub use model::{Level, Notification, NotificationId, Toast, ToastInput};
 pub(crate) use model::paint_level_mark;
+pub use model::{Level, Notification, NotificationId, Toast, ToastInput};
 pub(crate) use toast::ToastAction;
 #[doc(hidden)]
 pub use toast::{ActiveToast, ToastPhase, ToastQueue};

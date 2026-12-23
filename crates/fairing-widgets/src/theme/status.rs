@@ -65,24 +65,59 @@ impl Theme {
     }
 }
 
-/// The least an ink has to measure against `Outline` for `Outline` to be the fill under it.
-const QUIET_FILL_FLOOR: f32 = 3.0;
-
 impl Theme {
     /// The fill of a **quiet face that carries `ink`** — an off switch's track under its knob, an
     /// unfilled progress track beside its fill.
     ///
-    /// That face is `Outline`, and stays `Outline` wherever `ink` reads on it (3:1). In a palette
+    /// That face is `Outline`, and stays `Outline` wherever `ink` reads on it. In a palette
     /// whose `Outline` is as strong as its inks — a high-contrast one draws outlines in the text
     /// colour — the ink would vanish into the face, so the face is `SurfaceVariant` instead and
     /// the control's own edge is what bounds it: hollow where it was quiet.
+    ///
+    /// `floor` is how well `ink` has to read on the face: 3 for a mark that is the control's
+    /// state (a knob), less for a fill that only has to be told from its track.
     #[must_use]
-    pub fn quiet_fill(&self, ink: Color32) -> Color32 {
+    pub fn quiet_fill(&self, ink: Color32, floor: f32) -> Color32 {
         let outline = self.color(ColorRole::Outline);
-        if super::contrast(ink, outline) >= QUIET_FILL_FLOOR {
+        if super::contrast(ink, outline) >= floor {
             outline
         } else {
             self.color(ColorRole::SurfaceVariant)
+        }
+    }
+}
+
+impl Theme {
+    /// The colour for words in a **quiet role laid on a composite ground** — `Muted` over a tinted
+    /// card, over a pressed row.
+    ///
+    /// The role's own colour, unless the theme sets a
+    /// [`text_floor`](super::ControlMetrics::text_floor) and the role measures under it against
+    /// `ground`: then `OnSurface`. With the default floor of `0` this is `self.color(role)`.
+    #[must_use]
+    pub fn text_on(&self, role: ColorRole, ground: Color32) -> Color32 {
+        let ink = self.color(role);
+        let floor = self.control.text_floor;
+        if floor > 0.0 && super::contrast(ink, ground) < floor {
+            self.color(ColorRole::OnSurface)
+        } else {
+            ink
+        }
+    }
+
+    /// The colour for **words** set in `role`.
+    ///
+    /// That is the role's own colour — a refusal is red, a warning amber — except in a theme with
+    /// status marks ([`Theme::status_marks`]), where a verdict's role (`Success`, `Warning`,
+    /// `Danger`) gives `OnSurface`: there the hue is on the shape beside the words, which is held
+    /// to the 3:1 of a graphic, and the words themselves stay at the contrast of body text, which
+    /// a saturated hue cannot reach on a pale ground.
+    #[must_use]
+    pub fn status_text(&self, role: ColorRole) -> Color32 {
+        if self.status_marks() && Status::of_role(role).is_some() {
+            self.color(ColorRole::OnSurface)
+        } else {
+            self.color(role)
         }
     }
 }
@@ -245,17 +280,21 @@ mod tests {
     fn shapes(theme: &Theme, status: Status) -> Vec<egui::Shape> {
         let ctx = egui::Context::default();
         let mut out = Vec::new();
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(20.0, 20.0));
-            let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("marks"));
+            let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("marks"));
             let painter = ui.ctx().layer_painter(layer);
             let drawn = paint_status_mark(&painter, theme, rect, status, 1.0);
             assert_eq!(drawn, theme.status_marks());
             out = ui
                 .ctx()
-                .graphics(|g| g.get(layer).map(|list| list.all_entries().map(|e| e.shape.clone()).collect()))
+                .graphics(|g| {
+                    g.get(layer)
+                        .map(|list| list.all_entries().map(|e| e.shape.clone()).collect())
+                })
                 .unwrap_or_default();
         });
+        output.textures_delta.clear();
         out
     }
 
@@ -263,7 +302,12 @@ mod tests {
     /// is what lets every status display call it unconditionally.
     #[test]
     fn nothing_is_painted_unless_the_theme_asks_for_marks() {
-        for status in [Status::Ok, Status::Warning, Status::Danger, Status::Inactive] {
+        for status in [
+            Status::Ok,
+            Status::Warning,
+            Status::Danger,
+            Status::Inactive,
+        ] {
             assert!(shapes(&Theme::light(), status).is_empty(), "{status:?}");
         }
     }
@@ -289,7 +333,13 @@ mod tests {
                 .next()
                 .unwrap_or_default()
         };
-        let got = [Status::Danger, Status::Warning, Status::Ok, Status::Inactive].map(outline);
+        let got = [
+            Status::Danger,
+            Status::Warning,
+            Status::Ok,
+            Status::Inactive,
+        ]
+        .map(outline);
         assert_eq!(got, ["path4", "path3", "disc", "ring"].map(str::to_owned));
     }
 

@@ -431,7 +431,7 @@ fn level_galley(
         0.0,
         TextFormat::simple(
             theme.strong(size),
-            theme.color(if allowed {
+            theme.status_text(if allowed {
                 ColorRole::OnSurface
             } else {
                 ColorRole::Warning

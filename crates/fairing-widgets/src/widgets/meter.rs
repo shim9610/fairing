@@ -351,10 +351,7 @@ impl<'a> Meter<'a> {
                     cx.theme.control.disabled_alpha
                 };
                 let at = Rect::from_min_size(
-                    Pos2::new(
-                        rect.max.x - readout_w,
-                        track.center().y - mark_side * 0.5,
-                    ),
+                    Pos2::new(rect.max.x - readout_w, track.center().y - mark_side * 0.5),
                     Vec2::splat(mark_side),
                 );
                 paint_status_mark(painter, cx.theme, at, status, fade);
@@ -586,14 +583,15 @@ impl Ink {
         let on_surface = cx.theme.color(ColorRole::OnSurface);
         let muted = cx.theme.color(ColorRole::Muted);
         let (pointer, readout) = match state {
-            LampState::Warn => {
-                let c = cx.theme.color(ColorRole::Warning);
-                (c, c)
-            }
-            LampState::Fault => {
-                let c = cx.theme.color(ColorRole::Danger);
-                (c, c)
-            }
+            // The pointer is a graphic and keeps the verdict's hue; the read-out is words.
+            LampState::Warn => (
+                cx.theme.color(ColorRole::Warning),
+                cx.theme.status_text(ColorRole::Warning),
+            ),
+            LampState::Fault => (
+                cx.theme.color(ColorRole::Danger),
+                cx.theme.status_text(ColorRole::Danger),
+            ),
             LampState::Unknown => (muted, muted),
             _ => (on_surface, muted),
         };

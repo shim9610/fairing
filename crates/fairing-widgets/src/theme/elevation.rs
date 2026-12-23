@@ -277,10 +277,7 @@ impl Theme {
             // the two alpha ratios above are how a translucent ink is graded, not an opaque one.
             ElevationStyle::Outline => Elevated {
                 shadow: Shadow::NONE,
-                rim: Stroke::new(
-                    self.control.stroke_hairline,
-                    self.color(ColorRole::Outline),
-                ),
+                rim: Stroke::new(self.control.stroke_hairline, self.color(ColorRole::Outline)),
             },
         }
     }
@@ -322,9 +319,12 @@ mod tests {
 
     /// Construct the preset/mode fixtures used by these tests.
     fn theme_of(preset: Preset, dark: bool) -> Theme {
+        // The preset's own elevation tokens: Contrast outlines where the others cast or rim.
         Theme {
             palette: Palette::preset(preset, dark),
             dark,
+            elevation: preset.elevation_spec().resolve(&Scale::identity()),
+            control: preset.control_spec().resolve(&Scale::identity()),
             ..Theme::dark()
         }
     }
@@ -384,6 +384,14 @@ mod tests {
                 "{name} dark: a floating rim measures {floating:.2} against the page"
             );
             let raised = contrast(rim(Elevation::Raised), card);
+            if theme.elevation.style == ElevationStyle::Outline {
+                // An outlined preset has no decorative rim: every level's outline is a boundary.
+                assert!(
+                    raised >= 3.0,
+                    "{name}: an outlined card's edge measures {raised:.2} on its card"
+                );
+                continue;
+            }
             assert!(
                 (1.15..=1.80).contains(&raised),
                 "{name} dark: a raised rim measures {raised:.2} on its card — outside the band \
@@ -398,7 +406,15 @@ mod tests {
     fn auto_casts_on_a_light_palette_and_rims_on_a_dark_one() {
         for &preset in Preset::ALL {
             for dark in [true, false] {
+                // A preset drawn in one mode has no other side to ask about.
+                if preset.fixed_mode().is_some_and(|fixed| fixed != dark) {
+                    continue;
+                }
                 let theme = theme_of(preset, dark);
+                // `Auto` is the rule under test; an outlined preset pins its own style.
+                if theme.elevation.style != ElevationStyle::Auto {
+                    continue;
+                }
                 let ink = theme.elevate(Elevation::Raised);
                 let (name, mode) = (preset.as_str(), if dark { "dark" } else { "light" });
                 if dark {

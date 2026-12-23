@@ -9,6 +9,8 @@ mod fade;
 
 pub use fade::ThemeFade;
 
+#[cfg(test)]
+mod audit_tests;
 mod components;
 mod control;
 mod elevation;
@@ -262,14 +264,30 @@ impl Preset {
 
     /// The control tokens this preset is drawn with.
     ///
-    /// [`ControlSpec::default`] for every preset but [`Contrast`](Self::Contrast), whose outlines,
-    /// control edges and rules are 2 du wide and whose statuses carry a shape
-    /// ([`ControlMetrics::status_marks`]). A preset is therefore more than its palette: the shell
+    /// [`ControlSpec::default`] for Base, Abyss and Linen. [`Contrast`](Self::Contrast) is
+    /// [`ControlSpec::high_contrast`]: outlines, control edges and rules 2 du wide, statuses with
+    /// a shape ([`ControlMetrics::status_marks`]). [`Signal`](Self::Signal) differs from the
+    /// default in two ratios, `fill_alpha` and `text_floor`. A preset is therefore more than its palette: the shell
     /// resolves this spec each frame unless `ShellBuilder::control_spec` gave another.
     #[must_use]
     pub fn control_spec(self) -> ControlSpec {
         match self {
-            Self::Base | Self::Abyss | Self::Linen | Self::Signal => ControlSpec::default(),
+            Self::Base | Self::Abyss | Self::Linen => ControlSpec::default(),
+            // Signal's chrome is grey on near-black, and `Muted` has little room over it: a
+            // translucent face is laid thinner (6 % rather than 10 %) so the label on it still
+            // measures 4.5:1, and a quiet role that would fall under 4.5:1 on a tinted or pressed
+            // ground is set in `OnSurface` ([`ControlMetrics::text_floor`]).
+            Self::Signal => {
+                let base = ControlSpec::default();
+                ControlSpec {
+                    ratios: ControlRatios {
+                        fill_alpha: 0.06,
+                        text_floor: 4.5,
+                        ..base.ratios
+                    },
+                    ..base
+                }
+            }
             Self::Contrast => ControlSpec::high_contrast(),
         }
     }

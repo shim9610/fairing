@@ -376,7 +376,6 @@ pub(crate) fn paint_level_mark(
     level: Level,
     alpha: f32,
 ) -> bool {
-    crate::theme::Status::of_role(level.role()).is_some_and(|status| {
-        crate::theme::paint_status_mark(painter, theme, rect, status, alpha)
-    })
+    crate::theme::Status::of_role(level.role())
+        .is_some_and(|status| crate::theme::paint_status_mark(painter, theme, rect, status, alpha))
 }

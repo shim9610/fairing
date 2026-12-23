@@ -438,12 +438,21 @@ impl ListRow {
     ) {
         let title_color = if self.enabled {
             cx.theme
-                .color(self.title_role.unwrap_or(ColorRole::OnSurface))
+                .status_text(self.title_role.unwrap_or(ColorRole::OnSurface))
         } else {
             cx.theme.color(ColorRole::Muted)
         };
-        let muted = cx.theme.color(ColorRole::Muted);
-        if self.enabled && response.is_pointer_button_down_on() {
+        let held = self.enabled && response.is_pointer_button_down_on();
+        // Under the finger the row's ground is the press tint over the card: a theme with a text
+        // floor keeps the quiet lines readable on it.
+        let muted = if held {
+            let c = |role| cx.theme.color(role);
+            let ground = c(ColorRole::SurfaceVariant).blend(c(ColorRole::Pressed));
+            cx.theme.text_on(ColorRole::Muted, ground)
+        } else {
+            cx.theme.color(ColorRole::Muted)
+        };
+        if held {
             // A7: use the current pointer-down response for the tint, without scale animation.
             ui.painter()
                 .rect_filled(rect, 0.0, cx.theme.color(ColorRole::Pressed));

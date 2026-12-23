@@ -237,9 +237,7 @@ pub(super) fn draw_notification_row(
     };
     let icon_rect = Rect::from_center_size(puck.center(), Vec2::splat(icon_px));
     // A theme with status marks draws the severity's shape here; any other draws the icon.
-    if !(allowed
-        && crate::notify::paint_level_mark(&painter, theme, icon_rect, item.level, 1.0))
-    {
+    if !(allowed && crate::notify::paint_level_mark(&painter, theme, icon_rect, item.level, 1.0)) {
         parts
             .icons
             .paint(&painter, icon_rect, icon, &icon_style, theme);
@@ -284,7 +282,7 @@ pub(super) fn draw_notification_row(
             );
             // The unfilled track is the quiet fill the done part reads on.
             let done_ink = theme.color(ColorRole::Primary);
-            painter.rect_filled(bar, h * 0.5, theme.quiet_fill(done_ink));
+            painter.rect_filled(bar, h * 0.5, theme.quiet_fill(done_ink, 1.5));
             crate::theme::paint_surface_edge(&painter, theme, bar, h * 0.5, 1.0);
             let done = Rect::from_min_size(bar.min, Vec2::new(bar.width() * p.clamp(0.0, 1.0), h));
             painter.rect_filled(done, h * 0.5, done_ink);

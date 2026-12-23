@@ -51,8 +51,8 @@ use crate::shell::slots::{OskSlot, OverlaySlot};
 use crate::shell::Layout;
 use crate::theme::Palette;
 use crate::theme::Theme;
-use crate::theme::{Preset, ThemeFade};
 use crate::theme::{ComponentSpec, ControlSpec, ElevationSpec, MetricsSpec};
+use crate::theme::{Preset, ThemeFade};
 use crate::unit::{Dim, ScalePolicy, Span};
 use crate::workspace::Workspace;
 use std::time::{Duration, Instant};
@@ -1365,7 +1365,11 @@ impl ShellBuilder {
                         .then(|| preset.map_or_else(ControlSpec::default, Preset::control_spec))
                 }),
             elevation_spec: elevation_spec
-                .or_else(|| preset.filter(|_| chosen_in_code).map(Preset::elevation_spec))
+                .or_else(|| {
+                    preset
+                        .filter(|_| chosen_in_code)
+                        .map(Preset::elevation_spec)
+                })
                 .or_else(|| {
                     (!theme_injected)
                         .then(|| preset.map_or_else(ElevationSpec::default, Preset::elevation_spec))

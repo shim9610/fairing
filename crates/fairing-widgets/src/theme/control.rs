@@ -130,6 +130,12 @@ pub struct ControlMetrics {
     /// the constant the drum had; a high-contrast theme sets `1.0`, so every row is full ink and
     /// the window's outline alone says which one is chosen.
     pub fade_floor: f32,
+    /// The contrast a **quiet text role keeps on a composite ground** — `Muted` over a tinted
+    /// status card, over a pressed row — or `0` to hold it to none.
+    /// [`Theme::text_on`](super::Theme::text_on) reads it: where the role measures under this
+    /// against the ground it is given, the words are set in `OnSurface` instead. `0` by default,
+    /// so a theme draws `Muted` wherever it always did; Signal sets 4.5 and Contrast 7.
+    pub text_floor: f32,
 }
 
 impl Default for ControlMetrics {
@@ -235,6 +241,8 @@ pub struct ControlRatios {
     pub surface_edge: f32,
     /// [`ControlMetrics::fade_floor`].
     pub fade_floor: f32,
+    /// [`ControlMetrics::text_floor`].
+    pub text_floor: f32,
 }
 
 impl Default for ControlRatios {
@@ -264,6 +272,7 @@ impl Default for ControlRatios {
             status_marks: false,
             surface_edge: 0.0,
             fade_floor: 0.15,
+            text_floor: 0.0,
         }
     }
 }
@@ -415,6 +424,7 @@ impl ControlSpec {
             status_marks: x.status_marks,
             surface_edge: self.stroke_hairline.resolve(s) * x.surface_edge.max(0.0),
             fade_floor: x.fade_floor.clamp(0.0, 1.0),
+            text_floor: x.text_floor.max(0.0),
         }
     }
 
@@ -515,7 +525,7 @@ impl ControlSpec {
     /// **The control tokens of a high-contrast theme** — what
     /// [`Preset::Contrast`](super::Preset::Contrast) is drawn with.
     ///
-    /// Four things differ from [`ControlSpec::default`], and nothing else:
+    /// Five things differ from [`ControlSpec::default`], and nothing else:
     ///
     /// - every boundary is at least 2 du wide: [`stroke_hairline`](ControlMetrics::stroke_hairline)
     ///   (card outlines, dividers), [`stroke_edge`](ControlMetrics::stroke_edge) (a resting
@@ -525,7 +535,8 @@ impl ControlSpec {
     /// - a status carries a shape ([`ControlMetrics::status_marks`]);
     /// - a filled surface carries an outline ([`ControlMetrics::surface_edge`]), so nothing is set
     ///   apart by a fill or a shadow alone;
-    /// - a decorative fade does not dim live text ([`ControlMetrics::fade_floor`]).
+    /// - a decorative fade does not dim live text ([`ControlMetrics::fade_floor`]);
+    /// - a quiet text role is held to 7:1 on a composite ground ([`ControlMetrics::text_floor`]).
     ///
     /// The widths are tokens, so no widget asks which theme it is in.
     #[must_use]
@@ -540,6 +551,7 @@ impl ControlSpec {
                 status_marks: true,
                 surface_edge: 1.0,
                 fade_floor: 1.0,
+                text_floor: 7.0,
                 ..base.ratios
             },
             ..base
