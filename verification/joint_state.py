@@ -207,11 +207,19 @@ def main():
         log = result.stdout + result.stderr
         (OUT / (name + '.log')).write_text(log)
         return result.returncode, log
-    code, log = kani('joint-state', '-j', '4')
-    if code or f'Complete - {len(proofs)} successfully verified harnesses, 0 failures' not in log:
-        raise SystemExit(log[-12000:])
-    if re.search(r'Status: UNREACHABLE\n\t - Description: "assertion failed', log):
-        raise SystemExit('A joint-state proof passed with an assertion it never reached')
+    full = {harness.split('::')[-1]: harness for _, harness, *_ in CONTROLS}
+
+    def prove(proof):
+        # One run a proof, in full: the terse summary hides an assertion that no path reaches.
+        (OUT / (proof + '.rs')).write_text(harness)
+        code, log = kani(proof, '--exact', '--harness', full[proof])
+        if code or 'VERIFICATION:- SUCCESSFUL' not in log:
+            raise SystemExit(log[-12000:])
+        if re.search(r'Status: UNREACHABLE\n\t - Description: "assertion failed', log):
+            raise SystemExit('A joint-state proof passed with an assertion it never reached: ' + proof)
+        return proof
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(prove, sorted(proofs)))
     print(f'{len(proofs)} joint-state proofs verified', flush=True)
 
     def control(case):
