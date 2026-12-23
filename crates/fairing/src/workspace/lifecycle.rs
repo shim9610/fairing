@@ -275,6 +275,13 @@ impl Workspace {
     /// a pop happened. The one leaving gets a `Paused` at the start and a `Destroyed` at the end; the
     /// new top a `Resumed` at the end.
     pub fn pop(&mut self, tokens: &MotionTokens) -> bool {
+        // In the rail structure a back pressed while a deeper screen is still arriving turns
+        // it round where it is, instead of landing it first and leaving from the far edge.
+        let from = if self.bare {
+            self.stack.reversed()
+        } else {
+            0.0
+        };
         self.settle();
         let base = Self::slot_base(self.focus);
         let Some(task) = self.active_task_mut() else {
@@ -295,7 +302,7 @@ impl Workspace {
             self.bury(outgoing);
             self.finish_stack();
         } else {
-            self.stack.pop(outgoing, tokens.pop);
+            self.stack.pop_from(outgoing, tokens.pop, from);
         }
         true
     }

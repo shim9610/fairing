@@ -1230,6 +1230,192 @@ fn the_acknowledge_button_guards_against_a_second_press() -> fairing::Result<()>
     Ok(())
 }
 
+/// From one frame: the band's fill and which of the two texts is drawn.
+fn band_look(h: &mut Harness, texts: [&str; 2]) -> fairing::Result<(egui::Color32, [bool; 2])> {
+    struct Look<'a> {
+        band: egui::Rect,
+        texts: [&'a str; 2],
+        fill: Option<egui::Color32>,
+        drawn: [bool; 2],
+    }
+    fn walk(shape: &egui::Shape, look: &mut Look<'_>) {
+        match shape {
+            egui::Shape::Rect(rect) if look.fill.is_none() && rect.rect == look.band => {
+                look.fill = Some(rect.fill);
+            }
+            egui::Shape::Text(text) => {
+                for (drawn, wanted) in look.drawn.iter_mut().zip(look.texts) {
+                    if text.galley.text() == wanted {
+                        *drawn = true;
+                    }
+                }
+            }
+            egui::Shape::Vec(shapes) => {
+                for s in shapes {
+                    walk(s, look);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut look = Look {
+        band: rail(h)?.geometry().band,
+        texts,
+        fill: None,
+        drawn: [false; 2],
+    };
+    for clipped in h.frame_shapes() {
+        walk(&clipped.shape, &mut look);
+    }
+    let fill = look
+        .fill
+        .ok_or_else(|| fail("the band's fill is not drawn"))?;
+    Ok((fill, look.drawn))
+}
+
+/// While an acknowledgement swaps the text, the fill is that of the alarm whose text is drawn:
+/// a critical alarm's words never sit on a warning's colour, nor the reverse.
+#[test]
+fn the_band_fill_belongs_to_the_text_on_it() -> fairing::Result<()> {
+    const WARN: &str = "Coolant temperature high";
+    const CRIT: &str = "Hydraulic pressure low";
+    let (mut h, _) = panel(config(false), 1024.0, 600.0)?;
+    unlock(&mut h, "1234")?;
+    h.run_for(1.0);
+    h.shell.handle().raise_alarm(Alarm::warning(1, WARN));
+    h.run_for(0.5);
+    h.shell.handle().raise_alarm(Alarm::critical(2, CRIT));
+    h.run_for(1.0);
+    let (critical_fill, drawn) = band_look(&mut h, [CRIT, WARN])?;
+    assert_eq!(drawn, [true, false], "the critical alarm is the one shown");
+    tap_ack(&mut h)?;
+    assert_eq!(count(&h)?, 1);
+    let mut seen = Vec::new();
+    for _ in 0..40 {
+        let (fill, drawn) = band_look(&mut h, [CRIT, WARN])?;
+        assert!(
+            drawn[0] != drawn[1],
+            "exactly one alarm's text is on the band: {drawn:?}"
+        );
+        assert_eq!(
+            fill == critical_fill,
+            drawn[0],
+            "the fill and the text are of different alarms"
+        );
+        seen.push(drawn[0]);
+    }
+    assert_eq!(
+        seen.first(),
+        Some(&true),
+        "the swap starts from the acknowledged alarm's text"
+    );
+    assert_eq!(seen.last(), Some(&false), "and ends on the next alarm");
+    Ok(())
+}
+
+/// Back pressed while a deeper screen is still sliding in turns it round where it is: the pop
+/// starts at the progress that matches the push's, not from the far edge.
+#[test]
+fn back_during_a_push_returns_from_where_the_screen_is() -> fairing::Result<()> {
+    use fairing::workspace::StackTransition;
+    let (mut h, _) = panel(config(false), 1024.0, 600.0)?;
+    tap_destination(&mut h, "recipes")?;
+    h.run_for(1.0);
+    let g = *rail(&h)?.geometry();
+    h.tap(g.main.min + egui::vec2(60.0, 30.0));
+    // Step until the push is under way but short of half.
+    let mut pushed = None;
+    for _ in 0..12 {
+        h.frames(1);
+        if let StackTransition::Pushing { t } = h.shell.workspace().stack_transition() {
+            if t.value() > 0.05 {
+                pushed = Some(t.value());
+                break;
+            }
+        }
+    }
+    let pushed = pushed.ok_or_else(|| fail("the push never showed part-way"))?;
+    assert!(pushed < 0.6, "caught too late to tell: {pushed}");
+    h.shell.handle().back();
+    h.frames(1);
+    let StackTransition::Popping { t, .. } = h.shell.workspace().stack_transition() else {
+        return Err(fail("back did not start a pop"));
+    };
+    assert!(
+        t.value() >= 1.0 - pushed - 0.001,
+        "the pop began at {} with the push at {pushed}",
+        t.value()
+    );
+    h.run_for(1.0);
+    assert_eq!(
+        h.shell
+            .workspace()
+            .focused()
+            .map(fairing::workspace::Instance::decl_id),
+        Some("recipes")
+    );
+    Ok(())
+}
+
+/// The line an escalation draws on the band's top edge: the opacity of a 4 du rect there.
+fn escalation_line(h: &mut Harness) -> fairing::Result<f32> {
+    fn walk(shape: &egui::Shape, edge: egui::Rect, alpha: &mut f32) {
+        match shape {
+            egui::Shape::Rect(rect) if rect.rect == edge => {
+                *alpha = alpha.max(f32::from(rect.fill.a()) / 255.0);
+            }
+            egui::Shape::Vec(shapes) => {
+                for s in shapes {
+                    walk(s, edge, alpha);
+                }
+            }
+            _ => {}
+        }
+    }
+    let band = rail(h)?.geometry().band;
+    let edge = egui::Rect::from_min_size(band.min, egui::vec2(band.width(), 4.0));
+    let mut alpha = 0.0;
+    for clipped in h.frame_shapes() {
+        walk(&clipped.shape, edge, &mut alpha);
+    }
+    Ok(alpha)
+}
+
+/// A critical alarm over a warning marks the band's top edge once: drawn on arrival, fading,
+/// gone after its 320 ms. A warning alone, or a second critical, draws none.
+#[test]
+fn an_escalation_marks_the_band_edge_once() -> fairing::Result<()> {
+    let (mut h, _) = panel(config(false), 1024.0, 600.0)?;
+    h.shell
+        .handle()
+        .raise_alarm(Alarm::warning(1, "Coolant temperature high"));
+    h.run_for(1.0);
+    assert!(
+        escalation_line(&mut h)? == 0.0,
+        "a warning is no escalation"
+    );
+    h.shell
+        .handle()
+        .raise_alarm(Alarm::critical(2, "Hydraulic pressure low"));
+    h.frames(1);
+    let first = escalation_line(&mut h)?;
+    assert!(first > 0.5, "the line is plain on arrival: {first}");
+    h.run_for(0.15);
+    let mid = escalation_line(&mut h)?;
+    assert!(mid > 0.0 && mid < first, "it fades: {first} then {mid}");
+    h.run_for(0.4);
+    assert!(escalation_line(&mut h)? == 0.0, "and is gone");
+    h.shell
+        .handle()
+        .raise_alarm(Alarm::critical(3, "Spindle overload"));
+    h.frames(2);
+    assert!(
+        escalation_line(&mut h)? == 0.0,
+        "a second critical alarm is not an escalation"
+    );
+    Ok(())
+}
+
 /// With reduced motion every move is immediate.
 #[test]
 fn reduced_motion_moves_nothing() -> fairing::Result<()> {

@@ -388,11 +388,25 @@ fn draw_band(
         return;
     };
     let total = state.book.len();
-    let (role, icon, word) = severity_look(alarm.severity);
+    // The text: the old alarm's leaving first where an acknowledgement brought this one up.
+    let (text_of, opacity) = match state.swap.as_ref() {
+        Some(swap) if swap.t.value() < 1.0 => (
+            swap.old.clone(),
+            1.0 - egui::emath::easing::cubic_out(swap.t.value()),
+        ),
+        Some(swap) => (
+            alarm.clone(),
+            egui::emath::easing::cubic_out(swap.t.value() - 1.0),
+        ),
+        None => (alarm.clone(), 1.0),
+    };
+    // The fill, the icon and the severity word are those of the alarm whose text is on the
+    // band this frame, so a leaving alarm never sits on the next one's colour. An arriving
+    // alarm has no swap: its fill, text and count are whole on the frame it arrives, and only
+    // the band's height is on its way.
+    let (role, icon, word) = severity_look(text_of.severity);
     let fill = theme.color(role);
     let ink = ink_on(fill);
-    // The fill, the text and the count are whole on the frame the alarm arrives: only the
-    // band's height is on its way.
     painter.rect_filled(band, 0.0, fill);
 
     // The body: a press anywhere but the button goes to the alarms destination.
@@ -417,30 +431,12 @@ fn draw_band(
         .replace("{i}", "1")
         .replace("{n}", &total.to_string());
 
-    // The text: the old alarm's leaving first where an acknowledgement brought this one up.
-    let (text_of, opacity) = match state.swap.as_ref() {
-        Some(swap) if swap.t.value() < 1.0 => (
-            swap.old.clone(),
-            1.0 - egui::emath::easing::cubic_out(swap.t.value()),
-        ),
-        Some(swap) => (
-            alarm.clone(),
-            egui::emath::easing::cubic_out(swap.t.value() - 1.0),
-        ),
-        None => (alarm.clone(), 1.0),
-    };
     let mut text = painter.clone();
     text.multiply_opacity(opacity);
-    let (role_of, icon_of, word_of) = if text_of.id == alarm.id {
-        (role, icon, word)
-    } else {
-        severity_look(text_of.severity)
-    };
-    let _ = role_of;
     let content = BandText {
         alarm: &text_of,
-        icon: &icon_of,
-        word: parts.strings.get(word_of),
+        icon: &icon,
+        word: parts.strings.get(word),
         count: &count,
         ink,
     };
