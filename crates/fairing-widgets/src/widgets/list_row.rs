@@ -20,9 +20,7 @@ use crate::theme::{ColorRole, Theme};
 use egui::{Response, Sense, Vec2};
 
 // The three dimensions (`pad` · `two_line_offset` · `chevron_w`) are `theme.components.list_row`.
-// `SEPARATOR_PX` is a hairline and stays a global.
-/// The separator's thickness (px).
-const SEPARATOR_PX: f32 = 1.0;
+// The separator's thickness is `theme.control.stroke_rule` (1 du by default).
 /// Arguments for [`ListRow::paint_trailing`].
 struct Trailing<'a> {
     /// The row's whole rect.
@@ -505,10 +503,11 @@ impl ListRow {
         );
         // The separator (laid below the last row too — the list container clips it).
         if self.separator {
+            let rule = cx.theme.control.stroke_rule;
             painter.hline(
                 rect.min.x + cx.theme.metrics.content_inset..=rect.max.x,
-                rect.max.y - SEPARATOR_PX,
-                egui::Stroke::new(SEPARATOR_PX, cx.theme.color(ColorRole::Outline)),
+                rect.max.y - rule,
+                egui::Stroke::new(rule, cx.theme.color(ColorRole::Outline)),
             );
         }
     }

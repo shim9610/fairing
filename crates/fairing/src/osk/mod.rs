@@ -1220,6 +1220,7 @@ fn paint_key(
     }
     let painter = ui.painter();
     painter.rect_filled(draw_rect, theme.metrics.corner_radius, fill);
+    crate::theme::paint_surface_edge(painter, theme, draw_rect, theme.metrics.corner_radius, 1.0);
     let color = if look.locked_shift {
         theme.color(ColorRole::OnPrimary)
     } else {

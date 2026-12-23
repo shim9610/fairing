@@ -583,6 +583,23 @@ pub fn status_card(
     let fill = tone.map_or(base, |role| base.lerp_to_gamma(cx.theme.color(role), 0.22));
     let painter = ui.painter();
     painter.rect_filled(rect, egui::CornerRadius::same(round_u8(radius)), fill);
+    crate::theme::paint_surface_edge(
+        painter,
+        cx.theme,
+        rect,
+        egui::CornerRadius::same(round_u8(radius)),
+        1.0,
+    );
+    // A tone that is a verdict (`Success`, `Warning`, `Danger`) is told by its tint alone; a theme
+    // with status marks draws the verdict's shape at the card's trailing end as well.
+    if let Some(status) = tone.and_then(crate::theme::Status::of_role) {
+        let side = title_size * 1.2;
+        let at = egui::Rect::from_center_size(
+            egui::pos2(rect.right() - inset - side * 0.5, rect.center().y),
+            egui::vec2(side, side),
+        );
+        crate::theme::paint_status_mark(painter, cx.theme, at, status, 1.0);
+    }
     let title_y = if detail.is_some() {
         rect.center().y - f32::midpoint(detail_size, line_gap)
     } else {
@@ -948,8 +965,11 @@ pub fn list_item_with(
         // settings sidebar. An instrument rail is not that: its icons are bare line marks, and a
         // tinted disc behind each one competes with the pill that is already marking the selection.
         .icon_badge(false)
-        // Nor bold. The accent says which row it is, and weight on top of colour says it twice.
-        .strong(false)
+        // Nor bold, where a pill or a bar marks the row: the mark says which row it is, and weight
+        // on top says it twice. `SelectMark::Tint` draws neither, and a tint alone is hue alone —
+        // gone in greyscale, and gone in a palette whose accent is its text colour — so there the
+        // weight is the carrier.
+        .strong(selected && mark == SelectMark::Tint)
         .chevron(false)
         .separator(false)
         .show(ui, &mut cx.widgets());

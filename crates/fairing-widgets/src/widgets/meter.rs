@@ -11,7 +11,7 @@
 
 use super::MeterLook;
 use crate::cx::WidgetCx as Cx;
-use crate::theme::ColorRole;
+use crate::theme::{paint_status_mark, ColorRole, Status};
 use crate::unit::round_u8;
 use crate::widgets::progress::{beat_of, stalled};
 use crate::widgets::LampState;
@@ -30,6 +30,8 @@ const POINTER_RISE: f32 = 0.6;
 const POINTER_BASE: f32 = 0.9;
 /// How far a limit's tick reaches past the track's edges, in du.
 const TICK_REACH: f32 = 2.0;
+/// The verdict's status mark beside the read-out, as a fraction of the body line's height.
+const VERDICT_MARK: f32 = 0.72;
 
 /// A threshold on the scale, and the verdict a reading past it gets.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -275,7 +277,20 @@ impl<'a> Meter<'a> {
                 .layout_no_wrap(text.to_owned(), font, ink.readout)
         });
         let cap = rect.width() * c.trailing_text_max;
-        let readout_w = readout.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
+        let text_w = readout.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
+        // A theme with status marks keeps a square beside the read-out for the verdict's shape —
+        // always, so the track does not change length when the verdict does. Elsewhere it is 0.
+        let mark_side = if cx.theme.status_marks() {
+            ui.text_style_height(&egui::TextStyle::Body) * VERDICT_MARK
+        } else {
+            0.0
+        };
+        let mark_w = if mark_side > 0.0 {
+            mark_side + if text_w > 0.0 { gap * 0.5 } else { 0.0 }
+        } else {
+            0.0
+        };
+        let readout_w = text_w + mark_w;
         let track_w = (rect.width() - readout_w - if readout_w > 0.0 { gap } else { 0.0 }).max(0.0);
         let track = Rect::from_min_size(
             Pos2::new(rect.min.x, rect.min.y + rise),
@@ -323,6 +338,26 @@ impl<'a> Meter<'a> {
             self.paint_marks(painter, cx, track, ink, &small, &at, shown);
             if let (Some(galley), Some(pos)) = (readout, readout_at) {
                 painter.galley(pos.min, galley, ink.readout);
+            }
+            let verdict_status = match state {
+                LampState::Warn => Some(Status::Warning),
+                LampState::Fault => Some(Status::Danger),
+                _ => None,
+            };
+            if let Some(status) = verdict_status.filter(|_| mark_side > 0.0) {
+                let fade = if self.enabled && !aged {
+                    1.0
+                } else {
+                    cx.theme.control.disabled_alpha
+                };
+                let at = Rect::from_min_size(
+                    Pos2::new(
+                        rect.max.x - readout_w,
+                        track.center().y - mark_side * 0.5,
+                    ),
+                    Vec2::splat(mark_side),
+                );
+                paint_status_mark(painter, cx.theme, at, status, fade);
             }
         }
         MeterReading {

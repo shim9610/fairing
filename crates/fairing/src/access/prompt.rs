@@ -977,11 +977,12 @@ fn panel(
                 }
             }
             let (line, role) = headline(open, cx.now, cx.strings);
-            text_line(
+            headline_line(
                 &mut inner,
+                theme,
                 &line,
                 theme.strong(theme.metrics.type_scale.heading),
-                theme.color(role),
+                role,
                 width,
             );
             let mut action = method_column(&mut inner, cx, open, body, look.live);
@@ -1026,6 +1027,8 @@ fn card(
     let Some(paint) = card_painter else {
         paint_elevation(faded, theme, rect, radius, Elevation::Floating);
         faded.rect_filled(rect, radius, theme.color(ColorRole::Surface));
+        // The fill above covers an inside rim; a theme that outlines its surfaces says so here.
+        crate::theme::paint_surface_edge(faded, theme, rect, radius, 1.0);
         return;
     };
     // Told the fade rather than faded by it: a painter multiplies its colours by `alpha`, as every
@@ -1550,6 +1553,43 @@ fn text_line(ui: &mut egui::Ui, text: &str, font: egui::FontId, color: Color32, 
     let size = galley.size();
     ui.painter()
         .galley(rect.center() - size / 2.0, galley, color);
+}
+
+/// The prompt's top line. A refusal or a lockout is told by the line's colour; a theme with
+/// status marks leads it with that verdict's shape too, and the two are centred as one lump.
+/// Everywhere else — and for a line that is not a verdict — this is [`text_line`].
+fn headline_line(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    text: &str,
+    font: egui::FontId,
+    role: ColorRole,
+    width: f32,
+) {
+    let color = theme.color(role);
+    let Some(status) = crate::theme::Status::of_role(role).filter(|_| theme.status_marks()) else {
+        text_line(ui, text, font, color, width);
+        return;
+    };
+    let height = font.size * LINE;
+    let side = font.size * 0.9;
+    let lead = side + font.size * 0.35;
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width((width - lead).max(1.0));
+    let galley = ui.painter().layout_job(job);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+    let size = galley.size();
+    let x = rect.center().x - (lead + size.x) / 2.0;
+    let mark = Rect::from_center_size(
+        egui::pos2(x + side / 2.0, rect.center().y),
+        Vec2::splat(side),
+    );
+    crate::theme::paint_status_mark(ui.painter(), theme, mark, status, 1.0);
+    ui.painter().galley(
+        egui::pos2(x + lead, rect.center().y - size.y / 2.0),
+        galley,
+        color,
+    );
 }
 
 /// The padlock and the gate's hint (`AccessPolicy::hint`) — which gate the prompt is for.

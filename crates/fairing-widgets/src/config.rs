@@ -21,7 +21,11 @@ use std::collections::BTreeMap;
 #[serde(default)]
 #[non_exhaustive]
 pub struct ThemeConfig {
-    /// `[theme] preset`: `"base"` by default; also accepts `"abyss"` and `"linen"`.
+    /// `[theme] preset`: `"base"` by default; also accepts `"abyss"`, `"linen"`, `"signal"` and
+    /// `"contrast"`. The last two are drawn in one mode only (Signal dark, Contrast light), and
+    /// bring control and elevation tokens of their own
+    /// ([`Preset::fixed_mode`](crate::theme::Preset::fixed_mode),
+    /// [`Preset::control_spec`](crate::theme::Preset::control_spec)).
     /// An unknown name returns [`Error::Config`](crate::error::Error::Config).
     pub preset: String,
     /// `[theme.palette]` — role name (`"primary"`) → `"#RRGGBB"`. It overrides **both** of the

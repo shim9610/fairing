@@ -148,6 +148,7 @@ pub(super) fn paint_panel(
 ) {
     crate::theme::paint_elevation(painter, cx.theme, rect, corners, Elevation::Floating);
     painter.rect_filled(rect, corners, ground);
+    crate::theme::paint_surface_edge(painter, cx.theme, rect, corners, 1.0);
 }
 /// The corners a row's pressed fill rounds: the ones it shares with the list.
 pub(super) fn row_corners(index: usize, last: usize, radius: CornerRadius) -> CornerRadius {

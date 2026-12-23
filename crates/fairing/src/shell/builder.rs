@@ -51,7 +51,7 @@ use crate::shell::slots::{OskSlot, OverlaySlot};
 use crate::shell::Layout;
 use crate::theme::Palette;
 use crate::theme::Theme;
-use crate::theme::ThemeFade;
+use crate::theme::{Preset, ThemeFade};
 use crate::theme::{ComponentSpec, ControlSpec, ElevationSpec, MetricsSpec};
 use crate::unit::{Dim, ScalePolicy, Span};
 use crate::workspace::Workspace;
@@ -68,6 +68,8 @@ pub struct ShellBuilder {
     services: Option<Services>,
     theme: Option<Theme>,
     palettes: Option<(Palette, Palette)>,
+    /// The preset [`ShellBuilder::preset`] chose, kept for its tokens and its fixed mode.
+    preset: Option<crate::theme::Preset>,
     fonts: FontSet,
     translations: Vec<Translations>,
     scale_policy: ScalePolicy,
@@ -280,6 +282,7 @@ impl ShellBuilder {
             services: _,
             theme: _,
             palettes: _,
+            preset: _,
             fonts: _,
             translations: _,
             scale_policy: _,
@@ -381,6 +384,7 @@ impl ShellBuilder {
             services: None,
             theme: None,
             palettes: None,
+            preset: None,
             fonts: FontSet::new(),
             translations: Vec::new(),
             scale_policy: ScalePolicy::default(),
@@ -1059,6 +1063,10 @@ impl ShellBuilder {
             Palette::preset(preset, true),
             Palette::preset(preset, false),
         ));
+        // A preset is its tokens and its mode as well as its colours: `build` resolves the
+        // preset's control and elevation specs (unless `control_spec` / `elevation_spec` gave
+        // others) and, for a preset drawn in one mode only, starts in that mode with its palette.
+        self.preset = Some(preset);
         // **Inside** the crate `#[non_exhaustive]` does not apply, so this is an exhaustive match —
         // adding a preset has the compiler catch this place.
         self.wallpaper = Some(match preset {
@@ -1066,7 +1074,9 @@ impl ShellBuilder {
             // **Flat, for two different reasons.** Base is neutral and has no picture to draw;
             // Linen has one available and declines it, because an image behind an appliance's
             // controls competes with the room the appliance is standing in.
-            Preset::Base | Preset::Linen => {
+            // Signal and Contrast are flat for a third: a picture is colour, and in both a colour
+            // on the glass has to mean something.
+            Preset::Base | Preset::Linen | Preset::Signal | Preset::Contrast => {
                 crate::desktop::Wallpaper::Solid(crate::theme::ColorRole::Background)
             }
         });
@@ -1093,6 +1103,7 @@ impl ShellBuilder {
             services,
             theme,
             palettes,
+            preset,
             fonts,
             translations,
             scale_policy,
@@ -1162,7 +1173,11 @@ impl ShellBuilder {
         let mut access = Access::from_config(&access_config(&config))?;
         let theme_injected = theme.is_some();
         let metrics_spec = resolve_metrics_spec(metrics_spec, theme_injected, &config);
-        let (theme, palettes) = resolve_theme(theme, palettes, &config)?;
+        let preset = active_preset(preset, theme_injected, palettes.is_some(), &config);
+        let chosen_in_code = preset.is_some_and(|(_, in_code)| in_code);
+        let preset = preset.map(|(preset, _)| preset);
+        let (mut theme, palettes) = resolve_theme(theme, palettes, &config)?;
+        start_in_fixed_mode(&mut theme, &palettes, preset, chosen_in_code);
         // Install configured definitions before applying the style, including regular-face
         // fallbacks for the strong family even when the supplied font set is empty.
         // Startup frame checks can restore family names after host definition replacement.
@@ -1217,6 +1232,13 @@ impl ShellBuilder {
                     .is_some_and(crate::time::ClockFormat::hour12),
             ),
         );
+        // A one-mode preset reports itself, so a screen offering the dark/light choice can show
+        // it as unavailable, and `theme.dark` reads as the mode on the glass from the first frame.
+        if let Some(fixed) = preset.and_then(Preset::fixed_mode) {
+            use crate::settings::{keys, SettingValue};
+            settings.set(keys::THEME_MODE_FIXED, SettingValue::Bool(true));
+            settings.set(keys::THEME_DARK, SettingValue::Bool(fixed));
+        }
         let mut nav_bar = NavBar::from_config(&config.nav_bar);
         // The single source of the bar heights is the theme tokens (with a theme built from the config, the values are the same).
         status_bar.height = theme.metrics.status_bar_height;
@@ -1333,9 +1355,22 @@ impl ShellBuilder {
             metrics_spec,
             component_spec: component_spec
                 .or_else(|| (!theme_injected).then(ComponentSpec::default)),
-            control_spec: control_spec.or_else(|| (!theme_injected).then(ControlSpec::default)),
+            // The active preset's tokens, where the integrator gave none of their own: a preset
+            // chosen in code brings them even over an injected theme, and for every preset but
+            // Contrast they are the defaults this used to name.
+            control_spec: control_spec
+                .or_else(|| preset.filter(|_| chosen_in_code).map(Preset::control_spec))
+                .or_else(|| {
+                    (!theme_injected)
+                        .then(|| preset.map_or_else(ControlSpec::default, Preset::control_spec))
+                }),
             elevation_spec: elevation_spec
-                .or_else(|| (!theme_injected).then(ElevationSpec::default)),
+                .or_else(|| preset.filter(|_| chosen_in_code).map(Preset::elevation_spec))
+                .or_else(|| {
+                    (!theme_injected)
+                        .then(|| preset.map_or_else(ElevationSpec::default, Preset::elevation_spec))
+                }),
+            theme_mode_lock: preset.and_then(Preset::fixed_mode),
             // The integrator's pin still beats the environment — see `env_scale`'s module docs on
             // why that way round. `env_px_per_mm` carries `FAIRING_PPI`, which is already a
             // density; `FAIRING_PHYSICAL_MM` joins the pin's own slot and is told apart by
@@ -1602,5 +1637,49 @@ fn abyss_wallpaper() -> crate::desktop::Wallpaper {
             "preset is Abyss but the `brand` feature is off - keeping the palette, the background stays flat"
         );
         crate::desktop::Wallpaper::Solid(crate::theme::ColorRole::Background)
+    }
+}
+
+/// The preset in force, and whether it was chosen in code ([`ShellBuilder::preset`]) rather than
+/// read from `[theme] preset`.
+///
+/// The config's preset counts only when nothing in code replaced what it describes: an injected
+/// theme or palette pair makes `[theme] preset` a dead letter (and `resolve_theme` says so).
+fn active_preset(
+    chosen: Option<Preset>,
+    theme_injected: bool,
+    palettes_injected: bool,
+    config: &ShellConfig,
+) -> Option<(Preset, bool)> {
+    if let Some(preset) = chosen {
+        return Some((preset, true));
+    }
+    if theme_injected || palettes_injected {
+        return None;
+    }
+    Preset::parse(&config.theme.preset).map(|preset| (preset, false))
+}
+
+/// A preset drawn in one mode only ([`Preset::fixed_mode`]) and chosen in code starts in that
+/// mode with its own palette and tokens.
+///
+/// From the config this is already so — `ShellConfig::build_theme` reads the preset. Chosen with
+/// [`ShellBuilder::preset`] the theme was built from the *config's* preset, and since the
+/// dark/light switch is inert for these presets the pair would otherwise never reach the screen.
+fn start_in_fixed_mode(
+    theme: &mut Theme,
+    palettes: &(Palette, Palette),
+    preset: Option<Preset>,
+    chosen_in_code: bool,
+) {
+    let Some((preset, dark)) = preset.and_then(|p| p.fixed_mode().map(|dark| (p, dark))) else {
+        return;
+    };
+    theme.dark = dark;
+    if chosen_in_code {
+        theme.palette = if dark { palettes.0 } else { palettes.1 };
+        let identity = crate::unit::Scale::identity();
+        theme.control = preset.control_spec().resolve(&identity);
+        theme.elevation = preset.elevation_spec().resolve(&identity);
     }
 }

@@ -247,6 +247,11 @@ pub struct Shell {
     heads_up: HeadsUp,
     /// The theme cross-fade (M2, A7).
     theme_fade: ThemeFade,
+    /// The one mode the active preset is drawn in (`Preset::fixed_mode`): `Some(true)` dark,
+    /// `Some(false)` light, `None` for a preset with both. While it is `Some` the dark/light
+    /// switch is inert — [`Shell::set_theme_dark`] and a restored `theme.dark` leave the theme
+    /// alone, and the setting cannot be written to the other side.
+    theme_mode_lock: Option<bool>,
     /// Set by theme/metrics host operations; the next frame re-applies egui style.
     theme_dirty: bool,
     /// The hidden entry points. Registration order is kept — where several watch the same
@@ -1169,8 +1174,19 @@ impl Shell {
     /// the pair are the same (the default when the theme was injected from code) the colours stay and
     /// only the `dark` flag and egui's `Visuals` change — **an injected palette does not vanish at one
     /// toggle**.
+    ///
+    /// **Inert under a one-mode preset.** `Preset::Signal` is dark only and `Preset::Contrast`
+    /// light only (`Preset::fixed_mode`); with either in force this returns without changing
+    /// anything, rather than swapping to a palette the preset does not have.
     pub fn set_theme_dark(&mut self, dark: bool) {
         if self.theme.dark == dark {
+            return;
+        }
+        if let Some(fixed) = self.theme_mode_lock {
+            log::info!(
+                "the active theme preset is {} only - the dark/light switch is ignored",
+                if fixed { "dark" } else { "light" }
+            );
             return;
         }
         self.theme.dark = dark;

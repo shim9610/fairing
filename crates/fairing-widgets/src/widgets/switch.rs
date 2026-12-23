@@ -241,8 +241,11 @@ impl<'a> Switch<'a> {
     ///
     /// `t_on` is 0 off and 1 on; `t_press` is the press tween.
     fn ink(&self, theme: &Theme, t_on: f32, t_press: f32) -> Ink {
+        // The off face is the quiet fill its knob reads on: `Outline`, or — in a palette whose
+        // `Outline` is as dark as the knob — the card's own tone, bounded by the edge below, so
+        // off is a hollow track and on a filled one.
         let face = theme
-            .color(ColorRole::Outline)
+            .quiet_fill(theme.color(ColorRole::Muted))
             .lerp_to_gamma(theme.color(ColorRole::Primary), t_on)
             // `face.blend(tint)`, not `tint.blend(face)`: `blend`'s **receiver is the layer
             // behind**, so the other order multiplies the tint by `255 - 255` over an opaque face

@@ -162,6 +162,11 @@ pub mod keys {
     pub const AUDIO_MUTED: &str = "audio.muted";
     /// Dark theme (`tile.theme` → the theme crossfade, A7).
     pub const THEME_DARK: &str = "theme.dark";
+    /// **Read-only, written by the shell**: `Bool(true)` while the active theme preset is drawn in
+    /// one mode only (`Preset::Signal` is dark only, `Preset::Contrast` light only), and absent
+    /// otherwise. A screen that offers the dark/light choice reads it to show the choice as
+    /// unavailable instead of offering a switch that does nothing; a write to it is ignored.
+    pub const THEME_MODE_FIXED: &str = "theme.mode_fixed";
     /// Silent: a new notification asks the audio backend for no cue (`Cue::Notify`). The banner
     /// still shows.
     pub const UI_SILENT: &str = "ui.silent";

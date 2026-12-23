@@ -7,7 +7,7 @@
 
 use super::LampLook;
 use crate::cx::WidgetCx as Cx;
-use crate::theme::{lamp_size, ColorRole};
+use crate::theme::{lamp_size, paint_status_mark, ColorRole, Status};
 use egui::{Color32, Pos2, Rect, Response, Sense, Stroke, Vec2};
 
 /// What a lamp says.
@@ -171,6 +171,8 @@ struct Ink {
     mark: Color32,
     /// The word.
     label: Color32,
+    /// The one dimming every colour above already carries — 1 enabled, `disabled_alpha` not.
+    alpha: f32,
 }
 
 impl Ink {
@@ -188,6 +190,7 @@ impl Ink {
             } else {
                 ColorRole::Muted
             }),
+            alpha: 1.0,
         };
         if enabled {
             ink
@@ -198,6 +201,7 @@ impl Ink {
                 bezel: ink.bezel.gamma_multiply(a),
                 mark: ink.mark.gamma_multiply(a),
                 label: ink.label.gamma_multiply(a),
+                alpha: a,
             }
         }
     }
@@ -223,6 +227,27 @@ fn paint_lens(
     // R11: epaint strokes a circle **outside** its path, so the radius is pulled in by the whole
     // stroke and the outer extent lands exactly on `d`.
     let r = (d * 0.5 - w).max(0.0);
+    // A theme with status marks gives a warning and a fault the shared silhouette — a triangle,
+    // a diamond — instead of the round lens, and the bang or the cross rides inside it, smaller.
+    // (Ok is already the mark's check in a disc and an unlit lamp its hollow ring.)
+    let shaped = match state {
+        LampState::Warn => Some((Status::Warning, 0.62, 0.14)),
+        LampState::Fault => Some((Status::Danger, 0.62, 0.0)),
+        _ => None,
+    };
+    if let Some((status, scale, drop)) = shaped {
+        let lens = Rect::from_center_size(centre, Vec2::splat(d));
+        if paint_status_mark(painter, cx.theme, lens, status, ink.alpha) {
+            let side = d * cx.theme.control.tick_ratio * scale;
+            let at = Rect::from_center_size(centre + Vec2::new(0.0, d * drop), Vec2::splat(side));
+            let mark_w = cx.theme.control.stroke_mark * scale.max(0.75);
+            match status {
+                Status::Warning => paint_bang(painter, at, mark_w, ink.mark),
+                _ => paint_cross(painter, at, mark_w, ink.mark),
+            }
+            return;
+        }
+    }
     painter.circle(centre, r, ink.fill, Stroke::new(w, ink.bezel));
     if !lit && state == LampState::Off {
         return;

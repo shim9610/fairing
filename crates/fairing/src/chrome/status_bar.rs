@@ -1787,7 +1787,16 @@ fn draw_builtin(
                 ),
                 egui::vec2(pill_w, pill_h),
             );
-            painter.rect_filled(pill, pill_h / 2.0, theme.color(ColorRole::Danger));
+            // Unread is drawn as danger: its plate takes danger's shape where the theme has one.
+            if !crate::theme::paint_status_plate(
+                painter,
+                theme,
+                pill,
+                crate::theme::Status::Danger,
+                1.0,
+            ) {
+                painter.rect_filled(pill, pill_h / 2.0, theme.color(ColorRole::Danger));
+            }
             let size = galley.size();
             painter.galley(
                 pill.center() - size / 2.0,

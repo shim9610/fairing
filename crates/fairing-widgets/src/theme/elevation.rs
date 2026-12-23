@@ -41,6 +41,11 @@ pub enum ElevationStyle {
     /// Draw nothing. For a panel that cannot reproduce a soft ramp — an e-ink or 16-level display
     /// dithers a 5 % feather into rings rather than fading it.
     Off,
+    /// **An opaque line on the caster's own edge**, in [`ColorRole::Outline`] at
+    /// [`stroke_hairline`](crate::theme::ControlMetrics::stroke_hairline), at every level and in
+    /// either mode. No shadow and no translucent ink: for a theme whose separation has to survive
+    /// direct sunlight ([`Preset::Contrast`](crate::theme::Preset::Contrast)).
+    Outline,
 }
 
 /// Resolved shadow and rim colours/strokes returned by [`Theme::elevate`].
@@ -171,6 +176,21 @@ impl ElevationSpec {
         }
     }
 
+    /// **Height as an outline**: cards stay raised, and every raised or floating container is
+    /// bounded by an opaque [`ColorRole::Outline`] line instead of a shadow or a translucent rim
+    /// ([`ElevationStyle::Outline`]). What [`Preset::Contrast`](crate::theme::Preset::Contrast)
+    /// is drawn with.
+    #[must_use]
+    pub fn outlined() -> Self {
+        Self {
+            ratios: ElevationRatios {
+                style: ElevationStyle::Outline,
+                ..ElevationRatios::default()
+            },
+            ..Self::default()
+        }
+    }
+
     /// Resolve every length against `scale`.
     #[must_use]
     pub fn resolve(&self, scale: &Scale) -> ElevationMetrics {
@@ -251,6 +271,15 @@ impl Theme {
                 rim: Stroke::new(
                     self.control.stroke_hairline,
                     ink.gamma_multiply(e.rim_alpha * alpha),
+                ),
+            },
+            // The same line for a card and for a toast: a boundary either is one or is not, and
+            // the two alpha ratios above are how a translucent ink is graded, not an opaque one.
+            ElevationStyle::Outline => Elevated {
+                shadow: Shadow::NONE,
+                rim: Stroke::new(
+                    self.control.stroke_hairline,
+                    self.color(ColorRole::Outline),
                 ),
             },
         }

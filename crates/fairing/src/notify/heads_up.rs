@@ -695,13 +695,17 @@ fn paint_banner(
     } else {
         &banner.icon
     };
-    if let IconRef::Builtin(name) = icon {
+    let icon_rect = Rect::from_center_size(
+        egui::pos2(rect.min.x + inset + icon_size / 2.0, y + block_h / 2.0),
+        egui::vec2(icon_size, icon_size),
+    );
+    if hidden.is_none()
+        && super::model::paint_level_mark(painter, theme, icon_rect, banner.level, 1.0)
+    {
+        // The theme's status mark is the severity; nothing else is drawn in its place.
+    } else if let IconRef::Builtin(name) = icon {
         if let Some(def) = crate::icons::find(name) {
             let style = IconStyle::sized(icon_size);
-            let icon_rect = Rect::from_center_size(
-                egui::pos2(rect.min.x + inset + icon_size / 2.0, y + block_h / 2.0),
-                egui::vec2(icon_size, icon_size),
-            );
             crate::icons::paint(painter, icon_rect, def, accent, style.stroke_px(), icons);
         }
     }

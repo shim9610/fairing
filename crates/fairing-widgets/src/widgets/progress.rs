@@ -222,7 +222,20 @@ impl<'a> ProgressBar<'a> {
         // The read-out takes what it needs and no more than its share, so a long string cannot
         // squeeze the track it belongs to out of existence.
         let cap = rect.width() * cx.theme.control.trailing_text_max;
-        let label_w = label.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
+        let text_w = label.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
+        // A bar toned with a verdict's role (`Success`, `Warning`, `Danger`) says so by hue. A
+        // theme with status marks keeps a square before the read-out for that verdict's shape.
+        let status = crate::theme::Status::of_role(self.tone).filter(|_| cx.theme.status_marks());
+        let mark_side = status.map_or(0.0, |_| {
+            (ui.text_style_height(&egui::TextStyle::Body) * 0.72).max(thickness)
+        });
+        let label_w = text_w
+            + mark_side
+            + if mark_side > 0.0 && text_w > 0.0 {
+                gap * 0.5
+            } else {
+                0.0
+            };
         let track = Rect::from_min_size(
             egui::pos2(rect.min.x, rect.center().y - thickness * 0.5),
             Vec2::new(
@@ -267,6 +280,18 @@ impl<'a> ProgressBar<'a> {
             steps: self.steps,
         };
         paint_track(ui.painter(), cx.theme, track, ink, fill, look);
+        if let Some(status) = status {
+            let at = Rect::from_min_size(
+                egui::pos2(rect.max.x - label_w, rect.center().y - mark_side * 0.5),
+                Vec2::splat(mark_side),
+            );
+            let fade = if self.enabled {
+                1.0
+            } else {
+                cx.theme.control.disabled_alpha
+            };
+            crate::theme::paint_status_mark(ui.painter(), cx.theme, at, status, fade);
+        }
         if let (Some(galley), Some(at)) = (label, readout_at) {
             ui.painter().galley(at.min, galley, ink.label);
         }

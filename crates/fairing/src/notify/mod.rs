@@ -26,6 +26,7 @@ pub use hooks::{
     ToastPainter,
 };
 pub use model::{Level, Notification, NotificationId, Toast, ToastInput};
+pub(crate) use model::paint_level_mark;
 pub(crate) use toast::ToastAction;
 #[doc(hidden)]
 pub use toast::{ActiveToast, ToastPhase, ToastQueue};

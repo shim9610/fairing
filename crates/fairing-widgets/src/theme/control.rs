@@ -111,6 +111,25 @@ pub struct ControlMetrics {
     /// Maximum number of segments accepted by a
     /// [`SegmentedControl`](crate::widgets::SegmentedControl).
     pub segment_max: u8,
+    /// A rule — the separator under a list row, and the frame
+    /// [`Theme::egui_style`](super::Theme::egui_style) gives egui's own widgets. 1 du by default,
+    /// which is the constant both used to be.
+    pub stroke_rule: f32,
+    /// Whether a status is drawn with a **shape** as well as a colour — a filled diamond for
+    /// danger, a triangle for a warning, a check in a circle for success and a hollow ring for an
+    /// inactive reading ([`paint_status_mark`](super::paint_status_mark)). Off by default; the
+    /// [`Contrast`](super::Preset::Contrast) preset turns it on.
+    pub status_marks: bool,
+    /// The outline a **filled surface** carries where its fill alone used to set it apart from
+    /// the surface under it — a notification card, a status card, a keyboard key, a toast. `0` by
+    /// default: the fill is the separation and nothing is drawn. A high-contrast theme sets it to
+    /// its boundary width, and [`paint_surface_edge`] draws it in `Outline`.
+    pub surface_edge: f32,
+    /// The dimmest a **decorative fade** takes live text — the rows of a
+    /// [`WheelPicker`](crate::widgets::WheelPicker) either side of its window. `0.15` by default,
+    /// the constant the drum had; a high-contrast theme sets `1.0`, so every row is full ink and
+    /// the window's outline alone says which one is chosen.
+    pub fade_floor: f32,
 }
 
 impl Default for ControlMetrics {
@@ -161,6 +180,8 @@ pub struct ControlSpec {
     pub badge_pad: Span<Eye>,
     /// The unitless ratios, which are not lengths and so are not resolved.
     pub ratios: ControlRatios,
+    /// A rule — see [`ControlMetrics::stroke_rule`].
+    pub stroke_rule: Span,
 }
 
 /// The unitless part of [`ControlSpec`] — fractions and counts, which no [`Scale`] touches.
@@ -208,6 +229,12 @@ pub struct ControlRatios {
     pub trailing_text_max: f32,
     /// The segment cap.
     pub segment_max: u8,
+    /// [`ControlMetrics::status_marks`].
+    pub status_marks: bool,
+    /// [`ControlMetrics::surface_edge`], as a multiple of `stroke_hairline`. `0` draws none.
+    pub surface_edge: f32,
+    /// [`ControlMetrics::fade_floor`].
+    pub fade_floor: f32,
 }
 
 impl Default for ControlRatios {
@@ -234,6 +261,9 @@ impl Default for ControlRatios {
             chip_min_aspect: 1.25,
             trailing_text_max: 0.40,
             segment_max: 4,
+            status_marks: false,
+            surface_edge: 0.0,
+            fade_floor: 0.15,
         }
     }
 }
@@ -293,6 +323,11 @@ impl Default for ControlSpec {
             // the token is gone now and this one is per side, as Material states it.
             badge_pad: Span::fixed(Dim::text(0.25)).min(Dim::du(4.0)),
             ratios: ControlRatios::default(),
+            // **1 du, the constant it replaces** (`HAIRLINE` in `Theme::egui_style` and
+            // `SEPARATOR_PX` in `ListRow`). In du rather than millimetres on purpose: both were
+            // one logical unit at every scale, and a token whose default moved them would have
+            // changed every shipped theme.
+            stroke_rule: Span::fixed(Dim::du(1.0)),
         }
     }
 }
@@ -376,6 +411,10 @@ impl ControlSpec {
             chip_min_aspect: x.chip_min_aspect,
             trailing_text_max: x.trailing_text_max,
             segment_max: x.segment_max,
+            stroke_rule: self.stroke_rule.resolve(s),
+            status_marks: x.status_marks,
+            surface_edge: self.stroke_hairline.resolve(s) * x.surface_edge.max(0.0),
+            fade_floor: x.fade_floor.clamp(0.0, 1.0),
         }
     }
 
@@ -386,7 +425,7 @@ impl ControlSpec {
     /// a negative stroke or a zero mark draws nothing and gives no reason, which is the failure
     /// this is here to turn into a message.
     pub fn validate(&self) -> Result<()> {
-        let spans: [(&str, Span<Free>); 17] = [
+        let spans: [(&str, Span<Free>); 18] = [
             ("control.height", self.height.erased()),
             ("control.gap", self.gap.erased()),
             ("control.line_gap", self.line_gap.erased()),
@@ -404,6 +443,7 @@ impl ControlSpec {
             ("control.icon_button", self.icon_button.erased()),
             ("control.badge_h", self.badge_h.erased()),
             ("control.badge_pad", self.badge_pad.erased()),
+            ("control.stroke_rule", self.stroke_rule.erased()),
         ];
         for (name, span) in spans {
             span.validate(name)?;
@@ -466,4 +506,70 @@ pub fn lamp_size(metrics: &Metrics, control: &ControlMetrics) -> f32 {
 #[must_use]
 pub fn card_radius(metrics: &Metrics, control: &ControlMetrics) -> f32 {
     metrics.corner_radius * control.card_radius_ratio
+}
+
+/// The narrowest a boundary is drawn under [`ControlSpec::high_contrast`], in du.
+const HIGH_CONTRAST_STROKE_DU: f32 = 2.0;
+
+impl ControlSpec {
+    /// **The control tokens of a high-contrast theme** — what
+    /// [`Preset::Contrast`](super::Preset::Contrast) is drawn with.
+    ///
+    /// Four things differ from [`ControlSpec::default`], and nothing else:
+    ///
+    /// - every boundary is at least 2 du wide: [`stroke_hairline`](ControlMetrics::stroke_hairline)
+    ///   (card outlines, dividers), [`stroke_edge`](ControlMetrics::stroke_edge) (a resting
+    ///   control's edge) and [`stroke_rule`](ControlMetrics::stroke_rule) (row separators, egui's
+    ///   own frames). The millimetre term of the first two is kept, so a dense panel on which
+    ///   0.2 mm is more than 2 du draws the wider of the two;
+    /// - a status carries a shape ([`ControlMetrics::status_marks`]);
+    /// - a filled surface carries an outline ([`ControlMetrics::surface_edge`]), so nothing is set
+    ///   apart by a fill or a shadow alone;
+    /// - a decorative fade does not dim live text ([`ControlMetrics::fade_floor`]).
+    ///
+    /// The widths are tokens, so no widget asks which theme it is in.
+    #[must_use]
+    pub fn high_contrast() -> Self {
+        let base = Self::default();
+        let wide = |span: Span| span.min(Dim::du(HIGH_CONTRAST_STROKE_DU));
+        Self {
+            stroke_hairline: wide(base.stroke_hairline),
+            stroke_edge: wide(base.stroke_edge),
+            stroke_rule: Span::fixed(Dim::du(HIGH_CONTRAST_STROKE_DU)),
+            ratios: ControlRatios {
+                status_marks: true,
+                surface_edge: 1.0,
+                fade_floor: 1.0,
+                ..base.ratios
+            },
+            ..base
+        }
+    }
+}
+
+/// Outline the filled surface `rect` with the theme's [`ControlMetrics::surface_edge`], in
+/// `Outline` faded by `alpha`. **Paints nothing where the token is `0`** — every theme but a
+/// high-contrast one — so a surface routes through this without asking which theme it is in.
+///
+/// The stroke is drawn inside `rect`, so the surface keeps its size.
+pub fn paint_surface_edge(
+    painter: &egui::Painter,
+    theme: &super::Theme,
+    rect: egui::Rect,
+    radius: impl Into<egui::CornerRadius>,
+    alpha: f32,
+) {
+    let width = theme.control.surface_edge;
+    if width <= 0.0 {
+        return;
+    }
+    painter.rect_stroke(
+        rect,
+        radius,
+        egui::Stroke::new(
+            width,
+            theme.color(super::ColorRole::Outline).gamma_multiply(alpha),
+        ),
+        egui::StrokeKind::Inside,
+    );
 }

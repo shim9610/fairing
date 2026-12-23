@@ -22,8 +22,6 @@ use egui::{Color32, CornerRadius, Rect, Response, Sense, Vec2};
 const FLING_SECS: f32 = 0.18;
 /// The default number of visible rows. Odd, so the window is one row.
 const ROWS: u8 = 5;
-/// The dimmest a row gets at the drum's edge.
-const EDGE_ALPHA: f32 = 0.15;
 
 /// A drum of ordered values.
 #[derive(Debug)]
@@ -306,10 +304,22 @@ impl<'a> WheelPicker<'a> {
             CornerRadius::same(round_u8(cx.theme.metrics.control_radius)),
             ink.window,
         );
+        crate::theme::paint_surface_edge(
+            &painter,
+            cx.theme,
+            window,
+            CornerRadius::same(round_u8(cx.theme.metrics.control_radius)),
+            if self.enabled {
+                1.0
+            } else {
+                cx.theme.control.disabled_alpha
+            },
+        );
         let font = egui::FontId::proportional(cx.theme.metrics.type_scale.heading);
         let reach = f32::from(self.rows.max(1) / 2) + 1.0;
         for row in self.rows_at(rect, row_h, pos) {
-            let alpha = (1.0 - row.distance / reach).clamp(EDGE_ALPHA, 1.0);
+            // The dimmest a row gets at the drum's edge is the theme's `fade_floor`.
+            let alpha = (1.0 - row.distance / reach).clamp(cx.theme.control.fade_floor, 1.0);
             let text = self.options.get(row.index).copied().unwrap_or_default();
             painter.text(
                 row.rect.center(),

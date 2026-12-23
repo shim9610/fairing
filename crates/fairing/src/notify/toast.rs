@@ -612,6 +612,7 @@ fn paint_toast(
         theme.metrics.corner_radius,
         theme.color(ColorRole::SurfaceVariant),
     );
+    crate::theme::paint_surface_edge(painter, theme, rect, theme.metrics.corner_radius, 1.0);
     // The severity band — used with the icon so that colour is not the only distinction (`level`). An
     // info toast has no band and keeps the body colour — colour on every toast buries the warnings and errors.
     let m = theme.components.toast;
@@ -632,12 +633,14 @@ fn paint_toast(
             _ => None,
         },
     };
-    if let Some(def) = name.and_then(crate::icons::find) {
+    let icon_rect = Rect::from_center_size(
+        egui::pos2(rect.min.x + inset + icon_size / 2.0, rect.center().y),
+        egui::vec2(icon_size, icon_size),
+    );
+    if super::model::paint_level_mark(painter, theme, icon_rect, item.toast.level, 1.0) {
+        // The theme's status mark is the severity; nothing else is drawn in its place.
+    } else if let Some(def) = name.and_then(crate::icons::find) {
         let style = IconStyle::sized(icon_size);
-        let icon_rect = Rect::from_center_size(
-            egui::pos2(rect.min.x + inset + icon_size / 2.0, rect.center().y),
-            egui::vec2(icon_size, icon_size),
-        );
         crate::icons::paint(painter, icon_rect, def, accent, style.stroke_px(), icons);
     }
     item.wrap = wrap;

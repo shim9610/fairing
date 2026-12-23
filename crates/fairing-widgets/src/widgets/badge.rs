@@ -7,7 +7,7 @@
 
 use super::BadgeLook;
 use crate::cx::WidgetCx as Cx;
-use crate::theme::{ColorRole, Theme};
+use crate::theme::{paint_status_mark, paint_status_plate, ColorRole, Status, Theme};
 use crate::unit::round_u8;
 use egui::{Color32, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Vec2};
 
@@ -263,6 +263,9 @@ struct Ink {
     digits: Color32,
     /// Transparent for an inline badge.
     halo: Color32,
+    /// The status the tone stands for, and the dimming the colours above already carry: an alert
+    /// is a danger, and a theme with status marks gives it danger's shape.
+    status: Option<(Status, f32)>,
 }
 
 impl Ink {
@@ -275,6 +278,7 @@ impl Ink {
             } else {
                 Color32::TRANSPARENT
             },
+            status: Status::of_role(tone.fill()).map(|status| (status, 1.0)),
         };
         if enabled {
             ink
@@ -284,6 +288,7 @@ impl Ink {
                 pill: ink.pill.gamma_multiply(a),
                 digits: ink.digits.gamma_multiply(a),
                 halo: ink.halo.gamma_multiply(a),
+                status: ink.status.map(|(status, _)| (status, a)),
             }
         }
     }
@@ -293,6 +298,13 @@ impl Ink {
 fn paint(painter: &egui::Painter, theme: &Theme, at: Rect, value: BadgeValue<'_>, ink: Ink) {
     if matches!(value, BadgeValue::Dot) {
         let r = at.width() * 0.5;
+        // A theme with status marks draws the alert dot as danger's diamond, a little larger than
+        // the dot so the shape survives at this size.
+        if let Some((status, alpha)) = ink.status {
+            if paint_status_mark(painter, theme, at.expand(r * 0.35), status, alpha) {
+                return;
+            }
+        }
         if ink.halo.a() > 0 {
             // R11: a circle's stroke sits **outside** its path, so the halo lands on `[r, r + w]`
             // with no radius correction — the dot's own extent is untouched.
@@ -316,7 +328,13 @@ fn paint(painter: &egui::Painter, theme: &Theme, at: Rect, value: BadgeValue<'_>
             StrokeKind::Outside,
         );
     }
-    painter.rect_filled(at, radius, ink.pill);
+    // The plate is the status's shape where the theme asks for one, and the pill otherwise.
+    let shaped = ink
+        .status
+        .is_some_and(|(status, alpha)| paint_status_plate(painter, theme, at, status, alpha));
+    if !shaped {
+        painter.rect_filled(at, radius, ink.pill);
+    }
     let text = badge_text(value, theme.control.badge_max);
     let font = egui::FontId::proportional(at.height() * theme.control.badge_text_ratio);
     let n = f32::from(cells(&text).max(1));
