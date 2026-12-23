@@ -192,8 +192,11 @@ impl<'a> Switch<'a> {
     ///
     /// `t_on` is 0 off and 1 on; `t_press` is the press tween.
     fn ink(&self, theme: &Theme, t_on: f32, t_press: f32) -> Ink {
+        // The off face is the quiet fill its knob reads on: `Outline`, or — in a palette whose
+        // `Outline` is as dark as the knob — the card's own tone, bounded by the edge below, so
+        // off is a hollow track and on a filled one.
         let face = theme
-            .color(ColorRole::Outline)
+            .quiet_fill(theme.color(ColorRole::Muted), 3.0)
             .lerp_to_gamma(theme.color(ColorRole::Primary), t_on)
             // `face.blend(tint)`, not `tint.blend(face)`: `blend`'s **receiver is the layer
             // behind**, so the other order multiplies the tint by `255 - 255` over an opaque face
@@ -389,8 +392,20 @@ mod tests {
             for dark in [true, false] {
                 let p = crate::theme::Palette::preset(preset, dark);
                 let (name, mode) = (preset.as_str(), if dark { "dark" } else { "light" });
+                // The off face is `Theme::quiet_fill`: `Outline` where the knob reads on it, the
+                // card's tone — bounded by the control edge — where it does not.
+                let off_face = if contrast(p.muted, p.outline) >= 3.0 {
+                    p.outline
+                } else {
+                    let edge = contrast(p.control_edge, p.surface_variant);
+                    assert!(
+                        edge >= 3.0,
+                        "{name} {mode}: a hollow off track's edge measures {edge:.2} on the card"
+                    );
+                    p.surface_variant
+                };
                 for (label, knob, face) in
-                    [("on", p.on_primary, p.primary), ("off", p.muted, p.outline)]
+                    [("on", p.on_primary, p.primary), ("off", p.muted, off_face)]
                 {
                     let got = contrast(knob, face);
                     assert!(

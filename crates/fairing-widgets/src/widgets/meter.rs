@@ -11,7 +11,7 @@
 
 use super::MeterLook;
 use crate::cx::WidgetCx as Cx;
-use crate::theme::ColorRole;
+use crate::theme::{paint_status_mark, ColorRole, Status};
 use crate::unit::round_u8;
 use crate::widgets::progress::{beat_of, stalled};
 use crate::widgets::LampState;
@@ -30,6 +30,8 @@ const POINTER_RISE: f32 = 0.6;
 const POINTER_BASE: f32 = 0.9;
 /// How far a limit's tick reaches past the track's edges, in du.
 const TICK_REACH: f32 = 2.0;
+/// The verdict's status mark beside the read-out, as a fraction of the body line's height.
+const VERDICT_MARK: f32 = 0.72;
 
 /// A threshold on the scale, and the verdict a reading past it gets.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -416,7 +418,9 @@ impl crate::kernel::Control for Meter<'_> {
                 .layout_no_wrap(text.to_owned(), font, ink.readout)
         });
         let cap = rect.width() * c.trailing_text_max;
-        let readout_w = readout.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
+        let text_w = readout.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
+        let (mark_side, mark_w) = verdict_mark_room(ui, cx, text_w > 0.0);
+        let readout_w = text_w + mark_w;
         let track_w = (rect.width() - readout_w - if readout_w > 0.0 { gap } else { 0.0 }).max(0.0);
         let track = Rect::from_min_size(
             Pos2::new(rect.min.x, rect.min.y + rise),
@@ -465,6 +469,13 @@ impl crate::kernel::Control for Meter<'_> {
             if let (Some(galley), Some(pos)) = (readout, readout_at) {
                 painter.galley(pos.min, galley, ink.readout);
             }
+            if mark_side > 0.0 {
+                let at = Rect::from_min_size(
+                    Pos2::new(rect.max.x - readout_w, track.center().y - mark_side * 0.5),
+                    Vec2::splat(mark_side),
+                );
+                paint_verdict_mark(painter, cx, at, state, widget.enabled && !aged);
+            }
         }
         MeterReading {
             response,
@@ -481,6 +492,44 @@ impl crate::kernel::ControlOutput for MeterReading {
             stale: true,
         }
     }
+}
+
+/// The square kept beside the read-out for the verdict's status mark, and the width it takes with
+/// its gap. Both are 0 unless the theme draws status marks — and where it does the room is kept
+/// whatever the verdict, so the track does not change length when the verdict does.
+fn verdict_mark_room(ui: &egui::Ui, cx: &Cx<'_>, has_text: bool) -> (f32, f32) {
+    if !cx.theme.status_marks() {
+        return (0.0, 0.0);
+    }
+    let side = ui.text_style_height(&egui::TextStyle::Body) * VERDICT_MARK;
+    let gap = if has_text {
+        cx.theme.control.gap * 0.5
+    } else {
+        0.0
+    };
+    (side, side + gap)
+}
+
+/// The verdict's status mark in `at`: a triangle for a warning, a diamond for a fault, nothing
+/// for a reading that is in range or unknown. `live` is false for a disabled or stale reading.
+fn paint_verdict_mark(
+    painter: &egui::Painter,
+    cx: &Cx<'_>,
+    at: Rect,
+    state: LampState,
+    live: bool,
+) {
+    let status = match state {
+        LampState::Warn => Status::Warning,
+        LampState::Fault => Status::Danger,
+        _ => return,
+    };
+    let fade = if live {
+        1.0
+    } else {
+        cx.theme.control.disabled_alpha
+    };
+    paint_status_mark(painter, cx.theme, at, status, fade, cx.security);
 }
 
 /// A limit's caption under the track: where it would sit, and what it says.
@@ -564,14 +613,15 @@ impl Ink {
         let on_surface = cx.theme.color(ColorRole::OnSurface);
         let muted = cx.theme.color(ColorRole::Muted);
         let (pointer, readout) = match state {
-            LampState::Warn => {
-                let c = cx.theme.color(ColorRole::Warning);
-                (c, c)
-            }
-            LampState::Fault => {
-                let c = cx.theme.color(ColorRole::Danger);
-                (c, c)
-            }
+            // The pointer is a graphic and keeps the verdict's hue; the read-out is words.
+            LampState::Warn => (
+                cx.theme.color(ColorRole::Warning),
+                cx.theme.status_text(ColorRole::Warning),
+            ),
+            LampState::Fault => (
+                cx.theme.color(ColorRole::Danger),
+                cx.theme.status_text(ColorRole::Danger),
+            ),
             LampState::Unknown => (muted, muted),
             _ => (on_surface, muted),
         };

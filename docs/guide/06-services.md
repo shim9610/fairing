@@ -620,7 +620,8 @@ Built-in keys are constants in `fairing::settings::keys`. Put your own under
 | `keys::BLUETOOTH_ENABLED` | `"bluetooth.enabled"` | `BluetoothBackend::set_enabled` |
 | `keys::DISPLAY_BRIGHTNESS` | `"display.brightness"` | `DisplayBackend::set_brightness` (0..=100) |
 | `keys::RADIO_AIRPLANE` | `"radio.airplane"` | Inverts Wi-Fi and Bluetooth together |
-| `keys::THEME_DARK` | `"theme.dark"` | The theme crossfade — no backend, internal to the shell |
+| `keys::THEME_DARK` | `"theme.dark"` | The theme crossfade — no backend, internal to the shell. Fixed, and a write ignored, under a one-mode preset (`signal`, `contrast`) |
+| `keys::THEME_MODE_FIXED` | `"theme.mode_fixed"` | Read-only, written by the shell: `true` while the active preset is drawn in one mode only; absent otherwise |
 | `keys::AUDIO_VOLUME` | `"audio.volume"` | `AudioBackend::set_volume` (0..=100) |
 | `keys::AUDIO_MUTED` | `"audio.muted"` | `AudioBackend::set_muted` |
 | `keys::UI_SILENT` | `"ui.silent"` | None; a new notification asks for no `Cue::Notify` while it is on |

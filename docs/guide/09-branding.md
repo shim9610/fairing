@@ -27,7 +27,7 @@ Choose the hook that matches the part of the product you want to change.
 |---|---|---|
 | "Just our company colour" | One line of `[theme.palette] primary` | none |
 | "Our own flat or gradient background" | `[desktop] wallpaper = "#0B2237"`, or `Wallpaper::Gradient` | none |
-| "Pick one of the crate's presets" | `[theme] preset = "base"` \| `"abyss"` \| `"linen"` | none |
+| "Pick one of the crate's presets" | `[theme] preset = "base"` \| `"abyss"` \| `"linen"` \| `"signal"` \| `"contrast"` | none |
 | "Use the Abyss preset" | `.preset(Preset::Abyss)` — palette + background (§8.1) | none |
 | "Settings menus in our colours and layout" | `settings::add_all` + `SettingsConfig` (§8.3) | none |
 | "Our whole colour system" | The `[theme.palette]` roles, or `ShellBuilder::palettes(dark, light)` | none |

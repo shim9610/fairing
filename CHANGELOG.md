@@ -93,6 +93,20 @@ Notable changes to the fairing crates are recorded here. The format follows
 - A heads-up banner that a layout takes off the screen while a finger rests on it still times
   out.
 
+### Added
+
+- Two theme presets, `signal` (achromatic dark chrome, colour kept for status; dark only) and `contrast` (black on white for sunlight; light only), chosen with `[theme] preset` or `ShellBuilder::preset`. Under either the dark/light switch is inert and the `theme.mode_fixed` setting reads `true`.
+- A preset now carries control and elevation tokens (`Preset::control_spec`, `Preset::elevation_spec`, `Preset::fixed_mode`). Contrast draws outlines, control edges and rules 2 du wide, outlines every surface in place of shadows (`ElevationStyle::Outline`, `ControlMetrics::surface_edge`) and gives every status a shape: a filled diamond for danger, a triangle for a warning, a check in a circle for success, a hollow ring for inactive (`theme::paint_status_mark`, `theme::paint_status_plate`).
+- Theme tokens `ControlMetrics::{stroke_rule, status_marks, surface_edge, fade_floor, text_floor, edge_floor}` with the former constants as defaults, and `Theme::{status_marks, status_text, text_on, quiet_fill, boundary}`.
+- `ControlMetrics::edge_floor` holds a resting control's boundary to a contrast against its ground (3:1 in Signal and Contrast, none elsewhere): a field's frame is drawn in `ControlEdge` where `Outline` is under it, and `theme::paint_control_edge` rims a keyboard key whose face does not stand off the keyboard.
+- Where a theme draws status marks (Contrast), a danger button's edge is doubled, a refused pattern's taken dots are danger's diamond on a solid path, and the status bar writes a named subject's level beside the name.
+
+### Changed
+
+- A `SelectMark::Tint` row sets its selected title in the strong face: a tint alone was hue alone.
+- The shade footer's level dot is a hollow ring below the top level and a filled dot at it.
+- `Preset` has two new variants; an exhaustive `match` on it needs arms for them.
+
 ## 0.2.0-beta.4 — 2026-12-14
 
 ### Fixed

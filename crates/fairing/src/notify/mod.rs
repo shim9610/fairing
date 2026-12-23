@@ -10,7 +10,7 @@ mod admission;
 mod center;
 mod heads_up;
 mod hooks;
-mod model;
+pub(crate) mod model;
 mod toast;
 
 pub use admission::{

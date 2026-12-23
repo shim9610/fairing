@@ -572,6 +572,10 @@ fn default_wallpaper(ctx: &egui::Context) -> Option<fairing::desktop::Wallpaper>
     if wallpaper_arg().is_some() {
         return None;
     }
+    // Signal and Contrast are flat: text over a picture cannot be held to a contrast floor.
+    if preset_arg().is_some_and(|preset| preset.fixed_mode().is_some()) {
+        return None;
+    }
     common::brand_wallpaper(ctx)
 }
 
@@ -3000,12 +3004,20 @@ fn theme_arg() -> Option<String> {
     Some(raw)
 }
 
-/// `--preset=base|abyss|linen` — the palette preset. Without it, the config's default (base).
+/// `--preset=base|abyss|linen|signal|contrast` — the theme preset. Without it, the config's
+/// default (base). Signal is dark only and Contrast light only, whatever `--theme` says.
 fn preset_arg() -> Option<fairing::theme::Preset> {
     let raw = std::env::args().find_map(|a| a.strip_prefix("--preset=").map(str::to_owned))?;
     let out = fairing::theme::Preset::parse(&raw);
     if out.is_none() {
-        log::warn!("--preset={raw} is not a known preset (base | abyss | linen)");
+        let known: Vec<&str> = fairing::theme::Preset::ALL
+            .iter()
+            .map(|preset| preset.as_str())
+            .collect();
+        log::warn!(
+            "--preset={raw} is not a known preset ({})",
+            known.join(" | ")
+        );
     }
     out
 }

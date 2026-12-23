@@ -709,6 +709,29 @@ types outside proof inputs. Regenerating state-schema.json alone cannot approve
 new unmapped types. Review any exception independently, including the reason it
 cannot carry an effect, and add a negative control for new effect classes.
 
+The one-mode theme presets changed eleven frozen shapes. Each entry was compared
+field by field with the previous compiler inventory before its hash was replaced:
+
+| Type | Added | Why it carries no effect |
+|---|---|---|
+| `Shell` | `theme_mode_lock: Option<bool>` | Set once in `ShellBuilder::build`. Read in `set_theme_dark`, `snap_theme_dark`, `restore_settings` and `write_setting`, where it can only drop a theme change. The `write_setting` read returns before the write kernel is entered |
+| `ShellBuilder` | `preset: Option<Preset>` | A fieldless enum. The builder's callable fields are unchanged |
+| `Preset`, `ElevationStyle` | variants `Signal`, `Contrast`, `Outline` | Fieldless variants |
+| `Status` (new) | four fieldless variants | A paint vocabulary |
+| `ControlMetrics`, `ControlRatios`, `ControlSpec` | `stroke_rule`, `status_marks`, `surface_edge`, `fade_floor`, `text_floor`, `edge_floor` | `f32`, `bool` and `Span` paint tokens |
+| `badge::Ink`, `button::Ink`, `lamp::Ink` | `status`, `text`, `doubled`, `alpha` | Per-frame colours and flags |
+
+No added field is a function pointer, a trait object or a closure, and none is
+read by a kernel. `the_mode_switch_is_inert_under_a_fixed_mode_preset` checks
+that `set_theme_dark` and a `theme.dark` write under a one-mode preset leave the
+mode, the palette and the stored value where they were; no test covers a write
+to `theme.mode_fixed` or the absence of `SettingChanged`. The four painters the presets added
+(`paint_status_mark`, `paint_status_plate`, `paint_surface_edge`,
+`paint_control_edge`) take a `SecurityContext` as their last argument and paint
+only inside `kernel::dispatch`; `the_theme_painters_draw_nothing_under_a_revoked_policy`
+revokes the policy after its callback has begun and requires that none paints,
+and removing the dispatch from any one of them fails that test.
+
 ### Unresolved effects block assurance
 
 The protected-contracts summary includes per-profile `unresolved_effects`.

@@ -77,8 +77,15 @@ impl Shell {
             match (key.0.as_ref(), &value) {
                 (keys::RADIO_AIRPLANE, on) => airplane = matches!(on, SettingValue::Bool(true)),
                 (keys::THEME_DARK, SettingValue::Bool(dark)) => self.snap_theme_dark(*dark),
+                // The shell's own report, not a stored value.
+                (keys::THEME_MODE_FIXED, _) => continue,
                 _ => self.apply_setting_to_backend(&key, &value, &origin),
             }
+            // The memory view follows what is drawn: under a one-mode preset that is its mode.
+            let value = match (key.0.as_ref(), self.theme_mode_lock) {
+                (keys::THEME_DARK, Some(fixed)) => SettingValue::Bool(fixed),
+                _ => value,
+            };
             self.settings.set(key, value);
         }
         if airplane {
@@ -92,6 +99,11 @@ impl Shell {
     /// Switch between dark and light **without** the crossfade — a restored theme is the one the
     /// panel starts in, not a change to watch.
     pub(super) fn snap_theme_dark(&mut self, dark: bool) {
+        // A one-mode preset stays in its mode — a stored `theme.dark` from another preset must
+        // not flip it.
+        if self.theme_mode_lock.is_some() {
+            return;
+        }
         self.theme.dark = dark;
         let palette = if dark {
             self.palettes.0
@@ -247,6 +259,20 @@ impl Shell {
         admission: Option<OperationAdmission>,
     ) {
         let airplane = key.0.as_ref() == keys::RADIO_AIRPLANE;
+        // `theme.mode_fixed` is the shell's own report; and under a one-mode preset `theme.dark`
+        // has one value. Neither write reaches the memory view or raises `SettingChanged`.
+        if key.0.as_ref() == keys::THEME_MODE_FIXED
+            || (key.0.as_ref() == keys::THEME_DARK
+                && self
+                    .theme_mode_lock
+                    .is_some_and(|fixed| value != SettingValue::Bool(fixed)))
+        {
+            log::info!(
+                "setting `{}` is fixed by the active theme preset - the write is ignored",
+                key.0
+            );
+            return;
+        }
         if matches!(
             key.0.as_ref(),
             keys::RADIO_AIRPLANE | keys::WIFI_ENABLED | keys::BLUETOOTH_ENABLED | keys::AUDIO_MUTED

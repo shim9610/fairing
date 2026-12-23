@@ -400,7 +400,7 @@ after `slop_px`.
 
 | Key | Type | Default | Meaning | Validation |
 |---|---|---|---|---|
-| `preset` | `String` | `"base"` | Palette preset: `"base"` (neutral), `"abyss"` (pulled from the manta artwork) or `"linen"` (warm neutrals and a sage accent, built light-first for an appliance in a room). **Orthogonal** to `[shell] theme` — the preset picks the colours, `theme` picks which side | An unknown name is an **error** |
+| `preset` | `String` | `"base"` | Palette preset: `"base"` (neutral), `"abyss"` (pulled from the manta artwork) or `"linen"` (warm neutrals and a sage accent, built light-first for an appliance in a room), `"signal"` (achromatic dark chrome; colour is kept for status) or `"contrast"` (black on white for sunlight: 2 du outlines, no shadows, every status with a shape). For the first three it is **orthogonal** to `[shell] theme` — the preset picks the colours, `theme` picks which side. `"signal"` is drawn dark only and `"contrast"` light only: `[shell] theme` is ignored with a warning, the dark/light switch is inert and the `theme.mode_fixed` setting reads `true`. Those two also bring control and elevation tokens of their own (`Preset::control_spec`, `Preset::elevation_spec`) | An unknown name is an **error** |
 | `palette` | `BTreeMap<String, String>` | `{}` | Role name → `"#RRGGBB"` or `"#RRGGBBAA"`. Overrides land on **both** the dark and light palettes the preset built | A name that is not a role ([04 §1.1](04-customization.md#11-the-palette-roles)) is an **error**. A value that is not `"#RRGGBB"` or `"#RRGGBBAA"` is an **error** — no short form, no colour names |
 
 Injecting `.theme(Theme)` in code makes this whole section irrelevant, with a
@@ -683,7 +683,7 @@ split_axis = "auto"  # auto | side_by_side | stacked
 overview = true
 
 [theme]
-preset = "base"      # base | abyss | linen
+preset = "base"      # base | abyss | linen | signal (dark only) | contrast (light only)
 
 [theme.palette]
 primary = "#2fe09b"

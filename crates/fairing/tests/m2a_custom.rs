@@ -531,9 +531,9 @@ fn an_unknown_preset_names_every_preset() {
     config.theme.preset = "nope".to_owned();
     let names = |err: Error| {
         let text = err.to_string();
-        ["base", "abyss", "linen"]
+        fairing::theme::Preset::ALL
             .iter()
-            .all(|name| text.contains(name))
+            .all(|preset| text.contains(preset.as_str()))
             .then_some(())
             .ok_or(text)
     };

@@ -228,7 +228,20 @@ impl crate::kernel::Control for ProgressBar<'_> {
         // The read-out takes what it needs and no more than its share, so a long string cannot
         // squeeze the track it belongs to out of existence.
         let cap = rect.width() * cx.theme.control.trailing_text_max;
-        let label_w = label.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
+        let text_w = label.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
+        // A bar toned with a verdict's role (`Success`, `Warning`, `Danger`) says so by hue. A
+        // theme with status marks keeps a square before the read-out for that verdict's shape.
+        let status = crate::theme::Status::of_role(widget.tone).filter(|_| cx.theme.status_marks());
+        let mark_side = status.map_or(0.0, |_| {
+            (ui.text_style_height(&egui::TextStyle::Body) * 0.72).max(thickness)
+        });
+        let label_w = text_w
+            + mark_side
+            + if mark_side > 0.0 && text_w > 0.0 {
+                gap * 0.5
+            } else {
+                0.0
+            };
         let track = Rect::from_min_size(
             egui::pos2(rect.min.x, rect.center().y - thickness * 0.5),
             Vec2::new(
@@ -274,11 +287,34 @@ impl crate::kernel::Control for ProgressBar<'_> {
             steps: widget.steps,
         };
         paint_track(ui.painter(), cx.theme, track, ink, fill, look);
+        if let Some(status) = status {
+            let at = Rect::from_min_size(
+                egui::pos2(rect.max.x - label_w, rect.center().y - mark_side * 0.5),
+                Vec2::splat(mark_side),
+            );
+            paint_tone_mark(ui.painter(), cx, at, status, widget.enabled);
+        }
         if let (Some(galley), Some(at)) = (label, readout_at) {
             ui.painter().galley(at.min, galley, ink.label);
         }
         response
     }
+}
+
+/// The status mark of a bar toned with a verdict's role, in `at`.
+fn paint_tone_mark(
+    painter: &egui::Painter,
+    cx: &Cx<'_>,
+    at: Rect,
+    status: crate::theme::Status,
+    enabled: bool,
+) {
+    let fade = if enabled {
+        1.0
+    } else {
+        cx.theme.control.disabled_alpha
+    };
+    crate::theme::paint_status_mark(painter, cx.theme, at, status, fade, cx.security);
 }
 
 /// The indeterminate fill for this frame, and the repaint that keeps it running.
@@ -679,8 +715,10 @@ mod tests {
                         "{name} {mode}: the track's edge measures {edge:.2} on the {label}"
                     );
                     let ghost = contrast(p.outline, ground);
+                    // A palette that draws its outlines in the control edge's own colour
+                    // (Contrast) has no ghost to keep out: there `Outline` *is* the boundary.
                     assert!(
-                        ghost < 3.0,
+                        ghost < 3.0 || p.outline == p.control_edge,
                         "{name} {mode}: `Outline` now measures {ghost:.2} on the {label} — if it \
                          has become a boundary, this element's reason for not using it is gone"
                     );

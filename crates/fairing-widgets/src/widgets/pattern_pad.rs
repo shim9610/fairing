@@ -42,6 +42,10 @@ const LINE_ALPHA: f32 = 0.6;
 /// The halo round a taken dot: its alpha, drawn out to the radius that took the finger.
 const HALO_ALPHA: f32 = 0.16;
 
+/// A verdict's mark on a taken dot, over the taken dot's own size: a shape needs more room than
+/// a disc to be told apart.
+const VERDICT_GROW: f32 = 1.6;
+
 /// What the pad reported this frame.
 #[derive(Debug)]
 pub struct PatternPadResponse {
@@ -277,8 +281,11 @@ impl<'a> PatternPad<'a> {
             return;
         }
         let painter = ui.painter();
+        let verdict = verdict_of(self.mark, theme);
         for (centre, t) in centers.iter().zip(&taken) {
-            if *t > 0.0 {
+            // No halo under a verdict's mark: a translucent wash of the verdict's hue is colour
+            // alone, and the mark on the dot is what says it there.
+            if *t > 0.0 && verdict.is_none() {
                 painter.circle_filled(*centre, hit * t, ink.gamma_multiply(HALO_ALPHA * t));
             }
         }
@@ -292,17 +299,43 @@ impl<'a> PatternPad<'a> {
                 points.push(trace.last);
             }
             if points.len() > 1 {
+                // A verdict's path is solid where the theme tells a status by more than colour.
+                let line = if verdict.is_some() { 1.0 } else { LINE_ALPHA };
                 painter.add(Shape::line(
                     points,
-                    Stroke::new(dot * LINE_RATIO, ink.gamma_multiply(LINE_ALPHA)),
+                    Stroke::new(dot * LINE_RATIO, ink.gamma_multiply(line)),
                 ));
             }
         }
         for (centre, t) in centers.iter().zip(&taken) {
             let r = dot / 2.0 * (1.0 + (TAKEN_GROW - 1.0) * t);
-            painter.circle_filled(*centre, r, rest.lerp_to_gamma(ink, *t));
+            // A taken dot of a refused path wears the verdict's shape, not a round dot in its
+            // colour: the pad then differs from a path being drawn in more than hue.
+            let marked = verdict.filter(|_| *t > 0.0).is_some_and(|status| {
+                let mark = Rect::from_center_size(*centre, Vec2::splat(r * VERDICT_GROW * 2.0));
+                crate::theme::paint_status_mark(
+                    painter,
+                    theme,
+                    mark,
+                    status,
+                    alpha * t,
+                    cx.security,
+                )
+            });
+            if !marked {
+                painter.circle_filled(*centre, r, rest.lerp_to_gamma(ink, *t));
+            }
         }
     }
+}
+
+/// The path's verdict, where the theme draws one with a shape (`Theme::status_marks`).
+fn verdict_of(
+    mark: Option<ColorRole>,
+    theme: &crate::theme::Theme,
+) -> Option<crate::theme::Status> {
+    mark.and_then(crate::theme::Status::of_role)
+        .filter(|_| theme.status_marks())
 }
 
 impl crate::kernel::Control for PatternPad<'_> {

@@ -306,6 +306,27 @@ impl From<Toast> for ToastInput<'_> {
     }
 }
 
+/// Paint `level`'s **status mark** in `rect` where the theme asks for one, and say whether it did.
+///
+/// A toast, a banner and a card in the notification centre all lead with the level's icon in the
+/// level's colour. In a theme with [`Theme::status_marks`](crate::theme::Theme::status_marks) the
+/// shape has to carry the severity on its own, so the three ask this first and draw their icon
+/// only when it returns `false`: success, warning and error get the mark every status display
+/// shares (it takes the place of a caller's icon too — there the severity outranks the picture),
+/// and `Info`, which is not a verdict, keeps its icon.
+pub(crate) fn paint_level_mark(
+    painter: &egui::Painter,
+    theme: &crate::theme::Theme,
+    rect: egui::Rect,
+    level: Level,
+    alpha: f32,
+    security: fairing_widgets::kernel::SecurityContext<'_>,
+) -> bool {
+    crate::theme::Status::of_role(level.role()).is_some_and(|status| {
+        crate::theme::paint_status_mark(painter, theme, rect, status, alpha, security)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{builtin, IconRef, Level, Notification, NotificationId};

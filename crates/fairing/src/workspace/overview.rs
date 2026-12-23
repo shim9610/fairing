@@ -873,6 +873,8 @@ fn paint_card(
         crate::SHELL_UI,
     );
     p.rect_filled(rect, radius, theme.color(ColorRole::Surface));
+    // The fill covers an inside rim; a theme that outlines its surfaces draws the outline here.
+    crate::theme::paint_surface_edge(&p, theme, rect, radius, 1.0, crate::SHELL_UI);
     let icon = theme.control.icon;
     let title_font = theme.strong(theme.metrics.type_scale.body);
     let small = egui::FontId::proportional(theme.metrics.type_scale.small);

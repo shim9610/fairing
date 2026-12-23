@@ -669,6 +669,36 @@ fn paint_with(
     .unwrap_or_default();
 }
 
+/// The banner's leading mark: the level's status mark where the theme draws one and the
+/// content is not hidden (`level` is `None` then), the built-in icon in `accent` otherwise.
+fn paint_banner_icon(
+    painter: &egui::Painter,
+    theme: &Theme,
+    icon_rect: Rect,
+    (level, icon, accent): (Option<Level>, &IconRef, egui::Color32),
+    icons: &mut IconCache,
+) {
+    if level.is_some_and(|level| {
+        super::model::paint_level_mark(painter, theme, icon_rect, level, 1.0, crate::SHELL_UI)
+    }) {
+        return;
+    }
+    if let IconRef::Builtin(name) = icon {
+        if let Some(def) = crate::icons::find(name) {
+            let style = IconStyle::sized(icon_rect.width());
+            crate::icons::paint(
+                painter,
+                icon_rect,
+                def,
+                accent,
+                style.stroke_px(),
+                icons,
+                crate::SHELL_UI,
+            );
+        }
+    }
+}
+
 /// One banner. Failed owned-text copies omit this optional display.
 /// With `hidden` (a gated notification the session may not read) that line is the title, and
 /// the body, the progress and the notification's own icon and accent are left out.
@@ -745,24 +775,13 @@ fn paint_banner(
     } else {
         &banner.icon
     };
-    if let IconRef::Builtin(name) = icon {
-        if let Some(def) = crate::icons::find(name) {
-            let style = IconStyle::sized(icon_size);
-            let icon_rect = Rect::from_center_size(
-                egui::pos2(rect.min.x + inset + icon_size / 2.0, y + block_h / 2.0),
-                egui::vec2(icon_size, icon_size),
-            );
-            crate::icons::paint(
-                painter,
-                icon_rect,
-                def,
-                accent,
-                style.stroke_px(),
-                icons,
-                crate::SHELL_UI,
-            );
-        }
-    }
+    let icon_rect = Rect::from_center_size(
+        egui::pos2(rect.min.x + inset + icon_size / 2.0, y + block_h / 2.0),
+        egui::vec2(icon_size, icon_size),
+    );
+    // The theme's status mark is the severity where it draws one; the icon otherwise.
+    let level = hidden.is_none().then_some(banner.level);
+    paint_banner_icon(painter, theme, icon_rect, (level, icon, accent), icons);
     painter.galley(
         egui::pos2(text_x, y),
         title,

@@ -58,6 +58,17 @@ pub fn display_body(ui: &mut Ui, cx: &mut Cx<'_>) {
                 cx.settings.get(&keys::THEME_DARK.into()),
                 Some(SettingValue::Bool(true))
             );
+            // A one-mode preset (Signal, Contrast) has no other side: say which mode it is
+            // rather than offer a choice that does nothing.
+            if cx.settings.get(&keys::THEME_MODE_FIXED.into()) == Some(&SettingValue::Bool(true)) {
+                let only = if cx.theme.dark {
+                    tr!(s, "Dark only")
+                } else {
+                    tr!(s, "Light only")
+                };
+                ui::info_row(ui, cx, tr!(s, "Mode"), only);
+                return;
+            }
             if let Some(index) = ui::choice_rows(
                 ui,
                 cx,

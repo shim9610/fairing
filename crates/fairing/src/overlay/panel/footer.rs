@@ -43,6 +43,8 @@ pub(super) fn footer_icon_button(
             ColorRole::SurfaceVariant
         }),
     );
+    let disc = egui::Rect::from_center_size(cell.center(), Vec2::splat(d));
+    crate::theme::paint_surface_edge(ui.painter(), theme, disc, d * 0.5, 1.0, crate::SHELL_UI);
     let icon_px = d * 0.46;
     let icon_style = IconStyle {
         color: IconColor::Role(if down {
@@ -93,17 +95,27 @@ pub(super) fn draw_footer(
     if row.panel != OverlayPanel::Notifications {
         let session = parts.access.session();
         let top = parts.access.table().top();
-        let dot_color = theme.color(if session.subject.level == top {
+        let at_top = session.subject.level == top;
+        let dot_color = theme.color(if at_top {
             ColorRole::Primary
         } else {
             ColorRole::Muted
         });
         let dot_r = style.gap * 0.3;
-        ui.painter().circle_filled(
-            egui::pos2(footer.min.x + dot_r, footer.center().y),
-            dot_r,
-            dot_color,
-        );
+        let dot_at = egui::pos2(footer.min.x + dot_r, footer.center().y);
+        // Filled at the top level, a hollow ring below it: the two differ in shape, so the dot
+        // still says which it is in greyscale and in a palette whose accent is its text colour.
+        if at_top {
+            ui.painter().circle_filled(dot_at, dot_r, dot_color);
+        } else {
+            // epaint strokes a circle outside its path: pull the radius in by the whole width.
+            let w = (dot_r * 0.45).max(1.0);
+            ui.painter().circle_stroke(
+                dot_at,
+                (dot_r - w).max(0.0),
+                egui::Stroke::new(w, dot_color),
+            );
+        }
         if let Some(g) = galley(row.texts, TextKey::FooterName) {
             let size = g.size();
             ui.painter().galley(
@@ -210,6 +222,7 @@ pub(super) fn clear_all_button(
             ColorRole::SurfaceVariant
         }),
     );
+    crate::theme::paint_surface_edge(ui.painter(), theme, clear, h * 0.5, 1.0, crate::SHELL_UI);
     ui.painter().galley(
         clear.center() - size * 0.5,
         Arc::clone(g),
