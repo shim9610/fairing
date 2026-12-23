@@ -224,6 +224,56 @@ class CarriedAliasControls(unittest.TestCase):
             self.assertFalse(auth_flow.plain(schema, shape))
 
 
+class UnlockControls(unittest.TestCase):
+    """A level is granted from the completed outcome, on the true side of the proved rule."""
+
+    def test_each_way_round_the_grant_decision_is_refused(self):
+        import auth_flow as flow
+
+        def block(apply, callee):
+            return next(b for b in apply["blocks"] if b.get("canonical_callee") == callee)
+
+        def branch(apply, call):
+            return next(b for b in apply["blocks"] if b["block"] == call["successors"][0])
+
+        def other_subject(apply, _):
+            block(apply, flow.UNLOCK)["arguments"][1]["value"] = "copy _9"
+
+        def rule_ignored(apply, _):
+            taken = branch(apply, block(apply, flow.DECIDE))
+            taken["branches"][0]["target"] = taken["otherwise"]
+            taken["successors"] = [taken["otherwise"]]
+
+        def rule_passed_by(apply, _):
+            allowed = branch(apply, block(apply, flow.DECIDE))["otherwise"]
+            earlier = branch(apply, next(b for b in apply["blocks"] if b.get(
+                "canonical_callee", "").endswith("::uses_session_tokens")))
+            earlier["branches"][0]["target"] = allowed
+            earlier["successors"] = [allowed, earlier["otherwise"]]
+
+        def other_level(apply, _):
+            arguments = block(apply, flow.DECIDE)["arguments"]
+            arguments[3]["value"] = arguments[2]["value"]
+
+        def elsewhere(apply, bodies):
+            frame = next(b for b in bodies if b["canonical_id"].endswith("shell::update::Impl::update_cursor"))
+            frame["blocks"].append(deepcopy(block(apply, flow.UNLOCK)))
+
+        for profile in ("all", "minimal"):
+            bodies = json.loads((mediation.OUT / profile / "fairing.json").read_text())["bodies"]
+            self.assertEqual(len(flow.unlock(bodies)), 1)
+            for defect, refusal in [(other_subject, "Unlocked subject is not the completed outcome"),
+                                    (rule_ignored, "Unlock reachable without an allowed grant"),
+                                    (rule_passed_by, "Unlock reachable without an allowed grant"),
+                                    (other_level, "Grant decision does not read the granted level"),
+                                    (elsewhere, "Level unlocked outside the completion")]:
+                changed = deepcopy(bodies)
+                defect(flow.unique(changed, flow.APPLY), changed)
+                with self.subTest(profile=profile, defect=defect.__name__), self.assertRaisesRegex(
+                        AssertionError, refusal):
+                    flow.unlock(changed)
+
+
 class ClosureControls(unittest.TestCase):
     def evaluate(self, call=None, fields=(), locals_=()):
         name = "fairing::ordinary"

@@ -23,6 +23,8 @@ IDENTITY = "fairing::access::auth::Impl::issue"
 INSTALL = "fairing::access::Impl::install_session"
 AUTHENTICATOR = "fairing::access::Impl::install_authenticator"
 BIND = "fairing::access::prompt::Impl::bind_request"
+UNLOCK = "fairing::access::Impl::unlock"
+DECIDE = "fairing::access::rules::grant_allowed"
 REVOKE = "fairing::osk::Impl::revoke_edits"
 BUILD = "fairing::shell::builder::Impl::build"
 ANNOUNCE = AUTH + "begin_auth_request"
@@ -42,6 +44,7 @@ PROOFS = {
     BIND: "fresh-request-binding",
     AUTHENTICATOR: "authenticator-replacement-order",
     REVOKE: "edit-revocation-only",
+    UNLOCK: "grant-decision-binding",
 }
 
 LOCAL = re.compile(r"_(\d+)")
@@ -248,6 +251,105 @@ def session(bodies):
                 "call", "fairing::shell::Impl::session_time"),
             "Prepared time skips the access deadlines")
     return {(apply["id"], block["block"], INSTALL)}
+
+
+def unlock(bodies):
+    """A level is granted only from the completed outcome, and only where the proved rule said yes.
+
+    The subject given to `Access::unlock` is the completion's `Granted` payload, the level
+    given to `rules::grant_allowed` is that subject's, and no path reaches the unlock but
+    through the branch on the rule's answer, on its true side.
+    """
+    apply = unique(bodies, APPLY)
+    sites = calls(bodies, UNLOCK)
+    require(len(sites) == 1 and sites[0][0] is apply, "Level unlocked outside the completion")
+    block = sites[0][1]
+    granted = (("call", INTO_PARTS, ((("parameter", 3),),)), 1, "Granted", 0)
+    ready = ("call", INTO_TIME, ((("parameter", 2),),))
+    subject, time = (origin(apply, a["value"]) for a in block["arguments"][1:])
+    require(subject == granted, "Unlocked subject is not the completed outcome")
+    require(time[0][:2] == ("call", "fairing::access::session::Impl::instant") and time[0][2] == ((ready,),),
+            "Unlock does not use the prepared time")
+    decided = calls([apply], DECIDE)
+    require(len(decided) == 1, "Grant decision changed")
+    decision = decided[0][1]
+    require(origin(apply, decision["arguments"][3]["value"]) == granted + (1, 0),
+            "Grant decision does not read the granted level")
+    blocks = {b["block"]: b for b in apply["blocks"]}
+    branch = blocks[decision["successors"][0]]
+    result = decision["terminator"].split(" = ", 1)[0]
+    require(branch["kind"] == "switch" and not branch["statements"]
+            and branch["discriminant"] in ("move " + result, "copy " + result)
+            and [arm["value"] for arm in branch["branches"]] == ["0"]
+            and [b["block"] for b in blocks.values() if branch["block"] in b["successors"]] == [decision["block"]],
+            "Unlock must branch directly on the grant decision")
+    # Without the true side of that branch nothing reaches the unlock.
+    seen, work = set(), [0]
+    while work:
+        index = work.pop()
+        if index in seen:
+            continue
+        seen.add(index)
+        work.extend(s for s in blocks[index]["successors"]
+                    if not (index == branch["block"] and s == branch["otherwise"]))
+    require(block["block"] not in seen and branch["otherwise"] != branch["branches"][0]["target"],
+            "Unlock reachable without an allowed grant")
+    return {(apply["id"], block["block"], UNLOCK)}
+
+
+KERNEL = "fairing::access::"
+SUBJECT = KERNEL + "Impl::set_subject_at"
+POLICY = KERNEL + "Impl::set_policy"
+ADMIN = KERNEL + "Impl::apply_admin"
+REDEEM = KERNEL + "operation_admission::Impl::redeem"
+INBOX = "fairing::inbox::bounded::Impl::try_recv"
+HOST_GIVEN = "host-supplied-authority"
+ADMITTED = "admitted-operation-binding"
+NO_AUTHORITY = "no-authority-argument"
+
+
+def authority(bodies, gaps):
+    """What a caller outside the kernel hands a kernel method that changes its state.
+
+    Three findings, each read from the compiled call. The host's own public method passes on
+    the subject or policy it was given, or the shell takes a subject from the host's command
+    queue: the integrator vouches for it. A credential batch is what the kernel's own
+    admission returned. Or the call hands over a time and at most a constant reason, so the
+    caller chooses when and nothing else. The last finding says nothing of what the method
+    then does: that is left open under the method's name, once.
+    """
+    by_name = {"fairing::" + b["id"]: b for b in bodies}
+    pending, evidence, entries = [], [], {}
+    for gap in gaps:
+        body = by_name.get(gap.get("body"))
+        if gap["kind"] != "authority-change" or body is None:
+            pending.append(gap)
+            continue
+        block = next(b for b in body["blocks"] if b["block"] == gap["block"])
+        given = [(a["type"], origin(body, a["value"])) for a in block["arguments"][1:]]
+        proof = None
+        if gap["callee"] in (SUBJECT, POLICY):
+            source = given[0][1]
+            queued = (len(source) == 5 and source[0][:2] == ("call", INBOX)
+                      and source[1:] == ("Ok", 0, "SetSubject", 0) and gap["callee"] == SUBJECT)
+            if (body["public"] and source == (("parameter", 2),)) or queued:
+                proof = HOST_GIVEN
+        elif gap["callee"] == ADMIN:
+            if given[0][1][0][:2] == ("call", REDEEM):
+                proof = ADMITTED
+        elif all(kind == "std::time::Instant" or (
+                kind == "access::auth::SessionEnd" and source[0][0] == "opaque" and len(source) == 1
+                and source[0][1].startswith("access::auth::SessionEnd::")) for kind, source in given):
+            proof = NO_AUTHORITY
+            entries.setdefault(gap["callee"], gap)
+        if proof:
+            evidence.append(dict(gap, proof=proof))
+        else:
+            pending.append(gap)
+    # The method's own behaviour: open until its body is proved, however it is called.
+    pending.extend({"kind": "kernel-entry-behaviour", "body": callee, "callee": callee,
+                    "first_caller": gap["body"]} for callee, gap in sorted(entries.items()))
+    return pending, evidence
 
 
 def requests(bodies):
@@ -676,7 +778,7 @@ def protocol(crates):
 def check(profile, crates):
     bodies = [b for crate in crates if crate["crate"] == "fairing" for b in crate["bodies"]]
     osk = profile == "all"
-    sites = session(bodies) | requests(bodies) | replacement(bodies, osk)
+    sites = session(bodies) | unlock(bodies) | requests(bodies) | replacement(bodies, osk)
     require(bool(calls(bodies, REVOKE)) == osk, "Unexpected edit revocation profile")
     if osk:
         sites |= revocation(bodies)
@@ -690,7 +792,7 @@ def partition(profile, crates, gaps):
     pending, evidence = [], []
     for gap in gaps:
         site = (gap.get("body"), gap.get("block"), gap.get("callee"))
-        if gap["kind"] == "authority-or-input" and site in sites:
+        if gap["kind"] in ("authority-or-input", "authority-change") and site in sites:
             sites.remove(site)
             evidence.append(dict(gap, proof=PROOFS[gap["callee"]]))
         elif gap["kind"] in ("service-or-auth-protocol", "unresolved-dispatch") and site in handed:
@@ -698,4 +800,5 @@ def partition(profile, crates, gaps):
         else:
             pending.append(gap)
     require(not sites, "Missing authentication obligation: " + str(sorted(sites)))
-    return pending, evidence
+    pending, given = authority([b for crate in crates if crate["crate"] == "fairing" for b in crate["bodies"]], pending)
+    return pending, evidence + given

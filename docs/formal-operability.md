@@ -212,8 +212,10 @@ compiler IDs or source positions are kept. Added/removed fields or variants fail
 CI until their state correspondence is reviewed; stripped or unresolved metadata
 fails extraction rather than silently omitting an entry.
 
-The current profiles contain 813 and 685 declarations respectively; 20 declarations
-are direct inputs to the lifecycle/concrete-carrier/session decision proofs. These counts describe
+The current profiles contain 881 and 737 declarations respectively; 112 and 93 of them
+are inputs to a proof, and 769 and 644 are unmapped: pinned by hash, with no proof behind
+them. The inventory detects a changed or new named type. It does not see a `static`, a
+thread-local, a tuple or a closure capture, so state kept in one of those is outside it. These counts describe
 type declarations, not reachable states or verified application behavior. Other
 declarations remain explicitly unmapped. The inventory includes configuration,
 rendering and builder types as well as retained state and does not enumerate
@@ -265,24 +267,38 @@ partition/refinement, unbounded capture-product partition and payload noninterfe
 
 [`joint_state.py`](../verification/joint_state.py) copies production function bodies into
 [`kani_joint_state.rs`](../verification/kani_joint_state.rs) and runs Kani on them. A missing
-or ambiguous body stops the run. Distances, easing and spring values are arbitrary, so the
+or ambiguous body stops the run. The bodies stand in structs declared by hand in that file;
+the Back handler is represented by two of its statements, and what the bodies call outside
+the copied set is a stub (the clearing of the prompt is one). A change to a copied body
+reaches the proof; a change to a stubbed one does not. Each proof runs alone with Kani's
+full output, and a run in which an assertion is never reached fails. Distances, easing and spring values are arbitrary, so the
 results do not depend on widget geometry. The split's geometry is proved on its own, below.
 
 - Every joint value of the fault, prompt, popover, shade, keyboard, overview and view state
-  has one Back owner. Back starts putting that owner away and changes no other. Gesture
+  has one Back owner. Back starts putting that owner away and changes none of the other
+  fields the proof compares. Gesture
   regions are in play only with no overlay, prompt or overview up.
 - A closing shade, popover, keyboard, overview, thrown card or split has finished or is
-  still animating, with any motion tokens. A tween of up to an hour ends within
-  `2 * duration / dt` ticks for steps of 1 ms or more.
-- A lifted press returns the gesture engine to idle from any state. Idle takes every fresh
-  pointer press. A cancelled gesture is reported once and owns nothing.
+  still animating, with any motion tokens. A running tween of up to an hour, on a step of
+  1 ms to 1 s, ends or advances by at least half of the step as the motion system clamps it
+  (to 0.05 s). A bound of `2 * duration / min(dt, 0.05 s)` ticks follows by arithmetic;
+  that step is not checked, and it assumes the elapsed time stays inside the duration,
+  which nothing proves.
+- A lifted press returns the gesture engine to idle from any state that holds no press over
+  from another frame and whose current gesture is a long press or none. Idle takes every
+  fresh pointer press. A cancelled gesture is reported by the call that cancels it and owns
+  nothing afterwards.
 - The egui memory adapter returns a payload only for its own id and only while its lease is
   live. A refused or taken entry is gone.
 
 - Two panes and their divider tile the content on either axis, for any ratio and any lengths
-  of up to 1e9 px: no overlap and no gap, at rest and at every step of coming and going. A
-  screen is laid out from its pane's outer edge at its minimum or more. The divider comes to
-  rest inside its bounds, and only a finger lifted at an end closes a pane.
+  of up to 1e9 px: no overlap and no gap at rest. While a pane comes or goes the three
+  spans meet and the staying pane is inside the content. A screen smaller than its minimum
+  is laid out from its pane's outer edge; on the screen grid (up to 16384 px in 64ths) it
+  is then at least its minimum long, which `f32` does not give for every length. The targets
+  of a release and of equalising are inside the bounds, and the divider is kept within two
+  rounding steps of them unless it is dragged or moving. Only a finger lifted at an end
+  closes a pane.
 
 The split's motion proof runs over the results proved for the functions it calls. It assumes
 that `egui` lerps between the two ends it is given and that the enter and leave curves stay in

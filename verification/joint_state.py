@@ -149,6 +149,8 @@ CONTROLS = [
      SPLIT, '.min(end - band)\n        .max(start);', '.clamp(start, end - band);'),
     ('minimum-moves-the-outer-edge', 'split::geometry::a_screen_is_never_laid_out_below_its_minimum',
      SPLIT, 'spanning(rect, axis, end - min, end)', 'spanning(rect, axis, start, start + min)'),
+    ('minimum-is-halved', 'split::geometry::a_laid_out_screen_has_its_minimum_length',
+     SPLIT, 'spanning(rect, axis, end - min, end)', 'spanning(rect, axis, end - min * 0.5, end)'),
     ('dim-runs-backwards', 'split::geometry::a_pane_is_dimmed_only_below_its_minimum',
      SPLIT, '((min - axis.along(rect.size())) / min)', '(axis.along(rect.size()) / min)'),
     ('pane-slides-over-the-other', 'split::geometry::frame::panes_never_overlap',

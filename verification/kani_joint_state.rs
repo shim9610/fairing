@@ -959,6 +959,24 @@ pub mod split {
             }
         }
 
+        /// On a screen's own grid a laid-out screen is as long as its minimum. Past it `f32`
+        /// rounds the subtraction, so this is not true of every length.
+        #[kani::proof]
+        #[kani::unwind(5)]
+        fn a_laid_out_screen_has_its_minimum_length() {
+            for (axis, from_end) in [
+                (AXES[0], false),
+                (AXES[0], true),
+                (AXES[1], false),
+                (AXES[1], true),
+            ] {
+                let (start, length, min) = (pixels(), pixels(), pixels());
+                let pane = rect(axis, (start, start + length), (0.0, 1.0));
+                let laid = grow_to(pane, min, axis, from_end);
+                assert!(axis.along(laid.size()) >= min);
+            }
+        }
+
         /// The dim is a share of one, and there only while the pane is smaller than its minimum.
         #[kani::proof]
         fn a_pane_is_dimmed_only_below_its_minimum() {
