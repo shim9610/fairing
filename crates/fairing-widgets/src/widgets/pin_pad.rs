@@ -22,6 +22,9 @@ use super::button::ButtonKind;
 /// A key's height in touch targets, before it shrinks to fit.
 const KEY_RATIO: f32 = 1.25;
 
+/// The same for a roomy pad ([`PinPad::roomy`]).
+const ROOMY_KEY_RATIO: f32 = 1.6;
+
 /// The widest a key may be over its height — past this a phone-width keypad on a wide panel
 /// turns into three bars.
 const MAX_ASPECT: f32 = 1.8;
@@ -130,6 +133,19 @@ pub struct PinPad<'a> {
     order: [u8; 10],
     enabled: bool,
     keyboard: bool,
+    dots: DotLook,
+    roomy: bool,
+}
+
+/// How the dot row departs from its resting look. All off by default.
+#[derive(Debug, Clone, Copy, Default)]
+struct DotLook {
+    /// A sideways offset, in points.
+    nudge: f32,
+    /// A colour role in place of the row's own.
+    mark: Option<ColorRole>,
+    /// Whether a dot fades and grows in when its digit is typed.
+    pop: bool,
 }
 
 impl std::fmt::Debug for PinPad<'_> {
@@ -155,7 +171,42 @@ impl<'a> PinPad<'a> {
             order: PHONE_ORDER,
             enabled: true,
             keyboard: false,
+            dots: DotLook::default(),
+            roomy: false,
         }
+    }
+
+    /// Move the dot row sideways by `offset` points, leaving the keys where they are — a
+    /// refusal can shake the row without a key moving under a finger. 0 by default.
+    #[must_use]
+    pub fn dots_nudge(mut self, offset: f32) -> Self {
+        self.dots.nudge = offset;
+        self
+    }
+
+    /// Draw the dot row in `role` instead of its own colours — [`ColorRole::Danger`] for a
+    /// refusal. `None` by default.
+    #[must_use]
+    pub fn dots_mark(mut self, role: Option<ColorRole>) -> Self {
+        self.dots.mark = role;
+        self
+    }
+
+    /// Fade and grow each dot in about its centre as its digit is typed, over the press tween.
+    /// Off by default: a dot appears whole.
+    #[must_use]
+    pub fn dots_pop(mut self, pop: bool) -> Self {
+        self.dots.pop = pop;
+        self
+    }
+
+    /// Let the keys grow taller into the room they are given — up to 1.6 touch targets instead
+    /// of the usual 1.25 — for a pad that has a panel to itself and gloved hands on it. Off by
+    /// default. Measure such a pad with [`PinPad::measure_roomy`].
+    #[must_use]
+    pub fn roomy(mut self, roomy: bool) -> Self {
+        self.roomy = roomy;
+        self
     }
 
     /// How many digits the PIN has: the last one submits by itself and the dot row shows the
@@ -254,12 +305,23 @@ impl<'a> PinPad<'a> {
     /// around it. [`PinPad::show`] allocates exactly this in `ui.available_size()`.
     #[must_use]
     pub fn measure(cx: &Cx<'_>, room: Vec2) -> Vec2 {
-        Geometry::of(cx, room).size()
+        Geometry::of(cx, room, KEY_RATIO).size()
+    }
+
+    /// [`PinPad::measure`] for a [`PinPad::roomy`] pad.
+    #[must_use]
+    pub fn measure_roomy(cx: &Cx<'_>, room: Vec2) -> Vec2 {
+        Geometry::of(cx, room, ROOMY_KEY_RATIO).size()
     }
 
     /// Draw it.
     pub fn show(mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> PinPadResponse {
-        let geometry = Geometry::of(cx, ui.available_size());
+        let ratio = if self.roomy {
+            ROOMY_KEY_RATIO
+        } else {
+            KEY_RATIO
+        };
+        let geometry = Geometry::of(cx, ui.available_size(), ratio);
         let Geometry {
             key_w,
             key_h,
@@ -334,7 +396,7 @@ impl<'a> PinPad<'a> {
                 submitted |= s;
             }
         }
-        self.draw_dots(ui, cx, rect, (dots_h, dot));
+        self.draw_dots(ui, cx, (rect, response.id), (dots_h, dot));
         PinPadResponse {
             response,
             changed,
@@ -347,7 +409,14 @@ impl<'a> PinPad<'a> {
 impl PinPad<'_> {
     /// The dot row over the keys in `rect`, `(height, dot)` its band and its dots' size — by the
     /// pad's painter where there is one, the built-in way where not.
-    fn draw_dots(&self, ui: &egui::Ui, cx: &mut Cx<'_>, rect: Rect, (height, dot): (f32, f32)) {
+    fn draw_dots(
+        &self,
+        ui: &egui::Ui,
+        cx: &mut Cx<'_>,
+        (rect, id): (Rect, egui::Id),
+        (height, dot): (f32, f32),
+    ) {
+        let rect = rect.translate(Vec2::new(self.dots.nudge, 0.0));
         if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.pin_pad.as_mut()) {
             let band = Rect::from_min_size(rect.min, Vec2::new(rect.width(), height));
             custom(
@@ -368,12 +437,12 @@ impl PinPad<'_> {
             paint_dots(
                 ui,
                 cx,
-                rect,
+                (rect, id),
                 height,
                 dot,
                 self.pin.len(),
                 self.len,
-                self.enabled,
+                (self.enabled, self.dots),
             );
         }
     }
@@ -422,13 +491,13 @@ struct Geometry {
 }
 
 impl Geometry {
-    fn of(cx: &Cx<'_>, room: Vec2) -> Self {
+    fn of(cx: &Cx<'_>, room: Vec2, ratio: f32) -> Self {
         let theme = cx.theme;
         let gap = theme.control.gap;
         let target = control_height(&theme.metrics, &theme.control);
         let dot = theme.control.mark_size * DOT_RATIO;
         let dots_h = dot * DOT_ROW;
-        let mut key_h = target * KEY_RATIO;
+        let mut key_h = target * ratio;
         if room.y.is_finite() {
             key_h = key_h.min(((room.y - dots_h - gap * 4.0) / 4.0).max(target));
         }
@@ -583,17 +652,20 @@ fn paint_backspace(painter: &egui::Painter, at: Rect, stroke: Stroke) {
     painter.line_segment([x + Vec2::new(-arm, arm), x + Vec2::new(arm, -arm)], stroke);
 }
 
+/// A popping dot's diameter as it starts, over its resting one.
+const POP_FROM: f32 = 0.6;
+
 /// The dot row: a filled dot per digit in, and — with a known length — a ring per digit to come.
 #[allow(clippy::too_many_arguments)] // The row's geometry and state, each one value.
 fn paint_dots(
     ui: &egui::Ui,
-    cx: &Cx<'_>,
-    rect: Rect,
+    cx: &mut Cx<'_>,
+    (rect, id): (Rect, egui::Id),
     height: f32,
     dot: f32,
     entered: usize,
     len: u8,
-    enabled: bool,
+    (enabled, look): (bool, DotLook),
 ) {
     let theme = cx.theme;
     let slots = if len > 0 { usize::from(len) } else { entered }.min(MAX_DIGITS);
@@ -612,16 +684,35 @@ fn paint_dots(
     } else {
         theme.control.disabled_alpha
     };
-    let filled = theme.color(ColorRole::OnSurface).gamma_multiply(alpha);
-    let ring = theme.color(ColorRole::ControlEdge).gamma_multiply(alpha);
+    let filled = theme
+        .color(look.mark.unwrap_or(ColorRole::OnSurface))
+        .gamma_multiply(alpha);
+    let ring = theme
+        .color(look.mark.unwrap_or(ColorRole::ControlEdge))
+        .gamma_multiply(alpha);
+    let stroke = Stroke::new(theme.control.stroke_mark, ring);
+    let tween = theme.motion.press;
     for i in 0..slots {
         #[allow(clippy::cast_precision_loss)]
         let centre = egui::pos2(x0 + step * i as f32, y);
-        if i < entered {
+        if look.pop {
+            // The centre stays put: only the dot's opacity and diameter come in.
+            let target = if i < entered { 1.0 } else { 0.0 };
+            let t = cx.animate(id.with(("pin.dot", i)), target, tween);
+            if t < 1.0 && len > 0 {
+                ui.painter().circle_stroke(centre, r, stroke);
+            }
+            if t > 0.0 {
+                ui.painter().circle_filled(
+                    centre,
+                    r * (POP_FROM + (1.0 - POP_FROM) * t),
+                    filled.gamma_multiply(t),
+                );
+            }
+        } else if i < entered {
             ui.painter().circle_filled(centre, r, filled);
         } else {
-            ui.painter()
-                .circle_stroke(centre, r, Stroke::new(theme.control.stroke_mark, ring));
+            ui.painter().circle_stroke(centre, r, stroke);
         }
     }
 }

@@ -554,6 +554,23 @@ impl ShellBuilder {
         self
     }
 
+    /// How the shell is arranged (`[shell] structure`): the default desktop structure, or the
+    /// rail-and-alarm-band one, which reads `[rail_alarm]`.
+    #[must_use]
+    pub fn structure(mut self, structure: crate::config::ShellStructure) -> Self {
+        self.config.shell.structure = structure;
+        self
+    }
+
+    /// Build the **rail-and-alarm-band** structure with this `[rail_alarm]` section: the same as
+    /// `[shell] structure = "rail_alarm"` and the section in the config.
+    #[must_use]
+    pub fn rail_alarm(mut self, rail_alarm: crate::config::RailAlarmConfig) -> Self {
+        self.config.shell.structure = crate::config::ShellStructure::RailAlarm;
+        self.config.rail_alarm = rail_alarm;
+        self
+    }
+
     /// Inject a theme **whole**. `[shell] theme` (dark|light) and `[theme.palette]` are then
     /// ignored (with a warning logged at startup). This supplies the initial theme;
     /// explicit metric/component/control/elevation specs can override its resolved values.
@@ -1084,7 +1101,7 @@ impl ShellBuilder {
     #[expect(clippy::too_many_lines, reason = "as long as the part count")]
     pub fn build(self, ctx: &egui::Context) -> Result<Shell> {
         let Self {
-            config,
+            mut config,
             recovery_ui,
             command_capacity,
             commands_per_update,
@@ -1121,6 +1138,17 @@ impl ShellBuilder {
             gesture_handle_painter,
         } = self;
         config.validate()?;
+        let rail_alarm = config.shell.structure == crate::config::ShellStructure::RailAlarm;
+        if rail_alarm {
+            // The structure is the rail, the band and the main area, and nothing else: the two
+            // bars, the icon rail, the overview and the split are off whatever the rest of the
+            // config says, so `Shell::config` reports what is in force.
+            config.status_bar.enabled = false;
+            config.nav_bar.enabled = false;
+            config.workspace.split = false;
+            config.workspace.overview = false;
+            "none".clone_into(&mut config.desktop.rail);
+        }
         if !(1..=crate::inbox::MAX_BOUNDED_CAPACITY).contains(&command_capacity) {
             return Err(crate::Error::Config(
                 "command_queue_capacity must be 1..=65536".into(),
@@ -1254,6 +1282,12 @@ impl ShellBuilder {
         // The config was validated above, so the axis reads; `auto` where it somehow does not.
         let mut workspace = Workspace::new();
         workspace.set_split_axis(config.workspace.axis().ok().flatten());
+        if rail_alarm {
+            workspace.set_bare(true);
+            workspace.set_deep_header(super::rail_alarm::BACK.y);
+        }
+        let rail_alarm = rail_alarm
+            .then(|| Box::new(super::rail_alarm::RailAlarmState::new(&config.rail_alarm)));
         let back_edges = config
             .nav_bar
             .back_edges
@@ -1326,6 +1360,7 @@ impl ShellBuilder {
             handle_painter: gesture_handle_painter,
             image_loader,
             nav_item_checks: Vec::new(),
+            rail_alarm,
             last_touch: None,
             mouse_active: false,
             bar_rows: Vec::new(),

@@ -69,6 +69,13 @@ pub struct Instance {
     layer_slot: u64,
     /// The pane size it was last told — `Resized`'s size, or the first one it was put in.
     told: Option<egui::Vec2>,
+    /// The height of the strip the shell draws above this screen, with its back control: a
+    /// screen pushed over a destination in the rail-and-alarm-band structure. 0 for none.
+    header: f32,
+    /// That strip's back control fading in, `0..=1`.
+    header_in: crate::motion::Animated<f32>,
+    /// The back control was pressed this frame.
+    back_tapped: bool,
 }
 
 impl std::fmt::Debug for Instance {
@@ -111,7 +118,48 @@ impl Instance {
             evict_after: decl.evict_after,
             layer_slot: 0,
             told: None,
+            header: 0.0,
+            header_in: crate::motion::Animated::new(1.0),
+            back_tapped: false,
         }
+    }
+
+    /// Give this screen a strip of `height` above it, with a back control that fades in over
+    /// `tween`.
+    pub(crate) fn set_header(&mut self, height: f32, tween: crate::motion::Tween) {
+        self.header = height.max(0.0);
+        self.header_in.snap(0.0);
+        self.header_in.to(1.0, tween);
+    }
+
+    /// The strip's height; 0 for none.
+    pub(crate) fn header(&self) -> f32 {
+        self.header
+    }
+
+    /// The back control's opacity.
+    pub(crate) fn header_opacity(&self) -> f32 {
+        self.header_in.value()
+    }
+
+    /// Advance the back control's fade. `true` while it moves.
+    pub(crate) fn tick_header(&mut self, dt: f32) -> bool {
+        self.header_in.tick(dt)
+    }
+
+    /// Whether the back control is still fading in.
+    pub(crate) fn header_moving(&self) -> bool {
+        self.header_in.is_animating()
+    }
+
+    /// The back control was pressed.
+    pub(crate) fn note_back(&mut self) {
+        self.back_tapped = true;
+    }
+
+    /// Whether the back control was pressed since this was last asked.
+    pub(crate) fn take_back(&mut self) -> bool {
+        std::mem::take(&mut self.back_tapped)
     }
 
     /// id.

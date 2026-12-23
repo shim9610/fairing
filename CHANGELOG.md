@@ -4,6 +4,22 @@ Notable changes to the fairing crates are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). From 0.1.0 the crates follow
 [Semantic Versioning](https://semver.org/). APIs may change between beta releases.
 
+## Unreleased
+
+### Added
+
+- An opt-in shell structure for machine panels, `[shell] structure = "rail_alarm"`
+  (`ShellBuilder::structure`, `ShellBuilder::rail_alarm`): a fixed destination rail with a level
+  button, a latched alarm band with an ACK button behind `[rail_alarm] ack_gate`, and a main
+  area that is the only region to change. The unlock prompt docks beside the rail in it. The
+  default structure is unchanged. See guide 11 and the `machine_panel` example.
+- `ShellHandle::raise_alarm`, `acknowledge_alarm` and `set_machine_status`;
+  `ShellEvent::AlarmRaised`, `AlarmAcknowledged`, `AlarmAckDenied` and `AlarmRefused`;
+  `Shell::rail_alarm` for the structure's geometry and unacknowledged alarms.
+- Motion tokens `[motion.rail]`, `[motion.band]` and `[motion.panel]`.
+- `PinPad::dots_nudge`, `dots_mark` and `dots_pop` for a keypad whose dot row answers by itself;
+  `PinPad::roomy` and `PinPad::measure_roomy` for one whose keys grow into a panel of their own.
+
 ## 0.2.0-beta.4 — 2026-12-14
 
 ### Fixed

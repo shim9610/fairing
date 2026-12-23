@@ -809,6 +809,63 @@ pub struct MotionTokens {
     pub overview_cards_in: Duration,
     /// A card thrown away leaving (A10, `throw_ms`).
     pub overview_throw: Tween,
+    /// The rail-and-alarm-band structure's destination change (`[motion.rail]`).
+    pub rail: RailTokens,
+    /// The alarm band (`[motion.band]`).
+    pub band: BandTokens,
+    /// The docked unlock panel (`[motion.panel]`).
+    pub panel: PanelTokens,
+}
+
+/// The destination-change tokens (`[motion.rail]`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RailTokens {
+    /// The leaving screen's move and fade.
+    pub swap_out: Tween,
+    /// The entering screen's move and fade.
+    pub swap_in: Tween,
+    /// How far either screen moves, in egui points (du).
+    pub swap_offset: f32,
+    /// The selected mark sliding to its new button.
+    pub select: Tween,
+}
+
+/// The alarm band's tokens (`[motion.band]`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BandTokens {
+    /// The strip growing into the band.
+    pub grow: Tween,
+    /// The band shrinking back to the strip.
+    pub shrink: Tween,
+    /// The hold at full height before the shrink starts.
+    pub shrink_delay: Duration,
+    /// The escalation line fading out. Not zeroed by `reduce`.
+    pub flash: Tween,
+    /// Each half of the text's fade when the next alarm comes up.
+    pub swap: Tween,
+    /// How long the acknowledge button ignores presses after one. Not zeroed by `reduce`.
+    pub ack_guard: Duration,
+}
+
+/// The docked unlock panel's tokens (`[motion.panel]`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PanelTokens {
+    /// The panel sliding in.
+    pub slide_in: Tween,
+    /// The panel sliding out.
+    pub slide_out: Tween,
+    /// The dim over the uncovered main area coming in.
+    pub dim_in: Tween,
+    /// That dim's alpha.
+    pub dim: f32,
+    /// The keys fading under a lockout.
+    pub lockout: Tween,
+    /// The keys' opacity under a lockout.
+    pub lockout_alpha: f32,
+    /// A refusal's shake. Zero under `reduce`.
+    pub shake: Duration,
+    /// How far the shake swings, in egui points (du).
+    pub shake_du: f32,
 }
 
 /// The shade tokens (`[motion.shade]`, A1).
@@ -834,6 +891,71 @@ pub struct PageTokens {
     pub fling_px_s: f32,
     /// The rubber band past the ends (bounded per page).
     pub rubber: RubberBand,
+}
+
+/// A tween of `ms` with `easing`; instant under `reduce`.
+fn eased(cfg: &MotionConfig, ms: u64, easing: Easing) -> Tween {
+    if cfg.reduce {
+        Tween::instant()
+    } else {
+        Tween {
+            duration: Duration::from_millis(ms),
+            easing,
+        }
+    }
+}
+
+/// A span of `ms`; nothing under `reduce`.
+fn span(cfg: &MotionConfig, ms: u64) -> Duration {
+    if cfg.reduce {
+        Duration::ZERO
+    } else {
+        Duration::from_millis(ms)
+    }
+}
+
+impl RailTokens {
+    fn from_config(cfg: &MotionConfig) -> Self {
+        Self {
+            swap_out: eased(cfg, cfg.rail.swap_out_ms, Easing::CubicIn),
+            swap_in: eased(cfg, cfg.rail.swap_in_ms, Easing::CubicOut),
+            swap_offset: cfg.rail.swap_offset,
+            select: eased(cfg, cfg.rail.select_ms, Easing::CubicOut),
+        }
+    }
+}
+
+impl BandTokens {
+    fn from_config(cfg: &MotionConfig) -> Self {
+        Self {
+            grow: eased(cfg, cfg.band.grow_ms, Easing::CubicOut),
+            shrink: eased(cfg, cfg.band.shrink_ms, Easing::CubicIn),
+            shrink_delay: span(cfg, cfg.band.shrink_delay_ms),
+            // An escalation's one opacity blink and the re-press guard are kept under
+            // `reduce`: neither moves anything, and both carry meaning.
+            flash: Tween {
+                duration: Duration::from_millis(cfg.band.flash_ms),
+                easing: Easing::Linear,
+            },
+            swap: eased(cfg, cfg.band.swap_ms, Easing::CubicOut),
+            ack_guard: Duration::from_millis(cfg.band.ack_guard_ms),
+        }
+    }
+}
+
+impl PanelTokens {
+    fn from_config(cfg: &MotionConfig) -> Self {
+        Self {
+            slide_in: eased(cfg, cfg.panel.in_ms, Easing::CubicOut),
+            slide_out: eased(cfg, cfg.panel.out_ms, Easing::CubicIn),
+            dim_in: eased(cfg, cfg.panel.dim_ms, Easing::CubicOut),
+            dim: cfg.panel.dim,
+            lockout: eased(cfg, cfg.panel.lockout_ms, Easing::CubicOut),
+            lockout_alpha: cfg.panel.lockout_alpha,
+            shake: span(cfg, cfg.panel.shake_ms),
+            shake_du: cfg.panel.shake_du,
+        }
+    }
 }
 
 impl MotionTokens {
@@ -904,6 +1026,9 @@ impl MotionTokens {
             overview_in: ms(cfg.overview.in_ms),
             overview_cards_in: Duration::from_millis(cfg.overview.cards_in_ms),
             overview_throw: ms(cfg.overview.throw_ms),
+            rail: RailTokens::from_config(cfg),
+            band: BandTokens::from_config(cfg),
+            panel: PanelTokens::from_config(cfg),
         }
     }
 }

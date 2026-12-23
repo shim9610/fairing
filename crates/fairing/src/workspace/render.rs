@@ -1,12 +1,13 @@
 //! Render for `Workspace`.
 
 use super::{
-    a3_mapping, draw_clearing, draw_instance, draw_outgoing, paint_divider, paint_ground, painters,
-    pane_of, raises_outgoing, root_key, scale_about, screen_of, split, transition, warm_slot,
-    CxParts, DesktopAction, DesktopCtx, DesktopView, DividerAction, DividerLook, Draw, DrawParams,
-    HomeFrame, HomeTransition, Layout, Lift, MotionTokens, Overview, PaneFrame, PaneLook, Phase,
-    RecentsPainters, Rect, Released, Seat, Split, SplitAxis, StackTransition, TSTransform, Task,
-    Workspace, WorkspaceOutput, WorkspaceView, DIVIDER_ID, PANE_SLOTS, WARM_SLOTS,
+    a3_mapping, draw_clearing, draw_instance, draw_outgoing, draw_painted_at, paint_divider,
+    paint_ground, painters, pane_of, raises_outgoing, root_key, scale_about, screen_of, split,
+    transition, warm_slot, CxParts, DesktopAction, DesktopCtx, DesktopView, DividerAction,
+    DividerLook, Draw, DrawParams, HomeFrame, HomeTransition, Layout, Lift, MotionTokens, Overview,
+    PaneFrame, PaneLook, Phase, RecentsPainters, Rect, Released, Seat, Split, SplitAxis,
+    StackTransition, TSTransform, Task, Workspace, WorkspaceOutput, WorkspaceView, DIVIDER_ID,
+    PANE_SLOTS, WARM_SLOTS,
 };
 
 impl Workspace {
@@ -116,6 +117,7 @@ impl Workspace {
         // `Area` up throughout it (shell stage 11), which would draw it twice in one frame.
         if self.needs_shield() {
             let screen = screen_of(layout);
+            let screen = self.view_clip.map_or(screen, |view| screen.intersect(view));
             if screen.is_positive() {
                 let _ = crate::gesture::shield::show(&ctx, screen);
                 // Always the top within Foreground (it does not lean on the registration order).
@@ -126,6 +128,7 @@ impl Workspace {
             }
         }
         self.sync_sizes();
+        out.back = self.take_back_tap();
         out
     }
     /// The desktop layer, where it shows: the home view, A2 flying over it, or the recent screens'
@@ -142,6 +145,11 @@ impl Workspace {
     ) -> Option<DesktopAction> {
         // The plain backdrop the screen shrinks against: under the overview over a task, and
         // under a lift — the overview it may become has the same one.
+        if self.bare {
+            // This structure has no desktop: the shell paints the ground the tasks stand on.
+            ctx.set_transform_layer(DesktopView::layer_id(), TSTransform::IDENTITY);
+            return None;
+        }
         let backdrop_only =
             (self.overview.is_some() || self.lift.is_some()) && self.view == WorkspaceView::Tasks;
         let show_desktop =
@@ -259,7 +267,14 @@ impl Workspace {
         // its first frame — the one a sizing pass would blank — is not on the glass anyway.
         let wanted = [
             need(first, WARM_SLOTS),
-            if split { need(depth_of(self, 1), 0) } else { 0 },
+            if split {
+                need(depth_of(self, 1), 0)
+            } else if self.bare {
+                // A swap draws the leaving screen on the second pane's slots.
+                WARM_SLOTS
+            } else {
+                0
+            },
         ];
         for (pane, want) in wanted.into_iter().enumerate() {
             let base = Self::slot_base(pane);
@@ -409,6 +424,7 @@ impl Workspace {
         } else {
             pane_of(frame.visible, focus)
         };
+        let clip = self.view_clip.map_or(clip, |view| clip.intersect(view));
         let insets = [
             self.pane_inset(frame.visible[0], content),
             self.pane_inset(frame.visible[1], content),
@@ -447,6 +463,7 @@ impl Workspace {
             }
             _ => (0.0, None),
         };
+        let swap_offset = tokens.rail.swap_offset;
         let Self {
             tasks,
             panes,
@@ -454,10 +471,48 @@ impl Workspace {
             closing_task,
             clearing,
             leaving_task,
+            swap,
             ..
         } = self;
 
         let draw = &mut Draw { parts, registry };
+
+        // A swap's leaving screen: what stood on its task's top, fading out as it moves away.
+        if let Some((swap, (shift, opacity))) = swap
+            .as_mut()
+            .and_then(|swap| swap.leaving_look(swap_offset).map(|look| (swap, look)))
+        {
+            let base = pane_of(bases, 1);
+            let instance = match swap.popped.first_mut() {
+                Some(top) => Some((top, 1)),
+                None => swap.leaving.and_then(|key| {
+                    tasks
+                        .iter_mut()
+                        .find(|t| root_key(t) == Some(key))
+                        .and_then(Task::top_mut)
+                        .map(|top| (top, 0))
+                }),
+            };
+            if let Some((top, depth)) = instance {
+                top.set_layer_slot(base.saturating_add(depth));
+                let params = DrawParams {
+                    inset_bottom: inset,
+                    x: 0.0,
+                    opacity,
+                    scale: 1.0,
+                    pivot: None,
+                    shift: egui::Vec2::ZERO,
+                    dim: 0.0,
+                    shadow: 0.0,
+                    focused: false,
+                    raise: false,
+                    clip,
+                    seat: Seat::Alone,
+                };
+                draw_painted_at(ctx, draw, top, laid, &params, shift);
+            }
+        }
+        let arriving = swap.as_ref().map(|swap| swap.arriving_look(swap_offset));
 
         // The other pane: its top, still — or sliding with its pane on the way in or out.
         if let Some(other) = frame.other {
@@ -602,7 +657,15 @@ impl Workspace {
             clip,
             seat: Seat::of(split),
         };
-        draw_instance(ctx, draw, top, laid, &params, home.card.as_ref(), root_icon);
+        if let Some((shift, opacity)) = arriving {
+            let params = DrawParams {
+                opacity: params.opacity * opacity,
+                ..params
+            };
+            draw_painted_at(ctx, draw, top, laid, &params, shift);
+        } else {
+            draw_instance(ctx, draw, top, laid, &params, home.card.as_ref(), root_icon);
+        }
     }
     /// The divider: the band between the panes with a grip at its middle, the focused
     /// pane's outline, and the handle a finger moves it by — a drag follows 1:1, a release springs

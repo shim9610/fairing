@@ -46,8 +46,10 @@ mod operations;
 pub use observation::ShellView;
 mod navigation;
 mod protected;
+mod rail_alarm;
 pub use host::HostedShell;
 pub use protected::ProtectedShell;
+pub use rail_alarm::{RailAlarmGeometry, RailAlarmView, RailShape, RAIL_LEVEL_GATE};
 mod render;
 mod settings_dispatch;
 mod update;
@@ -304,6 +306,9 @@ pub struct Shell {
     /// as it stands then — after the integrator's own setup — and warns about any it will not
     /// draw.
     nav_item_checks: Vec<String>,
+    /// The rail-and-alarm-band structure's state; `None` in the default structure, where none
+    /// of its paths run.
+    rail_alarm: Option<Box<rail_alarm::RailAlarmState>>,
 }
 
 /// A frame taking longer than this is warned about.
@@ -1502,6 +1507,7 @@ fn draw_prompt(
     parts: &mut CxParts<'_>,
     layout: &Layout,
     root: egui::Rect,
+    rail_alarm: Option<&rail_alarm::RailAlarmState>,
 ) -> Option<PromptAction> {
     if !prompt.is_drawn() {
         return None;
@@ -1547,7 +1553,14 @@ fn draw_prompt(
         allow_continue: parts.access.lock_screen_continue(),
         strings: parts.strings,
     };
-    prompt.ui(ctx, root, bottom, &mut cx)
+    // The prompt takes the whole screen's presses in either structure; a structure with fixed
+    // chrome only says where it may paint and where its panel docks.
+    let lock = prompt.is_lock_screen() || prompt.closing_lock();
+    let placement = rail_alarm.map_or_else(
+        || crate::access::prompt::Placement::whole(root),
+        |state| state.placement(root, lock),
+    );
+    prompt.ui_placed(ctx, &placement, bottom, &mut cx)
 }
 
 /// The app's state as it travels down the frame: an `Option` because

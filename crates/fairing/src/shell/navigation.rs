@@ -56,6 +56,10 @@ impl Shell {
             LaunchAction::Set(key, value) => self.set_setting(key, value),
             LaunchAction::Toggle(key) => self.toggle_setting(key),
             LaunchAction::OpenOverlay => {
+                if !self.has_shade() {
+                    // The rail-and-alarm-band structure has no shade to open.
+                    return;
+                }
                 let gate = OVERLAY_OPEN_GATE;
                 if self.access.allows(&gate) {
                     self.overlay.open(&self.theme.motion);
@@ -215,7 +219,8 @@ impl Shell {
                 Some(top.on_back(&mut cx) == BackAction::Consumed)
             })
             .unwrap_or(false);
-        if consumed {
+        if consumed || self.rail_back_ends_here() {
+            // A destination's root is where the rail structure rests: back does not close it.
             return;
         }
         let closing = self
@@ -257,6 +262,9 @@ impl Shell {
         if !self.overlay.is_closed() {
             self.overlay.close(&self.theme.motion);
         }
+        if self.rail_home() {
+            return;
+        }
         if self.workspace.is_home() {
             // The overview over the desktop goes back down — home is where it already is.
             if self.workspace.is_overview_open() {
@@ -293,6 +301,7 @@ impl Shell {
                 // The same as `LaunchAction::Logout`.
                 Command::Logout => self.end_session(),
                 Command::SetBadge { id, badge } => {
+                    self.rail_set_badge(&id, badge.as_ref());
                     self.desktop.set_badge(&id, badge.as_ref());
                 }
                 Command::SetSetting { key, value } => self.set_setting(key, value),
@@ -304,6 +313,12 @@ impl Shell {
                 }
                 Command::ToggleOverlay => self.toggle_overlay(app),
                 Command::SetMotion(tokens) => self.set_motion(tokens),
+                Command::RaiseAlarm(alarm) => self.raise_alarm(*alarm),
+                // Decided against the session as it is when the command is handled.
+                Command::AcknowledgeAlarm(id) => {
+                    self.acknowledge_alarm_in(id, super::rail_alarm::AckSource::Command, app);
+                }
+                Command::SetMachineStatus(status) => self.set_machine_status(*status),
             }
         }
         // Include producers constructing reserved payloads. Successful sends wake the
@@ -382,6 +397,11 @@ impl Shell {
         let mode = decl.launch_mode();
         if !self.access.allows(&gate) {
             self.request_unlock(gate, Some(action));
+            return;
+        }
+        // In the rail-and-alarm-band structure a destination replaces what is on show; anything
+        // else is pushed over the destination as it would be anywhere.
+        if self.rail_open(id) {
             return;
         }
         let tokens = self.theme.motion;

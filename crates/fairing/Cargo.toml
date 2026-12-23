@@ -76,6 +76,11 @@ name = "kiosk"
 required-features = ["runner", "mock"]
 
 # The bench console. Declared, like the two above, so a build without the runner skips it.
+# The rail-and-alarm-band structure: a production machine's panel.
+[[example]]
+name = "machine_panel"
+required-features = ["runner", "mock"]
+
 [[example]]
 name = "console"
 required-features = ["runner", "mock", "settings"]

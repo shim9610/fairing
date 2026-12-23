@@ -38,10 +38,11 @@ configuration without `access.session_tokens`.
 | `[notify]` | No | — | Toasts and the notification centre |
 | `[osk]` | No | `osk` | On-screen keyboard |
 | `[gesture]` | No | — | Edge swipes, long press, the emergency gesture |
-| `[motion]` plus twelve sub-tables | No | — | Animation tokens |
+| `[motion]` plus fifteen sub-tables | No | — | Animation tokens |
 | `[theme]` / `[theme.palette]` | No | — | Palette preset and colour overrides |
 | `[access]` / `[access.gates]` / `[access.pin_table]` / `[access.pattern_table]` / `[access.lock_screen]` | No | — | Level table, gate assignment and the reference authenticator |
 | `[workspace]` | No | — | Two panes and the recent screens ([§16](#16-workspace)) |
+| `[rail_alarm]` / `[[rail_alarm.levels]]` | No | — | The rail-and-alarm-band structure ([§17](#17-rail_alarm)); read only with `[shell] structure = "rail_alarm"` |
 
 Every section is `#[serde(default)]`, so an empty `fairing.toml` is valid.
 
@@ -55,6 +56,7 @@ Every section is `#[serde(default)]`, so an empty `fairing.toml` is valid.
 | `theme` | `String` | `"dark"` | `"dark"` or `"light"` | Anything else **warns and falls back to dark** — not an error | `ShellConfig::build_theme` |
 | `idle_lock_secs` | `u64` | `0` | **Deprecated** — the key is `[access] idle_lock_secs` (§12) | None | Read in its place, with a warning at start-up, where `[access] idle_lock_secs` is 0. Where both are set, `[access]` wins and this one is warned about |
 | `repaint` | `RepaintMode` | `"reactive"` | `"reactive"` or `"continuous"` (debug: request continuous updates; the host determines cadence) | A **string enum**, so anything else is `Error::Config` — a parse failure, not a fallback | `schedule_repaint` inside `Shell::frame` — [08 §3](08-troubleshooting.md#3-checking-idle-repaint-behavior) |
+| `structure` | `ShellStructure` | `"desktop"` | `"desktop"`: the status bar, the nav bar, the icon desktop and the shade. `"rail_alarm"`: a fixed destination rail, a latched alarm band and a main area ([11](11-rail-alarm.md)); it turns the status bar, the nav bar, `[desktop] rail`, `[workspace] split` and `[workspace] overview` off | String enum; anything else is `Error::Config` | `ShellBuilder::structure`; `[rail_alarm]` (§17) |
 | `cursor` | `CursorPolicy` | `"auto"` | `"auto"`, `"hidden"` or `"visible"`. Auto hides it on touch and shows it for a mouse | String enum; anything else is `Error::Config` | |
 
 Injecting `.theme(Theme)` in code makes `theme` irrelevant
@@ -289,6 +291,9 @@ For motion tuning with `motion_lab`, see
 | `split_crossfade_ms` | `u64` | `180` | The split shade's header crossing between its two panels | None |
 | `panes` | `PanesMotionConfig` (§10.11) | below | A8 the workspace's two panes | None |
 | `overview` | `OverviewMotionConfig` (§10.12) | below | A10 the recent screens | None |
+| `rail` | `RailMotionConfig` (§10.13) | below | The rail-and-alarm-band structure: a destination change | §10.13 |
+| `band` | `BandMotionConfig` (§10.14) | below | The alarm band | None |
+| `panel` | `PanelMotionConfig` (§10.15) | below | The docked unlock panel | §10.15 |
 
 ### 10.1 `[motion.spring]`
 
@@ -393,6 +398,47 @@ after `slop_px`.
 | `in_ms` | `240` | The screen on show shrinking into its card, and growing back out |
 | `cards_in_ms` | `160` | The other cards fading in, within `in_ms` |
 | `throw_ms` | `200` | A thrown card leaving |
+
+### 10.13 `[motion.rail]`
+
+A destination change in the rail-and-alarm-band structure ([11 §6](11-rail-alarm.md#6-motion)).
+The screen leaving and the one arriving cross vertically; a destination lower on the rail
+moves the content up.
+
+| Key | Default | Meaning | Validation |
+|---|---|---|---|
+| `swap_out_ms` | `120` | The leaving screen: offset 0 → `swap_offset` and opacity 1 → 0, ease-in | None |
+| `swap_in_ms` | `200` | The arriving screen: offset `swap_offset` → 0 and opacity 0 → 1, ease-out. It takes input at its final place from its first frame | None |
+| `swap_offset` | `48.0` | How far either travels, in du | Negative is an error |
+| `select_ms` | `160` | The selected mark sliding to the new destination | None |
+
+### 10.14 `[motion.band]`
+
+The alarm band. An alarm's text, colour and count are never animated in.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `grow_ms` | `220` | The band's height, status strip → full, when the first alarm arrives |
+| `shrink_ms` | `200` | Full → status strip, after the last acknowledgement (ease-in) |
+| `shrink_delay_ms` | `120` | How long the band holds at full height before it starts down |
+| `flash_ms` | `320` | A line on the band's edge fading out when a critical alarm arrives over nothing or over a warning. Kept under `reduce` |
+| `swap_ms` | `80` | Each half of the text crossing to the next alarm after an acknowledgement |
+| `ack_guard_ms` | `250` | How long ACK ignores presses after one it took. Kept under `reduce` |
+
+### 10.15 `[motion.panel]`
+
+The docked unlock panel.
+
+| Key | Default | Meaning | Validation |
+|---|---|---|---|
+| `in_ms` | `220` | The panel sliding out from beside the rail (or up from the bottom) | None |
+| `out_ms` | `160` | Sliding back (ease-in) | None |
+| `dim_ms` | `160` | The main area's dim coming up | None |
+| `dim` | `0.15` | How dark the uncovered part of the main area gets | Outside `[0.0, 1.0]` is an error |
+| `lockout_ms` | `160` | The keys fading while a lockout runs | None |
+| `lockout_alpha` | `0.4` | The keys' opacity under a lockout | Outside `[0.0, 1.0]` is an error |
+| `shake_ms` | `320` | A refused PIN: the dot row and the title shake (never the whole panel) | None |
+| `shake_du` | `8.0` | The shake's first swing, in du | Negative is an error |
 
 ---
 
@@ -792,6 +838,29 @@ The shell's two panes and its recent screens
 
 The `nav.recents` and `workspace.split` gates control access
 ([05 §2.1](05-access-control.md#21-built-in-gates)).
+
+---
+
+## 17. `[rail_alarm]`
+
+The rail-and-alarm-band structure ([11](11-rail-alarm.md)). Read only with
+`[shell] structure = "rail_alarm"`; validated always. Lengths are du at the reference
+1024 × 600 and adapt to the panel ([11 §5](11-rail-alarm.md#5-other-panel-shapes)).
+
+| Key | Type | Default | Meaning | Validation |
+|---|---|---|---|---|
+| `destinations` | `Vec<String>` | `[]` | The rail's destinations, top to bottom: ids of registered screens. An id never registered is skipped | More than 6 is an error |
+| `home` | `String` | `""` | The destination shown at start and on Home. Empty: the first of `destinations` | Must be one of `destinations` |
+| `alarms` | `String` | `""` | The destination the band's body opens and whose rail button carries the unacknowledged count. Empty: neither | Must be one of `destinations` |
+| `ack_gate` | `String` | `""` | The gate an acknowledgement has to pass, asked at the moment of each one ([11 §3](11-rail-alarm.md#3-who-may-acknowledge)). Empty: anyone at the panel. Assign it a level in `[access.gates]` | None |
+| `band_order` | `AlarmOrder` | `"recent"` | Which unacknowledged alarm the band shows: `"recent"` or `"severity"` | String enum; anything else is `Error::Config` |
+| `max_alarms` | `usize` | `64` | The most alarms held unacknowledged; one past that is refused (`ShellEvent::AlarmRefused`) | 0 is an error |
+| `rail_width` | `f32` | `120.0` | The rail's width | Must be `> 0` and finite |
+| `band_height` | `f32` | `84.0` | The band's height while an alarm is unacknowledged. Never drawn thinner than a touch target with its margins, nor taller than a third of the screen | Must be `> 0` and finite |
+| `strip_height` | `f32` | `40.0` | The band's height as the one-line status strip | Must be `> 0`, finite, and at most `band_height` |
+| `panel_width` | `f32` | `300.0` | The docked unlock panel's width at the least: it is drawn wider where its one row of level buttons needs more for whole labels ([11 §4](11-rail-alarm.md#4-the-level-button-and-the-unlock-panel)) | Must be `> 0` and finite |
+| `column_ratio` | `f32` | `0.2` | On a very wide panel the band is a column: its share of the width | Outside `[0.1, 0.4]` is an error |
+| `levels` | `Vec<RailLevelConfig>` | `[]` | `[[rail_alarm.levels]]`, lowest first: `label` (through the string table) and `gate` (assign it a level in `[access.gates]`). With none, the level button asks for the gate `rail.level` | More than 4, or an empty `gate`, is an error |
 
 ---
 

@@ -41,6 +41,12 @@ pub enum Command {
     /// Log out as [`LaunchAction::Logout`]: token mode detaches local authority; legacy
     /// prompt mode resets to the starting subject. Dispatch also emits the host request.
     Logout,
+    /// Latch an alarm on the alarm band (the rail-and-alarm-band structure).
+    RaiseAlarm(Box<crate::alarm::Alarm>),
+    /// Acknowledge an alarm. The shell checks `[rail_alarm] ack_gate` when it handles this.
+    AcknowledgeAlarm(crate::alarm::AlarmId),
+    /// The alarm band's status line while nothing is unacknowledged.
+    SetMachineStatus(Box<crate::alarm::MachineStatus>),
     /// An icon badge.
     SetBadge {
         /// The declaration id.
@@ -290,6 +296,30 @@ impl ShellHandle {
                 }
             }
         }
+    }
+
+    /// Latch an alarm on the alarm band. It stays there until it is acknowledged; raising an id
+    /// that is already latched updates its text and severity in place.
+    ///
+    /// Only the rail-and-alarm-band structure (`[shell] structure = "rail_alarm"`) has a band:
+    /// in the default structure the alarm is dropped with a warning.
+    pub fn raise_alarm(&self, alarm: crate::alarm::Alarm) {
+        self.post_with(|| Command::RaiseAlarm(Box::new(alarm)));
+    }
+
+    /// Ask for an alarm to be acknowledged, as the band's button does.
+    ///
+    /// The shell decides it when it handles the command: `[rail_alarm] ack_gate` is checked
+    /// against the session as it is **then**. A session that does not pass leaves the alarm
+    /// latched and gets [`ShellEvent::AlarmAckDenied`](crate::ShellEvent::AlarmAckDenied);
+    /// one that passes gets [`ShellEvent::AlarmAcknowledged`](crate::ShellEvent::AlarmAcknowledged).
+    pub fn acknowledge_alarm(&self, id: crate::alarm::AlarmId) {
+        self.post(Command::AcknowledgeAlarm(id));
+    }
+
+    /// Set the one-line machine status the alarm band shows while nothing is unacknowledged.
+    pub fn set_machine_status(&self, status: crate::alarm::MachineStatus) {
+        self.post_with(|| Command::SetMachineStatus(Box::new(status)));
     }
 
     /// Dismiss a notification.

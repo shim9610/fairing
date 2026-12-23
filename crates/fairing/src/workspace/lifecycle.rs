@@ -1,7 +1,7 @@
 //! Lifecycle for `Workspace`.
 
 use super::{
-    pane_info, screen_rect, transition, CxParts, Easing, HomeTransition, Instance, InstanceId,
+    pane_info, screen_rect_of, transition, CxParts, Easing, HomeTransition, Instance, InstanceId,
     Instant, Lifecycle, MotionTokens, PaneId, Phase, Rect, SplitSupport, StackTransition,
     TSTransform, Task, Tween, Workspace, WorkspaceView,
 };
@@ -22,6 +22,7 @@ impl Workspace {
         self.settle_stack();
         self.settle_split();
         self.drop_gestures();
+        self.finish_swap();
     }
     /// Land a split on its way in or out, and a divider still springing (the same "no queue" rule).
     pub(super) fn settle_split(&mut self) {
@@ -106,10 +107,15 @@ impl Workspace {
             self.view = WorkspaceView::Tasks;
             self.start_home_open(icon_rect, tokens);
         } else {
+            let header = self.deep_header;
             if let Some(task) = self.active_task_mut() {
                 // At the start the side leaving (losing focus) gets `Paused` only — `Stopped` comes at the end.
                 if let Some(top) = task.top_mut() {
                     top.queue(Lifecycle::Paused);
+                }
+                let mut instance = instance;
+                if header > 0.0 {
+                    instance.set_header(header, tokens.crossfade);
                 }
                 task.push(instance);
             }
@@ -636,6 +642,10 @@ impl Workspace {
             self.finish_stack();
         }
         self.tick_split(dt);
+        self.tick_swap(dt);
+        if let Some(top) = self.active_task_mut().and_then(Task::top_mut) {
+            let _ = top.tick_header(dt);
+        }
         if let Some(ticked) = self.overview.as_mut().map(|o| o.tick(dt)) {
             if ticked.returned {
                 self.finish_overview_return();
@@ -697,7 +707,7 @@ impl Workspace {
                 .map_or(rect, |(_, r)| *r);
             let shown = placed.iter().any(|(t, _)| *t == index);
             for instance in task.iter_mut() {
-                let inner = screen_rect(outer, &instance.chrome(), &metrics);
+                let inner = screen_rect_of(outer, instance, &metrics);
                 let pane = pane_info(outer, inner, instance.id(), false, inset, split && shown);
                 let mut cx = parts.cx_in(pane, None, Some(&mut *registry));
                 instance.flush_lifecycle(&mut cx);
@@ -708,9 +718,10 @@ impl Workspace {
             .iter_mut()
             .chain(self.leaving_task.iter_mut())
             .flat_map(Task::iter_mut)
-            .chain(self.clearing.iter_mut());
+            .chain(self.clearing.iter_mut())
+            .chain(self.swap.iter_mut().flat_map(|swap| swap.popped.iter_mut()));
         for instance in in_transit {
-            let inner = screen_rect(rect, &instance.chrome(), &metrics);
+            let inner = screen_rect_of(rect, instance, &metrics);
             let pane = pane_info(rect, inner, instance.id(), false, inset, false);
             let mut cx = parts.cx_in(pane, None, Some(&mut *registry));
             instance.flush_lifecycle(&mut cx);
@@ -724,13 +735,13 @@ impl Workspace {
             ..
         } = &mut self.stack
         {
-            let inner = screen_rect(rect, &outgoing.chrome(), &metrics);
+            let inner = screen_rect_of(rect, outgoing, &metrics);
             let pane = pane_info(rect, inner, outgoing.id(), false, inset, false);
             let mut cx = parts.cx_in(pane, None, Some(&mut *registry));
             outgoing.flush_lifecycle(&mut cx);
         }
         for mut instance in self.graveyard.drain(..) {
-            let inner = screen_rect(rect, &instance.chrome(), &metrics);
+            let inner = screen_rect_of(rect, &instance, &metrics);
             let pane = pane_info(rect, inner, instance.id(), false, inset, false);
             let mut cx = parts.cx_in(pane, None, Some(&mut *registry));
             instance.flush_lifecycle(&mut cx);

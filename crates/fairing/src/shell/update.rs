@@ -111,6 +111,8 @@ impl Shell {
     ///
     /// It leaves a transition in progress alone — reopening mid-close makes the A2 transition jump.
     pub(super) fn open_rail_home(&mut self, app: &mut AppRef<'_>) {
+        // The rail-and-alarm-band structure's home is a destination of its own.
+        self.rail_ensure_home(app);
         if self.layout.rail.is_none() || !self.workspace.is_home() || self.workspace.is_animating()
         {
             return;
@@ -232,6 +234,7 @@ impl Shell {
             || self.theme_fade.is_animating()
             || self.status_bar.is_animating(self.mono)
             || self.guard.is_animating()
+            || self.rail_is_animating()
             || self
                 .prompt
                 .is_animating(self.mono, self.theme.motion.reduce)
