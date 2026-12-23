@@ -79,7 +79,7 @@ class ContractControls(unittest.TestCase):
             del data, bodies, definitions
 
     def test_no_gate_can_be_omitted(self):
-        lanes = {'kernel': 0, 'caller_contracts': 0, 'calculation_and_host': 0}
+        lanes = {'kernel': 0, 'caller_contracts': 0, 'calculation_and_host': 0, 'unreviewed': 0}
         result = dict(unresolved_effects=[], status='registered-payload-confinement-checked',
                       routing_certificate={'solver': 'unsat'}, responsibility={'open_by_gate': lanes})
         self.assertTrue(protected_contracts.accepted(result))
