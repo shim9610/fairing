@@ -90,21 +90,50 @@ obligations = [
   'scope': 'Generic in both payload types: equal input ownership yields equal admission regardless of all animation/value data; actual capture application preserves the payload.'},
 ]
 components_complete = all(item['status'] == 'discharged' for item in obligations)
-# These are actual unverified boundaries, not verifier errors or discharged claims.
+# What Fairing does not implement is a trust boundary: the assumption is written down with what
+# Fairing checks on its own side of the call, and the evidence for that check. A trust boundary
+# is not a proof and discharges nothing; it says whose contract the claim rests on.
+trust_boundaries = [
+ {'id': 'application-callback-bodies', 'party': 'The application: screen, painter, backend, action and on_back callback bodies, host hooks and destructors',
+  'assumption': 'A callback body returns, and does only what its own author intends with the egui UI, the app and backend references and the data it was handed. Its effects, information flow and termination are not checked.',
+  'fairing_side': 'A protected callback is entered only through an admission checked against the live session for that call; a denied dispatch runs no body and yields no payload; a panic in a body is contained.',
+  'evidence': ['typed-callback-admission', 'mediation.py --require-proved', 'contract_controls.py']},
+ {'id': 'authenticator-and-credential-admin', 'party': 'Authenticator, CredentialAdmin and session issuer implementations outside Fairing',
+  'assumption': 'An authenticator verifies credentials and grants only what the person is entitled to; an issuer publishes only authorized permissions.',
+  'fairing_side': 'An answer counts only for the request that is current and consumes it; a grant is applied by the level and lock rules; replacement, cancellation, lock, logout and expiry retire the request before anything else is accepted.',
+  'evidence': ['authentication-challenge-retirement', 'session-authority-decisions', 'session-terminal-induction', 'auth_flow.py', 'workspace_states.py access']},
+ {'id': 'platform-atomics-clock-scheduler', 'party': 'The Rust standard library, the operating system clock and scheduler',
+  'assumption': 'SeqCst atomics are sequentially consistent, the monotonic clock does not go back, and a woken host runs a frame.',
+  'fairing_side': 'Deadlines are compared against one session clock; a foreign clock sample is refused; publication follows the single-writer discipline the proof assumes.',
+  'evidence': ['session-authority-decisions', 'session-terminal-induction', 'properties-and-loom']},
+ {'id': 'egui-input-layout-memory', 'party': 'egui',
+  'assumption': 'Hit testing, layout, clipping, z-order, focus and capture deliver a pointer or key to the widget the person acted on; the memory keeps one entry per type and id; lerp stays between its ends.',
+  'fairing_side': 'An interaction is admitted only for the owner whose lease is live and whose press is fresh; a retained payload returns only for its id; raw input reaches a protected field only through the kernel.',
+  'evidence': ['retained-map-adapter', 'concrete-admission-refinement', 'capture-payload-noninterference', 'mediation.py --require-proved']},
+]
+known = {item['id'] for item in obligations}
+for boundary in trust_boundaries:
+ if not all(boundary.get(key) for key in ('party', 'assumption', 'fairing_side', 'evidence')):
+  raise SystemExit('Trust boundary without a party, an assumption, a Fairing-side check or evidence: ' + boundary['id'])
+ for evidence in boundary['evidence']:
+  if not (evidence in known or evidence.split()[0].endswith('.py') or evidence == 'properties-and-loom'):
+   raise SystemExit('Trust boundary cites evidence that is not an obligation, a script or a CI job: ' + evidence)
+# Fairing's own code that is not proved. These are actual unverified obligations, not verifier
+# errors, discharged claims or trust boundaries.
 boundaries = [
- {'id': 'typed-callback-effects', 'scope': 'Admitted callbacks retain raw egui UI, app/backend references and arbitrary Rust effects. Host hooks, destructors, queued outputs, previously disclosed data, and unwrapped operations are trusted; no whole-program information-flow or revocation-cancellation theorem is established.'},
- {'id': 'session-external-trust-and-concurrency', 'scope': 'Authenticators are trusted to verify credentials and publish authorized permissions. Standard SC atomics, clock/scheduler and source bindings are assumptions. Loom exhausts bounded actual-publication scenarios; a universal concrete Rust atomic trace refinement and arbitrary application effects are not proved.'},
+ {'id': 'typed-callback-effects', 'scope': 'Fairing\'s own deferred work: queued handle commands, work kept behind the lock screen, an authentication continuation, queued outputs and data already handed out. Tests and the compiled-effect certificate check that each is re-admitted or dropped when the session changes; no theorem states that every such queue is cancelled or re-checked on revocation.'},
+ {'id': 'session-external-trust-and-concurrency', 'scope': 'Fairing\'s use of atomics for session publication. Loom exhausts bounded publication scenarios; a universal refinement from the concrete atomic trace to the proved single-writer model is not proved.'},
  {'id': 'authentication-lifecycle-refinement', 'scope': 'The abstract lifecycle invariant covers arbitrary histories. Native tests exercise the concrete routed-shell transitions under bounded histories, and every history of five asks of the built-in prompt (grants, denials, retired answers, lock, logout, cancel, timeout) is held to a separate statement of the level, the lock screen, the prompt and what ran; that is a bounded check, not a proof. Still open: longer histories, lockout, idle lock, the switch unlock mode, expiry of a temporary unlock, several methods, subject and authenticator replacement in the prompt, and token sessions beyond the sampled routed histories.'},
  {'id': 'complete-concrete-abstraction',
-  'scope': 'The shell-joint-state, split-geometry, closing-state-completion, gesture-owner-release and retained-map-adapter obligations cover the shell owners, their closing states, the gesture recognizer and the egui memory adapter. The workspace-states search exhausts task, stack, split, overview and gesture transitions with up to three screens alive, every placement of up to three desktop icons on grids up to two by two, and desktop paging over sampled fingers, velocities and widths with the position kept to an eighth of a page, and the notification centre with three rows, the toast queue and the heads-up banner on whole frames with sampled fingers, joined to the shade by every shell history of five asks; these are bounded checks, not proofs. Still open: those transitions with more screens, more desktop icons and larger grids, page positions and frame times between the samples, more notification rows, other toast and banner durations, frame times and fingers, per-widget state beyond the retained-owner protocol, caller fields, spring convergence in f32, and the frame order that runs each tick. egui memory itself is assumed to keep its typed-map contract.'},
+  'scope': 'The shell-joint-state, split-geometry, closing-state-completion, gesture-owner-release and retained-map-adapter obligations cover the shell owners, their closing states, the gesture recognizer and the egui memory adapter. The workspace-states search exhausts task, stack, split, overview and gesture transitions with up to three screens alive, every placement of up to three desktop icons on grids up to two by two, and desktop paging over sampled fingers, velocities and widths with the position kept to an eighth of a page, and the notification centre with three rows, the toast queue and the heads-up banner on whole frames with sampled fingers, joined to the shade by every shell history of five asks; these are bounded checks, not proofs. Still open: those transitions with more screens, more desktop icons and larger grids, page positions and frame times between the samples, more notification rows, other toast and banner durations, frame times and fingers, per-widget state beyond the retained-owner protocol, caller fields, spring convergence in f32, and the frame order that runs each tick.'},
  {'id': 'input-realization',
-  'scope': 'Headless pointer/keyboard witnesses and production-wiring mutations test the adapter; no formal proof covers upstream hit testing, layout, clipping, z-order or focus/capture implementation.'},
+  'scope': 'Fairing\'s adapter from egui responses and events to kernel admissions. Headless pointer and keyboard witnesses and production-wiring mutations test it; it is not proved for every response.'},
  {'id': 'callback-progress',
-  'scope': 'The library accepts ordinary Rust screen, painter, backend and on_back callbacks without machine-checked termination/effect contracts.'},
+  'scope': 'Fairing\'s own progress given callbacks that return: that every frame runs each stage in order and every promised interaction is taken within a bounded number of frames is tested and searched within bounds, not proved.'},
 ]
 report = {'target_guarantee': 'Every reachable state is covered, and every specification-permitted interaction is always executable with its promised outcome.',
           'whole_app_status': 'incomplete', 'implemented_components_status': 'proved' if components_complete else 'incomplete',
-          'obligations': obligations, 'backend_inventory': inventory, 'session_bindings': session_bindings, 'protected_bindings': protected_bindings, 'unproved_boundaries': boundaries,
+          'obligations': obligations, 'backend_inventory': inventory, 'session_bindings': session_bindings, 'protected_bindings': protected_bindings, 'trust_boundaries': trust_boundaries, 'unproved_boundaries': boundaries,
           'type_inventory_scope': 'Compiler-derived named product declarations in minimal/all feature Linux builds; declarations outside the concrete-carrier/protocol models remain unproved'}
 out = ROOT / 'target/assurance/proofs/state-obligations.json'
 out.parent.mkdir(parents=True, exist_ok=True)
@@ -113,4 +142,4 @@ print(json.dumps(report, indent=2))
 if a.require_components and not components_complete:
  raise SystemExit('MISSING_COMPONENT_EVIDENCE: rerun both verifiers on current product and specification inputs')
 if a.require_whole_app:
- raise SystemExit('OPEN_PROOF_OBLIGATIONS: concrete abstraction, input realization and callback progress remain unproved')
+ raise SystemExit('OPEN_PROOF_OBLIGATIONS: ' + ', '.join(item['id'] for item in boundaries) + ' remain unproved')

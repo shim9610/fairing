@@ -411,17 +411,34 @@ lifted after the one above it had gone; with `reduce` a tapped toast kept its pl
 next one waiting, until some other frame came; and a banner a layout took off the screen
 under a resting finger never timed out.
 
-The whole-application theorem still needs:
+### Trust boundaries and what is left to prove
 
+The report keeps two lists apart. `trust_boundaries` is what Fairing does not implement:
+each entry names the party, the assumption made about it, what Fairing checks on its own side
+of the call, and the evidence for that check. A trust boundary is not a proof and discharges
+nothing. `unproved_boundaries` is Fairing's own code that is not proved yet.
+
+| Trust boundary | Assumed | Fairing's side |
+|---|---|---|
+| Application callback bodies, host hooks, destructors | A body returns and does what its author intends with what it was handed | A protected callback is entered only through an admission checked for that call; a denied dispatch runs no body; a panic is contained |
+| Authenticators, credential administration, session issuers | Credentials are verified and only entitled permissions are granted | An answer counts only for the current request and consumes it; grants follow the level and lock rules; a request is retired before anything else is accepted |
+| Standard library atomics, the clock, the scheduler | SeqCst is sequentially consistent, the clock does not go back, a woken host runs a frame | One session clock, foreign samples refused, single-writer publication |
+| egui | Hit testing, layout, clipping, z-order, focus and capture deliver input to the widget acted on; memory keeps one entry per type and id | Admission only for a live lease and a fresh press; a payload returns only for its id; raw input reaches a protected field only through the kernel |
+
+Fairing's own code still to prove:
+
+- Its deferred work: that every queue of commands, continuations and outputs is cancelled or
+  re-admitted on revocation. Tests and the compiled-effect certificate cover the known sites.
+- The refinement from its concrete atomic publication to the proved single-writer model. Loom
+  covers bounded scenarios.
+- The authentication lifecycle beyond the histories above.
 - The rest of the joint abstraction: task and stack transitions with more than three live
   instances, desktop placement and paging beyond the bounds above, notifications beyond the
-  bounds above, per-widget state
-  beyond the retained-owner protocol, caller fields, spring convergence in `f32`, and the
-  frame order that runs each tick. egui is assumed to keep one map entry per type and id.
-- Formal input realization through layout, clipping, z-order, hit testing and
-  upstream focus/capture. The concrete witnesses and mutation controls are tests.
-- Machine-checked termination/effect contracts for arbitrary application, painter,
-  backend and `on_back` callbacks.
+  bounds above, per-widget state beyond the retained-owner protocol, caller fields, spring
+  convergence in `f32`, and the frame order that runs each tick.
+- Its adapter from egui responses and events to kernel admissions, for every response.
+- Its own progress given callbacks that return: every stage each frame, and every promised
+  interaction taken within a bounded number of frames.
 
 `--require-whole-app` reports `OPEN_PROOF_OBLIGATIONS` for these missing contracts,
 separately from Kani/Verus proof results.
