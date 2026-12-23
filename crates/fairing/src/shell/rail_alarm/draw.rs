@@ -351,28 +351,34 @@ fn level_button(
     };
     painter.rect_stroke(rect, radius(theme), border, StrokeKind::Inside);
     let t = state.level_fade.value();
-    let mut paint = |face_of: &LevelFace, opacity: f32| {
-        if opacity <= 0.0 {
-            return;
-        }
-        let mut faded = painter.clone();
-        faded.multiply_opacity(opacity);
-        // An open padlock away from the starting level, a closed one at it.
-        let icon = if face_of.away {
-            crate::icon::UNLOCK
-        } else {
-            crate::icon::LOCK
-        };
-        let ink = theme.color(ColorRole::OnSurface);
-        let _ = face(&faded, parts, rect, (&icon, &face_of.name), ink);
-    };
     if let Some(was) = state.level_was.as_ref() {
-        paint(was, 1.0 - t);
+        level_face(&painter, parts, rect, was, 1.0 - t);
     }
-    paint(
-        &state.level,
-        if state.level_was.is_some() { t } else { 1.0 },
-    );
+    let opacity = if state.level_was.is_some() { t } else { 1.0 };
+    level_face(&painter, parts, rect, &state.level, opacity);
+}
+
+/// One face of the level button at `opacity`: an open padlock away from the starting level, a
+/// closed one at it, and the level's name.
+fn level_face(
+    painter: &egui::Painter,
+    parts: &mut CxParts<'_>,
+    rect: Rect,
+    face_of: &LevelFace,
+    opacity: f32,
+) {
+    if opacity <= 0.0 {
+        return;
+    }
+    let mut faded = painter.clone();
+    faded.multiply_opacity(opacity);
+    let icon = if face_of.away {
+        crate::icon::UNLOCK
+    } else {
+        crate::icon::LOCK
+    };
+    let ink = parts.theme.color(ColorRole::OnSurface);
+    let _ = face(&faded, parts, rect, (&icon, &face_of.name), ink);
 }
 
 fn severity_look(severity: AlarmSeverity) -> (ColorRole, IconRef, &'static str) {
