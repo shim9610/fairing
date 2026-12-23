@@ -229,6 +229,9 @@ crate version to upgrade from yet.
 | Before | Current migration |
 | --- | --- |
 | External literals for shell/widget configuration, including `..Default::default()` | `Type::default().configure(\|c\| { c.field = value; })` or direct field assignment on a default value; configuration structs in the product config modules are non-exhaustive |
+| Literals of `ControlMetrics`, `ControlSpec` or `ControlRatios` that name every field | Start from the default or a preset's value and assign the fields you set; each gained fields for the one-mode presets (`stroke_rule`, `status_marks`, `surface_edge`, `fade_floor`, `text_floor`) |
+| Exhaustive matches on `theme::Preset` or `ElevationStyle` | Add arms for `Preset::Signal`, `Preset::Contrast` and `ElevationStyle::Outline`, or a fallback |
+| `Shell::set_theme_dark` or a `theme.dark` write expected to switch the mode | Under a one-mode preset (`Preset::fixed_mode()` is `Some`) both are ignored; read `theme.mode_fixed` to show the choice as unavailable |
 | `SessionGrant { gate, base, temporary_until }` | `SessionGrant::new(gate, base, temporary_until)`; read through `gate()`, `is_base()`, `temporary_until()` |
 | Exhaustive matches on `SessionError`, `SessionReadError`, `Decl`, `DeclKind` | Handle known cases and retain a fallback; these enums are non-exhaustive |
 | `screen::Registry`, `Shell::registry()` or `ProtectedShell::shell()` | `observe()` queries: `screen_ids`, `has_screen`, `screen_is_resident`, `nav_item_rect`, `settings`, `session_token`, `allows`, layout/time/fault/prompt state |
