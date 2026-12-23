@@ -4,10 +4,11 @@
       "core::cell": "d1cc2ceb21876a3ae6fa538112bef0c940543a253d306d1c5aea877a13753808",
       "fairing::<T as services": "05b2da8023626a5f5bc70ed9381164b523e4af9b315f2e0ff6cac22700b34b58",
       "fairing::<usize as layout": "69b25c11b562c57d19e281289e282df57cecfcc7d42cd8c9d78f42f460d085e2",
-      "fairing::access": "7286e5bbeb28698ffba6ca7a219616de7a685afd61efc9ca03e6093aa738ffd7",
+      "fairing::access": "ed9c15e07c83991a19b79e573493f63fb9b392e4582a3f9957b7af60a753109d",
+      "fairing::alarm": "f9caa334e155f1697d8fa8051983d1e2fe90588bfbf45bc6f63819a7085cdce8",
       "fairing::brand": "797f0d954336bf946d50a7253a86e5b4052cd4e67f65549bd4196e262432b1b1",
       "fairing::chrome": "4204f40e607a9864cac808b72cbb0d9b79ba2ba2922fae343f25cc506a4be572",
-      "fairing::config": "e0c995cac13bc211d7cb685e48f3a695518faf066dc4c861bf7184c4595deb43",
+      "fairing::config": "b5266ac174bb4b7c3f375d72535af8584c2782692745a59e23df17a07ae01020",
       "fairing::desktop": "913c50e6cf54ff96d3b14f0c311f85987f9836983905abed9fbab5966bf5e9a3",
       "fairing::elements": "8b6085f04e3a74d541c8fdc88334ed2b3165f439d49583788fff11d4fe9e8ff2",
       "fairing::gesture": "e70f397e7bc1abfab42cda23199b869bd37310d3cb90d35ed4e23e5a61247ef8",
@@ -23,10 +24,10 @@
       "fairing::screen": "0232daf9a9640a698ae2eb8c862de7534579f8c650384f9ca50a003d39273182",
       "fairing::services": "1d6dc0a0d38f5a86187c2a87d1da79aed5d833cc7507a594df6b24632e87e815",
       "fairing::settings": "4dd86ca27da89abfe299fa00544f63d43436a48b80dfad5de52099df610c1eb4",
-      "fairing::shell": "d09cb77c18832317db55cae4a8d0f5c247693ac1838d7efcb2f87d90a70e07b1",
+      "fairing::shell": "0e559572d1a75abda4511a92f58b510e3394263b324308861a3af6b6ebfa114a",
       "fairing::testing": "d93832109aadae1a50f7d6bd85bdd01ea4574aad52b482c76f95d819a224dc5d",
       "fairing::time": "54fda802c021b289dec9d62780b597f84093f57dca8c8d67efcee1e41ec59f8c",
-      "fairing::workspace": "a340a68512d555b3fd28db95220dd72a2b4185022156f3dea025448fabd28af4",
+      "fairing::workspace": "ab5161b5b5dd26c8531d3533907f76d593fb911879f58f1375170d759fdef60a",
       "fairing_widgets::kernel": "efb14d786f74399bcc4a935e2bf7d67b1d8c191e2aa993aa310be33af5769610"
     },
     "fairing_widgets": {
@@ -34,7 +35,7 @@
       "egui::response": "315849304cd28e39557f001117acc678cebf0d41496a160a0e7161910745ddda",
       "emath::vec2": "fe31c375fa537f5940100305a6535e5331e7649094785cf8def4cbfdc79c1adb",
       "fairing_widgets::<f32 as motion": "0242a975ff069cc3e0ac103af32c66efdd3e9d952d053b1812080eb6a57f73a3",
-      "fairing_widgets::config": "d1a93e638dca03099e06f10baa9c63d3e26efabe6fcd37270108df01398fd295",
+      "fairing_widgets::config": "1e5a7de23a3310973c72e70de114bb69895f06febd52e06bb508a1f72a5b4329",
       "fairing_widgets::cx": "25df73bfa91bd8478db178e5589a1afc852c17b38b187463f460a47d7f10f8cd",
       "fairing_widgets::drag": "6dc5b9ab5ca86d3b1b9dab30afba4826e80fadfdffa9a52b491f0e75cfe3f1fe",
       "fairing_widgets::error": "98909d32a4fdd6b2f0c18afe02c35ce235708e2f662205154ca2fa6b41db9dc7",
@@ -45,9 +46,9 @@
       "fairing_widgets::kernel": "8d98afef849b0d5147e8ab6623b4fa0420cca7a9093a9127eaca96d3f173d9f2",
       "fairing_widgets::memory": "eeb6e28a9533ea5da8d62144517eff725404573718e35b8fa799f70e70aa0a23",
       "fairing_widgets::motion": "76dec0aefd66e78f7951a7f7b9c452d44d7ef444c6e5ef7536708a3fe206722f",
-      "fairing_widgets::theme": "545273a6c923bb3911e65028d47590e9a1f89ba8800bc927deb2ae197341dbbf",
+      "fairing_widgets::theme": "6dd40d0f5015f1fb1a38c81e0883c82a99b00e7ecf8e83bc7271803bfae402ef",
       "fairing_widgets::unit": "394a4516368d27edf70abe66bf81a4eee6da7f8c1570679ffc7a4934e6a6a181",
-      "fairing_widgets::widgets": "be2ba8177d80aa1b0c9af431e27c18914eb43df17de474d085534caa22365179"
+      "fairing_widgets::widgets": "07559c6a8967294150cb8e5bf19df93b78599008e321b515388711433c8bc203"
     }
   },
   "entries": [
@@ -115,6 +116,7 @@
     "widgets::painters::PainterSlot::<F>::invoke",
     "widgets::pattern_pad::PatternPad::<'a>::measure",
     "widgets::pin_pad::PinPad::<'a>::measure",
+    "widgets::pin_pad::PinPad::<'a>::measure_roomy",
     "widgets::press_scale",
     "widgets::progress::paint_bar",
     "widgets::radio::Radio::draw",
@@ -131,9 +133,10 @@
       "core::cell": "d1cc2ceb21876a3ae6fa538112bef0c940543a253d306d1c5aea877a13753808",
       "fairing::<T as services": "05b2da8023626a5f5bc70ed9381164b523e4af9b315f2e0ff6cac22700b34b58",
       "fairing::<usize as layout": "69b25c11b562c57d19e281289e282df57cecfcc7d42cd8c9d78f42f460d085e2",
-      "fairing::access": "fb9b60b6fe86af6c060ec8c78bf193d7ab280a1258e88632b2d6eac95ff5508a",
+      "fairing::access": "940152411febe9457aa8f7a063431d4772c26a8f68396ff6531c4ce441a3b965",
+      "fairing::alarm": "f9caa334e155f1697d8fa8051983d1e2fe90588bfbf45bc6f63819a7085cdce8",
       "fairing::chrome": "4204f40e607a9864cac808b72cbb0d9b79ba2ba2922fae343f25cc506a4be572",
-      "fairing::config": "e0c995cac13bc211d7cb685e48f3a695518faf066dc4c861bf7184c4595deb43",
+      "fairing::config": "b5266ac174bb4b7c3f375d72535af8584c2782692745a59e23df17a07ae01020",
       "fairing::desktop": "913c50e6cf54ff96d3b14f0c311f85987f9836983905abed9fbab5966bf5e9a3",
       "fairing::elements": "8b6085f04e3a74d541c8fdc88334ed2b3165f439d49583788fff11d4fe9e8ff2",
       "fairing::gesture": "e70f397e7bc1abfab42cda23199b869bd37310d3cb90d35ed4e23e5a61247ef8",
@@ -146,10 +149,10 @@
       "fairing::screen": "2fb58e6b3c69c832c472d06c7897bda498f548cffb3337c677d3c2e9bd3ef813",
       "fairing::services": "24934dc1ff14000c4f67491109e3c5f654c942678d132994fff52cec5283c200",
       "fairing::settings": "b9920acb92817face7fb0b0d618596704ed73d19ffc0b622570bb969405cb7bc",
-      "fairing::shell": "c98c23316a5b5f7fa6876b6a6333e105fe180c0a33a4deee959e5c3d3016da18",
+      "fairing::shell": "a5475689bbf32c127319bd9fa70b356f91814dddc1cb670e0d45c3d7fa05dfd6",
       "fairing::testing": "d93832109aadae1a50f7d6bd85bdd01ea4574aad52b482c76f95d819a224dc5d",
       "fairing::time": "54fda802c021b289dec9d62780b597f84093f57dca8c8d67efcee1e41ec59f8c",
-      "fairing::workspace": "a340a68512d555b3fd28db95220dd72a2b4185022156f3dea025448fabd28af4",
+      "fairing::workspace": "ab5161b5b5dd26c8531d3533907f76d593fb911879f58f1375170d759fdef60a",
       "fairing_widgets::kernel": "efb14d786f74399bcc4a935e2bf7d67b1d8c191e2aa993aa310be33af5769610"
     },
     "fairing_widgets": {
@@ -157,7 +160,7 @@
       "egui::response": "315849304cd28e39557f001117acc678cebf0d41496a160a0e7161910745ddda",
       "emath::vec2": "fe31c375fa537f5940100305a6535e5331e7649094785cf8def4cbfdc79c1adb",
       "fairing_widgets::<f32 as motion": "0242a975ff069cc3e0ac103af32c66efdd3e9d952d053b1812080eb6a57f73a3",
-      "fairing_widgets::config": "d1a93e638dca03099e06f10baa9c63d3e26efabe6fcd37270108df01398fd295",
+      "fairing_widgets::config": "1e5a7de23a3310973c72e70de114bb69895f06febd52e06bb508a1f72a5b4329",
       "fairing_widgets::cx": "25df73bfa91bd8478db178e5589a1afc852c17b38b187463f460a47d7f10f8cd",
       "fairing_widgets::drag": "6dc5b9ab5ca86d3b1b9dab30afba4826e80fadfdffa9a52b491f0e75cfe3f1fe",
       "fairing_widgets::error": "98909d32a4fdd6b2f0c18afe02c35ce235708e2f662205154ca2fa6b41db9dc7",
@@ -168,9 +171,9 @@
       "fairing_widgets::kernel": "8d98afef849b0d5147e8ab6623b4fa0420cca7a9093a9127eaca96d3f173d9f2",
       "fairing_widgets::memory": "eeb6e28a9533ea5da8d62144517eff725404573718e35b8fa799f70e70aa0a23",
       "fairing_widgets::motion": "76dec0aefd66e78f7951a7f7b9c452d44d7ef444c6e5ef7536708a3fe206722f",
-      "fairing_widgets::theme": "545273a6c923bb3911e65028d47590e9a1f89ba8800bc927deb2ae197341dbbf",
+      "fairing_widgets::theme": "6dd40d0f5015f1fb1a38c81e0883c82a99b00e7ecf8e83bc7271803bfae402ef",
       "fairing_widgets::unit": "394a4516368d27edf70abe66bf81a4eee6da7f8c1570679ffc7a4934e6a6a181",
-      "fairing_widgets::widgets": "be2ba8177d80aa1b0c9af431e27c18914eb43df17de474d085534caa22365179"
+      "fairing_widgets::widgets": "07559c6a8967294150cb8e5bf19df93b78599008e321b515388711433c8bc203"
     }
   }
 }

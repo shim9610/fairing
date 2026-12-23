@@ -732,6 +732,28 @@ only inside `kernel::dispatch`; `the_theme_painters_draw_nothing_under_a_revoked
 revokes the policy after its callback has begun and requires that none paints,
 and removing the dispatch from any one of them fails that test.
 
+The rail-and-alarm-band structure changed 52 frozen shapes; none holds a function
+pointer, a trait object or a closure. Most are geometry, motion tokens, config
+text and paint values. The ones that stand near a decision, and what decides:
+
+| State | What it holds | What decides, and when |
+|---|---|---|
+| `RailAlarmState::ack_gate`, `DockChoice::gate` | Gates read from the config at build | Never changed after `ShellBuilder::build` |
+| `DockChoice::passed` | Last frame's answer of `Access::allows` for a level | Picks which level an unlock is **asked for** and whether the first cell signs out. It grants nothing: `rail_choose_level` and `request_unlock` read the session again |
+| `RailAlarmState::action` (`RailAction`) | The press taken while the rail was drawn | Taken once in `rail_dispatch` on the same frame and dropped while a prompt is open. `Open` goes through `launch_in` and the screen's gate, `Ack(id)` through `acknowledge_alarm_in` for that id |
+| `AlarmBook` | The latched alarms | `acknowledge_alarm_in` is the only removal. It syncs the session, then asks `ack_gate` of it as it stands, for the band's button and for `ShellHandle::acknowledge_alarm` alike |
+| `Command::AcknowledgeAlarm`, `PromptAction::Choose`/`SignOut` | A request, with no verdict in it | Decided when handled, by the paths above; `SignOut` only ends the session |
+| `Swap::popped`, `Swap::leaving` | Screens drawn while a destination swap carries them out | `close_revoked` ends the swap when it holds a screen the session no longer passes |
+
+Tests in `tests/rail_alarm.rs`: `an_insufficient_level_cannot_acknowledge`,
+`an_acknowledgement_is_decided_against_the_session_of_that_moment`,
+`a_screen_acknowledging_from_its_own_frame_goes_through_the_gate`,
+`a_gated_destination_asks_before_it_opens`,
+`the_rail_and_the_band_take_no_input_while_locked` and
+`a_revoked_screen_leaving_in_a_swap_is_not_drawn_again`. With the swap check
+taken out of `close_matching`, the last one sees the revoked screen drawn for
+three more frames.
+
 ### Unresolved effects block assurance
 
 The protected-contracts summary includes per-profile `unresolved_effects`.
