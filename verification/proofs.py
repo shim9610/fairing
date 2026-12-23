@@ -4,6 +4,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -34,6 +35,9 @@ def run(name, command, env, expected_failure, marker):
     elif result.returncode:
         print(content[-12000:], file=sys.stderr)
         raise SystemExit(f"Proof failed: {log}")
+    elif UNREACHED.search(content):
+        # An assertion no path reaches proves nothing, whatever the verdict says.
+        raise SystemExit(f"Proof passed with an assertion it never reached: {log}")
     print(f"{name}: {'rejected contract violation' if expected_failure else 'verified'}", flush=True)
     return {"name": name, "exit_code": result.returncode, "expected_failure": expected_failure, "log": str(log)}
 
@@ -42,11 +46,20 @@ def hashes(paths):
     return {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
 
 
+DRIVER = [ROOT / "verification" / name for name in ("proofs.py", "tools.json", "install.py")]
+UNREACHED = re.compile(r'Status: UNREACHABLE\n\t - Description: "assertion failed')
+receipts = {}
+for stale in OUT.glob("*-receipt.json"):
+    # A receipt is this run's or nobody's: one left by an earlier run would outlive a failure.
+    stale.unlink()
+
+
 def receipt(name, paths, before=None):
+    """Note what was proved. It is written only after every control has been refused."""
     inputs = hashes(paths)
     if before is not None and before != inputs:
         raise SystemExit("Proof inputs changed during verification: " + name)
-    (OUT / (name + "-receipt.json")).write_text(json.dumps({"inputs": inputs}, indent=2) + "\n")
+    receipts[name] = inputs
 
 
 verus = install.tool("verus")
@@ -410,6 +423,13 @@ for name, old, new in [
 # Every control has to end refused; `result` raises for one that did not.
 results = [r.result() if isinstance(r, Future) else r for r in results]
 (OUT / "summary.json").write_text(json.dumps(results, indent=2) + "\n")
+for name, inputs in receipts.items():
+    if hashes(list(map(ROOT.__truediv__, inputs))) != inputs:
+        raise SystemExit("Proof inputs changed during verification: " + name)
+    (OUT / (name + "-receipt.json")).write_text(json.dumps({
+        "inputs": inputs, "driver": hashes(DRIVER),
+        "ran": sorted(r["name"] for r in results if not r["expected_failure"]),
+        "refused": sorted(r["name"] for r in results if r["expected_failure"])}, indent=2) + "\n")
 
 # Keep component-proof status separate from the whole-application theorem.
 subprocess.run([sys.executable, ROOT / "verification/proof_obligations.py", "--require-components"], check=True)

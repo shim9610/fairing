@@ -202,7 +202,7 @@ def main():
         place = OUT / name
         place.mkdir(exist_ok=True)
         (OUT / (name + '.rs')).rename(place / 'joint_state.rs')
-        command = [os.environ['KANI'], '--default-unwind', '3', '--output-format', 'terse', *options, 'joint_state.rs']
+        command = [os.environ['KANI'], '--default-unwind', '3', *options, 'joint_state.rs']
         result = subprocess.run(command, cwd=place, env=env, capture_output=True, text=True)
         log = result.stdout + result.stderr
         (OUT / (name + '.log')).write_text(log)
@@ -210,6 +210,8 @@ def main():
     code, log = kani('joint-state', '-j', '4')
     if code or f'Complete - {len(proofs)} successfully verified harnesses, 0 failures' not in log:
         raise SystemExit(log[-12000:])
+    if re.search(r'Status: UNREACHABLE\n\t - Description: "assertion failed', log):
+        raise SystemExit('A joint-state proof passed with an assertion it never reached')
     print(f'{len(proofs)} joint-state proofs verified', flush=True)
 
     def control(case):
