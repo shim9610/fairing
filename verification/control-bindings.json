@@ -1,0 +1,297 @@
+{
+ "note": "Which named property each negative control must break. A Kani control is bound to the exact set of harnesses that fail; a Verus control to the functions whose contract fails. A control that is refused for any other reason, or that breaks a different set, fails the run.",
+ "controls": {
+  "kani-blocked-keyboard-operation": [
+   "every_permitted_back_is_dispatched_to_its_specified_handler"
+  ],
+  "kani-concrete-animation-alias": [
+   "capture_admission_refines_the_actual_stored_state_and_raw_pointer"
+  ],
+  "kani-concrete-completion-latch": [
+   "completed_hold_stays_done_under_arbitrary_animation_progress_until_release"
+  ],
+  "kani-concrete-disabled": [
+   "every_actual_session_and_pass_has_one_lease_group_and_exact_restore",
+   "every_timestamped_capture_has_one_independent_concrete_group"
+  ],
+  "kani-concrete-fresh-boundary": [
+   "an_unowned_fresh_press_cannot_complete_or_continue_an_old_capture",
+   "capture_admission_refines_the_actual_stored_state_and_raw_pointer"
+  ],
+  "kani-concrete-hold-alias": [
+   "hold_admission_decodes_the_actual_stored_phase_not_cache_presence"
+  ],
+  "kani-counter-wrap": [
+   "failure_accounting_never_wraps",
+   "lockout_is_inclusive_and_cannot_be_disabled_by_more_failures"
+  ],
+  "kani-display-clip": [
+   "fixed_display_retains_latest_data_without_overflow_storage"
+  ],
+  "kani-edit-owner-negative": [
+   "delivery_requires_original_editor_and_scope"
+  ],
+  "kani-edit-redirect-negative": [
+   "delivery_requires_original_editor_and_scope"
+  ],
+  "kani-edit-scope-negative": [
+   "delivery_requires_original_editor_and_scope"
+  ],
+  "kani-expired-owner": [
+   "every_permitted_operation_has_its_specified_immediate_outcome",
+   "every_retained_state_belongs_to_exactly_one_specified_group",
+   "stale_owners_cannot_keep_activity_and_cannot_refuse_a_new_start"
+  ],
+  "kani-finish-stays-active": [
+   "every_permitted_operation_has_its_specified_immediate_outcome",
+   "stale_owners_cannot_keep_activity_and_cannot_refuse_a_new_start"
+  ],
+  "kani-input-route-negative": [
+   "deferral_cannot_block_an_unclaimed_or_unchanged_input",
+   "one_quiet_pass_restores_ui_after_any_conflict"
+  ],
+  "kani-level-order": [
+   "ordered_gates_are_monotone_and_reflexive"
+  ],
+  "kani-lifetime-future": [
+   "every_timestamp_pair_has_nonwrapping_lease_semantics"
+  ],
+  "kani-lockout-boundary": [
+   "lockout_is_inclusive_and_cannot_be_disabled_by_more_failures"
+  ],
+  "kani-memory-wrap": [
+   "generations_do_not_wrap_into_a_stale_handle"
+  ],
+  "kani-missing-keyboard-group": [
+   "every_back_state_has_exactly_one_specified_group",
+   "every_permitted_back_is_dispatched_to_its_specified_handler"
+  ],
+  "kani-modal-capture-negative": [
+   "modals_and_overviews_always_preempt_region_capture"
+  ],
+  "kani-negative": [
+   "a_preexisting_failure_cannot_reject_a_new_command",
+   "acknowledgement_controls_dispatch"
+  ],
+  "kani-protected-invocation": [
+   "callback_entry_requires_token_mode_and_current_permission",
+   "denied_callback_preserves_effect_state_and_exposes_no_payload",
+   "retaining_an_element_does_not_retain_an_earlier_admission"
+  ],
+  "kani-protected-permission": [
+   "callback_entry_requires_token_mode_and_current_permission",
+   "retaining_an_element_does_not_retain_an_earlier_admission"
+  ],
+  "kani-protected-token-mode": [
+   "callback_entry_requires_token_mode_and_current_permission"
+  ],
+  "kani-session-expiry": [
+   "actual_atomic_storage_preserves_independent_permission_cells",
+   "actual_publication_invalidates_old_snapshots_and_atomically_replaces_permissions",
+   "every_observation_has_exactly_its_independent_security_partition"
+  ],
+  "kani-session-identity": [
+   "session_identities_never_wrap_or_repeat"
+  ],
+  "kani-session-live-authority": [
+   "actual_atomic_storage_preserves_independent_permission_cells",
+   "actual_publication_invalidates_old_snapshots_and_atomically_replaces_permissions",
+   "actual_revoked_storage_never_accepts_or_exposes_a_later_publication",
+   "permission_expiry_cannot_restore_removed_base_rights"
+  ],
+  "kani-session-policy": [
+   "policy_can_only_narrow_issuer_authority_and_faults_always_deny"
+  ],
+  "kani-session-publication": [
+   "every_observation_has_exactly_its_independent_security_partition"
+  ],
+  "kani-session-quarantine": [
+   "policy_can_only_narrow_issuer_authority_and_faults_always_deny"
+  ],
+  "kani-session-recall-address": [
+   "a_full_record_keeps_its_answers_and_no_new_one",
+   "a_kept_answer_is_found_only_under_its_key_and_address"
+  ],
+  "kani-session-recall-key": [
+   "a_kept_answer_is_found_only_under_its_key_and_address"
+  ],
+  "kani-session-recall-overflow": [
+   "a_full_record_keeps_its_answers_and_no_new_one"
+  ],
+  "kani-session-recall-reset": [
+   "a_kept_answer_is_found_only_under_its_key_and_address"
+  ],
+  "kani-session-revision": [
+   "actual_publication_invalidates_old_snapshots_and_atomically_replaces_permissions",
+   "an_unchanged_session_still_answers_as_when_it_was_observed",
+   "publication_revisions_are_even_strictly_new_and_never_wrap",
+   "publication_stages_receive_consecutive_odd_and_even_revisions",
+   "revocation_is_inductive_and_expired_or_exhausted_sessions_cannot_revive"
+  ],
+  "kani-session-revocation": [
+   "actual_revoked_storage_never_accepts_or_exposes_a_later_publication",
+   "an_unchanged_session_still_answers_as_when_it_was_observed",
+   "every_observation_has_exactly_its_independent_security_partition"
+  ],
+  "kani-session-storage-epoch": [
+   "actual_publication_invalidates_old_snapshots_and_atomically_replaces_permissions",
+   "an_unchanged_session_still_answers_as_when_it_was_observed"
+  ],
+  "kani-session-storage-permission": [
+   "actual_atomic_storage_preserves_independent_permission_cells",
+   "actual_publication_invalidates_old_snapshots_and_atomically_replaces_permissions"
+  ],
+  "kani-session-storage-revocation": [
+   "actual_revoked_storage_never_accepts_or_exposes_a_later_publication",
+   "an_unchanged_session_still_answers_as_when_it_was_observed"
+  ],
+  "kani-session-temporary-expiry": [
+   "actual_atomic_storage_preserves_independent_permission_cells",
+   "actual_publication_invalidates_old_snapshots_and_atomically_replaces_permissions",
+   "permission_expiry_cannot_restore_removed_base_rights"
+  ],
+  "kani-session-terminal": [
+   "actual_revoked_storage_never_accepts_or_exposes_a_later_publication",
+   "publication_stages_receive_consecutive_odd_and_even_revisions",
+   "revocation_is_inductive_and_expired_or_exhausted_sessions_cannot_revive"
+  ],
+  "kani-session-unchanged-publication": [
+   "an_unchanged_session_still_answers_as_when_it_was_observed"
+  ],
+  "kani-session-unchanged-revocation": [
+   "an_unchanged_session_still_answers_as_when_it_was_observed"
+  ],
+  "kani-stale-blocks-start": [
+   "every_permitted_operation_has_its_specified_immediate_outcome",
+   "stale_owners_cannot_keep_activity_and_cannot_refuse_a_new_start"
+  ],
+  "kani-stale-response": [
+   "replies_cannot_complete_absent_or_superseded_operations",
+   "replies_require_both_the_live_identity_and_its_bound_target",
+   "terminal_response_transfers_the_exact_owned_request_and_answer"
+  ],
+  "kani-unknown-grant": [
+   "grants_cannot_use_unknown_or_lower_levels"
+  ],
+  "verus-auth-terminal-retention": [
+   "transition_response"
+  ],
+  "verus-blocked-keyboard-operation": [
+   "dispatch"
+  ],
+  "verus-challenge-identity-reuse": [
+   "retired_challenge_never_reactivates"
+  ],
+  "verus-concrete-animation-alias": [
+   "capture_snapshot"
+  ],
+  "verus-concrete-completion-latch": [
+   "hold_finish"
+  ],
+  "verus-concrete-disabled": [
+   "lease_group"
+  ],
+  "verus-concrete-fresh-boundary": [
+   "capture_operation"
+  ],
+  "verus-concrete-hold-alias": [
+   "hold_snapshot"
+  ],
+  "verus-counter-wrap": [
+   "next_failure"
+  ],
+  "verus-display-clip": [
+   "display_skip"
+  ],
+  "verus-edit-owner-negative": [
+   "admits_edit"
+  ],
+  "verus-edit-redirect-negative": [
+   "admits_edit"
+  ],
+  "verus-edit-scope-negative": [
+   "admits_edit"
+  ],
+  "verus-expired-owner": [
+   "classify"
+  ],
+  "verus-finish-stays-active": [
+   "step"
+  ],
+  "verus-input-route-negative": [
+   "defer_ordinary_ui"
+  ],
+  "verus-level-order": [
+   "level_allows"
+  ],
+  "verus-lifetime-future": [
+   "adjacent"
+  ],
+  "verus-lockout-boundary": [
+   "lockout_reached"
+  ],
+  "verus-memory-wrap": [
+   "next_generation"
+  ],
+  "verus-missing-keyboard-group": [
+   "classify"
+  ],
+  "verus-modal-capture-negative": [
+   "regions_can_capture"
+  ],
+  "verus-negative": [
+   "reconcile"
+  ],
+  "verus-protected-permission": [
+   "admitted"
+  ],
+  "verus-protected-token-mode": [
+   "admitted"
+  ],
+  "verus-session-even-writing-stage": [
+   "prepare_publication"
+  ],
+  "verus-session-expiry": [
+   "observe"
+  ],
+  "verus-session-identity": [
+   "next_identity"
+  ],
+  "verus-session-live-authority": [
+   "permission_allows"
+  ],
+  "verus-session-policy": [
+   "authorize"
+  ],
+  "verus-session-publication": [
+   "observe"
+  ],
+  "verus-session-quarantine": [
+   "authorize"
+  ],
+  "verus-session-revision": [
+   "next_revision"
+  ],
+  "verus-session-revocation": [
+   "observe"
+  ],
+  "verus-session-store-in-even-epoch": [
+   "stable_even_interval"
+  ],
+  "verus-session-temporary-expiry": [
+   "permission_allows"
+  ],
+  "verus-session-terminal": [
+   "transition"
+  ],
+  "verus-stale-blocks-start": [
+   "permitted"
+  ],
+  "verus-stale-response": [
+   "response_is_current"
+  ],
+  "verus-unknown-grant": [
+   "grant_allowed"
+  ]
+ }
+}

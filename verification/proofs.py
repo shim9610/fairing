@@ -32,6 +32,10 @@ def run(name, command, env, expected_failure, marker):
     if expected_failure:
         if result.returncode == 0 or marker not in content:
             raise SystemExit(f"Negative control did not fail semantically: {log}")
+        if name in BOUND or command[0] == kani or name.startswith("verus-"):
+            broken = broke(content)
+            if name not in BOUND or broken != BOUND[name]:
+                raise SystemExit(f"Negative control {name} broke {broken}, not the property it is bound to: {log}")
     elif result.returncode:
         print(content[-12000:], file=sys.stderr)
         raise SystemExit(f"Proof failed: {log}")
@@ -42,11 +46,25 @@ def run(name, command, env, expected_failure, marker):
     return {"name": name, "exit_code": result.returncode, "expected_failure": expected_failure, "log": str(log)}
 
 
+def broke(content):
+    """The named properties a refused control broke: Kani's failed harnesses, or the
+    functions whose contract Verus could not prove."""
+    failed = set(re.findall(r"Verification failed for - (\S+)", content))
+    for found in re.finditer(r"^error: (?!aborting)[^\n]*\n\s*--> ([^\n:]+):(\d+):\d+", content, re.M):
+        lines = Path(found.group(1)).read_text().split("\n")[:int(found.group(2))]
+        owner = next((m.group(1) for m in (re.search(r"\bfn\s+(\w+)", line) for line in reversed(lines)) if m), "?")
+        failed.add(owner)
+    return sorted(failed)
+
+
+BOUND = json.loads((ROOT / "verification/control-bindings.json").read_text())["controls"]
+
+
 def hashes(paths):
     return {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
 
 
-DRIVER = [ROOT / "verification" / name for name in ("proofs.py", "tools.json", "install.py")]
+DRIVER = [ROOT / "verification" / name for name in ("proofs.py", "tools.json", "install.py", "control-bindings.json")]
 UNREACHED = re.compile(r'Status: UNREACHABLE\n\t - Description: "assertion failed')
 receipts = {}
 for stale in OUT.glob("*-receipt.json"):
