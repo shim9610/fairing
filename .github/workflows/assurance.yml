@@ -172,6 +172,7 @@ jobs:
           python3 -O verification/test_callback_edges.py
           python3 -O verification/test_policy_read.py
           python3 -O verification/test_settled.py
+          python3 -O verification/test_foreign_effects.py
 
   permission-metadata:
     needs: inputs
