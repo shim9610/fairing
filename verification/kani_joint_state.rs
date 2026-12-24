@@ -323,6 +323,36 @@ pub mod motion {
         }
     }
 
+    /// A tween starts with no time spent.
+    #[kani::proof]
+    fn a_started_tween_has_spent_no_time() {
+        let mut a = any_animated();
+        let (target, tween): (f32, _) = (kani::any(), any_tween());
+        a.to(target, tween);
+        if let Mode::Tween { elapsed, .. } = a.mode {
+            assert!(elapsed == 0.0);
+        }
+    }
+
+    /// A tween that goes on has spent no less time than before, whatever the step: not a
+    /// number, negative and infinite ones included. With the harness above, the time a tween
+    /// has spent is never below zero and never not a number; no other statement makes a tween.
+    #[kani::proof]
+    fn a_running_tween_loses_no_time() {
+        let mut a = any_animated();
+        let (Mode::Tween { elapsed, tween, .. }, dt) = (a.mode, kani::any::<f32>()) else {
+            return;
+        };
+        kani::assume(tween.duration <= Duration::from_secs(3600));
+        kani::assume(elapsed >= 0.0);
+        if a.tick(dt) {
+            let Mode::Tween { elapsed: next, .. } = a.mode else {
+                panic!("a tween changed kind");
+            };
+            assert!(next >= elapsed);
+        }
+    }
+
     /// `tick` reports motion exactly as `is_animating` does, and motion ends only on the target.
     #[kani::proof]
     fn motion_ends_only_on_its_target() {
@@ -336,8 +366,10 @@ pub mod motion {
         }
     }
 
-    /// A tween of up to an hour advances by at least half of each step of a millisecond or more,
-    /// or ends. So it ends within `2 * duration / dt` ticks.
+    /// A tween of up to an hour that has spent no time below zero advances by at least half of
+    /// each step of a millisecond or more, as the motion system clamps it, or ends. A tween goes
+    /// on only while the time spent is below its duration, so it ends within
+    /// `2 * duration / min(dt, MAX_DT)` ticks.
     #[kani::proof]
     fn a_running_tween_makes_bounded_progress() {
         let mut a = any_animated();
@@ -345,7 +377,7 @@ pub mod motion {
             return;
         };
         kani::assume(tween.duration <= Duration::from_secs(3600));
-        kani::assume(elapsed >= 0.0 && elapsed < tween.secs());
+        kani::assume(elapsed >= 0.0);
         kani::assume((0.001..=1.0).contains(&dt));
         if a.tick(dt) {
             let Mode::Tween { elapsed: next, .. } = a.mode else {
@@ -496,7 +528,13 @@ pub mod prompt {
                 purpose: kani::any(),
                 typed: kani::any(),
             }),
-            closing: None,
+            closing: kani::any::<bool>().then(|| Closing {
+                open: Open {
+                    purpose: kani::any(),
+                    typed: kani::any(),
+                },
+                at: kani::any(),
+            }),
             request: kani::any(),
         }
     }
@@ -737,6 +775,49 @@ pub mod overview {
             y: super::any_length(),
         };
         overview.follow(at, super::any_length(), kani::any());
+        assert!(overview.valid());
+    }
+
+    /// From any valid overview, the bodies that write a field of the invariant and are not
+    /// proved from every valid state above leave it valid: handing over a thrown card, a tick
+    /// (one that reports the return leaves an overview that the workspace drops), letting go of
+    /// either drag at a finite speed, and a finger moving while it holds a card.
+    #[kani::proof]
+    fn every_other_writer_keeps_a_valid_overview_valid() {
+        let mut overview = any_overview();
+        match kani::any::<u8>() % 4 {
+            0 => {
+                let _ = overview.take_thrown();
+            }
+            1 => {
+                if overview.tick(kani::any()).returned {
+                    return;
+                }
+            }
+            2 => {
+                let (velocity, pitch): (Vec2, f32) = (kani::any(), kani::any());
+                kani::assume(velocity.x.is_finite() && velocity.y.is_finite() && pitch.is_finite());
+                let _ = overview.end_drag(DragEnd {
+                    velocity,
+                    last: f32::from(kani::any::<u8>()),
+                    pitch,
+                    out: kani::any(),
+                    spring: Spring,
+                    reduce: kani::any(),
+                    fling: kani::any(),
+                    thrown: any_tween(),
+                });
+                assert!(overview.drag.is_none());
+            }
+            _ => {
+                kani::assume(matches!(overview.drag, Some(Drag::Throw { .. })));
+                let at = Pos2 {
+                    x: super::any_length(),
+                    y: super::any_length(),
+                };
+                overview.follow(at, super::any_length(), kani::any());
+            }
+        }
         assert!(overview.valid());
     }
 
@@ -1181,7 +1262,7 @@ pub mod gesture {
     impl Dir {
         /*@ crates/fairing/src/gesture/recognizers.rs :: impl Dir { :: pub fn of( */
     }
-    #[derive(Clone, Copy, PartialEq)]
+    #[derive(Clone, Copy, PartialEq, kani::Arbitrary)]
     /*@ crates/fairing/src/gesture/recognizers.rs :: :: pub enum Phase { */
     #[derive(Clone, Copy, PartialEq)]
     /*@ crates/fairing/src/gesture/recognizers.rs :: :: pub enum Gesture { */
@@ -1212,6 +1293,49 @@ pub mod gesture {
         /*@ crates/fairing/src/gesture/mod.rs :: impl GestureEngine { :: pub fn cancel( */
         /*@ crates/fairing/src/gesture/mod.rs :: impl GestureEngine { :: pub(crate) fn cancel_held_over( */
     }
+    fn any_gesture() -> Gesture {
+        match kani::any::<u8>() % 6 {
+            0 => Gesture::EdgeSwipe {
+                edge: kani::any(),
+                progress: kani::any(),
+                velocity: kani::any(),
+                phase: kani::any(),
+            },
+            1 => Gesture::Swipe {
+                dir: kani::any(),
+                velocity: kani::any(),
+            },
+            2 => Gesture::LongPress { pos: kani::any() },
+            3 => Gesture::SwipeHold { edge: kani::any() },
+            4 => Gesture::EdgeSlide {
+                edge: kani::any(),
+                offset: kani::any(),
+                velocity: kani::any(),
+                phase: kani::any(),
+            },
+            _ => Gesture::Region {
+                region: kani::any(),
+                origin: kani::any(),
+                pos: kani::any(),
+                delta: kani::any(),
+                velocity: kani::any(),
+                held: super::any_duration(),
+                moved: kani::any(),
+                phase: kani::any(),
+            },
+        }
+    }
+    /// What a gesture is, its numbers aside: they may be not a number, which equals nothing.
+    fn kind(gesture: Gesture) -> (u8, Option<Phase>) {
+        match gesture {
+            Gesture::EdgeSwipe { phase, .. } => (0, Some(phase)),
+            Gesture::Swipe { .. } => (1, None),
+            Gesture::LongPress { .. } => (2, None),
+            Gesture::SwipeHold { .. } => (3, None),
+            Gesture::EdgeSlide { phase, .. } => (4, Some(phase)),
+            Gesture::Region { phase, .. } => (5, Some(phase)),
+        }
+    }
     fn any_engine() -> GestureEngine {
         GestureEngine {
             tuning: GestureTuning {
@@ -1223,7 +1347,7 @@ pub mod gesture {
                 enabled: kani::any(),
             },
             rec: kani::any(),
-            current: kani::any::<bool>().then(|| Gesture::LongPress { pos: kani::any() }),
+            current: kani::any::<bool>().then(any_gesture),
             sample: kani::any::<bool>().then(|| DragSample {
                 origin: kani::any(),
                 pos: kani::any(),
@@ -1234,7 +1358,7 @@ pub mod gesture {
             screen: kani::any(),
             still: kani::any::<bool>().then(|| (kani::any(), super::any_duration())),
             hold_reported: kani::any(),
-            held_over: None,
+            held_over: kani::any::<bool>().then(any_gesture),
             repress: kani::any(),
             keyboard_press: kani::any(),
         }
@@ -1289,6 +1413,22 @@ pub mod gesture {
         ));
     }
 
+    /// An end held over from a cancel is what the next update says, where gestures are on,
+    /// and is held no longer: it is reported once.
+    #[kani::proof]
+    fn an_end_held_over_is_said_by_the_next_update_and_held_no_longer() {
+        let mut engine = any_engine();
+        let end = any_gesture();
+        engine.held_over = Some(end);
+        let said = engine.update(&any_context(), &any_frame());
+        assert!(engine.held_over.is_none());
+        if engine.tuning.enabled {
+            assert!(said.map(kind) == Some(kind(end)));
+        } else {
+            assert!(said.is_none());
+        }
+    }
+
     /// Cancelling ends the owner's gesture, says so once, and leaves nothing active.
     #[kani::proof]
     fn a_cancelled_gesture_is_reported_and_owns_nothing() {
@@ -1297,9 +1437,10 @@ pub mod gesture {
             engine.rec,
             Recognizer::EdgeSwipe { .. } | Recognizer::EdgeSlide { .. } | Recognizer::Region { .. }
         );
+        let held = engine.held_over.is_some();
         engine.cancel_held_over();
         assert!(!engine.is_active());
-        assert_eq!(engine.held_over.is_some(), followed);
+        assert_eq!(engine.held_over.is_some(), followed || held);
         if followed {
             assert!(matches!(engine.rec, Recognizer::Passed { .. }));
             assert!(matches!(

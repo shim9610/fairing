@@ -193,6 +193,13 @@ impl HeadsUp {
         self.current.as_ref().map(|b| (b.until, b.pressed))
     }
 
+    /// The title and the body the banner shows.
+    #[cfg(test)]
+    pub(super) fn words(&self) -> Option<(&str, &str)> {
+        let banner = self.current.as_ref()?;
+        Some((banner.title.as_str(), banner.body.as_str()))
+    }
+
     /// Where the banner is headed.
     #[cfg(test)]
     pub(super) fn heading(&self) -> Option<f32> {

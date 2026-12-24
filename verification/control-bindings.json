@@ -1,5 +1,5 @@
 {
- "note": "Which named property each negative control must break. A Kani control is bound to the exact set of harnesses that fail; a Verus control to the functions whose contract fails. A control that is refused for any other reason, or that breaks a different set, fails the run.",
+ "note": "Which named property each negative control must break. A Kani control is bound to the exact set of harnesses that fail; a Verus control to the functions whose contract fails. A control that is refused for any other reason, or that breaks a different set, fails the run. Under joint_state, each control of joint_state.py is bound to the exact set of checks Kani fails on it: assertions of the harness it names, or the panic in the product that the harness exists to rule out.",
  "controls": {
   "kani-blocked-keyboard-operation": [
    "every_permitted_back_is_dispatched_to_its_specified_handler"
@@ -292,6 +292,115 @@
   ],
   "verus-unknown-grant": [
    "grant_allowed"
+  ]
+ },
+ "joint_state": {
+  "overview-opens-returning": [
+   "assertion failed: overview.valid() && !overview.returning"
+  ],
+  "motion-ends-off-target": [
+   "assertion failed: a.current.to_bits() == a.target.to_bits()"
+  ],
+  "back-skips-keyboard": [
+   "assertion failed: after == want"
+  ],
+  "back-reads-wrong-owner": [
+   "assertion failed: !reached_screen",
+   "assertion failed: after == want"
+  ],
+  "regions-ignore-overview": [
+   "assertion failed: shell.regions_free() =="
+  ],
+  "prompt-stays-open": [
+   "assertion failed: after == want",
+   "assertion failed: shell.prompt.leaves_nothing_typed()"
+  ],
+  "overview-waits-forever": [
+   "assertion failed: overview.returning && overview.valid()"
+  ],
+  "throw-waits-forever": [
+   "assertion failed: overview.valid() && overview.drag.is_none()"
+  ],
+  "landed-throw-is-kept": [
+   "assertion failed: overview.valid()"
+  ],
+  "released-card-stays-held": [
+   "assertion failed: overview.drag.is_none()"
+  ],
+  "throw-replaced-and-lost": [
+   "assertion failed: flying.is_none() || overview.gone == flying"
+  ],
+  "split-waits-forever": [
+   "assertion failed: Split::enter(kani::any(), kani::any(), &any_tokens()).valid()"
+  ],
+  "panes-leave-a-gap": [
+   "assertion failed: along.0 <= from && from <= to && to <= along.1"
+  ],
+  "edges-round-past-each-other": [
+   "This is a placeholder message; Kani doesn't support message formatted at runtime"
+  ],
+  "minimum-moves-the-outer-edge": [
+   "assertion failed: laid == rect(axis, (end - min, end), (0.0, 1.0))"
+  ],
+  "minimum-is-halved": [
+   "assertion failed: axis.along(laid.size()) >= min"
+  ],
+  "dim-runs-backwards": [
+   "assertion failed: (0.0..=1.0).contains(&dim) && (dim == 0.0) == (len >= min)"
+  ],
+  "pane-slides-over-the-other": [
+   "assertion failed: band.1 == second.0 && second.0 <= second.1",
+   "assertion failed: first.0 <= first.1 && first.1 == band.0 && band.0 <= band.1"
+  ],
+  "release-ignores-the-bounds": [
+   "assertion failed: aims_inside(&split) && !split.is_dragging() && split.resize_owed"
+  ],
+  "screen-taller-than-the-pane": [
+   "assertion failed: least.is_some() == (needs <= axis.across(content.size()))"
+  ],
+  "shade-never-closes": [
+   "assertion failed: moving"
+  ],
+  "popover-never-goes": [
+   "assertion failed: desktop.info.id.is_none() || desktop.info.t.is_animating()"
+  ],
+  "keyboard-comes-back": [
+   "assertion failed: !slot.is_shown()"
+  ],
+  "tween-stops-short": [
+   "assertion failed: a.current.to_bits() == target.to_bits()"
+  ],
+  "tween-starts-behind": [
+   "assertion failed: elapsed == 0.0"
+  ],
+  "step-that-is-no-number-is-kept": [
+   "assertion failed: next >= elapsed"
+  ],
+  "tween-stands-still": [
+   "assertion failed: f64::from(next) - f64::from(elapsed) >= f64::from(dt.min(MAX_DT)) * 0.5"
+  ],
+  "swipe-outlives-its-press": [
+   "assertion failed: matches!(engine.rec, Recognizer::Idle) && !engine.is_active()"
+  ],
+  "fresh-press-is-dropped": [
+   "assertion failed: matches!(engine.rec, Recognizer::Pressed { .. } | Recognizer::Region { .. })"
+  ],
+  "held-over-end-said-every-frame": [
+   "assertion failed: engine.held_over.is_none()"
+  ],
+  "held-over-end-is-dropped": [
+   "assertion failed: said.map(kind) == Some(kind(end))"
+  ],
+  "cancel-goes-unreported": [
+   "assertion failed: engine.held_over.is_some() == followed || held",
+   "assertion failed: matches!(engine.held_over,"
+  ],
+  "refused-lease-is-kept": [
+   "assertion failed: take::<u32>(&ctx, id) == live.then_some(payload)"
+  ],
+  "take-leaves-a-copy": [
+   "assertion failed: take::<u32>(&ctx, id) == live.then_some(payload)",
+   "assertion failed: take::<u32>(&ctx, other) == Some(witness)"
   ]
  }
 }

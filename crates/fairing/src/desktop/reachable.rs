@@ -421,7 +421,48 @@ fn does_what_was_asked(
     before: &DesktopView,
     op: Op,
     after: &DesktopView,
+    tokens: &MotionTokens,
 ) -> Result<(), &'static str> {
+    let same_pages = after.pages.len() == before.pages.len()
+        && after.page_width.to_bits() == before.page_width.to_bits();
+    let last = after.pages.len().saturating_sub(1);
+    match op {
+        // The same finger the other way: the page is never further along than under this one,
+        // and where either is between the first page and the last, it is behind.
+        Op::Ui {
+            width,
+            dx: Some(dx),
+            vx,
+        } if dx > 0 && after.drag.active && same_pages => {
+            let (mut other, mut icons) = (fork(before), 0);
+            let mirrored = Op::Ui {
+                width,
+                dx: Some(-dx),
+                vx,
+            };
+            run(&mut other, &mut icons, mirrored, tokens);
+            let (right, left) = (after.swipe().pos(), other.swipe().pos());
+            let between = |pos: f32| pos > 0.0 && pos < last as f32;
+            if other.drag.active
+                && (right > left || (right >= left && (between(right) || between(left))))
+            {
+                return Err("a dragged page follows the finger");
+            }
+        }
+        // Far faster than any threshold: the page it heads for is the next one that way, or the end.
+        Op::Ui { dx: None, vx, .. } if before.drag.active && same_pages && vx.abs() >= 20_000 => {
+            let (from, to) = (before.swipe().pos(), after.swipe().page());
+            let turned = if vx < 0 {
+                to as f32 > from || to == last
+            } else {
+                (to as f32) < from || to == 0
+            };
+            if !turned {
+                return Err("a fling turns the page its way");
+            }
+        }
+        _ => {}
+    }
     match op {
         Op::SetPage(index) if index < before.pages.len() => {
             if after.page_index != index || !shows(after, index) {
@@ -506,7 +547,7 @@ fn search(tokens: &MotionTokens) -> Result<usize, String> {
             let (mut view, mut icons) = (fork(&before), icons);
             run(&mut view, &mut icons, *op, tokens);
             well_formed(&view)
-                .and_then(|()| does_what_was_asked(&before, *op, &view))
+                .and_then(|()| does_what_was_asked(&before, *op, &view, tokens))
                 .and_then(|()| every_page_is_reached(&view, tokens))
                 .map_err(|what| format!("{what}: {}", way_to(&states, at, *op)))?;
             if seen.insert(key(&view, icons)) {

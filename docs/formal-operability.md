@@ -279,15 +279,18 @@ results do not depend on widget geometry. The split's geometry is proved on its 
   fields the proof compares. Gesture
   regions are in play only with no overlay, prompt or overview up.
 - A closing shade, popover, keyboard, overview, thrown card or split has finished or is
-  still animating, with any motion tokens. A running tween of up to an hour, on a step of
+  still animating, with any motion tokens. A tween starts with no time spent and no step
+  takes time away, whatever the step (not a number, negative and infinite included), so the
+  time spent is never below zero. From there a running tween of up to an hour, on a step of
   1 ms to 1 s, ends or advances by at least half of the step as the motion system clamps it
-  (to 0.05 s). A bound of `2 * duration / min(dt, 0.05 s)` ticks follows by arithmetic;
-  that step is not checked, and it assumes the elapsed time stays inside the duration,
-  which nothing proves.
-- A lifted press returns the gesture engine to idle from any state that holds no press over
-  from another frame and whose current gesture is a long press or none. Idle takes every
-  fresh pointer press. A cancelled gesture is reported by the call that cancels it and owns
-  nothing afterwards.
+  (to 0.05 s), and it goes on only while the time spent is below its duration. A bound of
+  `2 * duration / min(dt, 0.05 s)` ticks follows from those three by arithmetic; that last
+  step is not checked.
+- A lifted press returns the gesture engine to idle from every recognizer state, with any
+  gesture current and any end held over from a cancel. Idle takes every fresh pointer press
+  while the keyboard does not own the pointer. A cancelled gesture is reported by the call
+  that cancels it and owns nothing afterwards, and an end held over is what the next update
+  says, where gestures are on, and is held no longer.
 - The egui memory adapter returns a payload only for its own id and only while its lease is
   live. A refused or taken entry is gone.
 
@@ -313,12 +316,15 @@ coordinate, stay under 0.01 px at these sizes.
 
 The overview and split phase results use an invariant. A source check requires every write to its
 fields to lie inside a proved body, and requires the stubbed helpers to leave modelled fields
-alone. Each proof has at least one injected defect that Kani must reject, and the source
-checks have two.
+alone. For the overview it also pairs each writing body with a harness that takes it from any
+valid overview to a valid one, and stops on a body with none. The release of a drag is taken
+at a finite speed; a tick that reports the return leaves an overview the workspace drops. Each proof has at least one injected defect that Kani must reject by failing one of
+the proof's own assertions, and the source checks have four.
 
-This proof found a defect: with `[motion.overview]` or `[motion.panes]` durations of 0 and
+This proof found defects: with `[motion.overview]` or `[motion.panes]` durations of 0 and
 `reduce` off, a closing overview, a thrown card or a split never finished, and Back stayed on
-the overview. The split's geometry had another: in content shorter than the divider, two edges
+the overview; and a step that was not a number made the time a tween or a spring had spent
+not a number, after which it never ended (the regression test is in `motion/mod.rs`). The split's geometry had another: in content shorter than the divider, two edges
 could round past each other and `clamp` panicked. The regression tests are in
 `m7_workspace_fixes.rs`.
 
@@ -326,12 +332,14 @@ could round past each other and `clamp` panicked. The regression tests are in
 
 [`reachable.rs`](../crates/fairing/src/workspace/reachable.rs) runs the production `Workspace`
 from its first state through every launch, back, home, finish, eviction, revocation, split,
-overview and gesture call, at every point of every transition, until no new state appears.
-Running motions may end in any order. For each step it checks:
+overview and gesture call, until no new state appears. Each call is made at rest, with any
+set of motions under way, and at the one sample a held drag has; a motion is not stopped
+between its start and its end. Running motions may end in any order. For each step it checks:
 
 - the panes, tasks and focus agree, and no task is empty or in two panes;
-- exactly the screens asked to end do end, each through `Destroyed`, and what was asked for is
-  on show;
+- exactly the screens asked to end do end, each one buried is told `Destroyed` last and once,
+  and what was asked for is on show, in the pane it was asked for where a screen in a split
+  opens another;
 - a revoked screen is off the glass at once, on its way out or not;
 - at rest, a screen on show is `Resumed`, a covered one `Paused` and any other `Stopped`.
 
@@ -341,7 +349,10 @@ thrown by a finger are left to the joint-state proof. The order of calls the
 shell makes is written out in the search, and `m7_workspace_fixes.rs` checks it on the real
 shell. The test suite runs the search with two live instances.
 [`workspace_states.py`](../verification/workspace_states.py) runs it with three, then requires
-it to refuse each injected defect.
+it to refuse thirty-three injected defects, each by the statement the script names. The script
+stops on a statement of a search that no defect is refused by. One defect needs four screens
+alive, a back swipe put back onto a task that took its pane meanwhile; one history of four is
+run for it.
 
 The search and the review that led to it found defects where something was asked during a
 transition. They are listed in the changelog.
@@ -360,7 +371,10 @@ run and challenged by the same script. It has two parts.
   finger, a tick, `set_page`, `swipe_to`, the shell's settle and a rebuild with one to four
   icons, until no new state appears. After each step the settled page exists, a page is
   drawn, the page heads for a page there is, and at rest the settled page is the one on show.
-  From each state, every page can be gone to and comes to rest there.
+  A dragged page follows the finger: the same drag the other way never leaves it further
+  along, and between the first page and the last leaves it behind. A release far faster than
+  any threshold heads for the next page that way, or the end. From each state, every page can
+  be gone to and comes to rest there.
 
 Placement is complete within its bounds. Paging is complete only for its samples: three
 widths, nine finger distances, five release velocities and 60 Hz ticks, with states told
@@ -368,7 +382,7 @@ apart by the page position to an eighth of a page. It proves nothing about posit
 frame times between them, more icons, or larger grids.
 
 [`workspace_states.py`](../verification/workspace_states.py) requires the two parts to refuse
-twenty injected defects, at least one for each statement checked.
+twenty-three injected defects, at least one for each statement checked.
 
 The paging search found one defect: an automatic grid that grew until its icons took fewer
 pages left the desktop on a page that was gone, with nothing drawn.
@@ -390,7 +404,8 @@ with three parts on the production types.
   lets go and taps, and a layout that keeps it off the screen. The hold runs down unless a
   finger rests on it, a release follows the third-of-the-way and fling rule, a banner goes
   only by leaving, one no finger is on is moving or on its clock, and it goes when left alone
-  or kept off the screen.
+  or kept off the screen. It says what it was shown with, or what an update of its own
+  notification brought; another notification's update leaves its words.
 
 The toasts and the banner run on whole 16 ms frames with two-frame tweens and holds of three
 and four frames, with animations on and with `reduce`. A state is told apart by the frames
@@ -405,22 +420,30 @@ new notification is the one on the banner, and the unread count is what arrived 
 shade was last opened.
 
 [`workspace_states.py`](../verification/workspace_states.py) requires these to refuse
-forty-five injected defects, at least one for each statement checked.
+forty-seven injected defects, at least one for each statement checked.
 
 The built-in prompt has one too, [`auth_histories.rs`](../crates/fairing/tests/auth_histories.rs).
 It runs every history of five asks through the real shell in `prompt` mode with three levels,
-248,832 histories: two actions behind different gates, a key into the prompt, the
+371,293 histories: two actions behind different gates, a key into the prompt, the
 authenticator granting each level or denying, an answer for a request long retired, lock,
-logout, the host's cancel and the session timeout. After each ask four things are held to a
-separate statement: what ran, the level held, the lock screen and the prompt. An action runs
-only at or above its gate, once, and after a grant only if it is the one that grant was asked
-for; a grant counts only for the request that is current; lock, logout and the timeout put
-the session back and drop what waited. `workspace_states.py access` requires it to refuse
-seven injected defects. It found one: the host's `cancel_authentication` took the lock screen
-down with no answer. It covers the default `temporary` unlock within its hold, one
-authenticator with one method, and no token sessions, lockout, idle lock, subject
-replacement or authenticator replacement; `verification/src/sessions.rs` samples the routed
-token flow.
+logout, the host's cancel, and a wait of a second less and a second more than the session
+timeout. After each ask six things are held to a separate statement: what ran, the level
+held, the lock screen, the prompt, how many grants the shell told the authenticator it turned
+down, and that no credential stays with the authenticator once its prompt has gone. An action
+runs only at or above its gate, once, and after a grant only if it is the one that grant was
+asked for; a grant counts only for the request that is current; lock, logout and the timeout
+put the session back and drop what waited; the timeout runs from the last key or grant taken,
+and not a second early. Every history of four asks, 28,561 of them, runs again with an
+authenticator that answers a credential as it is handed over: with a refusal, and with each
+level above the start.
+
+`workspace_states.py access` requires it to refuse fifteen injected defects, each by the
+statement and after the ask that the script names. The search found one defect: the host's
+`cancel_authentication` took the lock screen down with no answer. It covers the default
+`temporary` unlock within its hold, one authenticator with one method, and no token sessions,
+lockout, idle lock, subject replacement or authenticator replacement;
+`verification/src/sessions.rs` samples the routed token flow. The statement of the timeout
+for a session nobody signed in to (the prompt stays) was written from what the shell does.
 
 The notification searches found four defects: a notification the host dismissed kept its banner; a toast stayed
 lifted after the one above it had gone; with `reduce` a tapped toast kept its place, and the
