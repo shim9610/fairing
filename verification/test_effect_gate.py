@@ -1030,6 +1030,50 @@ class EffectControls(unittest.TestCase):
         relax["blocks"][0]["statements"] = []
         self.assertNotIn("update_cursor", [g["body"].rsplit("::", 1)[1] for g in gate.authority_gaps(named)])
 
+    def test_a_foreign_call_is_refused_until_its_callee_is_classified(self):
+        """The audit's bypasses that no name selected: clipboard, URL, environment, a socket."""
+        table = json.loads(gate.FOREIGN.read_text())
+
+        def body(callee, local="()"):
+            return {"canonical_id": "fairing::shell::update::Impl::update_cursor",
+                    "locals": [{"local": 0, "type": local}], "blocks": [{"canonical_callee": callee}]}
+
+        for callee in ("egui::context::Impl::copy_text", "egui::context::Impl::open_url",
+                       "egui::context::Impl::send_viewport_cmd", "std::env::set_var",
+                       "std::os::unix::net::Impl::connect", "std::process::Impl::spawn",
+                       "arboard::Impl::set_text", "core::mem::transmute", "core::ptr::write"):
+            self.assertEqual(gate.unclassified([body(callee)], table), [callee])
+        # A classified effect is counted at its site, so a new site is not in the reviewed map.
+        for callee in ("egui::context::Impl::output_mut", "egui::memory::Impl::request_focus",
+                       "std::env::var", "std::sync::mpsc::Impl::send", "std::time::Impl::now"):
+            self.assertEqual(gate.unclassified([body(callee)], table), [])
+            self.assertEqual(list(gate.inventory([body(callee)], table)),
+                             ["fairing::shell::update::Impl::update_cursor -> " + callee])
+        # Frame and value calls leave no site, and product calls are not foreign.
+        for callee in ("egui::painter::Impl::rect_filled", "core::option::Impl::map", "fairing::shell::x"):
+            self.assertEqual(gate.inventory([body(callee)], table), {})
+        # A closure holding the host's output or focus is pinned by its compiled body.
+        for held in ("egui::PlatformOutput", "&mut egui::Memory", "&mut egui::Options"):
+            first = body("core::option::Impl::map", held)
+            first["blocks"][0].update(statements=[], terminator="return")
+            second = deepcopy(first)
+            second["blocks"][0]["statements"] = ["((*_1).3: Vec<OutputCommand>) = move _2"]
+            self.assertEqual(len(gate.inventory([first], table)), 1)
+            self.assertNotEqual(gate.inventory([first], table), gate.inventory([second], table))
+        # A calling value is an obligation of its own, whatever holds it.
+        self.assertEqual(gate.foreign_class("core::ops::function::Fn::call", table), "dispatch")
+
+    def test_a_static_is_refused_until_it_is_reviewed(self):
+        reviewed = set(json.loads(gate.STATICS.read_text())["statics"])
+        crate = {"crate": "fairing", "skipped_non_functions": [
+            "shell::GRANTED:Static { safety: Safe, mutability: Not, nested: false }",
+            "shell::LEVELS::{constant#0}::{closure#1}::__RUST_STD_INTERNAL_VAL:Static { safety: Safe, mutability: Not, nested: false }",
+            "shell::LIMIT:Const { is_type_const: false }"]}
+        found = gate.statics([crate])
+        self.assertEqual(found, ["fairing::shell::GRANTED",
+                                 "fairing::shell::LEVELS::{constant}::{closure}::__RUST_STD_INTERNAL_VAL"])
+        self.assertFalse(set(found) & reviewed)
+
     def test_new_or_changed_unmapped_type(self):
         for name in ("fairing::NewQueue", "fairing::osk::route::Route"):
             with self.assertRaisesRegex(SystemExit, "Unclassified state"):
