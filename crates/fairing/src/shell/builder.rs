@@ -30,10 +30,10 @@
 
 use super::{Shell, ShellHandle};
 use crate::access::{Access, Authenticator};
-use crate::chrome::{BarCx, BarPainter, NavLayout};
+use crate::chrome::{BarPainter, NavLayout};
 use crate::chrome::{NavBar, PolicyDriver, StatusBar};
 use crate::config::ShellConfig;
-use crate::desktop::{DesktopView, SlotCx, SlotPainter};
+use crate::desktop::{DesktopView, SlotPainter};
 use crate::error::Result;
 use crate::fonts::{FontSet, FontSource};
 use crate::gesture::{GestureEngine, GestureTuning};
@@ -51,8 +51,8 @@ use crate::shell::slots::{OskSlot, OverlaySlot};
 use crate::shell::Layout;
 use crate::theme::Palette;
 use crate::theme::Theme;
-use crate::theme::ThemeFade;
 use crate::theme::{ComponentSpec, ControlSpec, ElevationSpec, MetricsSpec};
+use crate::theme::{Preset, ThemeFade};
 use crate::unit::{Dim, ScalePolicy, Span};
 use crate::workspace::Workspace;
 use std::time::{Duration, Instant};
@@ -68,6 +68,8 @@ pub struct ShellBuilder {
     services: Option<Services>,
     theme: Option<Theme>,
     palettes: Option<(Palette, Palette)>,
+    /// The preset [`ShellBuilder::preset`] chose, kept for its tokens and its fixed mode.
+    preset: Option<crate::theme::Preset>,
     fonts: FontSet,
     translations: Vec<Translations>,
     scale_policy: ScalePolicy,
@@ -270,6 +272,22 @@ impl ShellBuilder {
 
     // Exhaustive matching makes every future builder field a security review point.
     fn validate_protected_hooks(&self) -> crate::Result<()> {
+        // Keep the old alphabetical diagnostic order. A straight-line
+        // rejection chain lets the compiler check each field on the only
+        // successful path, without building or sorting a temporary list.
+        fn rejected(name: &str) -> crate::Error {
+            crate::Error::Config(format!(
+                "build_protected rejects untyped hook `{name}`; register UI with Protected<Permission, _> or use build for trusted host customization"
+            ))
+        }
+        macro_rules! reject {
+            ($field:ident, $name:literal) => {
+                if $field.is_some() {
+                    return Err(rejected($name));
+                }
+            };
+        }
+
         let Self {
             config: _,
             recovery_ui: _,
@@ -280,6 +298,7 @@ impl ShellBuilder {
             services: _,
             theme: _,
             palettes: _,
+            preset: _,
             fonts: _,
             translations: _,
             scale_policy: _,
@@ -314,39 +333,24 @@ impl ShellBuilder {
             heads_up_layout,
         } = notify_hooks;
         let crate::workspace::RecentsPainters { card, ground } = recents;
-        let mut hooks = vec![
-            ("status_bar_painter", status_bar_painter.is_some()),
-            ("status_bar_layout", status_bar_layout.is_some()),
-            ("nav_bar_painter", nav_bar_painter.is_some()),
-            ("nav_bar_layout", nav_bar_layout.is_some()),
-            ("slot_painter", slot_painter.is_some()),
-            ("image_loader", image_loader.is_some()),
-            (
-                "wallpaper",
-                wallpaper.as_ref().is_some_and(wallpaper_has_callback),
-            ),
-            ("lock_screen_painter", lock_screen_painter.is_some()),
-            ("unlock_prompt_painter", unlock_prompt_painter.is_some()),
-            ("widget_painters", widget_painters.is_some()),
-            ("gesture_handle_painter", gesture_handle_painter.is_some()),
-            ("toast_painter", toast_painter.is_some()),
-            ("toast_layout", toast_layout.is_some()),
-            ("heads_up_painter", heads_up_painter.is_some()),
-            ("heads_up_layout", heads_up_layout.is_some()),
-            ("recents_card_painter", card.is_some()),
-            ("recents_ground_painter", ground.is_some()),
-        ];
+        reject!(gesture_handle_painter, "gesture_handle_painter");
+        reject!(heads_up_layout, "heads_up_layout");
+        reject!(heads_up_painter, "heads_up_painter");
+        reject!(image_loader, "image_loader");
+        reject!(lock_screen_painter, "lock_screen_painter");
+        reject!(nav_bar_layout, "nav_bar_layout");
+        reject!(nav_bar_painter, "nav_bar_painter");
         #[cfg(feature = "osk")]
         {
             let OskHooks {
                 key_layout,
                 key_painter,
             } = osk_hooks;
-            hooks.extend([
-                ("osk_key_layout", key_layout.is_some()),
-                ("osk_key_painter", key_painter.is_some()),
-            ]);
+            reject!(key_layout, "osk_key_layout");
+            reject!(key_painter, "osk_key_painter");
         }
+        reject!(card, "recents_card_painter");
+        reject!(ground, "recents_ground_painter");
         #[cfg(feature = "overlay")]
         {
             let ShadeHooks {
@@ -354,19 +358,20 @@ impl ShellBuilder {
                 tile_painter,
                 panel_painter,
             } = shade_hooks;
-            hooks.extend([
-                ("shade_tile_layout", tile_layout.is_some()),
-                ("shade_tile_painter", tile_painter.is_some()),
-                ("shade_panel_painter", panel_painter.is_some()),
-            ]);
+            reject!(panel_painter, "shade_panel_painter");
+            reject!(tile_layout, "shade_tile_layout");
+            reject!(tile_painter, "shade_tile_painter");
         }
-        // Keep the same code valid in the minimal profile without unused_mut.
-        hooks.sort_unstable_by_key(|(name, _)| *name);
-        if let Some((name, _)) = hooks.into_iter().find(|(_, installed)| *installed) {
-            return Err(crate::Error::Config(format!(
-                "build_protected rejects untyped hook `{name}`; register UI with Protected<Permission, _> or use build for trusted host customization"
-            )));
+        reject!(slot_painter, "slot_painter");
+        reject!(status_bar_layout, "status_bar_layout");
+        reject!(status_bar_painter, "status_bar_painter");
+        reject!(toast_layout, "toast_layout");
+        reject!(toast_painter, "toast_painter");
+        reject!(unlock_prompt_painter, "unlock_prompt_painter");
+        if wallpaper.as_ref().is_some_and(wallpaper_has_callback) {
+            return Err(rejected("wallpaper"));
         }
+        reject!(widget_painters, "widget_painters");
         Ok(())
     }
 
@@ -381,6 +386,7 @@ impl ShellBuilder {
             services: None,
             theme: None,
             palettes: None,
+            preset: None,
             fonts: FontSet::new(),
             translations: Vec::new(),
             scale_policy: ScalePolicy::default(),
@@ -481,11 +487,8 @@ impl ShellBuilder {
     /// answer, the lockout, the shake and the motion. See
     /// [`LockScreenCx`](crate::access::LockScreenCx).
     #[must_use]
-    pub fn lock_screen_painter(
-        mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::access::LockScreenCx<'_>) + 'static,
-    ) -> Self {
-        self.lock_screen_painter = Some(Box::new(painter));
+    pub fn lock_screen_painter(mut self, painter: crate::access::LockScreenPainter) -> Self {
+        self.lock_screen_painter = Some(painter);
         self
     }
 
@@ -495,11 +498,8 @@ impl ShellBuilder {
     /// the card as before, and keeps what is typed, the answer, the lockout, the shake and the
     /// motion. See [`UnlockPromptCx`](crate::access::UnlockPromptCx).
     #[must_use]
-    pub fn unlock_prompt_painter(
-        mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::access::UnlockPromptCx<'_>) + 'static,
-    ) -> Self {
-        self.unlock_prompt_painter = Some(Box::new(painter));
+    pub fn unlock_prompt_painter(mut self, painter: crate::access::UnlockPromptPainter) -> Self {
+        self.unlock_prompt_painter = Some(painter);
         self
     }
 
@@ -510,11 +510,8 @@ impl ShellBuilder {
     /// screen shrinking into its card, and draws a card's split button and "Close all" over them.
     /// See [`RecentCardCx`](crate::workspace::RecentCardCx).
     #[must_use]
-    pub fn recents_card_painter(
-        mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::workspace::RecentCardCx<'_>) + 'static,
-    ) -> Self {
-        self.recents.card = Some(Box::new(painter));
+    pub fn recents_card_painter(mut self, painter: crate::workspace::RecentCardPainter) -> Self {
+        self.recents.card = Some(painter);
         self
     }
 
@@ -525,9 +522,9 @@ impl ShellBuilder {
     #[must_use]
     pub fn recents_ground_painter(
         mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::workspace::RecentsGroundCx<'_>) + 'static,
+        painter: crate::workspace::RecentsGroundPainter,
     ) -> Self {
-        self.recents.ground = Some(Box::new(painter));
+        self.recents.ground = Some(painter);
         self
     }
 
@@ -546,11 +543,25 @@ impl ShellBuilder {
     /// swipe from it while there is one. The shell keeps the strips, the recognition, the gestures
     /// and what they run. See [`HandleLook`](crate::gesture::HandleLook).
     #[must_use]
-    pub fn gesture_handle_painter(
-        mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::gesture::HandleLook<'_>) + 'static,
-    ) -> Self {
-        self.gesture_handle_painter = Some(Box::new(painter));
+    pub fn gesture_handle_painter(mut self, painter: crate::gesture::HandlePainter) -> Self {
+        self.gesture_handle_painter = Some(painter);
+        self
+    }
+
+    /// How the shell is arranged (`[shell] structure`): the default desktop structure, or the
+    /// rail-and-alarm-band one, which reads `[rail_alarm]`.
+    #[must_use]
+    pub fn structure(mut self, structure: crate::config::ShellStructure) -> Self {
+        self.config.shell.structure = structure;
+        self
+    }
+
+    /// Build the **rail-and-alarm-band** structure with this `[rail_alarm]` section: the same as
+    /// `[shell] structure = "rail_alarm"` and the section in the config.
+    #[must_use]
+    pub fn rail_alarm(mut self, rail_alarm: crate::config::RailAlarmConfig) -> Self {
+        self.config.shell.structure = crate::config::ShellStructure::RailAlarm;
+        self.config.rail_alarm = rail_alarm;
         self
     }
 
@@ -760,11 +771,8 @@ impl ShellBuilder {
     /// the item list and taps on the bar itself, and does not call the built-in rendering — the
     /// background is the painter's too.
     #[must_use]
-    pub fn status_bar_painter(
-        mut self,
-        painter: impl FnMut(&mut egui::Ui, &mut BarCx<'_>) + 'static,
-    ) -> Self {
-        self.status_bar_painter = Some(Box::new(painter));
+    pub fn status_bar_painter(mut self, painter: crate::chrome::BarPainter) -> Self {
+        self.status_bar_painter = Some(painter);
         self
     }
 
@@ -779,22 +787,16 @@ impl ShellBuilder {
     /// with one there is nothing for a layout to place: the layout is never called, and `build`
     /// says so once in the log.
     #[must_use]
-    pub fn status_bar_layout(
-        mut self,
-        layout: impl FnMut(&crate::StatusLayoutCx<'_>, &mut [egui::Rect]) + 'static,
-    ) -> Self {
-        self.status_bar_layout = Some(Box::new(layout));
+    pub fn status_bar_layout(mut self, layout: crate::chrome::StatusLayout) -> Self {
+        self.status_bar_layout = Some(layout);
         self
     }
 
     /// Draw the nav bar whole. Back and home are asked for by the painter through
     /// `cx.shell.back()` and `cx.shell.home()`.
     #[must_use]
-    pub fn nav_bar_painter(
-        mut self,
-        painter: impl FnMut(&mut egui::Ui, &mut BarCx<'_>) + 'static,
-    ) -> Self {
-        self.nav_bar_painter = Some(Box::new(painter));
+    pub fn nav_bar_painter(mut self, painter: crate::chrome::BarPainter) -> Self {
+        self.nav_bar_painter = Some(painter);
         self
     }
 
@@ -808,11 +810,8 @@ impl ShellBuilder {
     /// one there is nothing for a layout to place: the layout is never called, and `build` says so
     /// once in the log.
     #[must_use]
-    pub fn nav_bar_layout(
-        mut self,
-        layout: impl FnMut(&crate::NavLayoutCx<'_>, &mut [egui::Rect]) + 'static,
-    ) -> Self {
-        self.nav_bar_layout = Some(Box::new(layout));
+    pub fn nav_bar_layout(mut self, layout: crate::chrome::NavLayout) -> Self {
+        self.nav_bar_layout = Some(layout);
         self
     }
 
@@ -821,11 +820,8 @@ impl ShellBuilder {
     /// rise, and the tap that puts a toast away. See [`ToastCx`](crate::notify::ToastCx) — a card
     /// that needs more height than the floor says so with `set_height`.
     #[must_use]
-    pub fn toast_painter(
-        mut self,
-        painter: impl FnMut(&mut egui::Ui, &mut crate::notify::ToastCx<'_>) + 'static,
-    ) -> Self {
-        self.notify_hooks.toast_painter = Some(Box::new(painter));
+    pub fn toast_painter(mut self, painter: crate::notify::ToastPainter) -> Self {
+        self.notify_hooks.toast_painter = Some(painter);
         self
     }
 
@@ -833,11 +829,8 @@ impl ShellBuilder {
     /// built-in way — at rest, the oldest first — and moves what it wants; the shell adds the
     /// entry's rise on top and draws there. See [`ToastLayoutCx`](crate::notify::ToastLayoutCx).
     #[must_use]
-    pub fn toast_layout(
-        mut self,
-        layout: impl FnMut(&crate::notify::ToastLayoutCx<'_>, &mut [egui::Rect]) + 'static,
-    ) -> Self {
-        self.notify_hooks.toast_layout = Some(Box::new(layout));
+    pub fn toast_layout(mut self, layout: crate::notify::ToastLayout) -> Self {
+        self.notify_hooks.toast_layout = Some(layout);
         self
     }
 
@@ -845,11 +838,8 @@ impl ShellBuilder {
     /// the shell keeps its slide in and out, its hold, its tap (which opens the notification) and
     /// its swipe up. See [`HeadsUpCx`](crate::notify::HeadsUpCx).
     #[must_use]
-    pub fn heads_up_painter(
-        mut self,
-        painter: impl FnMut(&mut egui::Ui, &mut crate::notify::HeadsUpCx<'_>) + 'static,
-    ) -> Self {
-        self.notify_hooks.heads_up_painter = Some(Box::new(painter));
+    pub fn heads_up_painter(mut self, painter: crate::notify::HeadsUpPainter) -> Self {
+        self.notify_hooks.heads_up_painter = Some(painter);
         self
     }
 
@@ -857,11 +847,8 @@ impl ShellBuilder {
     /// placed the built-in way, at rest, and moves or widens it; the height stays the banner's own.
     /// See [`HeadsUpLayoutCx`](crate::notify::HeadsUpLayoutCx).
     #[must_use]
-    pub fn heads_up_layout(
-        mut self,
-        layout: impl FnMut(&crate::notify::HeadsUpLayoutCx<'_>, &mut egui::Rect) + 'static,
-    ) -> Self {
-        self.notify_hooks.heads_up_layout = Some(Box::new(layout));
+    pub fn heads_up_layout(mut self, layout: crate::notify::HeadsUpLayout) -> Self {
+        self.notify_hooks.heads_up_layout = Some(layout);
         self
     }
 
@@ -872,11 +859,8 @@ impl ShellBuilder {
     /// [`OskKeyLayoutCx`](crate::osk::OskKeyLayoutCx).
     #[cfg(feature = "osk")]
     #[must_use]
-    pub fn osk_key_layout(
-        mut self,
-        layout: impl FnMut(&crate::osk::OskKeyLayoutCx<'_>, &mut [egui::Rect]) + 'static,
-    ) -> Self {
-        self.osk_hooks.key_layout = Some(Box::new(layout));
+    pub fn osk_key_layout(mut self, layout: crate::osk::OskKeyLayout) -> Self {
+        self.osk_hooks.key_layout = Some(layout);
         self
     }
 
@@ -885,11 +869,8 @@ impl ShellBuilder {
     /// key types stay the shell's. See [`OskKeyCx`](crate::osk::OskKeyCx).
     #[cfg(feature = "osk")]
     #[must_use]
-    pub fn osk_key_painter(
-        mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::osk::OskKeyCx<'_>) + 'static,
-    ) -> Self {
-        self.osk_hooks.key_painter = Some(Box::new(painter));
+    pub fn osk_key_painter(mut self, painter: crate::osk::OskKeyPainter) -> Self {
+        self.osk_hooks.key_painter = Some(painter);
         self
     }
 
@@ -901,11 +882,8 @@ impl ShellBuilder {
     /// [`ShadeTileLayoutCx`](crate::overlay::ShadeTileLayoutCx).
     #[cfg(feature = "overlay")]
     #[must_use]
-    pub fn shade_tile_layout(
-        mut self,
-        layout: impl FnMut(&crate::overlay::ShadeTileLayoutCx<'_>, &mut [egui::Rect]) + 'static,
-    ) -> Self {
-        self.shade_hooks.tile_layout = Some(Box::new(layout));
+    pub fn shade_tile_layout(mut self, layout: crate::overlay::ShadeTileLayout) -> Self {
+        self.shade_hooks.tile_layout = Some(layout);
         self
     }
 
@@ -918,11 +896,8 @@ impl ShellBuilder {
     /// [`ShadeTileCx`](crate::overlay::ShadeTileCx).
     #[cfg(feature = "overlay")]
     #[must_use]
-    pub fn shade_tile_painter(
-        mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::overlay::ShadeTileCx<'_>) + 'static,
-    ) -> Self {
-        self.shade_hooks.tile_painter = Some(Box::new(painter));
+    pub fn shade_tile_painter(mut self, painter: crate::overlay::ShadeTilePainter) -> Self {
+        self.shade_hooks.tile_painter = Some(painter);
         self
     }
 
@@ -934,23 +909,17 @@ impl ShellBuilder {
     /// [`ShadePanelCx`](crate::overlay::ShadePanelCx).
     #[cfg(feature = "overlay")]
     #[must_use]
-    pub fn shade_panel_painter(
-        mut self,
-        painter: impl FnMut(&egui::Painter, &mut crate::overlay::ShadePanelCx<'_>) + 'static,
-    ) -> Self {
-        self.shade_hooks.panel_painter = Some(Box::new(painter));
+    pub fn shade_panel_painter(mut self, painter: crate::overlay::ShadePanelPainter) -> Self {
+        self.shade_hooks.panel_painter = Some(painter);
         self
     }
 
     /// Draw one desktop cell. The hit testing, the press decision and the gate
-    /// filtering stay the shell's, and [`SlotCx`] hands over the cell Rect, the
+    /// filtering stay the shell's, and [`crate::desktop::SlotCx`] hands over the cell Rect, the
     /// [`IconSlot`](crate::desktop::IconSlot), the press scale and whether the gate passed.
     #[must_use]
-    pub fn slot_painter(
-        mut self,
-        painter: impl FnMut(&mut egui::Ui, SlotCx<'_>) + 'static,
-    ) -> Self {
-        self.slot_painter = Some(Box::new(painter));
+    pub fn slot_painter(mut self, painter: crate::desktop::SlotPainter) -> Self {
+        self.slot_painter = Some(painter);
         self
     }
 
@@ -966,7 +935,7 @@ impl ShellBuilder {
     /// # fn main() -> fairing::Result<()> {
     /// # let (ctx, config): (egui::Context, fairing::config::ShellConfig) = todo!();
     /// let shell = fairing::Shell::builder(config)
-    ///     .image_loader(|ctx: &egui::Context, path: &std::path::Path| {
+    ///     .image_loader(fairing::once(Box::new(|ctx: &egui::Context, path: &std::path::Path| {
     ///         // `image` is an **integrator** dependency. Any decoder will do.
     ///         let bytes = std::fs::read(path).map_err(|e| fairing::Error::Io {
     ///             path: path.display().to_string(),
@@ -978,18 +947,15 @@ impl ShellBuilder {
     ///         let size = [rgba.width() as usize, rgba.height() as usize];
     ///         let image = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
     ///         Ok(ctx.load_texture(path.to_string_lossy(), image, egui::TextureOptions::LINEAR))
-    ///     })
+    ///     })))
     ///     .build(&ctx)?;
     /// # let _ = shell;
     /// # Ok(())
     /// # }
     /// ```
     #[must_use]
-    pub fn image_loader(
-        mut self,
-        loader: impl Fn(&egui::Context, &std::path::Path) -> Result<egui::TextureHandle> + 'static,
-    ) -> Self {
-        self.image_loader = Some(Box::new(loader));
+    pub fn image_loader(mut self, loader: crate::desktop::ImageLoader) -> Self {
+        self.image_loader = Some(loader);
         self
     }
 
@@ -1030,6 +996,14 @@ impl ShellBuilder {
     /// | [`Preset::Base`](crate::theme::Preset::Base) | Neutral dark/light | A flat `Background` role |
     /// | [`Preset::Abyss`](crate::theme::Preset::Abyss) | The deep sea drawn from the manta art | The procedural deep sea (feature `brand`) |
     /// | [`Preset::Linen`](crate::theme::Preset::Linen) | Warm neutral surfaces with a sage accent | A flat `Background` role |
+    /// | [`Preset::Signal`](crate::theme::Preset::Signal) | Achromatic dark chrome; colour only for status. **Dark only** | A flat `Background` role |
+    /// | [`Preset::Contrast`](crate::theme::Preset::Contrast) | Black on white, 2 du outlines, no shadows, statuses with a shape. **Light only** | A flat `Background` role |
+    ///
+    /// A preset is its tokens as well as its colours: the shell resolves
+    /// [`Preset::control_spec`](crate::theme::Preset::control_spec) and
+    /// [`Preset::elevation_spec`](crate::theme::Preset::elevation_spec) unless
+    /// [`ShellBuilder::control_spec`] / [`ShellBuilder::elevation_spec`] gave others. Under a
+    /// one-mode preset the dark/light switch is inert ([`Shell::set_theme_dark`]).
     ///
     /// Without a configured or builder-selected art preset, the default uses a
     /// neutral palette and flat background rather than the manta and deep-sea art.
@@ -1059,6 +1033,10 @@ impl ShellBuilder {
             Palette::preset(preset, true),
             Palette::preset(preset, false),
         ));
+        // A preset is its tokens and its mode as well as its colours: `build` resolves the
+        // preset's control and elevation specs (unless `control_spec` / `elevation_spec` gave
+        // others) and, for a preset drawn in one mode only, starts in that mode with its palette.
+        self.preset = Some(preset);
         // **Inside** the crate `#[non_exhaustive]` does not apply, so this is an exhaustive match —
         // adding a preset has the compiler catch this place.
         self.wallpaper = Some(match preset {
@@ -1066,7 +1044,9 @@ impl ShellBuilder {
             // **Flat, for two different reasons.** Base is neutral and has no picture to draw;
             // Linen has one available and declines it, because an image behind an appliance's
             // controls competes with the room the appliance is standing in.
-            Preset::Base | Preset::Linen => {
+            // Signal and Contrast are flat for a third: a picture is colour, and in both a colour
+            // on the glass has to mean something.
+            Preset::Base | Preset::Linen | Preset::Signal | Preset::Contrast => {
                 crate::desktop::Wallpaper::Solid(crate::theme::ColorRole::Background)
             }
         });
@@ -1084,7 +1064,7 @@ impl ShellBuilder {
     #[expect(clippy::too_many_lines, reason = "as long as the part count")]
     pub fn build(self, ctx: &egui::Context) -> Result<Shell> {
         let Self {
-            config,
+            mut config,
             recovery_ui,
             command_capacity,
             commands_per_update,
@@ -1093,6 +1073,7 @@ impl ShellBuilder {
             services,
             theme,
             palettes,
+            preset,
             fonts,
             translations,
             scale_policy,
@@ -1121,6 +1102,17 @@ impl ShellBuilder {
             gesture_handle_painter,
         } = self;
         config.validate()?;
+        let rail_alarm = config.shell.structure == crate::config::ShellStructure::RailAlarm;
+        if rail_alarm {
+            // The structure is the rail, the band and the main area, and nothing else: the two
+            // bars, the icon rail, the overview and the split are off whatever the rest of the
+            // config says, so `Shell::config` reports what is in force.
+            config.status_bar.enabled = false;
+            config.nav_bar.enabled = false;
+            config.workspace.split = false;
+            config.workspace.overview = false;
+            "none".clone_into(&mut config.desktop.rail);
+        }
         if !(1..=crate::inbox::MAX_BOUNDED_CAPACITY).contains(&command_capacity) {
             return Err(crate::Error::Config(
                 "command_queue_capacity must be 1..=65536".into(),
@@ -1162,11 +1154,15 @@ impl ShellBuilder {
         let mut access = Access::from_config(&access_config(&config))?;
         let theme_injected = theme.is_some();
         let metrics_spec = resolve_metrics_spec(metrics_spec, theme_injected, &config);
-        let (theme, palettes) = resolve_theme(theme, palettes, &config)?;
+        let preset = active_preset(preset, theme_injected, palettes.is_some(), &config);
+        let chosen_in_code = preset.is_some_and(|(_, in_code)| in_code);
+        let preset = preset.map(|(preset, _)| preset);
+        let (mut theme, palettes) = resolve_theme(theme, palettes, &config)?;
+        start_in_fixed_mode(&mut theme, &palettes, preset, chosen_in_code);
         // Install configured definitions before applying the style, including regular-face
         // fallbacks for the strong family even when the supplied font set is empty.
         // Startup frame checks can restore family names after host definition replacement.
-        fonts.install(ctx);
+        fonts.install(ctx, crate::SHELL_UI);
         if !fonts.has_bold() {
             // egui's own face has one weight, so the titles come out flat and nothing on the
             // screen says why.
@@ -1174,7 +1170,7 @@ impl ShellBuilder {
                 "[fonts] no bold face is registered, so screen titles and other strong text draw in the regular weight. Add one with ShellBuilder::font(FontSource::from_path(\"bold\", path)?.families(FontFamilies::Strong).priority(FontPriority::First)) - fairing::fonts::strong_font() finds a system bold (guide 01 §4.2)"
             );
         }
-        theme.apply(ctx);
+        theme.apply(ctx, crate::SHELL_UI);
         let mut services = services.unwrap_or_else(|| Services::builder().build());
         let waker = Waker::new(ctx);
         services.attach(&waker);
@@ -1190,7 +1186,7 @@ impl ShellBuilder {
         let (handle, rx) = ShellHandle::pair(waker, command_capacity)
             .map_err(|error| crate::Error::Config(error.to_string()))?;
         let mut desktop = DesktopView::from_config(&config.desktop);
-        load_file_wallpaper(ctx, &config.desktop, &mut desktop, image_loader.as_deref());
+        load_file_wallpaper(ctx, &config.desktop, &mut desktop, image_loader.as_ref());
         // A wallpaper given in code is stronger than the config — `[desktop] wallpaper` is the default for
         // when the integrator did not decide.
         if let Some(wallpaper) = wallpaper {
@@ -1217,6 +1213,13 @@ impl ShellBuilder {
                     .is_some_and(crate::time::ClockFormat::hour12),
             ),
         );
+        // A one-mode preset reports itself, so a screen offering the dark/light choice can show
+        // it as unavailable, and `theme.dark` reads as the mode on the glass from the first frame.
+        if let Some(fixed) = preset.and_then(Preset::fixed_mode) {
+            use crate::settings::{keys, SettingValue};
+            settings.set(keys::THEME_MODE_FIXED, SettingValue::Bool(true));
+            settings.set(keys::THEME_DARK, SettingValue::Bool(fixed));
+        }
         let mut nav_bar = NavBar::from_config(&config.nav_bar);
         // The single source of the bar heights is the theme tokens (with a theme built from the config, the values are the same).
         status_bar.height = theme.metrics.status_bar_height;
@@ -1254,6 +1257,12 @@ impl ShellBuilder {
         // The config was validated above, so the axis reads; `auto` where it somehow does not.
         let mut workspace = Workspace::new();
         workspace.set_split_axis(config.workspace.axis().ok().flatten());
+        if rail_alarm {
+            workspace.set_bare(true);
+            workspace.set_deep_header(super::rail_alarm::BACK.y);
+        }
+        let rail_alarm = rail_alarm
+            .then(|| Box::new(super::rail_alarm::RailAlarmState::new(&config.rail_alarm)));
         let back_edges = config
             .nav_bar
             .back_edges
@@ -1326,6 +1335,7 @@ impl ShellBuilder {
             handle_painter: gesture_handle_painter,
             image_loader,
             nav_item_checks: Vec::new(),
+            rail_alarm,
             last_touch: None,
             mouse_active: false,
             bar_rows: Vec::new(),
@@ -1333,9 +1343,26 @@ impl ShellBuilder {
             metrics_spec,
             component_spec: component_spec
                 .or_else(|| (!theme_injected).then(ComponentSpec::default)),
-            control_spec: control_spec.or_else(|| (!theme_injected).then(ControlSpec::default)),
+            // The active preset's tokens, where the integrator gave none of their own: a preset
+            // chosen in code brings them even over an injected theme, and for every preset but
+            // Contrast they are the defaults this used to name.
+            control_spec: control_spec
+                .or_else(|| preset.filter(|_| chosen_in_code).map(Preset::control_spec))
+                .or_else(|| {
+                    (!theme_injected)
+                        .then(|| preset.map_or_else(ControlSpec::default, Preset::control_spec))
+                }),
             elevation_spec: elevation_spec
-                .or_else(|| (!theme_injected).then(ElevationSpec::default)),
+                .or_else(|| {
+                    preset
+                        .filter(|_| chosen_in_code)
+                        .map(Preset::elevation_spec)
+                })
+                .or_else(|| {
+                    (!theme_injected)
+                        .then(|| preset.map_or_else(ElevationSpec::default, Preset::elevation_spec))
+                }),
+            theme_mode_lock: preset.and_then(Preset::fixed_mode),
             // The integrator's pin still beats the environment — see `env_scale`'s module docs on
             // why that way round. `env_px_per_mm` carries `FAIRING_PPI`, which is already a
             // density; `FAIRING_PHYSICAL_MM` joins the pin's own slot and is told apart by
@@ -1558,7 +1585,7 @@ fn load_file_wallpaper(
     ctx: &egui::Context,
     cfg: &crate::config::DesktopConfig,
     view: &mut DesktopView,
-    loader: Option<&crate::desktop::ImageLoaderFn>,
+    loader: Option<&crate::desktop::ImageLoader>,
 ) {
     let Some(path) = cfg.wallpaper.strip_prefix("file:") else {
         return;
@@ -1578,7 +1605,12 @@ fn load_file_wallpaper(
         );
         crate::desktop::Fit::Cover
     });
-    match loader(ctx, std::path::Path::new(path)) {
+    let Some(result) =
+        fairing_widgets::kernel::scoped2(loader.by_ref(), ctx, std::path::Path::new(path))
+    else {
+        return;
+    };
+    match result {
         Ok(texture) => view.set_wallpaper(crate::desktop::Wallpaper::owned(texture, fit)),
         Err(e) => log::error!(
             "[desktop] wallpaper = \"file:{path}\" could not be read: {e} - falling back to background"
@@ -1602,5 +1634,49 @@ fn abyss_wallpaper() -> crate::desktop::Wallpaper {
             "preset is Abyss but the `brand` feature is off - keeping the palette, the background stays flat"
         );
         crate::desktop::Wallpaper::Solid(crate::theme::ColorRole::Background)
+    }
+}
+
+/// The preset in force, and whether it was chosen in code ([`ShellBuilder::preset`]) rather than
+/// read from `[theme] preset`.
+///
+/// The config's preset counts only when nothing in code replaced what it describes: an injected
+/// theme or palette pair makes `[theme] preset` a dead letter (and `resolve_theme` says so).
+fn active_preset(
+    chosen: Option<Preset>,
+    theme_injected: bool,
+    palettes_injected: bool,
+    config: &ShellConfig,
+) -> Option<(Preset, bool)> {
+    if let Some(preset) = chosen {
+        return Some((preset, true));
+    }
+    if theme_injected || palettes_injected {
+        return None;
+    }
+    Preset::parse(&config.theme.preset).map(|preset| (preset, false))
+}
+
+/// A preset drawn in one mode only ([`Preset::fixed_mode`]) and chosen in code starts in that
+/// mode with its own palette and tokens.
+///
+/// From the config this is already so — `ShellConfig::build_theme` reads the preset. Chosen with
+/// [`ShellBuilder::preset`] the theme was built from the *config's* preset, and since the
+/// dark/light switch is inert for these presets the pair would otherwise never reach the screen.
+fn start_in_fixed_mode(
+    theme: &mut Theme,
+    palettes: &(Palette, Palette),
+    preset: Option<Preset>,
+    chosen_in_code: bool,
+) {
+    let Some((preset, dark)) = preset.and_then(|p| p.fixed_mode().map(|dark| (p, dark))) else {
+        return;
+    };
+    theme.dark = dark;
+    if chosen_in_code {
+        theme.palette = if dark { palettes.0 } else { palettes.1 };
+        let identity = crate::unit::Scale::identity();
+        theme.control = preset.control_spec().resolve(&identity);
+        theme.elevation = preset.elevation_spec().resolve(&identity);
     }
 }

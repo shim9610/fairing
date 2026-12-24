@@ -44,46 +44,44 @@ fn gallery(state: Rc<RefCell<Gallery>>) -> impl FnMut(&mut egui::Ui, &mut Cx<'_>
     move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
         let mut s = state.borrow_mut();
         let mut w = cx.widgets();
-        let go = BigButton::new("Go")
-            .kind(ButtonKind::Primary)
-            .show(ui, &mut w);
+        let go = fairing::widgets::show(BigButton::new("Go").kind(ButtonKind::Primary), ui, &mut w);
         if go.clicked() {
             s.clicks += 1;
         }
         if std::mem::take(&mut s.focus_go) {
             go.response.request_focus();
         }
-        if BigButton::new("Hold")
-            .long_press(Duration::from_millis(300))
-            .show(ui, &mut w)
-            .long_pressed()
+        if fairing::widgets::show(
+            BigButton::new("Hold").long_press(Duration::from_millis(300)),
+            ui,
+            &mut w,
+        )
+        .long_pressed()
         {
             s.holds += 1;
         }
-        if BigButton::new("Off")
-            .enabled(false)
-            .show(ui, &mut w)
-            .clicked()
-        {
+        if fairing::widgets::show(BigButton::new("Off").enabled(false), ui, &mut w).clicked() {
             s.clicks += 100;
         }
-        if IconButton::new(fairing::icon::GAUGE, "Gauge")
-            .show(ui, &mut w)
+        if fairing::widgets::show(IconButton::new(fairing::icon::GAUGE, "Gauge"), ui, &mut w)
             .clicked()
         {
             s.icon_clicks += 1;
         }
-        let _ = Switch::new(&mut s.on).show(ui, &mut w);
-        let _ = Checkbox::new(&mut s.checked).show(ui, &mut w);
-        let _ = RadioGroup::new(&mut s.radio, &["One", "Two"]).show(ui, &mut w);
+        let _ = fairing::widgets::show(Switch::new(&mut s.on), ui, &mut w);
+        let _ = fairing::widgets::show(Checkbox::new(&mut s.checked), ui, &mut w);
+        let _ = fairing::widgets::show(RadioGroup::new(&mut s.radio, &["One", "Two"]), ui, &mut w);
         let segment = s.segment;
-        if let Some(picked) = SegmentedControl::new(&["Left", "Right"], segment)
-            .show(ui, &mut w)
-            .picked
+        if let Some(picked) = fairing::widgets::show(
+            SegmentedControl::new(&["Left", "Right"], segment),
+            ui,
+            &mut w,
+        )
+        .picked
         {
             s.segment = picked;
         }
-        let _ = Chip::new("Chip", &mut s.chip).show(ui, &mut w);
+        let _ = fairing::widgets::show(Chip::new("Chip", &mut s.chip), ui, &mut w);
     }
 }
 
@@ -94,12 +92,12 @@ fn shell_with(painters: WidgetPainters) -> fairing::Result<(Harness, Rc<RefCell<
     let services = fairing::Services::builder()
         .clock(fairing::services::null::NullClock)
         .build();
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .services(services)
             .widget_painters(painters)
             .build(ctx)
-    })?
+    }))?
     .with_size(1024.0, 1200.0);
     let state = Rc::new(RefCell::new(Gallery::default()));
     h.shell.add(screen("gallery", gallery(Rc::clone(&state))));
@@ -557,12 +555,12 @@ fn the_shells_own_widgets_take_the_painters() -> fairing::Result<()> {
     let services = fairing::Services::builder()
         .clock(fairing::services::null::NullClock)
         .build();
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         Shell::builder(config)
             .services(services)
             .widget_painters(painters)
             .build(ctx)
-    })?
+    }))?
     .with_size(1024.0, 1400.0);
     h.shell
         .add(screen("admin", |ui: &mut egui::Ui, _: &mut Cx<'_>| {

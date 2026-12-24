@@ -46,7 +46,7 @@ fn gated_notification_is_redacted_in_the_heads_up() -> fairing::Result<()> {
     cfg.access
         .gates
         .insert("secret".to_owned(), "admin".to_owned());
-    let mut h = test_shell(cfg, |_| {})?;
+    let mut h = test_shell(cfg, fairing::once(|_: &mut fairing::Shell| {}))?;
     h.frames(2);
     h.shell.notify(
         Notification::new(NotificationId::of("secret"), "TopSecretTitle")
@@ -81,7 +81,7 @@ fn heads_up_is_redacted_when_the_lock_screen_comes_up() -> fairing::Result<()> {
     cfg.access
         .gates
         .insert("secret".to_owned(), "maintainer".to_owned());
-    let mut h = test_shell(cfg, |_| {})?;
+    let mut h = test_shell(cfg, fairing::once(|_: &mut fairing::Shell| {}))?;
     h.frames(2);
     h.shell.handle().set_subject(Subject {
         level: Level(2),
@@ -184,7 +184,10 @@ fn tapped_tall_heads_up_slides_fully_away() -> fairing::Result<()> {
 /// A toast with `Duration::MAX` ("until tapped") neither panics the frame nor leaves by itself.
 #[test]
 fn toast_with_huge_duration_does_not_panic() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.frames(2);
     h.shell.toast(Toast::new("sticky").duration(Duration::MAX));
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.frames(3)));
@@ -197,7 +200,10 @@ fn toast_with_huge_duration_does_not_panic() -> fairing::Result<()> {
 /// The same through the handle and through a renewal (the same words pushed again).
 #[test]
 fn renewed_toast_with_huge_duration_does_not_panic() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.frames(2);
     let handle = h.shell.handle();
     handle.toast(Toast::new("pinned").duration(Duration::MAX));
@@ -225,4 +231,143 @@ fn nan_progress_is_kept_in_range() -> fairing::Result<()> {
         "progress(NaN) stored {p}, outside the documented 0..=1"
     );
     Ok(())
+}
+
+/// A notification the host withdraws takes its banner with it: the banner does not go on
+/// showing, and offering a tap on, something the centre no longer holds.
+#[test]
+fn dismissing_a_notification_takes_its_banner_down() -> fairing::Result<()> {
+    let mut h = animated()?;
+    let id = NotificationId::of("door");
+    h.shell.notify(Notification::new(id, "Door open"));
+    h.run_for(0.5);
+    assert_eq!(h.shell.heads_up().visible(), Some(id), "precondition");
+    assert!(h.shell.dismiss_notification(id));
+    h.run_for(0.5);
+    assert_eq!(
+        h.shell.heads_up().visible(),
+        None,
+        "the banner outlived its notification"
+    );
+    Ok(())
+}
+
+/// Every short history of what the shell is asked about notifications, with the shade.
+#[cfg(feature = "overlay")]
+mod histories {
+    use super::{animated, LaunchAction, Notification, NotificationId};
+
+    /// What the shell is asked between frames: a notification by number (the second is
+    /// persistent), its dismissal, the shade opened or closed, or time.
+    #[derive(Debug, Clone, Copy)]
+    enum Ask {
+        Notify(usize),
+        Dismiss(usize),
+        Shade,
+        Wait,
+    }
+
+    /// **Every history of `length` asks**, on the real shell: the banner is only ever up, and not on
+    /// its way out, for a notification the centre holds; it is never up under the shade; a new
+    /// notification with the shade closed is the one on the banner; and the unread count is the
+    /// notifications that arrived since the shade was last opened and are still held.
+    #[allow(clippy::print_stdout)] // The count is what the runner reports.
+    fn all(length: u32) -> fairing::Result<()> {
+        const ASKS: [Ask; 6] = [
+            Ask::Notify(0),
+            Ask::Notify(1),
+            Ask::Dismiss(0),
+            Ask::Dismiss(1),
+            Ask::Shade,
+            Ask::Wait,
+        ];
+        let ids = [NotificationId::of("first"), NotificationId::of("second")];
+        for history in 0..ASKS.len().pow(length) {
+            let mut h = animated()?;
+            // Each notification: whether it is held, and whether it is unread.
+            let (mut notes, mut way) = ([(false, false); 2], Vec::new());
+            for step in 0..length {
+                let ask = ASKS.get(history / ASKS.len().pow(step) % ASKS.len());
+                let Some(ask) = ask.copied() else { continue };
+                way.push(ask);
+                let closed = h.shell.overlay().is_closed();
+                let mut shown = None;
+                match ask {
+                    Ask::Notify(n) | Ask::Dismiss(n) => {
+                        let (Some(id), Some(note)) = (ids.get(n).copied(), notes.get_mut(n)) else {
+                            continue;
+                        };
+                        if matches!(ask, Ask::Dismiss(_)) {
+                            let dismissed = h.shell.dismiss_notification(id);
+                            assert_eq!(dismissed, note.0 && n == 0, "{way:?}");
+                            if dismissed {
+                                *note = (false, false);
+                            }
+                        } else {
+                            let new = Notification::new(id, "title");
+                            h.shell.notify(if n == 1 { new.persistent() } else { new });
+                            if !note.0 {
+                                *note = (true, true);
+                                shown = closed.then_some(id);
+                            }
+                        }
+                    }
+                    Ask::Shade if closed => {
+                        h.shell.launch(LaunchAction::OpenOverlay);
+                        for note in &mut notes {
+                            note.1 = false;
+                        }
+                    }
+                    Ask::Shade => h.shell.back(),
+                    Ask::Wait => h.run_for(0.2),
+                }
+                h.frames(2);
+                let banner = h.shell.heads_up().visible();
+                let leaving =
+                    h.shell.heads_up().phase() == Some(fairing::notify::HeadsUpPhase::Leaving);
+                let centre = h.shell.notifications();
+                assert!(
+                    banner.is_none_or(|id| leaving || centre.get(id).is_some()),
+                    "a banner is up for a notification that is not held: {way:?}"
+                );
+                assert!(
+                    banner.is_none() || h.shell.overlay().is_closed(),
+                    "a banner is up under the shade: {way:?}"
+                );
+                assert!(
+                    shown.is_none() || (banner == shown && !leaving),
+                    "a new notification is not the one on the banner: {way:?}"
+                );
+                assert_eq!(
+                    centre.unread(),
+                    notes.iter().filter(|note| note.1).count(),
+                    "the unread count: {way:?}"
+                );
+                assert_eq!(
+                    centre.len(),
+                    notes.iter().filter(|note| note.0).count(),
+                    "{way:?}"
+                );
+            }
+        }
+        println!(
+            "{} states, shell histories of {length} asks",
+            ASKS.len().pow(length)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn every_history_of_three_asks_keeps_the_centre_the_banner_and_the_shade_together(
+    ) -> fairing::Result<()> {
+        all(3)
+    }
+
+    /// Minutes unoptimized: `verification/workspace_states.py` runs it optimized.
+    #[test]
+    #[ignore = "run optimized by verification/workspace_states.py"]
+    fn every_history_of_five_asks_keeps_the_centre_the_banner_and_the_shade_together(
+    ) -> fairing::Result<()> {
+        all(5)
+    }
 }

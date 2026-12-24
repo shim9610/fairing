@@ -16,7 +16,7 @@ Open whole-application proof obligations are listed in
 | Documented contract | Production path | Executable evidence |
 | --- | --- | --- |
 | Typed application elements require a permission binding; denied protected dispatch does not invoke the body or return its payload | `ProtectedShell::add`, `Protected<P, T>`, `PermissionBinding`, `protected_dispatch::admitted/invoke` ([typed requirements](session-tokens.md#typed-permission-requirements)) | Exact admission predicate in Kani/Verus; source-bound Kani clients check actual callback branches; the [common mediation contract](protected-contracts.md) connects the shared kernel to all compiler-discovered protected entries. Positive/compile-fail binding and external-element clients; guarded adapter witnesses, independent fixed/generated value-based dispatch histories, Miri scope and production mutation controls. Raw effects inside admitted callbacks remain trusted. |
-| Application-owned permission values govern library-owned element measurement, layout and paint; denied children reserve no space or gaps, and stale authority/metadata plans do not paint | `PermissionBound`, `ElementTree::prepare`, `Plan::validate/paint`, `ProtectedShell::add_screen/add_elements`, token-mode nav placement | External enum/trait integration, nested reflow and identity witnesses, measurement/paint revocation, revision/metadata drift and invalid-size regressions. Eight connected production mutations test this refactor. Five source-bound layout-token harnesses, ten proof mutations and compiled verdict-use checks cover the frame/time/authority binding. The restricted metadata checker covers selected workspace implementations; the [common mediation contract](protected-contracts.md) separately proves the shared kernel and checks all compiler-discovered protected entry paths. |
+| Application-owned permission values govern library-owned element measurement, layout and paint; denied children reserve no space or gaps, and stale authority/metadata plans do not paint | `PermissionKey`, `ElementTree::prepare`, `Plan::validate/paint`, `ProtectedShell::add_screen/add_elements`, token-mode nav placement | External enum/trait integration, nested reflow and identity witnesses, measurement/paint revocation, revision/metadata drift and invalid-size regressions. Eight connected production mutations test this refactor. Five source-bound layout-token harnesses, ten proof mutations and compiled verdict-use checks cover the frame/time/authority binding. The restricted metadata checker covers selected workspace implementations; the [common mediation contract](protected-contracts.md) separately proves the shared kernel and checks all compiler-discovered protected entry paths. |
 | Permission declaration/mapping methods return metadata without effects or divergence in the accepted subset | `verification/check_extension.py`, compiled-MIR metadata driver ([usage and scope](permission-metadata-check.md)) | Production workspace methods and available helpers checked; one accepted external enum/field client and six rejected effect/divergence/missing-method clients. Imported implementation crates, business mappings and callback coverage require separate evidence. |
 | Optional application transport traits support ownership transfer/refusal, caller-scoped borrows and trait objects without imposed Clone/Send/Sync/static bounds | `bridge::CommandSink`, `UpdateSource` ([service guide](guide/06-services.md#application-owned-uibusiness-boundary)) | `tests/bridge.rs`: three public-API tests use caller adapters to check non-Clone/non-Send payload ownership and buffer identity, borrowed mutable messages, and empty/closed receive distinctions. These establish interface usability, not arbitrary adapter delivery, lock freedom or timing guarantees. |
 | Issuer-owned sessions expose read-only tokens, independent explicit permissions, terminal revocation and exact grant deadlines | `access::SessionController` / `SessionToken`, token-mode `Access::allows`, shell auth/update/dispatch | Seven production functions checked with Kani and Verus, including revision preparation for the typed publisher. Verus trace lemmas, three Loom scenarios using actual atomics, capability and history tests, Miri, fuzzing and product mutation checks also cover this contract. [Scope and assumptions](session-tokens.md#security-evidence-and-assumptions). |
@@ -60,16 +60,18 @@ The actual retained `Session`/`Capture`/`HoldPhase` carriers and their conversio
 protocol state are now direct verifier inputs. The generic proof quantifies over
 all animation/value payload types; unbounded sequence composition is a separate
 lemma. Compiler-derived private type inventories guard declaration coverage in
-minimal/all-feature Linux builds. This does not prove the joint abstraction of
-the entire shell, layout, egui map and application callbacks; see
+minimal/all-feature Linux builds. The joint-state proof covers the shell owners that
+Back acts on, their closing states, the gesture recognizer and the egui map adapter,
+not the entire shell, layout and application callbacks; see
 [concrete correspondence](formal-operability.md#concrete-carrier-correspondence).
 
 ## Bounds and assumptions
 
-- The component pipeline verifies forty-five Kani harnesses and thirty-eight production Verus functions,
+- The component pipeline verifies seventy-three Kani harnesses and thirty-eight production Verus functions,
   quiet-pass progress, four concrete-carrier obligations and two session-history/SC-trace lemmas.
-  The common mediation gate adds three source-bound Kani harnesses and the unbounded
-  ancestor-path proof; its compiler certificate checks protected routing in both feature profiles.
+  The common mediation gate adds four source-bound Kani harnesses, among them the nested
+  scope composition, and the unbounded ancestor-path, scope-node and scope-chain proofs; its compiler
+  certificate checks protected routing in both feature profiles.
   Pool sequence proof is bounded to four operations on a two-slot u8 pool; the generation
   decision covers all u64 values. Kani treats pool-identity atomics sequentially;
   it does not prove concurrent identity creation. The access rules cover all u16 levels, all u32 counter values and every
@@ -286,7 +288,7 @@ compiler-generated rustdoc JSON in minimal/all-feature configurations with
 
 | Surface | Decision | Evolution boundary |
 | --- | --- | --- |
-| Shell/widget configuration structs | Non-exhaustive, public customization fields; construct with `Default` and `.configure(...)` | Add fields with defaults while preserving this construction pattern; changing existing field types still requires migration |
+| Shell/widget configuration structs | Non-exhaustive, public customization fields; assign fields on a default value or use `configure(security, callback)` and handle denial | Add fields with defaults while preserving this construction pattern; changing existing field types still requires migration |
 | `SessionGrant` | Private fields; full constructor, typed convenience constructors and read accessors | Internal extension does not require external exhaustive literals |
 | `SessionError`, `SessionReadError`, `Decl`, `DeclKind` | Non-exhaustive | New variants require a downstream fallback; known-variant behavior remains a contract |
 | Other public value enums | Retain existing closed/open status | A closed domain model is intentionally exhaustive; review a new variant as a source change |

@@ -436,9 +436,9 @@ const fn demote(tier: AbyssTier) -> Option<AbyssTier> {
 #[must_use]
 pub fn abyss_wallpaper(params: AbyssParams) -> Wallpaper {
     let abyss = Abyss::new(params);
-    Wallpaper::ThemedPainter(Box::new(move |painter, rect, theme| {
+    Wallpaper::ThemedPainter(crate::once(Box::new(move |painter, rect, theme| {
         abyss.paint(painter, rect, theme);
-    }))
+    })))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

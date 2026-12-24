@@ -28,7 +28,7 @@
 //! # let ctx = egui::Context::default();
 //! # let output = ctx.run_ui(egui::RawInput::default(), |ui| {
 //! // Inside your egui update, where you have a `ui`:
-//! let mut cx = WidgetCx {
+//! let mut cx = WidgetCx::standalone(fairing_widgets::WidgetResources {
 //!     theme: &theme,
 //!     icons: &mut icons,
 //!     anims: &mut anims,
@@ -36,11 +36,11 @@
 //!     frame: 0,
 //!     inset_bottom: 0.0,
 //!     painters: None,
-//! };
-//! if Switch::new(&mut on).show(ui, &mut cx).changed() {
+//! });
+//! if fairing_widgets::widgets::show(Switch::new(&mut on), ui, &mut cx).changed() {
 //!     // `on` was flipped.
 //! }
-//! let _ = Stepper::new(&mut count).show(ui, &mut cx);
+//! let _ = fairing_widgets::widgets::show(Stepper::new(&mut count), ui, &mut cx);
 //! # });
 //! # output.drop_without_applying_deltas();
 //! ```
@@ -96,11 +96,12 @@ pub mod fit;
 pub mod fonts;
 pub mod icons;
 mod interaction;
+pub mod kernel;
 pub mod memory;
 pub mod motion;
 pub mod theme;
 pub mod unit;
 pub mod widgets;
 
-pub use cx::WidgetCx;
+pub use cx::{WidgetCx, WidgetResources};
 pub use error::{Error, Result};

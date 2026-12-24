@@ -227,8 +227,14 @@ pub(super) fn paint_rail_item(
             .enabled(allowed)
             .color(IconColor::Role(color))
     };
-    cx.icons
-        .paint(ui.painter(), icon_rect, &slot.icon, &style, cx.theme);
+    cx.icons.paint(
+        ui.painter(),
+        icon_rect,
+        &slot.icon,
+        &style,
+        cx.theme,
+        crate::SHELL_UI,
+    );
     let job = egui::text::LayoutJob::simple(
         cx.strings.get(&slot.label).to_owned(),
         egui::FontId::proportional(label_size),

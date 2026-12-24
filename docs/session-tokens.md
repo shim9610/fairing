@@ -67,8 +67,7 @@ Token installation does not rebind that waker. Publication and revocation use it
 to request a UI update. Issuance and updates
 allocate on the issuer side. `snapshot(now)` and direct gate-name checks borrow
 the published state; they do not allocate or retry an overlapping publication.
-Typed convenience checks also invoke the application's `Permission::gate` mapping,
-whose allocation behavior belongs to that implementation. Lookup work depends on
+Typed checks read the static grant name directly. Lookup work depends on
 the issued catalog and gate-name lengths, without a universal execution-time bound.
 
 In `routing` mode, or without a built-in prompt method, token mode emits
@@ -228,46 +227,37 @@ complete application security, OS isolation or cryptographic authentication.
 
 ## Typed permission requirements
 
-Enable `config.access.session_tokens` and call `build_protected`. Define your own
-permission enum or small value struct and implement `Permission::gate(self)` to
-map each value to its issuer-controlled token-grant identifier. Different variants
-of one enum can name independent grants. Fairing owns the token comparison and
+Enable `config.access.session_tokens` and call `build_protected`. Declare static grant names with a domain marker type. Fairing owns the token comparison and
 callback dispatch; permission metadata does not grant authority.
 
 ```rust
-use fairing::{action, Gate, LaunchAction, ProtectedShell, Shell, ShellConfig};
-use fairing::access::{Permission, Protected, SessionGrant};
+use fairing::{action, LaunchAction, ProtectedShell, Shell, ShellConfig};
+use fairing::access::{Protected, SessionGrant};
 use fairing::elements::{element, ElementTree};
 
-#[derive(Clone, Copy)]
-enum AppPermission { ViewResults, ExportResults }
-impl Permission for AppPermission {
-    fn gate(self) -> Gate {
-        Gate::borrowed(match self {
-            Self::ViewResults => "results.view",
-            Self::ExportResults => "results.export",
-        })
-    }
-}
+struct App;
+type Right = fairing::access::PermissionKey<App>;
+const VIEW: Right = Right::new("results.view");
+const EXPORT: Right = Right::new("results.export");
 
 fn build(ctx: &fairing::egui::Context) -> fairing::Result<ProtectedShell> {
     let mut config = ShellConfig::default();
     config.access.session_tokens = true;
     let mut shell = Shell::builder(config).build_protected(ctx)?;
-    shell.add(Protected::new(AppPermission::ExportResults, action("export", |cx| {
+    shell.add(Protected::new(EXPORT, action("export", |cx| {
         let _ = cx.app::<usize>();
     })));
-    shell.add_elements("results", ElementTree::column(AppPermission::ViewResults, 8.0, vec![
-        element(AppPermission::ViewResults, fairing::egui::vec2(200.0, 32.0), |ui, _| {
+    shell.add_elements("results", ElementTree::column(VIEW, 8.0, vec![
+        element(VIEW, fairing::egui::vec2(200.0, 32.0), fairing::once(|ui: &mut fairing::egui::Ui, _: &mut fairing::Cx<'_>| {
             ui.heading("Results");
-        }),
-        element(AppPermission::ExportResults, fairing::egui::vec2(200.0, 48.0), |ui, cx| {
+        })),
+        element(EXPORT, fairing::egui::vec2(200.0, 48.0), fairing::once(|ui: &mut fairing::egui::Ui, cx: &mut fairing::Cx<'_>| {
             if ui.button("Export").clicked() { cx.launch(LaunchAction::run("export")); }
-        }),
+        })),
     ])?);
     // The issuer supplies these values after credential verification.
-    let _grants = [SessionGrant::base_for(AppPermission::ViewResults),
-                   SessionGrant::base_for(AppPermission::ExportResults)];
+    let _grants = [SessionGrant::base_for(VIEW),
+                   SessionGrant::base_for(EXPORT)];
     Ok(shell)
 }
 ```
@@ -280,12 +270,14 @@ public bypass.
 
 ### External elements and framework-owned layout
 
-Implement `PermissionBound` with a mandatory `required_permission` method returning
-your enum value. Custom widgets/painters additionally implement `elements::Element`
-(`measure` and `paint`). Construct `ElementTree::leaf`, `row` or `column`, then call
-`ProtectedShell::add_elements`. For ordinary `Screen` implementations with the same
-metadata contract, call `add_screen`. Neither API requires application code to call
-a guard around each dispatched hook or child.
+Implement `elements::Element` for measurement and paint. Build a tree with
+`ElementTree::leaf(key, element)`, `row` or `column` and call `add_elements`.
+For ordinary screens, use `add_screen(id, key, screen)`. A tracked screen checks
+the current key against its registration on every dispatch. A tracked leaf uses
+its current key for measurement and compares it again before paint. A tree root
+retains its registration requirement. Values are sampled, so a change followed
+by a return to the original key between samples is not a revocation event.
+Use issuer revocation for that purpose.
 
 Fairing excludes denied children before measuring and allocating row/column space,
 gaps or input regions. It builds geometry in library code, validates the plan, then
@@ -301,15 +293,13 @@ Measurement and paint remain executable operations, each with a fresh admission
 and a consumed execution token. A custom access policy is rechecked because its
 state has no revision contract. See the [execution and layout type boundary](protected-contracts.md#execution-and-layout-types).
 
-A registered root screen keeps its original requirement until replacement; a
-screen that reports a different identifier is not executed through that binding.
-Child requirements are read per plan and checked again before paint. Declaration
-and value-mapping methods are side-effect-free metadata contracts. Rust compilation
-enforces their presence and type compatibility, not purity of arbitrary user code.
-The [extension checker](permission-metadata-check.md) checks a conservative,
-terminating subset of compiled workspace metadata implementations. Run it in the
-application workspace; dependency implementations outside that workspace remain
-outside its certificate.
+The protected APIs accept only a sealed key. Fairing reads the grant name from
+that key and never calls the registered payload's metadata getter. A narrowing
+policy may change a shared key during admission, so the screen and leaf adapters
+compare it again after the policy returns, before entering the application body.
+For application-side conversion code, the optional
+[extension checker](permission-metadata-check.md) covers a restricted subset of
+workspace metadata implementations.
 
 ### Binding and existing declarations
 
@@ -336,8 +326,8 @@ data-only wallpapers remain supported. Use the element tree for typed custom UI.
 
 Kani and Verus check the exact admission decision, and Kani checks the actual
 callback branch over arbitrary effect/payload clients. Public compiler clients
-check missing metadata, missing mappings, incompatible tree permission types and
-private storage. Product and mutation tests cover enum-value separation, external
+check missing keys, forged key implementations, incompatible tree domains and
+private storage. Product and mutation tests cover grant-name separation, external
 registration, pre-layout filtering, authority/metadata invalidation, stable widget
 identity and per-callback rechecks. These establish the implemented component and
 execution-path evidence. The [common mediation gate](protected-contracts.md)

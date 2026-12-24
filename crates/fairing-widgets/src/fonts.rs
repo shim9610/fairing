@@ -79,11 +79,17 @@ pub const STRONG_FAMILY: &str = "fairing-strong";
 /// are not installed, rather than drawing missing glyphs. `Shell` checks this for you; ask it
 /// yourself if you drive the widgets without one.
 #[must_use]
-pub fn families_are_live(ctx: &egui::Context) -> bool {
-    ctx.fonts(|f| {
-        let bound = &f.definitions().families;
-        bound.contains_key(&strong_family()) && bound.contains_key(&display_family())
+pub fn families_are_live(
+    ctx: &egui::Context,
+    security: crate::kernel::SecurityContext<'_>,
+) -> bool {
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
+        ctx.fonts(|f| {
+            let bound = &f.definitions().families;
+            bound.contains_key(&strong_family()) && bound.contains_key(&display_family())
+        })
     })
+    .unwrap_or(false)
 }
 
 /// The [`egui::FontFamily`] for bold text.
@@ -303,8 +309,11 @@ impl FontSet {
     /// egui 0.37 installs definitions immediately before text layout in the current pass,
     /// and otherwise defers them to the next pass. Ask [`families_are_live`] before drawing;
     /// installation inside a pass does not always require a wait.
-    pub fn install(&self, ctx: &egui::Context) {
-        ctx.set_fonts(self.definitions());
+    pub fn install(&self, ctx: &egui::Context, security: crate::kernel::SecurityContext<'_>) {
+        crate::kernel::dispatch(security, self, |widget| {
+            ctx.set_fonts(widget.definitions());
+        })
+        .unwrap_or_default();
     }
 
     /// What [`Self::install`] hands egui.

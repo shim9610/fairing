@@ -30,12 +30,17 @@ pub fn wifi_body(ui: &mut Ui, cx: &mut Cx<'_>) {
 
     let s = cx.strings;
     let snapshot = cx.services.wifi.snapshot();
-    ui::group_with(ui, cx, ui::Deco::new(), |ui, cx| {
-        let mut enabled = snapshot.enabled;
-        if ui::switch_row(ui, cx, tr!(s, "Wi-Fi"), None, &mut enabled, true) {
-            cx.set_setting(keys::WIFI_ENABLED, SettingValue::Bool(enabled));
-        }
-    });
+    ui::group_with(
+        ui,
+        cx,
+        ui::Deco::new(),
+        crate::layout::content(|ui, cx| {
+            let mut enabled = snapshot.enabled;
+            if ui::switch_row(ui, cx, tr!(s, "Wi-Fi"), None, &mut enabled, true) {
+                cx.set_setting(keys::WIFI_ENABLED, SettingValue::Bool(enabled));
+            }
+        }),
+    );
     if !snapshot.enabled {
         ui::note(ui, cx, tr!(s, "Turn Wi-Fi on to see nearby networks."));
         return;
@@ -63,44 +68,50 @@ pub fn wifi_body(ui: &mut Ui, cx: &mut Cx<'_>) {
         WifiState::Off | WifiState::Idle => {}
     }
 
-    ui::section_card_with(ui, cx, tr!(s, "Networks"), ui::Deco::new(), |ui, cx| {
-        if ui::icon_row(
-            ui,
-            cx,
-            IconRef::Builtin("refresh"),
-            tr!(s, "Scan for networks"),
-            None,
-            None,
-        )
-        .clicked()
-        {
-            let _ = cx.request_settings_service(ServiceRequest::WifiScan);
-        }
-        for network in &snapshot.networks {
-            let known = snapshot.known.iter().any(|saved| saved == &network.ssid);
-            let subtitle = match (known, network.secured) {
-                (true, _) => tr!(s, "Saved"),
-                (false, true) => tr!(s, "Secured"),
-                (false, false) => tr!(s, "Open"),
-            };
-            let trailing = format!("{}/4", network.strength);
-            let press = ui::icon_row_with_long_press(
+    ui::section_card_with(
+        ui,
+        cx,
+        tr!(s, "Networks"),
+        ui::Deco::new(),
+        crate::layout::content(|ui, cx| {
+            if ui::icon_row(
                 ui,
                 cx,
-                IconRef::Builtin("wifi"),
-                &network.ssid,
-                Some(subtitle),
-                Some(&trailing),
-            );
-            // **Both are reported, neither is acted on.** See this function's docs.
-            if press.tapped {
-                cx.wifi_network_tapped(&network.ssid, network.secured, known);
+                IconRef::Builtin("refresh"),
+                tr!(s, "Scan for networks"),
+                None,
+                None,
+            )
+            .clicked()
+            {
+                let _ = cx.request_settings_service(ServiceRequest::WifiScan);
             }
-            if press.long_pressed {
-                cx.wifi_network_long_pressed(&network.ssid, known);
+            for network in &snapshot.networks {
+                let known = snapshot.known.iter().any(|saved| saved == &network.ssid);
+                let subtitle = match (known, network.secured) {
+                    (true, _) => tr!(s, "Saved"),
+                    (false, true) => tr!(s, "Secured"),
+                    (false, false) => tr!(s, "Open"),
+                };
+                let trailing = format!("{}/4", network.strength);
+                let press = ui::icon_row_with_long_press(
+                    ui,
+                    cx,
+                    IconRef::Builtin("wifi"),
+                    &network.ssid,
+                    Some(subtitle),
+                    Some(&trailing),
+                );
+                // **Both are reported, neither is acted on.** See this function's docs.
+                if press.tapped {
+                    cx.wifi_network_tapped(&network.ssid, network.secured, known);
+                }
+                if press.long_pressed {
+                    cx.wifi_network_long_pressed(&network.ssid, known);
+                }
             }
-        }
-    });
+        }),
+    );
     if snapshot.networks.is_empty() {
         ui::note(
             ui,
@@ -124,12 +135,19 @@ pub fn wifi_body(ui: &mut Ui, cx: &mut Cx<'_>) {
 /// a gap in drawing or a changed subject discards the saved form. A denied
 /// `settings.network.edit` check clears it during that call.
 pub fn network_body(ui: &mut Ui, cx: &mut Cx<'_>) {
-    held(ui, cx, "fairing.settings.network.form", |ui, cx, form| {
-        if !cx.allows(NETWORK_EDIT) {
-            *form = None;
-        }
-        network_rows(ui, cx, form);
-    });
+    held(
+        ui,
+        cx,
+        "fairing.settings.network.form",
+        crate::once(
+            |ui: &mut Ui, cx: &mut Cx<'_>, form: &mut Option<NetworkForm>| {
+                if !cx.allows(NETWORK_EDIT) {
+                    *form = None;
+                }
+                network_rows(ui, cx, form);
+            },
+        ),
+    );
 }
 /// The gate an edit on `settings.network` sits behind.
 const NETWORK_EDIT: &str = keys::NETWORK_EDIT;
@@ -222,63 +240,75 @@ fn network_rows(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut Option<NetworkForm>) {
             cx,
             &format!("{} · {}", iface.name, s.get(kind_label(iface.kind))),
         );
-        ui::group_with(ui, cx, ui::Deco::new(), |ui, cx| {
-            ui::info_row(
-                ui,
-                cx,
-                tr!(s, "Link"),
-                if iface.up {
-                    tr!(s, "Connected")
-                } else {
-                    tr!(s, "No link")
-                },
-            );
-            let ipv4 = iface.ipv4.map_or_else(
-                || tr!(s, "None").to_owned(),
-                |net| {
-                    let how = if iface.dhcp { "DHCP" } else { tr!(s, "manual") };
-                    format!("{}/{} · {how}", net.addr, net.prefix)
-                },
-            );
-            ui::info_row(ui, cx, "IPv4", &ipv4);
-            if let Some(gateway) = iface.gateway {
-                ui::info_row(ui, cx, tr!(s, "Gateway"), &gateway.to_string());
-            }
-            if !iface.dns.is_empty() {
-                ui::info_row(ui, cx, "DNS", &join_addrs(&iface.dns));
-            }
-            for net in &iface.ipv6 {
-                ui::info_row(ui, cx, "IPv6", &format!("{}/{}", net.addr, net.prefix));
-            }
-            if let Some(mac) = &iface.mac {
-                ui::info_row(ui, cx, tr!(s, "MAC"), mac);
-            }
-            if editable && ui::nav_row(ui, cx, tr!(s, "Set the IPv4 address"), None).clicked() {
-                *form = Some(NetworkForm::iface(iface));
-            }
-        });
+        ui::group_with(
+            ui,
+            cx,
+            ui::Deco::new(),
+            crate::layout::content(|ui, cx| {
+                ui::info_row(
+                    ui,
+                    cx,
+                    tr!(s, "Link"),
+                    if iface.up {
+                        tr!(s, "Connected")
+                    } else {
+                        tr!(s, "No link")
+                    },
+                );
+                let ipv4 = iface.ipv4.map_or_else(
+                    || tr!(s, "None").to_owned(),
+                    |net| {
+                        let how = if iface.dhcp { "DHCP" } else { tr!(s, "manual") };
+                        format!("{}/{} · {how}", net.addr, net.prefix)
+                    },
+                );
+                ui::info_row(ui, cx, "IPv4", &ipv4);
+                if let Some(gateway) = iface.gateway {
+                    ui::info_row(ui, cx, tr!(s, "Gateway"), &gateway.to_string());
+                }
+                if !iface.dns.is_empty() {
+                    ui::info_row(ui, cx, "DNS", &join_addrs(&iface.dns));
+                }
+                for net in &iface.ipv6 {
+                    ui::info_row(ui, cx, "IPv6", &format!("{}/{}", net.addr, net.prefix));
+                }
+                if let Some(mac) = &iface.mac {
+                    ui::info_row(ui, cx, tr!(s, "MAC"), mac);
+                }
+                if editable && ui::nav_row(ui, cx, tr!(s, "Set the IPv4 address"), None).clicked() {
+                    *form = Some(NetworkForm::iface(iface));
+                }
+            }),
+        );
     }
 
     if let Some(hostname) = cx.services.network.hostname() {
         ui::section(ui, cx, tr!(s, "This device"));
-        ui::group_with(ui, cx, ui::Deco::new(), |ui, cx| {
-            if editable {
-                if ui::nav_row(ui, cx, tr!(s, "Hostname"), Some(&hostname)).clicked() {
-                    *form = Some(NetworkForm::hostname(&hostname));
+        ui::group_with(
+            ui,
+            cx,
+            ui::Deco::new(),
+            crate::layout::content(|ui, cx| {
+                if editable {
+                    if ui::nav_row(ui, cx, tr!(s, "Hostname"), Some(&hostname)).clicked() {
+                        *form = Some(NetworkForm::hostname(&hostname));
+                    }
+                } else {
+                    ui::info_row(ui, cx, tr!(s, "Hostname"), &hostname);
                 }
-            } else {
-                ui::info_row(ui, cx, tr!(s, "Hostname"), &hostname);
-            }
-        });
+            }),
+        );
     }
 }
 /// The interface form. `true` when it is finished — applied, or cancelled.
 fn ip_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut NetworkForm, name: &str) -> bool {
     let s = cx.strings;
     ui::title(ui, cx, &format!("{name} · IPv4"));
-    let pick =
-        crate::widgets::SegmentedControl::new(&["DHCP", tr!(s, "Manual")], usize::from(!form.dhcp))
-            .show(ui, &mut cx.widgets());
+    let pick = crate::widgets::show(
+        crate::widgets::SegmentedControl::new(&["DHCP", tr!(s, "Manual")], usize::from(!form.dhcp)),
+        ui,
+        &mut cx.widgets(),
+    );
     if let Some(picked) = pick.picked {
         form.dhcp = picked == 0;
     }
@@ -316,18 +346,23 @@ fn ip_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut NetworkForm, name: &str) -> 
             "net.dns",
         );
     }
-    finish_form(ui, cx, form, |cx, form| {
-        let config = if form.dhcp {
-            IpConfig::Dhcp
-        } else {
-            parse_static(&form.addr, &form.prefix, &form.gateway, &form.dns, s)?
-        };
-        cx.request_settings_service(ServiceRequest::NetworkConfigure {
-            iface: name,
-            config,
-        })
-        .map_err(|e| describe_service_error(&e, s))
-    })
+    finish_form(
+        ui,
+        cx,
+        form,
+        crate::once(|cx: &mut Cx<'_>, form: &NetworkForm| {
+            let config = if form.dhcp {
+                IpConfig::Dhcp
+            } else {
+                parse_static(&form.addr, &form.prefix, &form.gateway, &form.dns, s)?
+            };
+            cx.request_settings_service(ServiceRequest::NetworkConfigure {
+                iface: name,
+                config,
+            })
+            .map_err(|e| describe_service_error(&e, s))
+        }),
+    )
 }
 /// The hostname form. `true` when it is finished.
 fn hostname_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut NetworkForm) -> bool {
@@ -349,14 +384,19 @@ fn hostname_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut NetworkForm) -> bool {
             "Letters, digits and hyphens, up to 63, not starting or ending with a hyphen."
         ),
     );
-    finish_form(ui, cx, form, |cx, form| {
-        let name = form.hostname.trim();
-        if !valid_hostname(name) {
-            return Err(tr!(s, "`{name}` is not a valid hostname.").replace("{name}", name));
-        }
-        cx.request_settings_service(ServiceRequest::NetworkHostname(name))
-            .map_err(|e| describe_service_error(&e, s))
-    })
+    finish_form(
+        ui,
+        cx,
+        form,
+        crate::once(|cx: &mut Cx<'_>, form: &NetworkForm| {
+            let name = form.hostname.trim();
+            if !valid_hostname(name) {
+                return Err(tr!(s, "`{name}` is not a valid hostname.").replace("{name}", name));
+            }
+            cx.request_settings_service(ServiceRequest::NetworkHostname(name))
+                .map_err(|e| describe_service_error(&e, s))
+        }),
+    )
 }
 /// The error card and the Apply / Cancel rows every form ends with. `apply` runs on Apply; its
 /// error stays on the form. `true` when the form is finished.
@@ -364,7 +404,9 @@ fn finish_form(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
     form: &mut NetworkForm,
-    apply: impl FnOnce(&mut Cx<'_>, &NetworkForm) -> Result<(), String>,
+    apply: fairing_widgets::kernel::Callback<
+        impl FnOnce(&mut Cx<'_>, &NetworkForm) -> Result<(), String>,
+    >,
 ) -> bool {
     let s = cx.strings;
     if let Some(error) = &form.error {
@@ -377,31 +419,39 @@ fn finish_form(
         );
     }
     let (mut apply_pressed, mut cancel_pressed) = (false, false);
-    ui::group_with(ui, cx, ui::Deco::new(), |ui, cx| {
-        apply_pressed = ui::icon_row(
-            ui,
-            cx,
-            IconRef::Builtin("check"),
-            tr!(s, "Apply"),
-            None,
-            None,
-        )
-        .clicked();
-        cancel_pressed = ui::icon_row(
-            ui,
-            cx,
-            IconRef::Builtin("close"),
-            tr!(s, "Cancel"),
-            None,
-            None,
-        )
-        .clicked();
-    });
+    ui::group_with(
+        ui,
+        cx,
+        ui::Deco::new(),
+        crate::layout::content(|ui, cx| {
+            apply_pressed = ui::icon_row(
+                ui,
+                cx,
+                IconRef::Builtin("check"),
+                tr!(s, "Apply"),
+                None,
+                None,
+            )
+            .clicked();
+            cancel_pressed = ui::icon_row(
+                ui,
+                cx,
+                IconRef::Builtin("close"),
+                tr!(s, "Cancel"),
+                None,
+                None,
+            )
+            .clicked();
+        }),
+    );
     if cancel_pressed {
         return true;
     }
     if apply_pressed {
-        match apply(cx, form) {
+        let Some(result) = apply.call2(cx.security(), &mut *cx, &*form) else {
+            return false;
+        };
+        match result {
             Ok(()) => return true,
             Err(error) => form.error = Some(error),
         }

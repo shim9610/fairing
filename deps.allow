@@ -124,6 +124,7 @@ read-fonts                      ^0.41      MIT OR Apache-2.0                    
 rustix                          ^0.38      Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  via eframe(runner) (shim9610, 2026-09-02)
 rustix                          ^1         Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  via eframe(runner) (shim9610, 2026-09-02)
 scoped-tls                      ^1         MIT/Apache-2.0                                       via eframe(runner) (shim9610, 2026-09-02)
+scoped-tls-hkt                  =0.1.5     MIT/Apache-2.0                                       scoped borrowed widget policy across synchronous callbacks (shim9610, 2026-12-17)
 scopeguard                      ^1         MIT OR Apache-2.0                                    via egui · eframe(runner) (shim9610, 2026-09-02)
 self_cell                       ^1         Apache-2.0 OR GPL-2.0-only                           via egui · eframe(runner) · an OR, so Apache-2.0 is chosen (shim9610, 2026-09-02)
 serde                           ^1         MIT OR Apache-2.0                                    config serialisation — a direct dependency (shim9610, 2026-09-02)

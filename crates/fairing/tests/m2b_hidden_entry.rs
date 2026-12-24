@@ -47,23 +47,26 @@ fn opened(h: &mut Harness) -> Vec<String> {
 fn seven_taps_open_the_hidden_screen() -> fairing::Result<()> {
     let knocks = Rc::new(Cell::new(0u32));
     let knocks_in = Rc::clone(&knocks);
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(screen("about", move |ui: &mut egui::Ui, cx: &mut Cx| {
-            // The screen knocks at its own secret place. The shell knows nothing of where it was pressed.
-            if knocks_in.get() > 0 {
-                knocks_in.set(knocks_in.get() - 1);
-                cx.knock("service");
-            }
-            ui.label("Model ACME-7");
-        }));
-        sh.add(stub("service_menu"));
-        sh.add_hidden_entry(HiddenEntry::taps(
-            "service",
-            7,
-            LaunchAction::open("service_menu"),
-        ));
-        sh.launch(LaunchAction::open("about"));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(screen("about", move |ui: &mut egui::Ui, cx: &mut Cx| {
+                // The screen knocks at its own secret place. The shell knows nothing of where it was pressed.
+                if knocks_in.get() > 0 {
+                    knocks_in.set(knocks_in.get() - 1);
+                    cx.knock("service");
+                }
+                ui.label("Model ACME-7");
+            }));
+            sh.add(stub("service_menu"));
+            sh.add_hidden_entry(HiddenEntry::taps(
+                "service",
+                7,
+                LaunchAction::open("service_menu"),
+            ));
+            sh.launch(LaunchAction::open("about"));
+        }),
+    )?;
     h.frames(2);
     assert_eq!(focused(&h), Some("about"));
 
@@ -89,12 +92,15 @@ fn a_gated_entry_asks_to_unlock_instead_of_opening() -> fairing::Result<()> {
         .access
         .gates
         .insert("service".to_owned(), "service".to_owned());
-    let mut h = test_shell(config, |sh| {
-        sh.add(stub("service_menu"));
-        sh.add_hidden_entry(
-            HiddenEntry::taps("service", 2, LaunchAction::open("service_menu")).gate("service"),
-        );
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("service_menu"));
+            sh.add_hidden_entry(
+                HiddenEntry::taps("service", 2, LaunchAction::open("service_menu")).gate("service"),
+            );
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events().len();
 
@@ -126,19 +132,22 @@ fn a_gated_entry_asks_to_unlock_instead_of_opening() -> fairing::Result<()> {
 /// Touching the corners **in order** opens it. It needs no widget, so it works on a locked screen too.
 #[test]
 fn tapping_the_corners_in_order_opens_it() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("factory"));
-        sh.add_hidden_entry(HiddenEntry::corners(
-            "factory",
-            [
-                Corner::TopLeft,
-                Corner::TopRight,
-                Corner::BottomRight,
-                Corner::BottomLeft,
-            ],
-            LaunchAction::open("factory"),
-        ));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("factory"));
+            sh.add_hidden_entry(HiddenEntry::corners(
+                "factory",
+                [
+                    Corner::TopLeft,
+                    Corner::TopRight,
+                    Corner::BottomRight,
+                    Corner::BottomLeft,
+                ],
+                LaunchAction::open("factory"),
+            ));
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events().len();
     let r = h.screen_rect();
@@ -161,14 +170,17 @@ fn tapping_the_corners_in_order_opens_it() -> fairing::Result<()> {
 /// every time the shade is pulled.
 #[test]
 fn a_swipe_from_a_corner_is_not_a_knock() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("factory"));
-        sh.add_hidden_entry(HiddenEntry::corners(
-            "factory",
-            [Corner::TopLeft],
-            LaunchAction::open("factory"),
-        ));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("factory"));
+            sh.add_hidden_entry(HiddenEntry::corners(
+                "factory",
+                [Corner::TopLeft],
+                LaunchAction::open("factory"),
+            ));
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events().len();
     let r = h.screen_rect();
@@ -182,14 +194,17 @@ fn a_swipe_from_a_corner_is_not_a_knock() -> fairing::Result<()> {
 /// Pressing the middle of the screen does nothing.
 #[test]
 fn a_tap_in_the_middle_is_not_a_corner() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("factory"));
-        sh.add_hidden_entry(HiddenEntry::corners(
-            "factory",
-            [Corner::TopLeft],
-            LaunchAction::open("factory"),
-        ));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("factory"));
+            sh.add_hidden_entry(HiddenEntry::corners(
+                "factory",
+                [Corner::TopLeft],
+                LaunchAction::open("factory"),
+            ));
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events().len();
     h.tap(h.screen_rect().center());
@@ -203,17 +218,20 @@ fn a_tap_in_the_middle_is_not_a_corner() -> fairing::Result<()> {
 fn a_screen_can_read_how_many_knocks_are_left() -> fairing::Result<()> {
     let seen: Rc<Cell<Option<u8>>> = Rc::new(Cell::new(None));
     let seen_in = Rc::clone(&seen);
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(screen("about", move |ui: &mut egui::Ui, cx: &mut Cx| {
-            seen_in.set(cx.knock_remaining("service"));
-            ui.label("about");
-        }));
-        sh.add(stub("service_menu"));
-        sh.add_hidden_entry(
-            HiddenEntry::taps("service", 5, LaunchAction::open("service_menu")).hint_from(3),
-        );
-        sh.launch(LaunchAction::open("about"));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(screen("about", move |ui: &mut egui::Ui, cx: &mut Cx| {
+                seen_in.set(cx.knock_remaining("service"));
+                ui.label("about");
+            }));
+            sh.add(stub("service_menu"));
+            sh.add_hidden_entry(
+                HiddenEntry::taps("service", 5, LaunchAction::open("service_menu")).hint_from(3),
+            );
+            sh.launch(LaunchAction::open("about"));
+        }),
+    )?;
     h.frames(2);
     assert_eq!(seen.get(), None, "five left is above hint_from: quiet");
     h.shell.knock("service");
@@ -231,14 +249,17 @@ fn a_screen_can_read_how_many_knocks_are_left() -> fairing::Result<()> {
 /// Registering and unregistering. Once taken off, knocking does not open it.
 #[test]
 fn removing_an_entry_closes_the_door() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("service_menu"));
-        sh.add_hidden_entry(HiddenEntry::taps(
-            "service",
-            1,
-            LaunchAction::open("service_menu"),
-        ));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("service_menu"));
+            sh.add_hidden_entry(HiddenEntry::taps(
+                "service",
+                1,
+                LaunchAction::open("service_menu"),
+            ));
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events().len();
     assert!(h.shell.remove_hidden_entry("service"));
@@ -256,11 +277,14 @@ fn removing_an_entry_closes_the_door() -> fairing::Result<()> {
 /// Registering the same id again swaps it out (the progress is reset too).
 #[test]
 fn re_registering_replaces_and_resets() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("a"));
-        sh.add(stub("b"));
-        sh.add_hidden_entry(HiddenEntry::taps("x", 3, LaunchAction::open("a")));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("a"));
+            sh.add(stub("b"));
+            sh.add_hidden_entry(HiddenEntry::taps("x", 3, LaunchAction::open("a")));
+        }),
+    )?;
     h.frames(2);
     h.shell.knock("x");
     h.shell.knock("x");
@@ -286,7 +310,10 @@ fn re_registering_replaces_and_resets() -> fairing::Result<()> {
 /// Knocking an unknown id does not stop the shell (the same policy as — warn and ignore).
 #[test]
 fn knocking_an_unknown_entry_is_ignored() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.frames(2);
     h.shell.knock("nope");
     h.frames(2);
@@ -297,14 +324,17 @@ fn knocking_an_unknown_entry_is_ignored() -> fairing::Result<()> {
 /// Going past the interval starts over — it does not pile up all day.
 #[test]
 fn a_long_pause_between_taps_resets_the_count() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("service_menu"));
-        sh.add_hidden_entry(HiddenEntry::new(
-            "service",
-            TapKnock::new(3).within(Duration::from_millis(300)),
-            LaunchAction::open("service_menu"),
-        ));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("service_menu"));
+            sh.add_hidden_entry(HiddenEntry::new(
+                "service",
+                TapKnock::new(3).within(Duration::from_millis(300)),
+                LaunchAction::open("service_menu"),
+            ));
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events().len();
     h.shell.knock("service");
@@ -331,12 +361,15 @@ fn a_gated_entry_opens_when_the_gate_passes() -> fairing::Result<()> {
         .access
         .gates
         .insert("service".to_owned(), "service".to_owned());
-    let mut h = test_shell(config, |sh| {
-        sh.add(stub("service_menu"));
-        sh.add_hidden_entry(
-            HiddenEntry::taps("service", 1, LaunchAction::open("service_menu")).gate("service"),
-        );
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("service_menu"));
+            sh.add_hidden_entry(
+                HiddenEntry::taps("service", 1, LaunchAction::open("service_menu")).gate("service"),
+            );
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events().len();
     h.shell.knock("service");
@@ -391,17 +424,20 @@ impl KnockTrigger for KeyCombo {
 /// A trigger the crate knows nothing of attaches through one trait.
 #[test]
 fn a_custom_trigger_opens_the_door() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("factory"));
-        sh.add_hidden_entry(
-            HiddenEntry::new(
-                "factory",
-                KeyCombo::default(),
-                LaunchAction::open("factory"),
-            )
-            .hint_from(3),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("factory"));
+            sh.add_hidden_entry(
+                HiddenEntry::new(
+                    "factory",
+                    KeyCombo::default(),
+                    LaunchAction::open("factory"),
+                )
+                .hint_from(3),
+            );
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events().len();
     for key in [egui::Key::F1, egui::Key::F2] {
@@ -421,24 +457,27 @@ fn a_custom_trigger_opens_the_door() -> fairing::Result<()> {
 fn a_custom_trigger_reports_its_own_hint() -> fairing::Result<()> {
     let seen = Rc::new(Cell::new(u8::MAX));
     let seen_in = Rc::clone(&seen);
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(screen("about", move |ui: &mut egui::Ui, cx: &mut Cx| {
-            if let Some(n) = cx.knock_remaining("factory") {
-                seen_in.set(n);
-            }
-            ui.label("about");
-        }));
-        sh.add(stub("factory"));
-        sh.add_hidden_entry(
-            HiddenEntry::new(
-                "factory",
-                KeyCombo::default(),
-                LaunchAction::open("factory"),
-            )
-            .hint_from(3),
-        );
-        sh.launch(LaunchAction::open("about"));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(screen("about", move |ui: &mut egui::Ui, cx: &mut Cx| {
+                if let Some(n) = cx.knock_remaining("factory") {
+                    seen_in.set(n);
+                }
+                ui.label("about");
+            }));
+            sh.add(stub("factory"));
+            sh.add_hidden_entry(
+                HiddenEntry::new(
+                    "factory",
+                    KeyCombo::default(),
+                    LaunchAction::open("factory"),
+                )
+                .hint_from(3),
+            );
+            sh.launch(LaunchAction::open("about"));
+        }),
+    )?;
     h.frames(2);
     assert_eq!(seen.get(), 3, "nothing has been pressed yet");
     h.key(egui::Key::F1);
@@ -450,17 +489,20 @@ fn a_custom_trigger_reports_its_own_hint() -> fairing::Result<()> {
 /// A wrong key takes it back to the start.
 #[test]
 fn a_wrong_key_resets_the_combo() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("factory"));
-        sh.add_hidden_entry(
-            HiddenEntry::new(
-                "factory",
-                KeyCombo::default(),
-                LaunchAction::open("factory"),
-            )
-            .hint_from(3),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("factory"));
+            sh.add_hidden_entry(
+                HiddenEntry::new(
+                    "factory",
+                    KeyCombo::default(),
+                    LaunchAction::open("factory"),
+                )
+                .hint_from(3),
+            );
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events().len();
     for key in [egui::Key::F1, egui::Key::F2, egui::Key::F3, egui::Key::F1] {
@@ -477,18 +519,21 @@ fn a_wrong_key_resets_the_combo() -> fairing::Result<()> {
 /// **Arbitrary coordinates** are a trigger too, not just the corners — being screen ratios, the place is the same at any resolution.
 #[test]
 fn an_arbitrary_zone_sequence_opens_it() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("factory"));
-        sh.add_hidden_entry(HiddenEntry::new(
-            "factory",
-            // The left → the right of a band across the middle of the screen.
-            ZoneKnock::new([
-                Zone::new((0.0, 0.4), (0.2, 0.6)),
-                Zone::new((0.8, 0.4), (1.0, 0.6)),
-            ]),
-            LaunchAction::open("factory"),
-        ));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("factory"));
+            sh.add_hidden_entry(HiddenEntry::new(
+                "factory",
+                // The left → the right of a band across the middle of the screen.
+                ZoneKnock::new([
+                    Zone::new((0.0, 0.4), (0.2, 0.6)),
+                    Zone::new((0.8, 0.4), (1.0, 0.6)),
+                ]),
+                LaunchAction::open("factory"),
+            ));
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events().len();
     let r = h.screen_rect();
@@ -522,17 +567,20 @@ fn an_uncountable_trigger_has_no_hint() -> fairing::Result<()> {
 
     let seen = Rc::new(Cell::new(true));
     let seen_in = Rc::clone(&seen);
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(screen("about", move |ui: &mut egui::Ui, cx: &mut Cx| {
-            seen_in.set(cx.knock_remaining("any").is_some());
-            ui.label("about");
-        }));
-        sh.add(stub("factory"));
-        sh.add_hidden_entry(
-            HiddenEntry::new("any", AnyTap, LaunchAction::open("factory")).hint_from(u8::MAX),
-        );
-        sh.launch(LaunchAction::open("about"));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(screen("about", move |ui: &mut egui::Ui, cx: &mut Cx| {
+                seen_in.set(cx.knock_remaining("any").is_some());
+                ui.label("about");
+            }));
+            sh.add(stub("factory"));
+            sh.add_hidden_entry(
+                HiddenEntry::new("any", AnyTap, LaunchAction::open("factory")).hint_from(u8::MAX),
+            );
+            sh.launch(LaunchAction::open("about"));
+        }),
+    )?;
     h.frames(2);
     assert!(!seen.get(), "uncountable, it is `None`");
     Ok(())
@@ -541,14 +589,17 @@ fn an_uncountable_trigger_has_no_hint() -> fairing::Result<()> {
 /// Registering again takes the trigger back to the start — a trigger in progress does not leak into the new registration.
 #[test]
 fn re_registering_resets_the_trigger() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("factory"));
-        sh.add_hidden_entry(HiddenEntry::new(
-            "factory",
-            ZoneKnock::corners([Corner::TopLeft, Corner::TopRight]),
-            LaunchAction::open("factory"),
-        ));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("factory"));
+            sh.add_hidden_entry(HiddenEntry::new(
+                "factory",
+                ZoneKnock::corners([Corner::TopLeft, Corner::TopRight]),
+                LaunchAction::open("factory"),
+            ));
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events().len();
     let r = h.screen_rect();
@@ -571,14 +622,17 @@ fn re_registering_resets_the_trigger() -> fairing::Result<()> {
 
 #[test]
 fn leaving_a_corner_and_returning_is_not_a_stationary_knock() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("factory"));
-        sh.add_hidden_entry(HiddenEntry::corners(
-            "factory",
-            [Corner::TopLeft, Corner::TopRight],
-            LaunchAction::open("factory"),
-        ));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("factory"));
+            sh.add_hidden_entry(HiddenEntry::corners(
+                "factory",
+                [Corner::TopLeft, Corner::TopRight],
+                LaunchAction::open("factory"),
+            ));
+        }),
+    )?;
     h.frames(2);
     let from = egui::pos2(8.0, 8.0);
     h.press(from);

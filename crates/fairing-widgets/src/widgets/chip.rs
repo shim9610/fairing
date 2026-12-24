@@ -82,13 +82,16 @@ impl<'a> Chip<'a> {
     /// The size this chip will take, without drawing it.
     #[must_use]
     pub fn measure(&self, ui: &egui::Ui, cx: &Cx<'_>) -> Vec2 {
-        let t = Tokens::read(ui, cx);
-        let h = self.height.map_or_else(
-            || stack_height(&t, self.icon.is_some()),
-            |du| du.max(stack_height(&t, self.icon.is_some())),
-        );
-        let content = self.content_width(ui, cx, &t);
-        Vec2::new(chip_width(&t, h, content, f32::INFINITY), h + 2.0 * t.lane)
+        crate::kernel::dispatch(cx.security, self, |widget| {
+            let t = Tokens::read(ui, cx);
+            let h = widget.height.map_or_else(
+                || stack_height(&t, widget.icon.is_some()),
+                |du| du.max(stack_height(&t, widget.icon.is_some())),
+            );
+            let content = widget.content_width(ui, cx, &t);
+            Vec2::new(chip_width(&t, h, content, f32::INFINITY), h + 2.0 * t.lane)
+        })
+        .unwrap_or(Vec2::ZERO)
     }
 
     /// The widest of the icon and the label.
@@ -104,16 +107,22 @@ impl<'a> Chip<'a> {
             label
         }
     }
+}
 
-    /// Draw it. On the frame the value changed, `response.changed()`.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
+impl crate::kernel::Control for Chip<'_> {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
         let t = Tokens::read(ui, cx);
-        let has_icon = self.icon.is_some();
-        let h = self.height.map_or_else(
+        let has_icon = widget.icon.is_some();
+        let h = widget.height.map_or_else(
             || stack_height(&t, has_icon),
             |du| du.max(stack_height(&t, has_icon)),
         );
-        let content = self.content_width(ui, cx, &t);
+        let content = widget.content_width(ui, cx, &t);
         // **The lane, not what is left of it.** Inside a horizontally scrolling row
         // `available_width()` is the distance from the cursor to the lane's right edge, so a chip
         // straddling that edge was silently narrowed and the one past it collapsed to `target` —
@@ -127,7 +136,7 @@ impl<'a> Chip<'a> {
             .max(t.target);
         let w = chip_width(&t, h, content, viewport);
 
-        let sense = if self.enabled {
+        let sense = if widget.enabled {
             Sense::click()
         } else {
             Sense::hover()
@@ -135,14 +144,14 @@ impl<'a> Chip<'a> {
         // The slot carries the ring's lane on both sides, so the sensed rect is larger than the
         // drawing and a pressed chip still has clearance inside its own row (R5).
         let (slot, mut response) = ui.allocate_exact_size(Vec2::new(w, h + 2.0 * t.lane), sense);
-        if self.enabled && response.clicked() {
-            *self.selected = !*self.selected;
+        if widget.enabled && response.clicked() {
+            *widget.selected = !*widget.selected;
             response.mark_changed();
         }
-        let pressed = self.enabled && response.is_pointer_button_down_on();
+        let pressed = widget.enabled && response.is_pointer_button_down_on();
         let t_sel = cx.animate(
             response.id.with("sel"),
-            if *self.selected { 1.0 } else { 0.0 },
+            if *widget.selected { 1.0 } else { 0.0 },
             cx.theme.motion.crossfade,
         );
         let t_press = cx.animate(
@@ -158,28 +167,29 @@ impl<'a> Chip<'a> {
             .expand(cx.theme.control.press_grow * t_press);
         let focused = response.has_focus();
         if let Some(paint) = cx.painters.as_deref_mut().and_then(|p| p.chip.as_mut()) {
-            paint(
+            paint.invoke(
                 ui.painter(),
                 &mut ChipLook {
                     rect: slot,
                     drawn,
-                    label: self.label,
-                    icon: self.icon.as_ref(),
-                    selected: *self.selected,
+                    label: widget.label,
+                    icon: widget.icon.as_ref(),
+                    selected: *widget.selected,
                     mark: t_sel,
                     pressed,
                     press: t_press,
-                    enabled: self.enabled,
+                    enabled: widget.enabled,
                     focused,
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return response;
         }
-        let ink = Ink::of(cx, t_sel, pressed, self.enabled);
+        let ink = Ink::of(cx, t_sel, pressed, widget.enabled);
         paint_face(ui.painter(), drawn, &t, t_sel, ink);
-        paint_stack(ui, cx, drawn, self.label, self.icon.as_ref(), &t, ink);
+        paint_stack(ui, cx, drawn, widget.label, widget.icon.as_ref(), &t, ink);
         if focused {
             paint_focus_ring(ui.painter(), drawn, &t, ink.ring);
         }
@@ -215,41 +225,47 @@ impl<'a> ChipRow<'a> {
         self.enabled = enabled;
         self
     }
+}
 
-    /// Draw it, and write the pick through.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> ChipPick {
+impl crate::kernel::Control for ChipRow<'_> {
+    type Output = ChipPick;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
         let t = Tokens::read(ui, cx);
         // **One height for the whole row.** A row holding any icon chip takes the taller stack for
         // all of them; a row that staggered would read as two rows.
-        let any_icon = self.items.iter().any(|i| i.icon.is_some());
+        let any_icon = widget.items.iter().any(|i| i.icon.is_some());
         let height = stack_height(&t, any_icon);
         let inset = cx.theme.metrics.screen_inset;
         let mut picked = None;
         let out = egui::ScrollArea::horizontal()
             // Every source: a pointer drags the lane as a finger does.
             .scroll_source(egui::containers::scroll_area::ScrollSource::ALL)
-            .id_salt(self.id_salt)
+            .id_salt(widget.id_salt)
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = cx.theme.control.gap;
                     ui.add_space(inset);
                     let mut union: Option<Response> = None;
-                    for (index, item) in self.items.iter().enumerate() {
-                        let mut on = index == *self.selected;
+                    for (index, item) in widget.items.iter().enumerate() {
+                        let mut on = index == *widget.selected;
                         let chip = Chip::new(item.label, &mut on)
                             .height(height)
-                            .enabled(self.enabled);
+                            .enabled(widget.enabled);
                         let chip = match item.icon.clone() {
                             Some(icon) => chip.icon(icon),
                             None => chip,
                         };
-                        let response = chip.show(ui, cx);
+                        let response = crate::widgets::show(chip, ui, cx);
                         // A tap on the chip already chosen reports nothing: a single-select row has
                         // no "off", so the bool the chip flipped is discarded here rather than
                         // letting it clear the row's own invariant.
-                        if response.changed() && index != *self.selected {
-                            *self.selected = index;
+                        if response.changed() && index != *widget.selected {
+                            *widget.selected = index;
                             picked = Some(index);
                         }
                         union = Some(match union {
@@ -272,11 +288,19 @@ impl<'a> ChipRow<'a> {
         let response = out.inner.unwrap_or_else(|| {
             ui.interact(
                 out.inner_rect,
-                ui.scope_id().with(self.id_salt),
+                ui.scope_id().with(widget.id_salt),
                 Sense::hover(),
             )
         });
         ChipPick { response, picked }
+    }
+}
+impl crate::kernel::ControlOutput for ChipPick {
+    fn denied(response: egui::Response) -> Self {
+        ChipPick {
+            response,
+            picked: None,
+        }
     }
 }
 
@@ -335,53 +359,56 @@ fn stack_height(t: &Tokens, has_icon: bool) -> f32 {
 /// Paint a fade at lane edges with additional off-screen content, using the
 /// page colour. The fade is omitted at an end with no further content.
 pub fn paint_lane_fade(ui: &egui::Ui, cx: &Cx<'_>, lane: Rect, content: f32, offset: f32) {
-    // Half a chip: enough to say "cut off on purpose", not enough to hide one.
-    let ramp = cx.theme.metrics.touch_target * 0.5;
-    let over = content - lane.width();
-    if over <= 1.0 || ramp <= 0.0 {
-        return;
-    }
-    let base = cx.theme.color(ColorRole::Surface);
-    let clear = egui::Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), 0);
-    let edge = |x: f32, towards_right: bool| {
-        let band = if towards_right {
-            Rect::from_min_max(
-                egui::pos2(x - ramp, lane.top()),
-                egui::pos2(x, lane.bottom()),
-            )
-        } else {
-            Rect::from_min_max(
-                egui::pos2(x, lane.top()),
-                egui::pos2(x + ramp, lane.bottom()),
-            )
-        };
-        let (near, far) = if towards_right {
-            (clear, base)
-        } else {
-            (base, clear)
-        };
-        let mut mesh = egui::Mesh::default();
-        for (pos, color) in [
-            (band.left_top(), near),
-            (band.right_top(), far),
-            (band.left_bottom(), near),
-            (band.right_bottom(), far),
-        ] {
-            mesh.colored_vertex(pos, color);
+    crate::kernel::dispatch(cx.security, crate::kernel::Primitive, |_| {
+        // Half a chip: enough to say "cut off on purpose", not enough to hide one.
+        let ramp = cx.theme.metrics.touch_target * 0.5;
+        let over = content - lane.width();
+        if over <= 1.0 || ramp <= 0.0 {
+            return;
         }
-        for v in &mut mesh.vertices {
-            v.uv = egui::pos2(0.0, 0.0);
+        let base = cx.theme.color(ColorRole::Surface);
+        let clear = egui::Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), 0);
+        let edge = |x: f32, towards_right: bool| {
+            let band = if towards_right {
+                Rect::from_min_max(
+                    egui::pos2(x - ramp, lane.top()),
+                    egui::pos2(x, lane.bottom()),
+                )
+            } else {
+                Rect::from_min_max(
+                    egui::pos2(x, lane.top()),
+                    egui::pos2(x + ramp, lane.bottom()),
+                )
+            };
+            let (near, far) = if towards_right {
+                (clear, base)
+            } else {
+                (base, clear)
+            };
+            let mut mesh = egui::Mesh::default();
+            for (pos, color) in [
+                (band.left_top(), near),
+                (band.right_top(), far),
+                (band.left_bottom(), near),
+                (band.right_bottom(), far),
+            ] {
+                mesh.colored_vertex(pos, color);
+            }
+            for v in &mut mesh.vertices {
+                v.uv = egui::pos2(0.0, 0.0);
+            }
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(2, 1, 3);
+            ui.painter().add(egui::Shape::mesh(mesh));
+        };
+        if offset > 1.0 {
+            edge(lane.left(), false);
         }
-        mesh.add_triangle(0, 1, 2);
-        mesh.add_triangle(2, 1, 3);
-        ui.painter().add(egui::Shape::mesh(mesh));
-    };
-    if offset > 1.0 {
-        edge(lane.left(), false);
-    }
-    if offset < over - 1.0 {
-        edge(lane.right(), true);
-    }
+        if offset < over - 1.0 {
+            edge(lane.right(), true);
+        }
+    })
+    .unwrap_or_default();
 }
 
 /// The chip's width: the aspect floor, or the content plus its padding, capped at the viewport.
@@ -479,7 +506,8 @@ fn paint_stack(
             color: crate::icons::IconColor::Fixed(ink.label),
             ..crate::icons::IconStyle::default()
         };
-        cx.icons.paint(ui.painter(), at, icon, &style, cx.theme);
+        cx.icons
+            .paint(ui.painter(), at, icon, &style, cx.theme, cx.security);
     }
     let text_top = if icon.is_some() {
         top + t.icon + t.gap

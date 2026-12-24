@@ -61,8 +61,9 @@ fn strong_font() -> fairing::Result<FontSource> {
 
 /// A shell on `config` with a bold face, so only the nav item can be what is warned about.
 fn kbd_shell(config: ShellConfig) -> fairing::Result<Harness> {
-    let mut h =
-        Harness::from_builder(move |ctx| Shell::builder(config).font(strong_font()?).build(ctx))?;
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
+        Shell::builder(config).font(strong_font()?).build(ctx)
+    }))?;
     h.shell.add(nav_item("kbd", |ui, _cx| {
         let _ = ui.button("KBD");
     }));
@@ -199,7 +200,9 @@ fn a_nav_item_on_a_bar_that_is_off_says_so() -> fairing::Result<()> {
 #[test]
 fn no_bold_face_says_so() -> fairing::Result<()> {
     let seen = warnings(|| {
-        let _ = Harness::from_builder(|ctx| Shell::builder(single_level_access()).build(ctx))?;
+        let _ = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
+            Shell::builder(single_level_access()).build(ctx)
+        }))?;
         Ok(())
     })?;
     assert!(
@@ -213,11 +216,11 @@ fn no_bold_face_says_so() -> fairing::Result<()> {
 #[test]
 fn a_bold_face_says_nothing() -> fairing::Result<()> {
     let seen = warnings(|| {
-        let _ = Harness::from_builder(|ctx| {
+        let _ = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
             Shell::builder(single_level_access())
                 .font(strong_font()?)
                 .build(ctx)
-        })?;
+        }))?;
         Ok(())
     })?;
     assert!(
@@ -232,11 +235,11 @@ fn a_bold_face_says_nothing() -> fairing::Result<()> {
 fn an_unreadable_bold_still_says_so() -> fairing::Result<()> {
     let seen = warnings(|| {
         let broken = FontSource::from_static("bold", b"not a font").families(FontFamilies::Strong);
-        let _ = Harness::from_builder(move |ctx| {
+        let _ = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             Shell::builder(single_level_access())
                 .font(broken)
                 .build(ctx)
-        })?;
+        }))?;
         Ok(())
     })?;
     assert!(
@@ -254,12 +257,12 @@ fn a_bar_size_the_code_overrides_says_so() -> fairing::Result<()> {
         let mut config = single_level_access();
         config.status_bar.height = Some(48.0);
         config.nav_bar.height = Some(80.0);
-        let _ = Harness::from_builder(move |ctx| {
+        let _ = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             Shell::builder(config)
                 .font(strong_font()?)
                 .metrics_spec(fairing::theme::MetricsSpec::legacy_du())
                 .build(ctx)
-        })?;
+        }))?;
         Ok(())
     })?;
     assert!(
@@ -278,12 +281,12 @@ fn a_bar_size_an_injected_theme_overrides_says_so() -> fairing::Result<()> {
     let seen = warnings(|| {
         let mut config = single_level_access();
         config.status_bar.icon_size = Some(26.0);
-        let _ = Harness::from_builder(move |ctx| {
+        let _ = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             Shell::builder(config)
                 .font(strong_font()?)
                 .theme(fairing::Theme::dark())
                 .build(ctx)
-        })?;
+        }))?;
         Ok(())
     })?;
     assert!(
@@ -299,9 +302,9 @@ fn a_bar_size_that_takes_effect_says_nothing() -> fairing::Result<()> {
     let seen = warnings(|| {
         let mut config = single_level_access();
         config.status_bar.height = Some(48.0);
-        let _ = Harness::from_builder(move |ctx| {
+        let _ = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             Shell::builder(config).font(strong_font()?).build(ctx)
-        })?;
+        }))?;
         Ok(())
     })?;
     assert!(

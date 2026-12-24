@@ -62,7 +62,9 @@ impl Harness {
     /// # Errors
     /// A configuration error from `Shell::new`.
     pub fn new(config: ShellConfig, services: Services) -> Result<Self> {
-        Self::from_builder(|ctx| Shell::new(config, services, ctx))
+        Self::from_builder(crate::once(|ctx: &crate::egui::Context| {
+            Shell::new(config, services, ctx)
+        }))
     }
 }
 
@@ -74,9 +76,12 @@ impl<H: HostedShell> Harness<H> {
     ///
     /// # Errors
     /// Whatever `build` returned (usually [`crate::Error::Config`]).
-    pub fn from_builder(build: impl FnOnce(&egui::Context) -> Result<H>) -> Result<Self> {
+    pub fn from_builder(
+        build: fairing_widgets::kernel::Callback<impl FnOnce(&egui::Context) -> Result<H>>,
+    ) -> Result<Self> {
         let ctx = egui::Context::default();
-        let shell = build(&ctx)?;
+        let shell = fairing_widgets::kernel::scoped(build, &ctx)
+            .ok_or_else(|| crate::Error::Config("harness construction denied".into()))??;
         Ok(Self {
             ctx,
             shell,
@@ -468,13 +473,17 @@ pub fn access_config_mode(levels: &[&str], default_gate: Option<&str>, mode: &st
 ///
 /// # Errors
 /// A configuration error.
-pub fn test_shell(mut config: ShellConfig, setup: impl FnOnce(&mut Shell)) -> Result<Harness> {
+pub fn test_shell(
+    mut config: ShellConfig,
+    setup: fairing_widgets::kernel::Callback<impl FnOnce(&mut Shell)>,
+) -> Result<Harness> {
     config.motion.reduce = true;
     let services = Services::builder()
         .clock(crate::services::null::NullClock)
         .build();
     let mut harness = Harness::new(config, services)?;
-    setup(&mut harness.shell);
+    fairing_widgets::kernel::scoped(setup, &mut harness.shell)
+        .ok_or_else(|| crate::Error::Config("harness setup denied".into()))?;
     Ok(harness)
 }
 

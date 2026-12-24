@@ -35,7 +35,9 @@ impl Shell {
         if self.faulted {
             return;
         }
-        self.contain_fault(|shell| shell.logic_at(ctx, &mut Some(app), Instant::now()));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.logic_at(ctx, &mut Some(app), Instant::now());
+        }));
         if self.faulted {
             crate::runtime::blank_faulted_frame(ctx);
         }
@@ -98,9 +100,9 @@ impl Shell {
         self.mono = self.mono.checked_add(elapsed).unwrap_or(self.mono);
     }
 
-    pub(super) fn advance_auth_time(&mut self, wall: impl FnOnce() -> Instant) {
+    pub(super) fn advance_auth_time(&mut self, wall: Instant) {
         if self.logic_state.is_some() {
-            self.advance_wall_time(wall());
+            self.advance_wall_time(wall);
         }
     }
 

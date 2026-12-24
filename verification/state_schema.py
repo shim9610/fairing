@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Compiler-derived inventory of product types; never equates field coverage with a behavioral proof."""
+from validation import require
 import argparse
 import hashlib
 import json
@@ -34,10 +35,36 @@ def normalize(value, doc):
     return value
 
 
+def permission_seal(doc):
+    """Require one private seal and one static key implementor in rustdoc."""
+    index = doc['index']
+    prefix = 'fairing::access::mediation::protected::'
+    def find(path):
+        ids = [k for k,v in doc['paths'].items() if '::'.join(v['path']) == prefix + path]
+        require(len(ids) == 1, 'Missing or ambiguous key declaration: ' + path)
+        return int(ids[0])
+    module, seal, protocol, key = map(find, ['key_seal', 'key_seal::Key', 'PermissionValue', 'PermissionKey'])
+    require('restricted' in index[str(module)]['visibility']
+            and seal in index[str(module)]['inner']['module']['items'], 'Exported key seal')
+    for item in index.values():
+        if item['crate_id'] == 0 and 'use' in item['inner']:
+            require(item['inner']['use']['id'] not in (module, seal), 'Re-exported key seal')
+    for identity in [seal, protocol]:
+        contract = index[str(identity)]['inner']['trait']
+        if identity == protocol:
+            require(any(bound.get('trait_bound', {}).get('trait', {}).get('id') == seal
+                        for bound in contract['bounds']), 'PermissionValue lost its seal')
+        impl, = contract['implementations']
+        target = index[str(impl)]['inner']['impl']['for']
+        require(target.get('resolved_path', {}).get('id') == key, 'Foreign key implementation')
+
+
 def extract(path):
     doc = json.loads(path.read_text())
     if doc['format_version'] != 61:
         raise SystemExit('Review the pinned rustdoc JSON schema version')
+    if path.name == 'fairing.json':
+        permission_seal(doc)
     index = doc['index']
 
     def field(key):
@@ -89,7 +116,62 @@ def extract(path):
             value['type'] = normalize(body['type'], doc)
         # This label only binds a type to proof inputs. It is not a claim that all
         # methods/field effects or the enclosing application have been verified.
-        if name.startswith('fairing_widgets::interaction::concrete::'):
+        if name in ('fairing::osk::press::Pending', 'fairing::osk::inject::Edits',
+                    'fairing::osk::inject::Edit', 'fairing::osk::inject::InjectPlugin'):
+            value['proof_input'] = 'delayed-edit-admission'
+        elif name in ('fairing::shell::operations::HostCommand','fairing::screen::cx::SettingsCommand',
+                      'fairing::shell::update::PowerCommand',
+                      'fairing::shell::NotificationCommand'):
+            value['proof_input'] = 'service-command-routing'
+        elif name in ('fairing::access::mediation::protected::AuthorizedFnOnce',
+                      'fairing::inbox::bounded::QueueErrorKind', 'fairing::access::once::AdmittedOnce'):
+            value['proof_input'] = 'authorized-once'
+        elif name in ('fairing::access::mediation::protected::PermissionKey',
+                      'fairing::access::mediation::protected::PermissionBinding',
+                      'fairing::access::mediation::protected::Protected',
+                      'fairing::access::mediation::declared::Declared',
+                      'fairing::access::mediation::element::ElementHandle') or name in {
+                'fairing::elements::'+part for part in ('ChildPlan','ElementTree','Node','PainterElement',
+                                                       'Plan','PlanNode','layout_token::LayoutToken')}:
+            value['proof_input'] = 'protected-key-and-layout'
+        elif name in ('fairing::access::tracked::Watch', 'fairing::access::tracked::Entry',
+                      'fairing::screen::cx::Cx', 'fairing_widgets::cx::WidgetCx',
+                      'fairing::screen::cx::ProtectedBinding', 'fairing_widgets::kernel::ProtectedContext',
+                      'fairing_widgets::cx::WidgetResources',
+                      'fairing_widgets::kernel::Scope', 'fairing_widgets::kernel::SecurityContext', 'fairing_widgets::kernel::Policy',
+                      'fairing::layout::Grid', 'fairing_widgets::kernel::Callback',
+                      'fairing_widgets::kernel::BorrowCallback', 'fairing_widgets::kernel::ValueCallback',
+                      'fairing_widgets::kernel::Frame', 'fairing_widgets::kernel::Approved', 'fairing_widgets::kernel::Primitive',
+                      'fairing_widgets::kernel::Reset', 'fairing_widgets::kernel::POLICY', 'fairing_widgets::widgets::painters::WidgetPainters',
+                      'fairing_widgets::widgets::painters::PainterSlot'):
+            value['proof_input'] = 'widget-dispatch'
+        elif (kind == 'type_alias' and value['type'].get('resolved_path', {}).get('symbol')
+              == 'fairing_widgets::kernel::Callback') or name in {
+                'fairing::runner::ClosureApp', 'fairing::runner::ShellApp', 'fairing::runner::StateApp'}:
+            value['proof_input'] = 'widget-dispatch'
+        elif name in {'fairing::access::mediation::execution::'+t
+                      for t in ('FactoryCallback', 'ScreenFactory', 'ScreenStorage')}:
+            value['proof_input'] = 'protected-factory-dispatch'
+        elif name == 'fairing::workspace::lifecycle::CloseRule':
+            value['proof_input'] = 'widget-dispatch'
+        elif name.startswith('fairing::access::credential_kernel::'):
+            # credential_writes.py: Kani on the production module plus MIR confinement.
+            value['proof_input'] = 'credential-kernel'
+        elif name.startswith('fairing::shell::setting_write::'):
+            # setting_writes.py: Kani on the production module; fields are module-private.
+            value['proof_input'] = 'setting-write-kernel'
+        elif name in {'fairing::access::session_recall::' + t for t in ('Answer', 'Answers')}:
+            # proofs.py: Kani on the production storage (kani_session.rs) and its mutants;
+            # the caller's name and liveness checks have fault-injected unit tests.
+            value['proof_input'] = 'token-answer-recall'
+        elif name in {'fairing::access::operation_admission::' + t for t in ('Queued', 'Admitted')}:
+            # policy_boundary.py: Kani on the production redeem body; fields are module-private.
+            value['proof_input'] = 'queued-release'
+        elif name in {'fairing::brand::manta::Projection', 'fairing_widgets::widgets::progress_ring::BandInk'}:
+            # These concrete display-only values replace executable parameters.
+            require(not unbound_capabilities({name: value}), 'Executable display geometry: ' + name)
+            value['proof_input'] = 'non-callable-geometry'
+        elif name.startswith('fairing_widgets::interaction::concrete::'):
             value['proof_input'] = 'concrete-carriers'
         elif name.startswith('fairing_widgets::interaction::rules::'):
             value['proof_input'] = 'lifecycle-kernel'
@@ -126,8 +208,37 @@ def build(profile):
 
 def source_inputs():
     paths = list((ROOT / 'crates').rglob('*.rs')) + list((ROOT / 'crates').rglob('Cargo.toml'))
-    paths += [ROOT / 'Cargo.toml', ROOT / 'Cargo.lock', ROOT / 'verification/tools.json', Path(__file__)]
+    paths += [ROOT / 'Cargo.toml', ROOT / 'Cargo.lock', ROOT / 'verification/tools.json', ROOT / 'verification/unmapped-state.json', Path(__file__)]
     return {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(paths)}
+
+
+def check_unmapped(profiles, policy):
+    # Updating the compiler inventory with --write cannot approve a new gap.
+    # Freeze legacy exceptions by name AND full compiler-derived shape.
+    for profile, types in profiles.items():
+        for name, item in types.items():
+            if item['proof_input'] is None:
+                actual = hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest()
+                if policy[profile].get(name, policy['common'].get(name)) != actual:
+                    raise SystemExit(f'Unclassified state in {profile}: {name}. Bind a proof or review an explicit exception.')
+
+
+def unbound_capabilities(types):
+    """A matching schema hash cannot discharge an executable field."""
+    def carries_effect(value):
+        if isinstance(value, list):
+            return any(map(carries_effect, value))
+        if not isinstance(value, dict):
+            return False
+        if 'function_pointer' in value or 'dyn_trait' in value:
+            return True
+        if value.get('symbol') in ('core::ops::function::Fn', 'core::ops::function::FnMut',
+                                   'core::ops::function::FnOnce'):
+            return True
+        return any(map(carries_effect, value.values()))
+
+    return sorted(name for name, item in types.items()
+                  if carries_effect(item))
 
 
 def main():
@@ -165,6 +276,7 @@ def main():
         lines += declarations(types, '      ')
         lines.append('    }' + (',' if i + 1 < len(differences) else ''))
     encoded = '\n'.join(lines + ['  }', '}']) + '\n'
+    check_unmapped(profiles, json.loads((ROOT / 'verification/unmapped-state.json').read_text()))
     if args.write:
         BASELINE.write_text(encoded)
     if not BASELINE.exists() or json.loads(BASELINE.read_text()) != actual:

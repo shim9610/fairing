@@ -77,7 +77,24 @@ fn declarations(tcx: TyCtxt<'_>) -> Vec<Contract> {
                     role: role.to_owned(),
                     protocols: payload.map(|ty| protocols(tcx, ty)).unwrap_or_default(),
                     parameters: payload
-                        .map(|value| raw_parameters_in(tcx, value, false))
+                        .map(|value| {
+                            let mut parameters = raw_parameters_in(tcx, value, false);
+                            // Only parameters constrained to the sealed, compiler-checked
+                            // data key lack an executable payload. Keep their storage shape.
+                            for clause in tcx.param_env(implementation).caller_bounds() {
+                                let Some(bound) = clause.as_trait_clause() else {
+                                    continue;
+                                };
+                                if identity(tcx, bound.def_id())
+                                    == "fairing::access::mediation::protected::PermissionValue"
+                                {
+                                    if let ty::Param(p) = bound.self_ty().skip_binder().kind() {
+                                        parameters.retain(|index| *index != p.index);
+                                    }
+                                }
+                            }
+                            parameters
+                        })
                         .unwrap_or_default(),
                     generated,
                     payload_shape: payload
@@ -207,6 +224,10 @@ pub fn protocol_references<'tcx>(
                     if let Some(protocol) = protocol_of_assoc(self.tcx, *def) {
                         self.found
                             .push((identity(self.tcx, *def), identity(self.tcx, protocol)));
+                    } else if def.is_local() {
+                        // Preserve inherent method references too, including
+                        // reification and generic forwarding without a call.
+                        self.found.push((identity(self.tcx, *def), String::new()));
                     }
                 }
             }
@@ -220,7 +241,7 @@ pub fn protocol_references<'tcx>(
     };
     visitor.visit_body(body);
     visitor.found.sort();
-    visitor.found.dedup();
+    visitor.found.dedup_by(|a, b| a == b && !a.1.is_empty());
     super::array(visitor.found.iter().map(|(id, protocol)| {
         format!(
             "{{\"id\":{},\"protocol\":{}}}",
@@ -344,11 +365,23 @@ pub fn schema(tcx: TyCtxt<'_>) -> String {
                 super::array(raw_protocols(tcx, value).iter().map(|p| super::quote(p))),type_shape(tcx,value)
             )
         });
+        let tags = if def.is_local() && adt.is_enum() {
+            super::array(adt.discriminants(tcx).map(|(index, tag)| {
+                format!(
+                    "[{},{}]",
+                    super::quote(&adt.variant(index).name.to_string()),
+                    tag.val
+                )
+            }))
+        } else {
+            "[]".to_string()
+        };
         records.push(format!(
-            "{{\"id\":{},\"visibility\":{},\"local\":{},\"fields\":{}}}",
+            "{{\"id\":{},\"visibility\":{},\"local\":{},\"tags\":{},\"fields\":{}}}",
             super::quote(&identity(tcx, def)),
             super::quote(&visibility(tcx, def)),
             def.is_local(),
+            tags,
             super::array(fields)
         ));
     }

@@ -42,15 +42,23 @@
 mod authentication;
 mod host;
 mod observation;
+pub(crate) struct NotificationCommand(());
 mod operations;
 pub use observation::ShellView;
+pub(crate) use operations::HostCommand;
+mod setting_write;
+pub(crate) use setting_write::WriteCommand;
+use setting_write::WriteOrigin;
 mod navigation;
 mod protected;
+mod rail_alarm;
 pub use host::HostedShell;
 pub use protected::ProtectedShell;
+pub use rail_alarm::{RailAlarmGeometry, RailAlarmView, RailShape, RAIL_LEVEL_GATE};
 mod render;
 mod settings_dispatch;
 mod update;
+pub(crate) use update::PowerCommand;
 
 mod back_route;
 mod background;
@@ -61,7 +69,7 @@ mod env_scale;
 mod event;
 mod gesture_regions;
 mod handle;
-mod input_route;
+pub(crate) mod input_route;
 mod layout;
 pub(crate) mod slots;
 
@@ -247,6 +255,11 @@ pub struct Shell {
     heads_up: HeadsUp,
     /// The theme cross-fade (M2, A7).
     theme_fade: ThemeFade,
+    /// The one mode the active preset is drawn in (`Preset::fixed_mode`): `Some(true)` dark,
+    /// `Some(false)` light, `None` for a preset with both. While it is `Some` the dark/light
+    /// switch is inert — [`Shell::set_theme_dark`] and a restored `theme.dark` leave the theme
+    /// alone, and the setting cannot be written to the other side.
+    theme_mode_lock: Option<bool>,
     /// Set by theme/metrics host operations; the next frame re-applies egui style.
     theme_dirty: bool,
     /// The hidden entry points. Registration order is kept — where several watch the same
@@ -304,6 +317,9 @@ pub struct Shell {
     /// as it stands then — after the integrator's own setup — and warns about any it will not
     /// draw.
     nav_item_checks: Vec<String>,
+    /// The rail-and-alarm-band structure's state; `None` in the default structure, where none
+    /// of its paths run.
+    rail_alarm: Option<Box<rail_alarm::RailAlarmState>>,
 }
 
 /// A frame taking longer than this is warned about.
@@ -350,13 +366,7 @@ struct PendingBool {
     desired: bool,
     /// A pre-existing failed connection is not a rejection of this later radio command.
     was_failed: bool,
-    authority: Option<SettingAuthority>,
-}
-
-#[derive(Clone)]
-struct SettingAuthority {
-    admission: crate::access::operation_admission::OperationAdmission,
-    airplane: bool,
+    origin: WriteOrigin,
 }
 
 /// Stage 7: draw the status bar into a panel (or, under `BarMode::Overlay`, a `Foreground` Area).
@@ -726,12 +736,14 @@ impl Shell {
     /// Requires unwinding; aborts and double panics cannot be contained.
     pub fn restart_with(
         &mut self,
-        build: impl FnOnce() -> crate::Result<Self>,
+        build: fairing_widgets::kernel::Callback<impl FnOnce(()) -> crate::Result<Self>>,
     ) -> std::result::Result<(), crate::recovery::RestartError> {
         use crate::recovery::RestartError;
         self.quarantine();
         let result = crate::runtime::attempt(|| {
-            let replacement = build().map_err(RestartError::Build)?;
+            let replacement = fairing_widgets::kernel::scoped(build, ())
+                .ok_or_else(|| RestartError::Build(crate::Error::Config("restart denied".into())))?
+                .map_err(RestartError::Build)?;
             if replacement.is_faulted() {
                 return Err(RestartError::FaultedReplacement);
             }
@@ -779,18 +791,20 @@ impl Shell {
         }
     }
 
-    fn contain_fault(&mut self, work: impl FnOnce(&mut Self)) {
+    fn contain_fault(&mut self, work: fairing_widgets::kernel::Callback<impl FnOnce(&mut Self)>) {
         if self.faulted {
             return;
         }
         // Inner public APIs must unwind to the outer transaction boundary; swallowing here
         // would let the rest of an interrupted poll/frame continue.
         if self.boundary_active {
-            work(self);
+            let _ = fairing_widgets::kernel::scoped(work, &mut *self);
             return;
         }
         self.boundary_active = true;
-        let completed = crate::runtime::contain(|| work(self));
+        let completed = crate::runtime::contain(|| {
+            let _ = fairing_widgets::kernel::scoped(work, &mut *self);
+        });
         self.boundary_active = false;
         if !completed {
             self.quarantine();
@@ -875,13 +889,13 @@ impl Shell {
     /// a backend: [`crate::settings::keys::UI_CLOCK_12H`], which
     /// `settings.datetime` writes and the status bar reads.
     pub fn set_clock(&mut self, clock: impl crate::services::ClockSource + 'static) {
-        self.contain_fault(|shell| {
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
             let mut clock = Box::new(clock);
             // Attach before publication, just like the other backend replacements.
             clock.attach(shell.handle.waker().clone());
             shell.services.clock = clock;
             shell.handle.waker().wake();
-        });
+        }));
     }
 
     /// Access control.
@@ -1066,8 +1080,8 @@ impl Shell {
             self.settings.get(&keys::UI_SILENT.into()),
             Some(SettingValue::Bool(true))
         );
-        if !silent {
-            self.services.audio.play_cue(crate::services::Cue::Notify);
+        if !silent && !self.faulted {
+            let _ = self.services.submit_notification(NotificationCommand(()));
         }
         if self.config.notify.heads_up && self.overlay.is_closed() {
             self.heads_up
@@ -1144,7 +1158,7 @@ impl Shell {
         }
         let dismissed = self.notifications.dismiss(id);
         if dismissed {
-            self.events.push(ShellEvent::NotificationDismissed(id));
+            self.notification_dismissed(id);
         }
         Ok(dismissed)
     }
@@ -1169,8 +1183,19 @@ impl Shell {
     /// the pair are the same (the default when the theme was injected from code) the colours stay and
     /// only the `dark` flag and egui's `Visuals` change — **an injected palette does not vanish at one
     /// toggle**.
+    ///
+    /// **Inert under a one-mode preset.** `Preset::Signal` is dark only and `Preset::Contrast`
+    /// light only (`Preset::fixed_mode`); with either in force this returns without changing
+    /// anything, rather than swapping to a palette the preset does not have.
     pub fn set_theme_dark(&mut self, dark: bool) {
         if self.theme.dark == dark {
+            return;
+        }
+        if let Some(fixed) = self.theme_mode_lock {
+            log::info!(
+                "the active theme preset is {} only - the dark/light switch is ignored",
+                if fixed { "dark" } else { "light" }
+            );
             return;
         }
         self.theme.dark = dark;
@@ -1256,7 +1281,9 @@ impl Shell {
     ///
     /// An unknown id is ignored.
     pub fn knock(&mut self, id: &str) {
-        self.contain_fault(|shell| shell.knock_in(id, &mut None));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.knock_in(id, &mut None);
+        }));
     }
 
     /// [`Shell::knock`] **with the app's state in hand** — a hidden entry point whose action is a
@@ -1265,7 +1292,9 @@ impl Shell {
         if self.faulted {
             return;
         }
-        self.contain_fault(|shell| shell.knock_in(id, &mut Some(app)));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.knock_in(id, &mut Some(app));
+        }));
     }
 
     fn knock_in(&mut self, id: &str, app: &mut AppRef<'_>) {
@@ -1345,7 +1374,14 @@ impl Shell {
         // A touch backend emits PointerGone immediately after the release.
         // Consume the diverted button edges before that terminal event.
         #[cfg(feature = "osk")]
-        crate::osk::captured(ctx, |events, _, _| events.iter().for_each(&mut observe));
+        crate::osk::captured(
+            ctx,
+            crate::once(
+                |(events, _, _): (&[egui::Event], Option<egui::Pos2>, egui::Rect)| {
+                    events.iter().for_each(&mut observe);
+                },
+            ),
+        );
         ctx.input(|i| i.events.iter().for_each(&mut observe));
         let input = crate::access::KnockInput {
             now,
@@ -1403,17 +1439,28 @@ impl Shell {
     }
 
     fn flush_lifecycle(&mut self, app: &mut AppRef<'_>) {
-        self.with_parts(app, |workspace, registry, parts| {
-            workspace.flush_lifecycle(parts, registry);
-            Some(())
-        });
+        self.with_parts(
+            app,
+            crate::once(
+                |(workspace, registry, parts): (
+                    &mut Workspace,
+                    &mut Registry,
+                    &mut CxParts<'_>,
+                )| {
+                    workspace.flush_lifecycle(parts, registry);
+                    Some(())
+                },
+            ),
+        );
     }
 
     /// Borrow the workspace and the rest of the pieces at the same time.
     fn with_parts<R>(
         &mut self,
         app: &mut AppRef<'_>,
-        f: impl FnOnce(&mut Workspace, &mut Registry, &mut CxParts<'_>) -> Option<R>,
+        f: fairing_widgets::kernel::Callback<
+            impl FnOnce((&mut Workspace, &mut Registry, &mut CxParts<'_>)) -> Option<R>,
+        >,
     ) -> Option<R> {
         let now = self.mono;
         let frame = self.frame_no;
@@ -1449,7 +1496,7 @@ impl Shell {
             now,
             frame,
         };
-        f(workspace, registry, &mut parts)
+        fairing_widgets::kernel::scoped(f, (workspace, registry, &mut parts))?
     }
 }
 
@@ -1502,6 +1549,7 @@ fn draw_prompt(
     parts: &mut CxParts<'_>,
     layout: &Layout,
     root: egui::Rect,
+    (typing, rail_alarm): (bool, Option<&rail_alarm::RailAlarmState>),
 ) -> Option<PromptAction> {
     if !prompt.is_drawn() {
         return None;
@@ -1533,7 +1581,7 @@ fn draw_prompt(
     // The card keeps clear of the keyboard, which sits on top of the nav bar's band.
     let bottom = layout.osk.map_or(root.max.y, |osk| osk.min.y);
     let mut cx = PromptCx {
-        widgets: fairing_widgets::WidgetCx {
+        widgets: fairing_widgets::WidgetCx::standalone(fairing_widgets::WidgetResources {
             theme: parts.theme,
             icons: &mut *parts.icons,
             anims: &mut *parts.animations,
@@ -1541,13 +1589,20 @@ fn draw_prompt(
             frame: parts.frame,
             inset_bottom: 0.0,
             painters: Some(&mut *parts.widget_painters),
-        },
+        }),
         now: parts.now,
         clock,
         allow_continue: parts.access.lock_screen_continue(),
         strings: parts.strings,
     };
-    prompt.ui(ctx, root, bottom, &mut cx)
+    // The prompt takes the whole screen's presses in either structure; a structure with fixed
+    // chrome only says where it may paint and where its panel docks.
+    let lock = prompt.is_lock_screen() || prompt.closing_lock();
+    let placement = rail_alarm.map_or_else(
+        || crate::access::prompt::Placement::whole(root),
+        |state| state.placement(root, lock),
+    );
+    prompt.ui_placed(ctx, &placement, bottom, &mut cx, typing)
 }
 
 /// The app's state as it travels down the frame: an `Option` because

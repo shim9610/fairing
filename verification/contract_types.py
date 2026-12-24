@@ -197,7 +197,13 @@ def payload_boundaries(inventories,confinement):
             unwrapped=shape['value'] if shape['kind']=='reference' else shape
             safe=(target=='core::cell::Impl::new' and unwrapped.get('id')=='alloc::boxed::Box'
                   or target=='alloc::rc::Impl::new' and unwrapped.get('id')=='core::cell::RefCell'
-                  or target=='core::clone::Clone::clone' and unwrapped.get('id')=='alloc::rc::Rc')
+                  or target=='core::clone::Clone::clone' and unwrapped.get('id')=='alloc::rc::Rc'
+                  # A thread-local read or write passes the key, whose only callable is
+                  # std's own accessor. The stored value itself must carry no executable.
+                  or target in ('std::thread::local::Impl::with_borrow','std::thread::local::Impl::with_borrow_mut')
+                  and unwrapped.get('id')=='std::thread::local::LocalKey'
+                  and all(tuple(p.get('path',()))==('std::thread::local::LocalKey::inner',) for p in payload)
+                  and not any(executable(body,a['value']) for a in unwrapped.get('arguments',[])))
             if safe:transfers.append({'body':name,'block':index,'contract':target,'shape':unwrapped['id']})
             else:errors.append({'kind':'executable-payload-export','body':name,'block':index,'target':target,'detail':payload})
     return errors,transfers
@@ -257,9 +263,10 @@ def context_isolation(bodies,types):
                                   next(i for i,f in enumerate(parts) if f['id'].endswith('::'+short)))
                 for field in types.definitions[cx]['fields']:
                     short=field['id'].rsplit('::',1)[-1]
-                    if short=='authority_path':continue
                     actual=normalized_borrow(values.field(fact,field['id']))
-                    if short in ('pane','event','registry'):
+                    if short=='binding':
+                        expected=('aggregate','core::option::Option','None',())
+                    elif short in ('pane','event','registry'):
                         expected=('parameter',{'pane':2,'event':3,'registry':4}[short])
                     elif short=='session':
                         expected=('call','fairing::access::Impl::session','access::Access::session',(part('access'),))
@@ -271,8 +278,22 @@ def context_isolation(bodies,types):
                 for field in types.definitions[cx]['fields']:
                     short=field['id'].rsplit('::',1)[-1]
                     actual=values.field(fact,field['id'])
-                    if short=='authority_path':continue  # Independently checked by c.context_contracts.
-                    if short in ('icons','widget_painters'):
+                    if short=='binding':
+                        active=[values.operand(q['argument_values'][0]) for q in body['blocks']
+                                if q.get('canonical_callee')=='fairing_widgets::kernel::restrict']
+                        # Derive the exact captures from the enclosing receiver and path.
+                        access=('field',('parameter',1),cx+'::access',
+                                next(i for i,f in enumerate(types.definitions[cx]['fields']) if f['id']==cx+'::access'))
+                        closure=('aggregate',None,None,(('parameter',2),access))
+                        policy=('reference',('call','fairing_widgets::kernel::Impl::new',
+                                "fairing_widgets::kernel::Policy::<'a>::new",(('reference',closure),)))
+                        security=('call','fairing_widgets::kernel::Impl::context',
+                                  "fairing_widgets::kernel::Policy::<'a>::context",(policy,))
+                        pair=('aggregate','fairing::screen::cx::ProtectedBinding','ProtectedBinding',
+                              (security,('parameter',2)))
+                        if active!=[policy] or actual!=('aggregate','core::option::Option','Some',(pair,)):
+                            errors.append({'kind':'detached-widget-policy','body':name})
+                    elif short in ('icons','widget_painters'):
                         resource='fairing_widgets::icons::IconSet' if short=='icons' else 'fairing_widgets::widgets::painters::WidgetPainters'
                         expected='fairing_widgets::icons::IconSet::new' if short=='icons' else 'fairing_widgets::widgets::WidgetPainters::new'
                         if (actual[0]!='reference' or actual[1][0]!='call' or actual[1][2]!=expected or actual[1][3]
@@ -292,7 +313,7 @@ def context_isolation(bodies,types):
                     if actual[:3]!=('field',('parameter',1),expected_field):
                         errors.append({'kind':'root-context-owner-mismatch','body':name,'field':short,'value':actual})
     if len(bindings)!=1:errors.append({'kind':'scoped-context-inventory'})
-    return errors,{'scoped_constructor':bindings,'resource_policy':'fresh callback-empty owned stores; all other fields borrow the original context owner'}
+    return errors,{'scoped_constructor':bindings,'resource_policy':'fresh callback-empty owned stores and current scope policy; remaining resources borrow the original owner'}
 
 
 def observer_bindings(bodies,types):

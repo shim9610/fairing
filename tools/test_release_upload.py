@@ -21,7 +21,7 @@ VERSION = "0.1.0-beta.2"
 COMMIT = "a" * 40
 
 
-def fixture(name, commit=COMMIT):
+def fixture(name, commit=COMMIT, dirty=False):
     manifest = f"""[package]
 name = "{name}"
 version = "{VERSION}"
@@ -32,7 +32,7 @@ alias = {{ package = "upstream", version = "0.5", default-features = false }}
 """
     members = {
         "Cargo.toml": manifest.encode(),
-        ".cargo_vcs_info.json": json.dumps({"git": {"sha1": commit}}).encode(),
+        ".cargo_vcs_info.json": json.dumps({"git": {"sha1": commit} | ({"dirty": True} if dirty else {})}).encode(),
         "README.md": b"Verified readme\n",
     }
     stream = io.BytesIO()
@@ -128,15 +128,19 @@ class ReleaseUploadTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_source_identity_is_checked_even_with_the_right_digest(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            hashes = []
-            for name in CRATES:
-                data = fixture(name, "b" * 40)
-                (root / f"{name}-{VERSION}.crate").write_bytes(data)
-                hashes.append(hashlib.sha256(data).hexdigest())
-            with self.assertRaisesRegex(ValueError, "source identity"):
-                load_archives(root, f"v{VERSION}", COMMIT, hashes)
+        for label, options, error in (
+            ("other commit", {"commit": "b" * 40}, "source identity"),
+            ("dirty checkout", {"dirty": True}, "dirty checkout"),
+        ):
+            with self.subTest(label), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                hashes = []
+                for name in CRATES:
+                    data = fixture(name, **options)
+                    (root / f"{name}-{VERSION}.crate").write_bytes(data)
+                    hashes.append(hashlib.sha256(data).hexdigest())
+                with self.assertRaisesRegex(ValueError, error):
+                    load_archives(root, f"v{VERSION}", COMMIT, hashes)
 
 
 if __name__ == "__main__":

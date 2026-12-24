@@ -27,19 +27,27 @@ impl Form {
         let mut widgets = cx.widgets();
         ui.add_enabled_ui(self.enabled, |ui| {
             ui.set_width(300.0);
-            self.menu = Dropdown::new("choice", &OPTIONS, &mut self.selected)
-                .opener(opener)
-                .show(ui, &mut widgets)
-                .rect;
-            self.first = TextField::new(&mut self.digits)
-                .id_salt("digits")
-                .keys(Keys::Digits)
-                .show(ui, &mut widgets)
-                .rect;
-            let response = TextField::new(&mut self.latin)
-                .id_salt("latin")
-                .keys(Keys::Latin)
-                .show(ui, &mut widgets);
+            self.menu = fairing::widgets::show(
+                Dropdown::new("choice", &OPTIONS, &mut self.selected).opener(opener),
+                ui,
+                &mut widgets,
+            )
+            .rect;
+            self.first = fairing::widgets::show(
+                TextField::new(&mut self.digits)
+                    .id_salt("digits")
+                    .keys(Keys::Digits),
+                ui,
+                &mut widgets,
+            )
+            .rect;
+            let response = fairing::widgets::show(
+                TextField::new(&mut self.latin)
+                    .id_salt("latin")
+                    .keys(Keys::Latin),
+                ui,
+                &mut widgets,
+            );
             self.second = response.rect;
             self.second_id = response.id;
         });

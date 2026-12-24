@@ -12,8 +12,11 @@ import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 CONTROL_NAMES = [
+    "widget-paint-key",
+    "widget-measure-key",
+    "widget-screen-key",
     "osk-button", "osk-layer", "osk-region", "osk-batch",
-    "back-default", "component-shade", "component-lock", "pane-slot", "component-switch", "component-slider", "component-row",
+    "back-default", "component-shade", "component-lock", "pane-slot", "pane-warm", "component-switch", "component-slider", "component-row",
     "permission-value", "element-measure", "element-layout", "element-revision", "element-identity", "screen-requirement", "screen-metadata-recheck", "nav-permission-layout",
     "protected-builder", "protected-resources", "protected-wallpaper", "protected-dispatch", "protected-erasure", "protected-factory",
     "session-policy-recheck", "session-revoke", "session-authority", "session-policy", "session-temporary", "session-detach", "configuration-validation", "back-handler", "back-projection", "auth-correlation", "auth-target-binding", "auth-declaration-binding", "command-budget", "expiry-order", "ui-progress", "modal-input",
@@ -86,6 +89,18 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
         print(name + (": rejected broken production code" if failure else ": passed"), flush=True)
 
     scenarios = [
+        ("widget-paint-key", "protected_rendering::widget_rejects_key_drift_in_screen_measure_and_paint",
+         "crates/fairing/src/access/mediation/element.rs",
+         [("let _watch = crate::access::tracked::watch(self.source.as_ref(), gate);", "let _watch = ();")],
+         False, "stale key at stage 4"),
+        ("widget-measure-key", "protected_rendering::widget_rejects_key_drift_in_screen_measure_and_paint",
+         "crates/fairing/src/access/mediation/element.rs",
+         [("let _watch = crate::access::tracked::watch(self.source.as_ref(), binding.gate());", "let _watch = ();")],
+         False, "stale key at stage 2"),
+        ("widget-screen-key", "protected_rendering::widget_rejects_key_drift_in_screen_measure_and_paint",
+         "crates/fairing/src/access/mediation/declared.rs",
+         [("let _watch = crate::access::tracked::watch(source.as_ref(), binding.gate());", "let _watch = ();")],
+         False, "stale key at stage 1"),
         ("back-default", "unit/screen::tests::default_back_action_is_pop",
          "crates/fairing/src/screen/mod.rs",
          [("fn on_back(&mut self, _cx: &mut Cx<'_>) -> BackAction {\n        BackAction::Pop", "fn on_back(&mut self, _cx: &mut Cx<'_>) -> BackAction {\n        BackAction::Consumed")],
@@ -102,6 +117,10 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
          "crates/fairing/src/workspace/mod.rs",
          [("const PANE_SLOTS: u64 = 1 << 63;", "const PANE_SLOTS: u64 = 32;")],
          False, "deep pane layers must not alias"),
+        ("pane-warm", "product/m1_transition/a_deep_slot_is_ready_before_it_is_used",
+         "crates/fairing/src/workspace/render.rs",
+         [(".max(least)\n                .min(PANE_SLOTS)", ".max(least)\n                .min(32)")],
+         False, "slot 34 has to be drawn from the first frame too"),
         ("component-switch", "product/component_rendering/switch_mark_size_reaches_the_painted_track",
          "crates/fairing-widgets/src/widgets/switch.rs",
          [("let ms = theme.control.mark_size;", "let ms = 28.0;")],
@@ -117,7 +136,7 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
          False, "the real trailing-text position must follow the component gap"),
         ("permission-value", "unit/access::mediation::protected::tests::protected_scope_uses_current_context_and_never_caches_admission",
          "crates/fairing/src/access/protected.rs",
-         [("gate: required.gate(),", "gate: Gate::borrowed(\"results.view\"),")],
+         [("gate: required.grant(),", "gate: Gate::borrowed(\"results.view\"),")],
          False, "left: Some(42)"),
         ("element-measure", "unit/elements::tests::an_authorized_parent_does_not_authorize_child_measurement",
          "crates/fairing/src/access/mediation/element.rs",
@@ -137,12 +156,14 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
          False, "element widget identities collided"),
         ("screen-requirement", "product/permission_values/external_screens_need_no_manual_guard_and_requirement_drift_fails_closed",
          "crates/fairing/src/access/mediation/declared.rs",
-         [("body.required_permission().gate() == *binding.gate()", "true")],
+         [("key.get().grant() != *binding.gate()", "key.get().grant() != key.get().grant()"),
+          ("crate::access::tracked::watch(source.as_ref(), binding.gate())",
+           "crate::access::tracked::watch::<P>(None, binding.gate())")],
          False, "changed screen declaration retained an earlier permission"),
-        ("screen-metadata-recheck", "unit/access::mediation::declared::tests::metadata_cannot_revoke_authority_and_then_admit_a_screen_callback",
+        ("screen-metadata-recheck", "unit/access::mediation::declared::tests::screen_dispatch_never_runs_application_metadata",
          "crates/fairing/src/access/mediation/declared.rs",
-         [(".then(|| binding.run(cx, |cx| callback(body, cx)))", ".then(|| Some(callback(body, cx)))")],
-         False, "metadata revocation admitted a screen callback"),
+         [("let mut parts = fixture.parts();", "crate::access::PermissionBound::required_permission(&body.body); let mut parts = fixture.parts();")],
+         False, "unexpected metadata callback revoked the session"),
         ("nav-permission-layout", "product/permission_values/denied_custom_nav_values_do_not_reserve_cells_before_layout",
          "crates/fairing/src/chrome/nav_bar.rs",
          [("if parts.access.uses_session_tokens()", "if false && parts.access.uses_session_tokens()")],
@@ -154,14 +175,14 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
          False, "accepted"),
         ("protected-resources", "unit/access::mediation::protected::tests::admitted_callbacks_cannot_install_persistent_icon_or_widget_callbacks",
          "crates/fairing/src/access/mediation.rs",
-         [("cx.with_protected_resources(path, operation)", "operation(cx)")],
+         [("cx.with_protected_resources(path, fairing_widgets::kernel::Callback::new(operation))", "Some(operation(cx))")],
          False, "callback escaped its admission scope"),
         ("protected-wallpaper", "product/protected_boundary/inactive_and_nested_wallpaper_branches_cannot_smuggle_a_painter",
          "crates/fairing/src/shell/builder.rs",
          [("wallpaper_has_callback(dark) || wallpaper_has_callback(light)", "wallpaper_has_callback(dark)")],
          False, "is_err()"),
 
-        ("protected-dispatch", "unit/access::mediation::protected::tests::protected_scope_uses_current_context_and_never_caches_admission",
+        ("protected-dispatch", "unit/access::mediation::protected::tests::denied_dispatch_does_not_mint_an_execution_token",
          "crates/fairing/src/access/protected_dispatch.rs",
          [("if allowed {", "if true || allowed {")],
          False, "left: Some(42)"),
@@ -171,7 +192,7 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
          False, "erased callback lost its typed guard"),
         ("protected-factory", "unit/access::mediation::protected::tests::factory_is_guarded_and_revocation_during_construction_blocks_all_hooks",
          "crates/fairing/src/access/mediation/execution.rs",
-         [("invoke(requirement.admission(), cx, |cx| operation(&mut **body, cx))", "Some(operation(&mut **body, cx))")],
+         [("body.as_mut().and_then(|body| {", "if let Some(screen) = body.as_mut() { screen.on_lifecycle(Lifecycle::Created, cx); } body.as_mut().and_then(|body| {")],
          False, "factory revocation admitted a screen callback"),
         ("session-policy-recheck", "product/session_tokens/policy_callback_revocation_is_rechecked_before_a_protected_effect",
          "crates/fairing/src/access/mod.rs",
@@ -229,7 +250,7 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
          False, "a retired popup revived"),
         ("restore-delegation", "widget_lifecycle::every_interruption_prefix_preserves_popup_and_peer_operations",
          "crates/fairing-widgets/src/interaction/mod.rs",
-         [('select(\n                    Some(saved),\n                    Pass {\n                        now,\n                        enabled,\n                        lifetime,\n                        fresh_press,\n                    },\n                )', "Some(&saved.payload)")],
+         [('$select(\n' + ' ' * 28 + 'Some(saved),\n' + ' ' * 28 + 'Pass {\n' + ''.join(' ' * 32 + f + ',\n' for f in ('now', 'enabled', 'lifetime', 'fresh_press')) + ' ' * 28 + '},\n' + ' ' * 24 + ')', "Some(&saved.payload)")],
          False, "a retired popup revived"),
         ("pointer-projection", "widget_lifecycle::a_zero_duration_hold_completes_once_per_fresh_press",
          "crates/fairing-widgets/src/interaction/mod.rs",
@@ -245,7 +266,7 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
          False, "a completed hold re-fired when animation progress changed"),
         ("numeric-owner", "widget_lifecycle::stale_numeric_drafts_cannot_override_authoritative_values",
          "crates/fairing-widgets/src/widgets/number_field.rs",
-         [("d.seed_bits == self.value.to_bits() && d.seed == figure(*self.value, self.decimals)", "true"),
+         [("d.seed_bits == widget.value.to_bits() && d.seed == figure(*widget.value, widget.decimals)", "true"),
           ("draft.seed_bits == self.value.to_bits() && draft.seed == shown", "true"),
           ("d.seed_bits == self.value.to_bits() && d.seed == shown", "true")],
          False, "a stale numeric draft overwrote the authoritative value"),
@@ -374,6 +395,19 @@ with tempfile.TemporaryDirectory(prefix="fairing-contract-controls-") as tempora
                 raise SystemExit(f"Review mutation boundary in {relative}")
             match = matches[0]
             changed = changed[:match.start()] + new + changed[match.end():]
+        if name == "screen-requirement":
+            # Initial binding and the live watcher independently reject a changed key.
+            # Require both single failures to remain safe before testing loss of both.
+            for index, (old, new) in enumerate(changes):
+                pattern = re.compile(r"\s+".join(re.escape(token) for token in old.split()))
+                isolated, count = pattern.subn(lambda _: new, original)
+                if count != 1:
+                    raise SystemExit(f"Review independent guard in {relative}")
+                path.write_text(isolated)
+                try:
+                    run(f"{name}-single-fault-{index}", test, loom=loom)
+                finally:
+                    path.write_text(original)
         path.write_text(changed)
         (OUT / (name + ".mutation.json")).write_text(json.dumps({"path": relative, "changes": changes}, indent=2) + "\n")
         try:

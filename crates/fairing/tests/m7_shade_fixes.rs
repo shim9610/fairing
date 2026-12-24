@@ -157,18 +157,21 @@ fn two_step_shade_fully_open_follows_a_taller_screen() -> fairing::Result<()> {
 /// A Gauges tile with no rows does not open an expansion row when tapped.
 #[test]
 fn empty_gauges_tile_does_not_open() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |shell| {
-        shell.add(
-            tile(
-                "tile.empty",
-                TileKind::Gauges {
-                    rows: vec![],
-                    label_width: 0.0,
-                },
-            )
-            .label("Empty"),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|shell: &mut fairing::Shell| {
+            shell.add(
+                tile(
+                    "tile.empty",
+                    TileKind::Gauges {
+                        rows: vec![],
+                        label_width: 0.0,
+                    },
+                )
+                .label("Empty"),
+            );
+        }),
+    )?;
     h.frames(2);
     open_shade(&mut h)?;
     h.frames(2);
@@ -191,7 +194,10 @@ fn empty_gauges_tile_does_not_open() -> fairing::Result<()> {
 /// "Clear all" is not drawn when every listed notification is persistent.
 #[test]
 fn clear_all_not_drawn_when_only_persistent() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     h.frames(2);
     h.shell
         .notify(Notification::new(NotificationId::of("p"), "Pinned").persistent());

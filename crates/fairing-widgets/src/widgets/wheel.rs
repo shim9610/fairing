@@ -22,8 +22,6 @@ use egui::{Color32, CornerRadius, Rect, Response, Sense, Vec2};
 const FLING_SECS: f32 = 0.18;
 /// The default number of visible rows. Odd, so the window is one row.
 const ROWS: u8 = 5;
-/// The dimmest a row gets at the drum's edge.
-const EDGE_ALPHA: f32 = 0.15;
 
 /// A drum of ordered values.
 #[derive(Debug)]
@@ -82,91 +80,6 @@ impl<'a> WheelPicker<'a> {
     pub const fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
-    }
-
-    /// Draw it. On a frame the row under the window changed, `response.changed()`.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        let row_h = crate::theme::control_height(&cx.theme.metrics, &cx.theme.control);
-        let rows = self.rows.max(1);
-        let width = self.width.unwrap_or_else(|| ui.available_width());
-        let (rect, mut response) = ui.allocate_exact_size(
-            Vec2::new(width, row_h * f32::from(rows)),
-            if self.enabled {
-                Sense::click_and_drag()
-            } else {
-                Sense::hover()
-            },
-        );
-        let count = self.options.len();
-        if count == 0 {
-            return response;
-        }
-        // An index past the end — a stale one, or a "nothing chosen" sentinel — is pulled onto
-        // the drum: the last row on an open drum, the same row modulo the count on a joined one.
-        let wanted = self.onto_drum(*self.selected, count);
-        if wanted != *self.selected {
-            *self.selected = wanted;
-            response.mark_changed();
-        }
-        let id = ui.scope_id().with(self.id_salt);
-        let mut drum: Capture<Drum> = crate::interaction::load_capture::<Drum>(
-            ui.ctx(),
-            id,
-            self.enabled && ui.is_enabled(),
-            crate::interaction::Lifetime::Mounted,
-        )
-        .unwrap_or(Capture {
-            payload: Drum {
-                pos: Animated::new(as_f32(wanted)),
-                caller: false,
-            },
-            captured: false,
-        });
-
-        // The caller moved the value while the drum was at rest, or while it was still turning
-        // to the caller's last value: turn to it, the short way round on a joined drum.
-        let resting = drum.payload.pos.mode() == Mode::Idle || drum.payload.caller;
-        if resting && index_at(drum.payload.pos.target(), count, self.wrap) != wanted {
-            let target = self.turn_to(drum.payload.pos.value(), wanted, count);
-            drum.payload.pos.to(target, cx.theme.motion.switch);
-            drum.payload.caller = true;
-        }
-        // egui can retain a held pointer across a missing/disabled widget. A mounted
-        // animation is not proof of a live drag; only a fresh press can start capture.
-        let transition = crate::interaction::concrete::capture_step(
-            Some(&drum),
-            self.enabled && ui.is_enabled(),
-            crate::interaction::pointer(&response),
-        );
-        drum = crate::interaction::concrete::apply_capture(drum, transition);
-        let admitted = transition.admitted;
-        if admitted {
-            // The drum owns this live gesture; the surrounding page swipe leaves it alone.
-            crate::drag::claim_if_held(&response);
-            if self.steer(ui, cx, &response, rect, row_h, &mut drum.payload.pos) {
-                drum.payload.caller = false;
-            }
-        }
-        let dt = ui.input(|i| i.stable_dt);
-        if drum.payload.pos.tick(dt) {
-            ui.ctx().request_repaint();
-        }
-
-        // A turn to the caller's value keeps that value: the rows it passes on the way are not
-        // changes the operator made.
-        if !drum.payload.caller {
-            let index = index_at(drum.payload.pos.value(), count, self.wrap);
-            if index != *self.selected {
-                *self.selected = index;
-                response.mark_changed();
-            }
-        }
-        if drum.payload.pos.mode() == Mode::Idle {
-            drum.payload.caller = false;
-        }
-        crate::interaction::store(ui.ctx(), id, drum);
-        self.paint(ui, cx, rect, row_h, drum.payload.pos.value());
-        response
     }
 
     /// `index` as a row of this drum: held to the last row when open, rolled round when joined.
@@ -284,7 +197,7 @@ impl<'a> WheelPicker<'a> {
         if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.wheel.as_mut()) {
             let rows = self.rows_at(rect, row_h, pos);
             let count = self.options.len();
-            custom(
+            custom.invoke(
                 &painter,
                 &mut WheelLook {
                     rect,
@@ -297,6 +210,7 @@ impl<'a> WheelPicker<'a> {
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return;
         }
@@ -306,10 +220,23 @@ impl<'a> WheelPicker<'a> {
             CornerRadius::same(round_u8(cx.theme.metrics.control_radius)),
             ink.window,
         );
+        crate::theme::paint_surface_edge(
+            &painter,
+            cx.theme,
+            window,
+            CornerRadius::same(round_u8(cx.theme.metrics.control_radius)),
+            if self.enabled {
+                1.0
+            } else {
+                cx.theme.control.disabled_alpha
+            },
+            cx.security,
+        );
         let font = egui::FontId::proportional(cx.theme.metrics.type_scale.heading);
         let reach = f32::from(self.rows.max(1) / 2) + 1.0;
         for row in self.rows_at(rect, row_h, pos) {
-            let alpha = (1.0 - row.distance / reach).clamp(EDGE_ALPHA, 1.0);
+            // The dimmest a row gets at the drum's edge is the theme's `fade_floor`.
+            let alpha = (1.0 - row.distance / reach).clamp(cx.theme.control.fade_floor, 1.0);
             let text = self.options.get(row.index).copied().unwrap_or_default();
             painter.text(
                 row.rect.center(),
@@ -319,6 +246,97 @@ impl<'a> WheelPicker<'a> {
                 ink.label.gamma_multiply(alpha),
             );
         }
+    }
+}
+
+impl crate::kernel::Control for WheelPicker<'_> {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let row_h = crate::theme::control_height(&cx.theme.metrics, &cx.theme.control);
+        let rows = widget.rows.max(1);
+        let width = widget.width.unwrap_or_else(|| ui.available_width());
+        let (rect, mut response) = ui.allocate_exact_size(
+            Vec2::new(width, row_h * f32::from(rows)),
+            if widget.enabled {
+                Sense::click_and_drag()
+            } else {
+                Sense::hover()
+            },
+        );
+        let count = widget.options.len();
+        if count == 0 {
+            return response;
+        }
+        // An index past the end — a stale one, or a "nothing chosen" sentinel — is pulled onto
+        // the drum: the last row on an open drum, the same row modulo the count on a joined one.
+        let wanted = widget.onto_drum(*widget.selected, count);
+        if wanted != *widget.selected {
+            *widget.selected = wanted;
+            response.mark_changed();
+        }
+        let id = ui.scope_id().with(widget.id_salt);
+        let mut drum: Capture<Drum> = crate::interaction::load_capture::<Drum>(
+            ui.ctx(),
+            id,
+            widget.enabled && ui.is_enabled(),
+            crate::interaction::Lifetime::Mounted,
+        )
+        .unwrap_or(Capture {
+            payload: Drum {
+                pos: Animated::new(as_f32(wanted)),
+                caller: false,
+            },
+            captured: false,
+        });
+
+        // The caller moved the value while the drum was at rest, or while it was still turning
+        // to the caller's last value: turn to it, the short way round on a joined drum.
+        let resting = drum.payload.pos.mode() == Mode::Idle || drum.payload.caller;
+        if resting && index_at(drum.payload.pos.target(), count, widget.wrap) != wanted {
+            let target = widget.turn_to(drum.payload.pos.value(), wanted, count);
+            drum.payload.pos.to(target, cx.theme.motion.switch);
+            drum.payload.caller = true;
+        }
+        // egui can retain a held pointer across a missing/disabled widget. A mounted
+        // animation is not proof of a live drag; only a fresh press can start capture.
+        let transition = crate::interaction::concrete::capture_step(
+            Some(&drum),
+            widget.enabled && ui.is_enabled(),
+            crate::interaction::pointer(&response),
+        );
+        drum = crate::interaction::concrete::apply_capture(drum, transition);
+        let admitted = transition.admitted;
+        if admitted {
+            // The drum owns this live gesture; the surrounding page swipe leaves it alone.
+            crate::drag::claim_if_held(&response, cx.security);
+            if widget.steer(ui, cx, &response, rect, row_h, &mut drum.payload.pos) {
+                drum.payload.caller = false;
+            }
+        }
+        let dt = ui.input(|i| i.stable_dt);
+        if drum.payload.pos.tick(dt) {
+            ui.ctx().request_repaint();
+        }
+
+        // A turn to the caller's value keeps that value: the rows it passes on the way are not
+        // changes the operator made.
+        if !drum.payload.caller {
+            let index = index_at(drum.payload.pos.value(), count, widget.wrap);
+            if index != *widget.selected {
+                *widget.selected = index;
+                response.mark_changed();
+            }
+        }
+        if drum.payload.pos.mode() == Mode::Idle {
+            drum.payload.caller = false;
+        }
+        crate::interaction::store(ui.ctx(), id, drum);
+        widget.paint(ui, cx, rect, row_h, drum.payload.pos.value());
+        response
     }
 }
 

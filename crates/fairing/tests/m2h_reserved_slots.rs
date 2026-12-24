@@ -24,7 +24,7 @@ fn small_target() -> MetricsSpec {
 fn shapes_of(
     build: impl Fn(&mut egui::Ui, &mut Cx<'_>) + Send + Sync + 'static,
 ) -> fairing::Result<Vec<egui::Shape>> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access())
             .metrics_spec(small_target())
             .build(ctx)?;
@@ -33,7 +33,7 @@ fn shapes_of(
         }));
         shell.launch(fairing::LaunchAction::open("s"));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(3);
     Ok(h.frame_shapes().into_iter().map(|c| c.shape).collect())
 }
@@ -41,12 +41,20 @@ fn shapes_of(
 #[test]
 fn a_feature_cards_action_disc_stays_inside_the_card() -> fairing::Result<()> {
     let shapes = shapes_of(|ui, cx| {
-        layout::page(ui, cx, "p", |ui, cx| {
-            let _ = FeatureCard::new("Quick Test")
-                .body("Use default settings.")
-                .action(icon::ARROW_RIGHT, "start")
-                .show(ui, &mut cx.widgets());
-        });
+        layout::page(
+            ui,
+            cx,
+            "p",
+            fairing::layout::content(|ui, cx| {
+                let _ = fairing::widgets::show(
+                    FeatureCard::new("Quick Test")
+                        .body("Use default settings.")
+                        .action(icon::ARROW_RIGHT, "start"),
+                    ui,
+                    &mut cx.widgets(),
+                );
+            }),
+        );
     })?;
     // The disc is the only filled circle on the frame; the card is the filled rect around it.
     let disc = shapes
@@ -98,12 +106,12 @@ fn a_divided_action_bar_lines_its_row_up_with_the_list_above() -> fairing::Resul
             cx,
             1.4,
             Deco::new().container(Container::Divided),
-            |ui, cx| {
+            fairing::layout::content(|ui, cx| {
                 let _ = layout::list_item(ui, cx, icon::HOME, "Home", false);
-            },
-            |ui, cx| {
+            }),
+            fairing::layout::content(|ui, cx| {
                 let _ = layout::list_item(ui, cx, icon::POWER, "Power Off", false);
-            },
+            }),
         );
     })?;
     let body_only = shapes_of(|ui, cx| {

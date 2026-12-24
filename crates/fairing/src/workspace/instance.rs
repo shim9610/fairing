@@ -69,6 +69,13 @@ pub struct Instance {
     layer_slot: u64,
     /// The pane size it was last told — `Resized`'s size, or the first one it was put in.
     told: Option<egui::Vec2>,
+    /// The height of the strip the shell draws above this screen, with its back control: a
+    /// screen pushed over a destination in the rail-and-alarm-band structure. 0 for none.
+    header: f32,
+    /// That strip's back control fading in, `0..=1`.
+    header_in: crate::motion::Animated<f32>,
+    /// The back control was pressed this frame.
+    back_tapped: bool,
 }
 
 impl std::fmt::Debug for Instance {
@@ -111,7 +118,48 @@ impl Instance {
             evict_after: decl.evict_after,
             layer_slot: 0,
             told: None,
+            header: 0.0,
+            header_in: crate::motion::Animated::new(1.0),
+            back_tapped: false,
         }
+    }
+
+    /// Give this screen a strip of `height` above it, with a back control that fades in over
+    /// `tween`.
+    pub(crate) fn set_header(&mut self, height: f32, tween: crate::motion::Tween) {
+        self.header = height.max(0.0);
+        self.header_in.snap(0.0);
+        self.header_in.to(1.0, tween);
+    }
+
+    /// The strip's height; 0 for none.
+    pub(crate) fn header(&self) -> f32 {
+        self.header
+    }
+
+    /// The back control's opacity.
+    pub(crate) fn header_opacity(&self) -> f32 {
+        self.header_in.value()
+    }
+
+    /// Advance the back control's fade. `true` while it moves.
+    pub(crate) fn tick_header(&mut self, dt: f32) -> bool {
+        self.header_in.tick(dt)
+    }
+
+    /// Whether the back control is still fading in.
+    pub(crate) fn header_moving(&self) -> bool {
+        self.header_in.is_animating()
+    }
+
+    /// The back control was pressed.
+    pub(crate) fn note_back(&mut self) {
+        self.back_tapped = true;
+    }
+
+    /// Whether the back control was pressed since this was last asked.
+    pub(crate) fn take_back(&mut self) -> bool {
+        std::mem::take(&mut self.back_tapped)
     }
 
     /// id.
@@ -282,11 +330,10 @@ impl Instance {
     /// Whether it is out of sight (after `Stopped`).
     #[must_use]
     pub fn is_stopped(&self) -> bool {
-        matches!(self.last, Some(Lifecycle::Stopped | Lifecycle::Destroyed))
-            || self
-                .pending
-                .back()
-                .is_some_and(|e| matches!(e, Lifecycle::Stopped | Lifecycle::Destroyed))
+        match self.pending.iter().rev().find(|e| is_visibility(e)) {
+            Some(event) => matches!(event, Lifecycle::Stopped | Lifecycle::Destroyed),
+            None => self.stopped_at.is_some() || self.last == Some(Lifecycle::Destroyed),
+        }
     }
 
     /// The time of the last `ui` call.
@@ -294,6 +341,25 @@ impl Instance {
     #[cfg(test)]
     pub(crate) fn last_ui_at(&self) -> Option<Instant> {
         self.last_ui
+    }
+
+    /// The last event queued or notified that says whether it is on show.
+    #[cfg(test)]
+    pub(crate) fn visibility(&self) -> Lifecycle {
+        let mut events = self.pending.iter().rev().chain(&self.last);
+        let latest = events.find(|e| is_visibility(e)).copied();
+        latest.unwrap_or(Lifecycle::Created)
+    }
+
+    /// The same instance over `screen`, with everything queued so far delivered.
+    #[cfg(test)]
+    pub(crate) fn fork(&self, decl: &ScreenDecl, screen: InstanceScreen) -> Self {
+        let mut fork = Self::new(self.id, decl, screen);
+        fork.pending.clear();
+        fork.for_closure.clear();
+        fork.last = Some(self.visibility());
+        fork.stopped_at = (self.visibility() == Lifecycle::Stopped).then(Instant::now);
+        fork
     }
 
     /// Tell it its pane is `size` — a `Resized`, and the size remembered.
@@ -376,10 +442,14 @@ impl Instance {
     fn with_screen(
         &mut self,
         cx: &mut Cx<'_>,
-        f: impl FnOnce(&mut crate::screen::ScreenHandle, &mut Cx<'_>),
+        f: fairing_widgets::kernel::Callback<
+            impl FnOnce(&mut crate::screen::ScreenHandle, &mut Cx<'_>),
+        >,
     ) {
         match &mut self.screen {
-            InstanceScreen::Owned(screen) => f(screen, cx),
+            InstanceScreen::Owned(screen) => {
+                let _ = f.call2(cx.security(), screen, cx);
+            }
             InstanceScreen::Resident => {
                 cx.with_resident(&self.decl_id, f);
             }
@@ -397,7 +467,14 @@ impl Instance {
                 Lifecycle::Resumed | Lifecycle::Paused => self.stopped_at = None,
                 _ => {}
             }
-            self.with_screen(cx, |screen, cx| screen.on_lifecycle(event, cx));
+            self.with_screen(
+                cx,
+                crate::once(
+                    |screen: &mut crate::screen::ScreenHandle, cx: &mut crate::Cx<'_>| {
+                        screen.on_lifecycle(event, cx);
+                    },
+                ),
+            );
         }
     }
 
@@ -414,20 +491,46 @@ impl Instance {
     pub fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         self.flush_lifecycle(cx);
         self.last_ui = Some(cx.now);
-        self.with_screen(cx, |screen, cx| screen.ui(ui, cx));
+        self.with_screen(
+            cx,
+            crate::once(
+                |screen: &mut crate::screen::ScreenHandle, cx: &mut crate::Cx<'_>| {
+                    screen.ui(ui, cx);
+                },
+            ),
+        );
     }
 
     /// Back.
     pub fn on_back(&mut self, cx: &mut Cx<'_>) -> BackAction {
         let mut action = BackAction::Pop;
-        self.with_screen(cx, |screen, cx| action = screen.on_back(cx));
+        self.with_screen(
+            cx,
+            crate::once(
+                |screen: &mut crate::screen::ScreenHandle, cx: &mut crate::Cx<'_>| {
+                    action = screen.on_back(cx);
+                },
+            ),
+        );
         action
     }
 
     /// Deliver a child's result.
     pub fn on_result(&mut self, from: &str, value: crate::screen::ScreenValue, cx: &mut Cx<'_>) {
-        self.with_screen(cx, |screen, cx| screen.on_result(from, value, cx));
+        self.with_screen(
+            cx,
+            crate::once(
+                |screen: &mut crate::screen::ScreenHandle, cx: &mut crate::Cx<'_>| {
+                    screen.on_result(from, value, cx);
+                },
+            ),
+        );
     }
+}
+
+/// Whether an event says if the screen is on show, unlike a resize or a session change.
+fn is_visibility(event: &Lifecycle) -> bool {
+    !matches!(event, Lifecycle::Resized(_) | Lifecycle::AccessChanged)
 }
 
 /// Give a `Resized` waiting in `queue` the size `event` carries. `true` if there was one.
@@ -467,7 +570,10 @@ mod tests {
     }
 
     fn generated_decl(id: &str) -> ScreenDecl {
-        screen_with(id, || Recorder(Rc::new(RefCell::new(Vec::new()))))
+        screen_with(
+            id,
+            crate::once(|()| Recorder(Rc::new(RefCell::new(Vec::new())))),
+        )
     }
 
     fn resident_decl(id: &str) -> ScreenDecl {

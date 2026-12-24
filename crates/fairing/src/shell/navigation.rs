@@ -11,7 +11,9 @@ impl Shell {
     /// raises an `UnlockRequested`. For `Set` / `Toggle` the key name is the gate ("writing a
     /// settings value").
     pub fn launch(&mut self, action: LaunchAction) {
-        self.contain_fault(|shell| shell.launch_in(action, &mut None));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.launch_in(action, &mut None);
+        }));
     }
     /// [`Shell::launch`] **with the app's state in hand**.
     ///
@@ -34,7 +36,9 @@ impl Shell {
     /// `LaunchAction::Run` invokes an admitted action body during this call. `Open` puts a screen
     /// up; its `ui` runs in a subsequent drawing pass with the state lent by that pass.
     pub fn launch_with(&mut self, action: LaunchAction, app: &mut dyn std::any::Any) {
-        self.contain_fault(|shell| shell.launch_in(action, &mut Some(app)));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.launch_in(action, &mut Some(app));
+        }));
     }
     /// The frame's own launch — it carries the app's state, so an `action(id, ..)` closure reached
     /// by a tap sees `cx.app()`. The public [`Shell::launch`] is this with nothing lent,
@@ -56,6 +60,10 @@ impl Shell {
             LaunchAction::Set(key, value) => self.set_setting(key, value),
             LaunchAction::Toggle(key) => self.toggle_setting(key),
             LaunchAction::OpenOverlay => {
+                if !self.has_shade() {
+                    // The rail-and-alarm-band structure has no shade to open.
+                    return;
+                }
                 let gate = OVERLAY_OPEN_GATE;
                 if self.access.allows(&gate) {
                     self.overlay.open(&self.theme.motion);
@@ -154,12 +162,16 @@ impl Shell {
     /// workspace `on_back`/pop handling. It is ignored at home and during fault quarantine.
     /// Back cancels an unlock prompt and does nothing on the lock screen.
     pub fn back(&mut self) {
-        self.contain_fault(|shell| shell.back_in(&mut None));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.back_in(&mut None);
+        }));
     }
     /// [`Shell::back`] **with the app's state in hand** — for a screen whose
     /// [`Screen::on_back`](crate::Screen::on_back) reads it. See [`Shell::launch_with`].
     pub fn back_with(&mut self, app: &mut dyn std::any::Any) {
-        self.contain_fault(|shell| shell.back_in(&mut Some(app)));
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            shell.back_in(&mut Some(app));
+        }));
     }
     /// The frame's own back — see [`Shell::launch_in`] for why there are two.
     pub(super) fn back_in(&mut self, app: &mut AppRef<'_>) {
@@ -197,25 +209,38 @@ impl Shell {
             }
             back_route::BackTarget::Workspace => {}
         }
+        // A slide let go through lands first: back is for the screen it brings, not the one it
+        // takes away.
+        self.workspace.drop_gestures();
         let consumed = self
-            .with_parts(app, |workspace, registry, parts| {
-                let rect = workspace.focused_pane_rect();
-                let is_split = workspace.is_split();
-                let task = workspace.active_task_mut()?;
-                let top = task.top_mut()?;
-                let pane = PaneInfo {
-                    rect,
-                    outer: rect,
-                    is_split,
-                    is_focused: true,
-                    inset_bottom: 0.0,
-                    instance: top.id(),
-                };
-                let mut cx = parts.cx_in(pane, None, Some(registry));
-                Some(top.on_back(&mut cx) == BackAction::Consumed)
-            })
+            .with_parts(
+                app,
+                crate::once(
+                    |(workspace, registry, parts): (
+                        &mut super::Workspace,
+                        &mut super::Registry,
+                        &mut CxParts<'_>,
+                    )| {
+                        let rect = workspace.focused_pane_rect();
+                        let is_split = workspace.is_split();
+                        let task = workspace.active_task_mut()?;
+                        let top = task.top_mut()?;
+                        let pane = PaneInfo {
+                            rect,
+                            outer: rect,
+                            is_split,
+                            is_focused: true,
+                            inset_bottom: 0.0,
+                            instance: top.id(),
+                        };
+                        let mut cx = parts.cx_in(pane, None, Some(registry));
+                        Some(top.on_back(&mut cx) == BackAction::Consumed)
+                    },
+                ),
+            )
             .unwrap_or(false);
-        if consumed {
+        if consumed || self.rail_back_ends_here() {
+            // A destination's root is where the rail structure rests: back does not close it.
             return;
         }
         let closing = self
@@ -257,6 +282,9 @@ impl Shell {
         if !self.overlay.is_closed() {
             self.overlay.close(&self.theme.motion);
         }
+        if self.rail_home() {
+            return;
+        }
         if self.workspace.is_home() {
             // The overview over the desktop goes back down — home is where it already is.
             if self.workspace.is_overview_open() {
@@ -293,6 +321,7 @@ impl Shell {
                 // The same as `LaunchAction::Logout`.
                 Command::Logout => self.end_session(),
                 Command::SetBadge { id, badge } => {
+                    self.rail_set_badge(&id, badge.as_ref());
                     self.desktop.set_badge(&id, badge.as_ref());
                 }
                 Command::SetSetting { key, value } => self.set_setting(key, value),
@@ -304,6 +333,12 @@ impl Shell {
                 }
                 Command::ToggleOverlay => self.toggle_overlay(app),
                 Command::SetMotion(tokens) => self.set_motion(tokens),
+                Command::RaiseAlarm(alarm) => self.raise_alarm(*alarm),
+                // Decided against the session as it is when the command is handled.
+                Command::AcknowledgeAlarm(id) => {
+                    self.acknowledge_alarm_in(id, super::rail_alarm::AckSource::Command, app);
+                }
+                Command::SetMachineStatus(status) => self.set_machine_status(*status),
             }
         }
         // Include producers constructing reserved payloads. Successful sends wake the
@@ -384,9 +419,15 @@ impl Shell {
             self.request_unlock(gate, Some(action));
             return;
         }
+        // In the rail-and-alarm-band structure a destination replaces what is on show; anything
+        // else is pushed over the destination as it would be anywhere.
+        if self.rail_open(id) {
+            return;
+        }
         let tokens = self.theme.motion;
         // What opens is on show: the overview, if it is up, gets out of the way first.
         self.workspace.clear_overview();
+        self.workspace.drop_gestures();
         let icon_rect = self.desktop.icon_rect(id);
         if mode == LaunchMode::Single {
             // Single: ① inside the current task → clear-top, ② in another task → bring that task
@@ -531,41 +572,38 @@ impl Shell {
             instance: id,
         });
         if let (Some(value), Some(parent)) = (value, parent) {
-            self.with_parts(app, |workspace, registry, parts| {
-                let pane = workspace.pane_holding(parent);
-                let rect = pane
-                    .and_then(|p| workspace.pane_rect(p))
-                    .unwrap_or_else(|| workspace.focused_pane_rect());
-                let is_split = workspace.is_split();
-                let is_focused = pane.is_some_and(|p| p == workspace.focused_pane());
-                let parent = workspace.instance_mut(parent)?;
-                let pane = PaneInfo {
-                    rect,
-                    outer: rect,
-                    is_split,
-                    is_focused,
-                    inset_bottom: 0.0,
-                    instance: parent.id(),
-                };
-                let mut cx = parts.cx_in(pane, None, Some(registry));
-                parent.on_result(&decl_id, value, &mut cx);
-                Some(())
-            });
+            self.with_parts(
+                app,
+                crate::once(
+                    |(workspace, registry, parts): (
+                        &mut super::Workspace,
+                        &mut super::Registry,
+                        &mut CxParts<'_>,
+                    )| {
+                        let pane = workspace.pane_holding(parent);
+                        let rect = pane
+                            .and_then(|p| workspace.pane_rect(p))
+                            .unwrap_or_else(|| workspace.focused_pane_rect());
+                        let is_split = workspace.is_split();
+                        let is_focused = pane.is_some_and(|p| p == workspace.focused_pane());
+                        let parent = workspace.instance_mut(parent)?;
+                        let pane = PaneInfo {
+                            rect,
+                            outer: rect,
+                            is_split,
+                            is_focused,
+                            inset_bottom: 0.0,
+                            instance: parent.id(),
+                        };
+                        let mut cx = parts.cx_in(pane, None, Some(registry));
+                        parent.on_result(&decl_id, value, &mut cx);
+                        Some(())
+                    },
+                ),
+            );
         }
         self.note_went_home(was_home);
     }
-    fn allows_queued_operation(
-        &self,
-        admission: Option<&crate::access::operation_admission::OperationAdmission>,
-        gate: Option<&str>,
-    ) -> bool {
-        !self.access.uses_session_tokens()
-            || admission.is_some_and(|admission| {
-                gate.is_none_or(|name| self.access.allows_name(name))
-                    && self.access.still_allows_operation(admission)
-            })
-    }
-
     #[allow(
         clippy::too_many_lines,
         reason = "Process the ordered request queue at one dispatch boundary"
@@ -610,29 +648,24 @@ impl Shell {
                 }
                 CxRequest::Launch(action) => self.launch_in(action, app),
                 CxRequest::Knock { id } => self.knock(&id),
-                CxRequest::SetSetting {
-                    key,
-                    value,
-                    admission,
-                } => {
+                CxRequest::SetSetting(queued) => {
                     self.sync_session(app);
-                    if self.allows_queued_operation(admission.as_ref(), None) {
-                        self.set_setting_from_callback(key, value, admission);
+                    if let Some(admitted) = queued.redeem(&self.access) {
+                        let (change, admission) = admitted.into_parts();
+                        self.set_setting_from_callback(change.key, change.value, admission);
                     }
                 }
-                CxRequest::Power(request, admission) => {
+                CxRequest::Power(queued) => {
                     self.sync_session(app);
-                    if !self.allows_queued_operation(
-                        admission.as_ref(),
-                        Some(crate::settings::keys::POWER_REQUEST),
-                    ) {
+                    let Some(admitted) = queued.redeem(&self.access) else {
                         continue;
-                    }
+                    };
+                    let (request, _) = admitted.into_parts();
                     // **It is not carried out.** The integrator tidies up and then calls `commit_power`.
                     self.events.push(ShellEvent::PowerRequest(request));
                 }
                 #[cfg(feature = "settings")]
-                CxRequest::Credentials(ops, admission) => {
+                CxRequest::Credentials(queued) => {
                     self.sync_session(app);
                     // The screen was drawn behind its gate, but the session can have dropped
                     // since — an earlier request this frame may have locked the panel.
@@ -643,43 +676,36 @@ impl Shell {
                             || Gate::borrowed(crate::access::CREDENTIALS_SCREEN),
                             ScreenDecl::gate_name,
                         );
-                    let allowed = self.access.allows(&gate)
-                        && self.allows_queued_operation(admission.as_ref(), None);
-                    self.access.apply_admin(ops, allowed, admission.as_ref());
+                    let admitted = queued.redeem(&self.access);
+                    self.access.apply_admin(admitted, &gate);
                 }
                 #[cfg(feature = "settings")]
                 CxRequest::ListCredentials => self.access.mark_credentials_dirty(),
                 #[cfg(feature = "settings")]
-                CxRequest::WifiNetworkLongPressed {
-                    ssid,
-                    known,
-                    admission,
-                } => {
+                CxRequest::WifiNetworkLongPressed(queued) => {
                     self.sync_session(app);
-                    if !self.allows_queued_operation(
-                        admission.as_ref(),
-                        Some(crate::settings::keys::WIFI_MANAGE),
-                    ) {
+                    let Some(admitted) = queued.redeem(&self.access) else {
                         continue;
-                    }
+                    };
+                    let (crate::screen::cx::WifiHold { ssid, known }, _) = admitted.into_parts();
                     // **It does not forget.** Where a hold leads is the integrator's.
                     self.events
                         .push(ShellEvent::WifiNetworkLongPressed { ssid, known });
                 }
                 #[cfg(feature = "settings")]
-                CxRequest::WifiNetworkTapped {
-                    ssid,
-                    secured,
-                    known,
-                    admission,
-                } => {
+                CxRequest::WifiNetworkTapped(queued) => {
                     self.sync_session(app);
-                    if !self.allows_queued_operation(
-                        admission.as_ref(),
-                        Some(crate::settings::keys::WIFI_CONNECT),
-                    ) {
+                    let Some(admitted) = queued.redeem(&self.access) else {
                         continue;
-                    }
+                    };
+                    let (
+                        crate::screen::cx::WifiTap {
+                            ssid,
+                            secured,
+                            known,
+                        },
+                        _,
+                    ) = admitted.into_parts();
                     // **It does not connect.** The password, where the profile lives and whether a
                     // saved network should reconnect on a tap are the device's policy.
                     self.events.push(ShellEvent::WifiNetworkTapped {

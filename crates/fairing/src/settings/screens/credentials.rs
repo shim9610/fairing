@@ -43,7 +43,12 @@ struct CredentialsScreen(CredentialsState);
 impl crate::screen::Screen for CredentialsScreen {
     fn ui(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
         let state = &mut self.0;
-        ui::page(ui, cx, CREDENTIALS, |ui, cx| state.ui(ui, cx));
+        ui::page(
+            ui,
+            cx,
+            CREDENTIALS,
+            crate::layout::content(|ui, cx| state.ui(ui, cx)),
+        );
     }
 
     /// Back closes the form first — what was typed goes with it.
@@ -256,41 +261,51 @@ fn credential_rows(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut Option<CredentialFor
     let entries = cx.credentials().to_vec();
     let levels = level_labels(cx);
     ui::section(ui, cx, tr!(s, "Entries"));
-    ui::group_with(ui, cx, ui::Deco::new(), |ui, cx| {
-        if entries.is_empty() {
-            ui::info_row(ui, cx, tr!(s, "No entries"), "");
-        }
-        for entry in &entries {
-            let level = levels
-                .get(usize::from(entry.level.0))
-                .map_or("", |label| s.get(label));
-            let trailing = if entry.disabled {
-                tr!(s, "{level} · off").replace("{level}", level)
-            } else {
-                level.to_owned()
-            };
-            if !cx.may_grant(entry.level) {
-                // Above the session's own level: listed, not changed.
-                ui::info_row(ui, cx, &entry.label, &trailing);
-            } else if ui::nav_row(ui, cx, &entry.label, Some(&trailing)).clicked() {
-                *form = Some(CredentialForm::edit(entry));
+    ui::group_with(
+        ui,
+        cx,
+        ui::Deco::new(),
+        crate::layout::content(|ui, cx| {
+            if entries.is_empty() {
+                ui::info_row(ui, cx, tr!(s, "No entries"), "");
             }
-        }
-    });
-    ui::group_with(ui, cx, ui::Deco::new(), |ui, cx| {
-        if ui::icon_row(
-            ui,
-            cx,
-            IconRef::Builtin("plus"),
-            tr!(s, "Add an entry"),
-            None,
-            None,
-        )
-        .clicked()
-        {
-            *form = Some(CredentialForm::add(grantable(cx, levels.len())));
-        }
-    });
+            for entry in &entries {
+                let level = levels
+                    .get(usize::from(entry.level.0))
+                    .map_or("", |label| s.get(label));
+                let trailing = if entry.disabled {
+                    tr!(s, "{level} · off").replace("{level}", level)
+                } else {
+                    level.to_owned()
+                };
+                if !cx.may_grant(entry.level) {
+                    // Above the session's own level: listed, not changed.
+                    ui::info_row(ui, cx, &entry.label, &trailing);
+                } else if ui::nav_row(ui, cx, &entry.label, Some(&trailing)).clicked() {
+                    *form = Some(CredentialForm::edit(entry));
+                }
+            }
+        }),
+    );
+    ui::group_with(
+        ui,
+        cx,
+        ui::Deco::new(),
+        crate::layout::content(|ui, cx| {
+            if ui::icon_row(
+                ui,
+                cx,
+                IconRef::Builtin("plus"),
+                tr!(s, "Add an entry"),
+                None,
+                None,
+            )
+            .clicked()
+            {
+                *form = Some(CredentialForm::add(grantable(cx, levels.len())));
+            }
+        }),
+    );
 }
 /// What an Apply came to, a card a line: what did not go through, then what did.
 fn note_cards(ui: &mut Ui, cx: &mut Cx<'_>, note: &AdminNote) {
@@ -339,11 +354,16 @@ fn credential_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut CredentialForm) -> b
     }
     ui::section(ui, cx, tr!(s, "Level"));
     let options: Vec<(&str, Option<&str>)> = levels.iter().map(|l| (s.get(l), None)).collect();
-    ui::group_with(ui, cx, ui::Deco::new(), |ui, cx| {
-        if let Some(picked) = ui::choice_rows(ui, cx, &options, form.level) {
-            form.level = picked;
-        }
-    });
+    ui::group_with(
+        ui,
+        cx,
+        ui::Deco::new(),
+        crate::layout::content(|ui, cx| {
+            if let Some(picked) = ui::choice_rows(ui, cx, &options, form.level) {
+                form.level = picked;
+            }
+        }),
+    );
     let words = secret_words(kind);
     let heading = match (form.editing.is_some(), kinds.len() > 1) {
         (true, true) => tr!(s, "New secret"),
@@ -355,8 +375,11 @@ fn credential_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut CredentialForm) -> b
     if kinds.len() > 1 {
         // The authenticator takes more than one kind: the form sets whichever is picked.
         let labels: Vec<&str> = kinds.iter().map(|k| s.get(k.name())).collect();
-        let pick =
-            crate::widgets::SegmentedControl::new(&labels, form.kind).show(ui, &mut cx.widgets());
+        let pick = crate::widgets::show(
+            crate::widgets::SegmentedControl::new(&labels, form.kind),
+            ui,
+            &mut cx.widgets(),
+        );
         if let Some(picked) = pick.picked {
             form.kind = picked;
             form.clear_secret();
@@ -382,10 +405,13 @@ fn credential_form(ui: &mut Ui, cx: &mut Cx<'_>, form: &mut CredentialForm) -> b
     if let Some(entry) = form.editing.clone() {
         ui::note(ui, cx, s.get(words.keep));
         // Removing is the one change that cannot be taken back, so it is held, not tapped.
-        let remove = crate::widgets::BigButton::new(tr!(s, "Remove"))
-            .kind(crate::widgets::ButtonKind::Danger)
-            .long_press(cx.theme.motion.long_press)
-            .show(ui, &mut cx.widgets());
+        let remove = crate::widgets::show(
+            crate::widgets::BigButton::new(tr!(s, "Remove"))
+                .kind(crate::widgets::ButtonKind::Danger)
+                .long_press(cx.theme.motion.long_press),
+            ui,
+            &mut cx.widgets(),
+        );
         if remove.completed && form.sent.is_none() {
             form.send(ui, cx, vec![CredentialOp::Remove { id: entry.id }]);
         }
@@ -417,26 +443,31 @@ fn credential_foot(
         ui::note(ui, cx, tr!(s, "Saving…"));
     }
     let (mut apply, mut cancel) = (false, false);
-    ui::group_with(ui, cx, ui::Deco::new(), |ui, cx| {
-        apply = ui::icon_row(
-            ui,
-            cx,
-            IconRef::Builtin("check"),
-            tr!(s, "Apply"),
-            None,
-            None,
-        )
-        .clicked();
-        cancel = ui::icon_row(
-            ui,
-            cx,
-            IconRef::Builtin("close"),
-            tr!(s, "Cancel"),
-            None,
-            None,
-        )
-        .clicked();
-    });
+    ui::group_with(
+        ui,
+        cx,
+        ui::Deco::new(),
+        crate::layout::content(|ui, cx| {
+            apply = ui::icon_row(
+                ui,
+                cx,
+                IconRef::Builtin("check"),
+                tr!(s, "Apply"),
+                None,
+                None,
+            )
+            .clicked();
+            cancel = ui::icon_row(
+                ui,
+                cx,
+                IconRef::Builtin("close"),
+                tr!(s, "Cancel"),
+                None,
+                None,
+            )
+            .clicked();
+        }),
+    );
     if cancel {
         return true;
     }
@@ -466,12 +497,15 @@ fn secret_fields(
         (&mut form.secret, hint, "cred.secret"),
         (&mut form.confirm, again, "cred.confirm"),
     ] {
-        crate::widgets::TextField::new(text)
-            .password(true)
-            .keys(keys)
-            .hint(hint)
-            .id_salt(salt)
-            .show(ui, &mut cx.widgets());
+        crate::widgets::show(
+            crate::widgets::TextField::new(text)
+                .password(true)
+                .keys(keys)
+                .hint(hint)
+                .id_salt(salt),
+            ui,
+            &mut cx.widgets(),
+        );
     }
 }
 /// A new pattern, drawn twice: the first drawing waits for the second, the two must match, and a
@@ -500,10 +534,13 @@ fn pattern_entry(
             egui::Vec2::splat(side),
             egui::Layout::top_down(egui::Align::Center),
             |ui| {
-                crate::widgets::PatternPad::new(&mut form.pattern)
-                    .grid(grid)
-                    .min_points(min_points)
-                    .show(ui, &mut cx.widgets())
+                crate::widgets::show(
+                    crate::widgets::PatternPad::new(&mut form.pattern)
+                        .grid(grid)
+                        .min_points(min_points),
+                    ui,
+                    &mut cx.widgets(),
+                )
             },
         )
         .inner;
@@ -636,6 +673,31 @@ mod tests {
             level: Level(level),
             disabled: false,
         }
+    }
+    /// Coming into view lists the entries again; staying in view does not ask twice.
+    #[test]
+    fn coming_into_view_lists_the_entries_again() -> crate::Result<()> {
+        use crate::screen::cx::fixture::{pane, Fixture};
+        use crate::screen::cx::CxRequest;
+        use crate::workspace::InstanceId;
+        let mut fixture = Fixture::new()?;
+        let mut state = CredentialsState::default();
+        {
+            let mut parts = fixture.parts();
+            let mut cx = parts.cx(pane(InstanceId::NONE), None);
+            egui::__run_test_ui(|ui| state.ui(ui, &mut cx));
+            egui::__run_test_ui(|ui| state.ui(ui, &mut cx));
+        }
+        let listed = fixture
+            .requests
+            .iter()
+            .filter(|request| matches!(request, CxRequest::ListCredentials))
+            .count();
+        assert_eq!(
+            listed, 1,
+            "entries were not listed once on coming into view"
+        );
+        Ok(())
     }
     /// The form checks what it can before the authenticator sees anything.
     #[test]

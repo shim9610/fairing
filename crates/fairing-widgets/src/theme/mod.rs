@@ -9,22 +9,27 @@ mod fade;
 
 pub use fade::ThemeFade;
 
+#[cfg(test)]
+mod audit_tests;
 mod components;
 mod control;
 mod elevation;
 mod metrics_spec;
+mod status;
 pub use components::{
     ComponentMetrics, ComponentSpec, HeadsUpMetrics, ListRowMetrics, OverviewMetrics,
     PopoverMetrics, ShadeMetrics, SliderMetrics, ToastMetrics,
 };
 pub use control::{
-    card_radius, control_height, lamp_size, ControlMetrics, ControlRatios, ControlSpec,
+    card_radius, control_height, lamp_size, paint_control_edge, paint_surface_edge, ControlMetrics,
+    ControlRatios, ControlSpec,
 };
 pub use elevation::{
     paint_elevation, Elevated, Elevation, ElevationMetrics, ElevationRatios, ElevationSpec,
     ElevationStyle,
 };
 pub use metrics_spec::MetricsSpec;
+pub use status::{paint_status_mark, paint_status_plate, Status};
 
 use crate::config::{MotionConfig, ThemeConfig};
 use crate::error::{Error, Result};
@@ -157,8 +162,6 @@ pub struct Palette {
     pub shade_surface: Option<Color32>,
 }
 
-/// Hairline border width.
-const HAIRLINE: f32 = 1.0;
 /// Border width used for press or focus indication.
 const ACCENT_STROKE: f32 = 2.0;
 /// The opacity of the text selection background.
@@ -189,6 +192,15 @@ pub enum Preset {
     Abyss,
     /// Linen: warm neutral surfaces with a sage accent.
     Linen,
+    /// Signal: a dark, achromatic chrome in which colour means status and nothing else. The
+    /// accent is a near-white grey, so a selected control is told from an unselected one by its
+    /// fill and its mark, never by a hue. **Dark only** — see [`Preset::fixed_mode`].
+    Signal,
+    /// Contrast: black on white for a panel read in direct sunlight. Every boundary is a 2 du
+    /// black line, nothing is separated by a shadow or a translucent wash, and a status carries a
+    /// shape as well as a colour ([`ControlMetrics::status_marks`]). **Light only** — see
+    /// [`Preset::fixed_mode`].
+    Contrast,
 }
 
 impl Preset {
@@ -199,6 +211,8 @@ impl Preset {
             "base" => Some(Self::Base),
             "abyss" => Some(Self::Abyss),
             "linen" => Some(Self::Linen),
+            "signal" => Some(Self::Signal),
+            "contrast" => Some(Self::Contrast),
             _ => None,
         }
     }
@@ -210,6 +224,8 @@ impl Preset {
             Self::Base => "base",
             Self::Abyss => "abyss",
             Self::Linen => "linen",
+            Self::Signal => "signal",
+            Self::Contrast => "contrast",
         }
     }
 
@@ -218,7 +234,77 @@ impl Preset {
     /// **A slice, not an array.** A new preset breaks the matches on purpose, but code that only
     /// walks the presets should not break with it — `[Self; 3]` would, the moment the length
     /// changed.
-    pub const ALL: &'static [Self] = &[Self::Base, Self::Abyss, Self::Linen];
+    pub const ALL: &'static [Self] = &[
+        Self::Base,
+        Self::Abyss,
+        Self::Linen,
+        Self::Signal,
+        Self::Contrast,
+    ];
+
+    /// The one mode a preset is drawn in, or `None` for a preset that ships both.
+    ///
+    /// [`Signal`](Self::Signal) is `Some(true)` (dark) and [`Contrast`](Self::Contrast) is
+    /// `Some(false)` (light). Each is one palette, not a pair: Signal's premise is a dark panel
+    /// whose only colour is a status, and Contrast's is the most ink a sunlit panel can carry —
+    /// neither has a counterpart in the other mode, and pairing one with the other (or with a
+    /// neutral palette) would have the dark/light switch change the stroke widths, the elevation
+    /// and the status marks along with the colours. So for these [`Palette::preset`] returns the
+    /// same palette for both modes, [`Theme::from_inputs`] takes the fixed mode whatever `[shell]
+    /// theme` says (with a warning when the two disagree), and the shell leaves its dark/light
+    /// switch inert.
+    #[must_use]
+    pub const fn fixed_mode(self) -> Option<bool> {
+        match self {
+            Self::Base | Self::Abyss | Self::Linen => None,
+            Self::Signal => Some(true),
+            Self::Contrast => Some(false),
+        }
+    }
+
+    /// The control tokens this preset is drawn with.
+    ///
+    /// [`ControlSpec::default`] for Base, Abyss and Linen. [`Contrast`](Self::Contrast) is
+    /// [`ControlSpec::high_contrast`]: outlines, control edges and rules 2 du wide, statuses with
+    /// a shape ([`ControlMetrics::status_marks`]). [`Signal`](Self::Signal) differs from the
+    /// default in three ratios, `fill_alpha`, `text_floor` and `edge_floor`. A preset is therefore more than its palette: the shell
+    /// resolves this spec each frame unless `ShellBuilder::control_spec` gave another.
+    #[must_use]
+    pub fn control_spec(self) -> ControlSpec {
+        match self {
+            Self::Base | Self::Abyss | Self::Linen => ControlSpec::default(),
+            // Signal's chrome is grey on near-black, and `Muted` has little room over it: a
+            // translucent face is laid thinner (6 % rather than 10 %) so the label on it still
+            // measures 4.5:1, and a quiet role that would fall under 4.5:1 on a tinted or pressed
+            // ground is set in `OnSurface` ([`ControlMetrics::text_floor`]).
+            Self::Signal => {
+                let base = ControlSpec::default();
+                ControlSpec {
+                    ratios: ControlRatios {
+                        fill_alpha: 0.06,
+                        text_floor: 4.5,
+                        edge_floor: 3.0,
+                        ..base.ratios
+                    },
+                    ..base
+                }
+            }
+            Self::Contrast => ControlSpec::high_contrast(),
+        }
+    }
+
+    /// The elevation tokens this preset is drawn with.
+    ///
+    /// [`ElevationSpec::default`] for every preset but [`Contrast`](Self::Contrast), which draws
+    /// no shadow and no translucent rim: a raised or floating container is bounded by an opaque
+    /// [`ColorRole::Outline`] line ([`ElevationStyle::Outline`]).
+    #[must_use]
+    pub fn elevation_spec(self) -> ElevationSpec {
+        match self {
+            Self::Base | Self::Abyss | Self::Linen | Self::Signal => ElevationSpec::default(),
+            Self::Contrast => ElevationSpec::outlined(),
+        }
+    }
 }
 
 impl Palette {
@@ -232,6 +318,62 @@ impl Palette {
             (Preset::Abyss, false) => Self::abyss_light(),
             (Preset::Linen, true) => Self::linen_dark(),
             (Preset::Linen, false) => Self::linen_light(),
+            // One palette each, whichever mode is asked for — see `Preset::fixed_mode`.
+            (Preset::Signal, _) => Self::signal(),
+            (Preset::Contrast, _) => Self::contrast(),
+        }
+    }
+
+    /// Signal: achromatic dark chrome. The only chromatic roles are the three statuses, so a
+    /// colour on the glass is always a verdict.
+    ///
+    /// `primary` is a light grey rather than white so that `focus` (pure white) stays a step
+    /// above it; `control_edge` is the darkest grey that still measures 3:1 on `surface_variant`.
+    fn signal() -> Self {
+        Self {
+            background: Color32::from_rgb(0x0a, 0x0a, 0x0a),
+            surface: Color32::from_rgb(0x14, 0x14, 0x14),
+            surface_variant: Color32::from_rgb(0x24, 0x24, 0x24),
+            on_surface: Color32::from_rgb(0xf2, 0xf2, 0xf2),
+            muted: Color32::from_rgb(0x9a, 0x9a, 0x9a),
+            primary: Color32::from_rgb(0xe6, 0xe6, 0xe6),
+            on_primary: Color32::from_rgb(0x0a, 0x0a, 0x0a),
+            danger: Color32::from_rgb(0xff, 0x5a, 0x4d),
+            warning: Color32::from_rgb(0xf2, 0xb2, 0x33),
+            success: Color32::from_rgb(0x3d, 0xd6, 0x8c),
+            focus: Color32::WHITE,
+            scrim: Color32::from_black_alpha(140),
+            outline: Color32::from_rgb(0x30, 0x30, 0x30),
+            control_edge: Color32::from_rgb(0x76, 0x76, 0x76),
+            pressed: Color32::from_white_alpha(28),
+            shadow: Color32::from_white_alpha(14),
+            shade_surface: None,
+        }
+    }
+
+    /// Contrast: black ink on white for direct sunlight. Text is at least 7:1 on every ground it
+    /// is drawn on; `outline` and `control_edge` are black, and the preset's control tokens draw
+    /// them 2 du wide ([`Preset::control_spec`]). `shadow` is fully transparent — nothing is
+    /// separated by a shadow here ([`Preset::elevation_spec`]).
+    fn contrast() -> Self {
+        Self {
+            background: Color32::WHITE,
+            surface: Color32::WHITE,
+            surface_variant: Color32::from_rgb(0xed, 0xed, 0xed),
+            on_surface: Color32::BLACK,
+            muted: Color32::from_rgb(0x1f, 0x1f, 0x1f),
+            primary: Color32::BLACK,
+            on_primary: Color32::WHITE,
+            danger: Color32::from_rgb(0xb0, 0x00, 0x20),
+            warning: Color32::from_rgb(0x8a, 0x4b, 0x00),
+            success: Color32::from_rgb(0x00, 0x6b, 0x2d),
+            focus: Color32::from_rgb(0x00, 0x50, 0xd8),
+            scrim: Color32::from_black_alpha(160),
+            outline: Color32::BLACK,
+            control_edge: Color32::BLACK,
+            pressed: Color32::from_black_alpha(40),
+            shadow: Color32::TRANSPARENT,
+            shade_surface: None,
         }
     }
 
@@ -809,6 +951,63 @@ pub struct MotionTokens {
     pub overview_cards_in: Duration,
     /// A card thrown away leaving (A10, `throw_ms`).
     pub overview_throw: Tween,
+    /// The rail-and-alarm-band structure's destination change (`[motion.rail]`).
+    pub rail: RailTokens,
+    /// The alarm band (`[motion.band]`).
+    pub band: BandTokens,
+    /// The docked unlock panel (`[motion.panel]`).
+    pub panel: PanelTokens,
+}
+
+/// The destination-change tokens (`[motion.rail]`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RailTokens {
+    /// The leaving screen's move and fade.
+    pub swap_out: Tween,
+    /// The entering screen's move and fade.
+    pub swap_in: Tween,
+    /// How far either screen moves, in egui points (du).
+    pub swap_offset: f32,
+    /// The selected mark sliding to its new button.
+    pub select: Tween,
+}
+
+/// The alarm band's tokens (`[motion.band]`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BandTokens {
+    /// The strip growing into the band.
+    pub grow: Tween,
+    /// The band shrinking back to the strip.
+    pub shrink: Tween,
+    /// The hold at full height before the shrink starts.
+    pub shrink_delay: Duration,
+    /// The escalation line fading out. Not zeroed by `reduce`.
+    pub flash: Tween,
+    /// Each half of the text's fade when the next alarm comes up.
+    pub swap: Tween,
+    /// How long the acknowledge button ignores presses after one. Not zeroed by `reduce`.
+    pub ack_guard: Duration,
+}
+
+/// The docked unlock panel's tokens (`[motion.panel]`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PanelTokens {
+    /// The panel sliding in.
+    pub slide_in: Tween,
+    /// The panel sliding out.
+    pub slide_out: Tween,
+    /// The dim over the uncovered main area coming in.
+    pub dim_in: Tween,
+    /// That dim's alpha.
+    pub dim: f32,
+    /// The keys fading under a lockout.
+    pub lockout: Tween,
+    /// The keys' opacity under a lockout.
+    pub lockout_alpha: f32,
+    /// A refusal's shake. Zero under `reduce`.
+    pub shake: Duration,
+    /// How far the shake swings, in egui points (du).
+    pub shake_du: f32,
 }
 
 /// The shade tokens (`[motion.shade]`, A1).
@@ -834,6 +1033,71 @@ pub struct PageTokens {
     pub fling_px_s: f32,
     /// The rubber band past the ends (bounded per page).
     pub rubber: RubberBand,
+}
+
+/// A tween of `ms` with `easing`; instant under `reduce`.
+fn eased(cfg: &MotionConfig, ms: u64, easing: Easing) -> Tween {
+    if cfg.reduce {
+        Tween::instant()
+    } else {
+        Tween {
+            duration: Duration::from_millis(ms),
+            easing,
+        }
+    }
+}
+
+/// A span of `ms`; nothing under `reduce`.
+fn span(cfg: &MotionConfig, ms: u64) -> Duration {
+    if cfg.reduce {
+        Duration::ZERO
+    } else {
+        Duration::from_millis(ms)
+    }
+}
+
+impl RailTokens {
+    fn from_config(cfg: &MotionConfig) -> Self {
+        Self {
+            swap_out: eased(cfg, cfg.rail.swap_out_ms, Easing::CubicIn),
+            swap_in: eased(cfg, cfg.rail.swap_in_ms, Easing::CubicOut),
+            swap_offset: cfg.rail.swap_offset,
+            select: eased(cfg, cfg.rail.select_ms, Easing::CubicOut),
+        }
+    }
+}
+
+impl BandTokens {
+    fn from_config(cfg: &MotionConfig) -> Self {
+        Self {
+            grow: eased(cfg, cfg.band.grow_ms, Easing::CubicOut),
+            shrink: eased(cfg, cfg.band.shrink_ms, Easing::CubicIn),
+            shrink_delay: span(cfg, cfg.band.shrink_delay_ms),
+            // An escalation's one opacity blink and the re-press guard are kept under
+            // `reduce`: neither moves anything, and both carry meaning.
+            flash: Tween {
+                duration: Duration::from_millis(cfg.band.flash_ms),
+                easing: Easing::Linear,
+            },
+            swap: eased(cfg, cfg.band.swap_ms, Easing::CubicOut),
+            ack_guard: Duration::from_millis(cfg.band.ack_guard_ms),
+        }
+    }
+}
+
+impl PanelTokens {
+    fn from_config(cfg: &MotionConfig) -> Self {
+        Self {
+            slide_in: eased(cfg, cfg.panel.in_ms, Easing::CubicOut),
+            slide_out: eased(cfg, cfg.panel.out_ms, Easing::CubicIn),
+            dim_in: eased(cfg, cfg.panel.dim_ms, Easing::CubicOut),
+            dim: cfg.panel.dim,
+            lockout: eased(cfg, cfg.panel.lockout_ms, Easing::CubicOut),
+            lockout_alpha: cfg.panel.lockout_alpha,
+            shake: span(cfg, cfg.panel.shake_ms),
+            shake_du: cfg.panel.shake_du,
+        }
+    }
 }
 
 impl MotionTokens {
@@ -904,6 +1168,9 @@ impl MotionTokens {
             overview_in: ms(cfg.overview.in_ms),
             overview_cards_in: Duration::from_millis(cfg.overview.cards_in_ms),
             overview_throw: ms(cfg.overview.throw_ms),
+            rail: RailTokens::from_config(cfg),
+            band: BandTokens::from_config(cfg),
+            panel: PanelTokens::from_config(cfg),
         }
     }
 }
@@ -1028,15 +1295,28 @@ impl Theme {
                 inputs.theme_name
             );
         }
-        let dark = inputs.theme_name != "light";
+        let asked_dark = inputs.theme_name != "light";
         // Reject unknown preset names instead of selecting a default.
         let preset = preset_from_config(inputs.theme)?;
+        // A preset that is one palette is drawn in its own mode — see `Preset::fixed_mode`.
+        let dark = preset.fixed_mode().unwrap_or(asked_dark);
+        if dark != asked_dark && (inputs.theme_name == "light" || inputs.theme_name == "dark") {
+            log::warn!(
+                "[theme] preset = \"{}\" is {} only, so [shell] theme = \"{}\" is ignored",
+                preset.as_str(),
+                if dark { "dark" } else { "light" },
+                inputs.theme_name
+            );
+        }
+        let identity = crate::unit::Scale::identity();
         let mut theme = Self {
             palette: Palette::preset(preset, dark),
             metrics: Metrics::default(),
             components: ComponentMetrics::default(),
-            control: ControlMetrics::default(),
-            elevation: ElevationMetrics::default(),
+            // A preset is its tokens as well as its palette. At the identity scale both specs
+            // resolve to exactly what `default()` gives for a preset that does not change them.
+            control: preset.control_spec().resolve(&identity),
+            elevation: preset.elevation_spec().resolve(&identity),
             motion: MotionTokens::default(),
             dark,
         };
@@ -1093,6 +1373,9 @@ impl Theme {
         style.interaction.selectable_labels = false;
         let p = &self.palette;
         let m = &self.metrics;
+        // The frame of egui's own widgets is a token (`control.stroke_rule`, 1 du by default —
+        // the constant this was), so a theme that widens its boundaries widens these with them.
+        let rule = self.control.stroke_rule;
         let v = &mut style.visuals;
         v.dark_mode = self.dark;
         v.override_text_color = Some(p.on_surface);
@@ -1101,7 +1384,7 @@ impl Theme {
         v.weak_text_color = Some(p.muted);
         v.panel_fill = p.surface;
         v.window_fill = p.surface;
-        v.window_stroke = Stroke::new(HAIRLINE, p.outline);
+        v.window_stroke = Stroke::new(rule, p.outline);
         v.extreme_bg_color = p.background;
         // A text field is **a recessed place** — laid on a card (`SurfaceVariant`) or on a page
         // (`Surface`), it has to be a step darker to read as "write here".
@@ -1124,18 +1407,20 @@ impl Theme {
 
         v.widgets.noninteractive.bg_fill = p.surface_variant;
         v.widgets.noninteractive.weak_bg_fill = p.surface_variant;
-        v.widgets.noninteractive.bg_stroke = Stroke::new(HAIRLINE, p.outline);
-        v.widgets.noninteractive.fg_stroke = Stroke::new(HAIRLINE, p.on_surface);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(rule, p.outline);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(rule, p.on_surface);
         v.widgets.inactive.bg_fill = p.surface_variant;
         v.widgets.inactive.weak_bg_fill = p.surface_variant;
-        v.widgets.inactive.bg_stroke = Stroke::new(HAIRLINE, p.outline);
-        v.widgets.inactive.fg_stroke = Stroke::new(HAIRLINE, p.on_surface);
+        // A resting field's frame is a control's boundary: where the theme holds those to a
+        // floor and `Outline` is under it on the field's own fill, it is drawn in `ControlEdge`.
+        v.widgets.inactive.bg_stroke = Stroke::new(rule, self.boundary(p.surface));
+        v.widgets.inactive.fg_stroke = Stroke::new(rule, p.on_surface);
         // Touch has no hover: hovered is left the same as inactive and only active (pressed) is accented.
         v.widgets.hovered = v.widgets.inactive;
         v.widgets.active.bg_fill = p.pressed.blend(p.surface_variant);
         v.widgets.active.weak_bg_fill = p.pressed.blend(p.surface_variant);
         v.widgets.active.bg_stroke = Stroke::new(ACCENT_STROKE, p.primary);
-        v.widgets.active.fg_stroke = Stroke::new(HAIRLINE, p.on_surface);
+        v.widgets.active.fg_stroke = Stroke::new(rule, p.on_surface);
         // An open combo or menu wears the same face as a press — three states would confuse the finger.
         v.widgets.open = v.widgets.active;
         for w in [
@@ -1192,14 +1477,17 @@ impl Theme {
     }
 
     /// Apply it to an egui `Context`. `Shell::new` calls it once, and a theme switch calls it again.
-    pub fn apply(&self, ctx: &egui::Context) {
-        let theme = if self.dark {
-            egui::Theme::Dark
-        } else {
-            egui::Theme::Light
-        };
-        ctx.set_theme(theme);
-        ctx.set_style_of(theme, self.egui_style());
+    pub fn apply(&self, ctx: &egui::Context, security: crate::kernel::SecurityContext<'_>) {
+        crate::kernel::dispatch(security, self, |widget| {
+            let theme = if widget.dark {
+                egui::Theme::Dark
+            } else {
+                egui::Theme::Light
+            };
+            ctx.set_theme(theme);
+            ctx.set_style_of(theme, widget.egui_style());
+        })
+        .unwrap_or_default();
     }
 }
 
@@ -1214,7 +1502,6 @@ impl Default for Theme {
 /// One copy for the whole crate: the palette gate and each control that pins its own colours
 /// against a face all have to compute it the same way, or two tests disagree about whether the
 /// same pair passes.
-#[cfg(test)]
 pub(crate) fn contrast(a: egui::Color32, b: egui::Color32) -> f32 {
     fn luminance(c: egui::Color32) -> f32 {
         fn channel(v: u8) -> f32 {

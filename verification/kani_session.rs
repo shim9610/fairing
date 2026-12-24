@@ -198,3 +198,89 @@ fn actual_revoked_storage_never_accepts_or_exposes_a_later_publication() {
     assert!(!shared.allows(0, now, expected));
     assert_eq!(shared.observe(now), Observation::Revoked);
 }
+
+#[path = "../crates/fairing/src/access/session_recall.rs"]
+mod session_recall;
+
+// A recalled token answer needs two facts. The storage returns only the last
+// answer kept for that name's address under the same key, and the session state
+// is unchanged since the observation that answer was read under.
+#[kani::proof]
+#[kani::unwind(5)]
+fn a_kept_answer_is_found_only_under_its_key_and_address() {
+    let mut answers = session_recall::Answers::<u8, 4>::new();
+    let (first, second): (u8, u8) = (kani::any(), kani::any());
+    let (a, b, other): (usize, usize, usize) = (kani::any(), kani::any(), kani::any());
+    let (i, j): (usize, usize) = (kani::any(), kani::any());
+    let (x, y): (bool, bool) = (kani::any(), kani::any());
+    assert_eq!(answers.find(first, a), None);
+    answers.keep(first, a, i, x);
+    assert_eq!(answers.find(first, a), Some((i, x)));
+    answers.keep(second, b, j, y);
+    assert_eq!(answers.key(), Some(second));
+    assert_eq!(answers.find(second, b), Some((j, y)));
+    if first != second {
+        assert_eq!(answers.find(first, a), None);
+        if a != b {
+            assert_eq!(answers.find(second, a), None);
+        }
+    } else if a != b {
+        assert_eq!(answers.find(first, a), Some((i, x)));
+    }
+    if other != a && other != b {
+        assert_eq!(answers.find(second, other), None);
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(6)]
+fn a_full_record_keeps_its_answers_and_no_new_one() {
+    let mut answers = session_recall::Answers::<u8, 4>::new();
+    let key: u8 = kani::any();
+    let allowed: bool = kani::any();
+    for address in 1..=4 {
+        answers.keep(key, address, address, allowed);
+    }
+    answers.keep(key, 5, 0, true);
+    assert_eq!(answers.find(key, 5), None);
+    let probe: usize = kani::any();
+    kani::assume((1..=4).contains(&probe));
+    assert_eq!(answers.find(key, probe), Some((probe, allowed)));
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn an_unchanged_session_still_answers_as_when_it_was_observed() {
+    let until: u64 = kani::any();
+    let now: u64 = kani::any();
+    let rights: (u64, u64) = kani::any();
+    let shared = session_shared::Shared::new(until, &[rights]);
+    if kani::any() {
+        let _ = shared.publish(kani::any(), kani::any(), &[kani::any()]);
+    }
+    let Observation::Active(revision) = shared.observe(now) else {
+        return;
+    };
+    let allowed = shared.allows(0, now, revision);
+    let mut changed = false;
+    for _ in 0..2 {
+        match kani::any::<u8>() % 3 {
+            0 => {
+                shared.revoke();
+                changed = true;
+            }
+            1 => {
+                let _ = shared.publish(kani::any(), kani::any(), &[kani::any()]);
+                changed = true;
+            }
+            _ => {}
+        }
+    }
+    if shared.unchanged_since(revision) {
+        assert!(!changed, "a changed session looked unchanged");
+        assert_eq!(shared.observe(now), Observation::Active(revision));
+        assert_eq!(shared.allows(0, now, revision), allowed);
+    } else {
+        assert!(changed, "an unchanged session looked changed");
+    }
+}

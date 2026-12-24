@@ -66,9 +66,12 @@ fn replacing_a_resident_screen_sends_destroyed_to_the_replaced_one() -> fairing:
         tag: "old".into(),
         log: Rc::clone(&log),
     };
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(screen_of("x", old));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen_of("x", old));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("x"));
     h.frames(3);
@@ -105,9 +108,12 @@ fn removing_an_open_resident_screen_delivers_destroyed() -> fairing::Result<()> 
         tag: "x".into(),
         log: Rc::clone(&log),
     };
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(screen_of("x", rec));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(screen_of("x", rec));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("x"));
     h.frames(3);
@@ -127,10 +133,13 @@ fn removing_an_open_resident_screen_delivers_destroyed() -> fairing::Result<()> 
 /// A back release whose gesture was already ended reports no still-open screen closed.
 #[test]
 fn an_interrupted_back_gesture_does_not_report_the_screen_under_it_closed() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(plain("a"));
-        sh.add(plain("b"));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(plain("a"));
+            sh.add(plain("b"));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("a"));
     h.frames(3);
@@ -168,13 +177,16 @@ fn an_interrupted_back_gesture_does_not_report_the_screen_under_it_closed() -> f
 fn a_background_task_does_not_pile_up_stale_resizes() -> fairing::Result<()> {
     let seen: Rc<RefCell<Vec<Option<Lifecycle>>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = Rc::clone(&seen);
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(screen("bg", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            sink.borrow_mut().push(cx.event);
-            ui.label("bg");
-        }));
-        sh.add(plain("fg"));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(screen("bg", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+                sink.borrow_mut().push(cx.event);
+                ui.label("bg");
+            }));
+            sh.add(plain("fg"));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("bg"));
     h.frames(3);
@@ -210,10 +222,13 @@ fn a_background_task_does_not_pile_up_stale_resizes() -> fairing::Result<()> {
 /// "Close all" in the overview reports `WentHome`.
 #[test]
 fn close_all_reports_went_home() -> fairing::Result<()> {
-    let mut h = test_shell(fairing::ShellConfig::default(), |sh| {
-        sh.add(plain("a"));
-        sh.add(plain("b"));
-    })?;
+    let mut h = test_shell(
+        fairing::ShellConfig::default(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(plain("a"));
+            sh.add(plain("b"));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("a"));
     h.frames(3);
@@ -258,20 +273,23 @@ fn back_swipe_left_pane(interrupt: bool) -> fairing::Result<()> {
     use std::cell::Cell;
     let go = Rc::new(Cell::new(false));
     let g = Rc::clone(&go);
-    let mut h = test_shell(fairing::ShellConfig::default(), move |sh| {
-        sh.add(plain("a"));
-        sh.add(plain("b"));
-        sh.add(plain("c"));
-        sh.add(screen(
-            "watch",
-            move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-                ui.label("watch");
-                if g.replace(false) {
-                    cx.open("c");
-                }
-            },
-        ));
-    })?;
+    let mut h = test_shell(
+        fairing::ShellConfig::default(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(plain("a"));
+            sh.add(plain("b"));
+            sh.add(plain("c"));
+            sh.add(screen(
+                "watch",
+                move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+                    ui.label("watch");
+                    if g.replace(false) {
+                        cx.open("c");
+                    }
+                },
+            ));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("a"));
     h.frames(3);
@@ -335,18 +353,24 @@ fn a_pop_under_the_open_shade_does_not_resume_the_screen_below() -> fairing::Res
     let a_log = Rc::clone(&log);
     let quit = Rc::new(Cell::new(false));
     let q = Rc::clone(&quit);
-    let mut h = test_shell(single_level_access(), move |sh| {
-        sh.add(screen_with("a", move || Rec {
-            tag: "a".into(),
-            log: Rc::clone(&a_log),
-        }));
-        sh.add(screen("b", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            ui.label("b");
-            if q.replace(false) {
-                cx.finish();
-            }
-        }));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(move |sh: &mut fairing::Shell| {
+            sh.add(screen_with(
+                "a",
+                fairing::once(move |()| Rec {
+                    tag: "a".into(),
+                    log: Rc::clone(&a_log),
+                }),
+            ));
+            sh.add(screen("b", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+                ui.label("b");
+                if q.replace(false) {
+                    cx.finish();
+                }
+            }));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("a"));
     h.frames(3);
@@ -401,9 +425,12 @@ fn osk_mode_survives_a_later_fullscreen() {
 /// Throwing the last card away in the overview reports `WentHome`.
 #[test]
 fn throwing_the_last_card_away_reports_went_home() -> fairing::Result<()> {
-    let mut h = test_shell(fairing::ShellConfig::default(), |sh| {
-        sh.add(plain("a"));
-    })?;
+    let mut h = test_shell(
+        fairing::ShellConfig::default(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(plain("a"));
+        }),
+    )?;
     h.frames(2);
     h.shell.launch(LaunchAction::open("a"));
     h.run_for(0.6);
@@ -519,10 +546,13 @@ fn an_eviction_under_the_top_does_not_snap_the_push() -> fairing::Result<()> {
     let log: Log = Rc::new(RefCell::new(Vec::new()));
     let l = Rc::clone(&log);
     h.shell.add(
-        screen_with("a", move || Rec {
-            tag: "a".into(),
-            log: Rc::clone(&l),
-        })
+        screen_with(
+            "a",
+            fairing::once(move |()| Rec {
+                tag: "a".into(),
+                log: Rc::clone(&l),
+            }),
+        )
         .evict_after(std::time::Duration::from_secs(1)),
     );
     h.shell.add(plain("b"));
@@ -566,6 +596,376 @@ fn an_eviction_under_the_top_does_not_snap_the_push() -> fairing::Result<()> {
         return Err(fail(
             "`a` was not evicted during the push - timing of the test is off",
         ));
+    }
+    Ok(())
+}
+
+// ── Animations given no time ────────────────────────────────────────────────────────────────────
+
+/// Two tasks, `b` on show, with the overview's and the panes' animations set to 0 ms while
+/// `reduce` stays off.
+fn untimed(log: &Log) -> fairing::Result<Harness> {
+    let config = fairing::ShellConfig::from_toml(
+        "[motion.overview]\nin_ms = 0\nthrow_ms = 0\n[motion.panes]\nenter_ms = 0\nleave_ms = 0\n",
+    )?;
+    let services = fairing::Services::builder()
+        .clock(fairing::services::null::NullClock)
+        .build();
+    let mut h = Harness::new(config, services)?;
+    for tag in ["a", "b"] {
+        let log = Rc::clone(log);
+        h.shell.add(screen_with(
+            tag,
+            fairing::once(move |()| Rec {
+                tag: tag.to_owned(),
+                log: Rc::clone(&log),
+            }),
+        ));
+    }
+    h.frames(2);
+    for id in ["a", "b"] {
+        h.shell.home();
+        h.run_for(0.6);
+        h.shell.launch(LaunchAction::open(id));
+        h.run_for(0.6);
+    }
+    Ok(h)
+}
+
+/// Back closes an overview whose way out takes no time, and the next back is the screen's.
+#[test]
+fn back_closes_an_overview_with_no_animation_time() -> fairing::Result<()> {
+    let log = Log::default();
+    let mut h = untimed(&log)?;
+    h.shell.launch(LaunchAction::OpenOverview);
+    h.run_for(0.3);
+    assert!(h.shell.workspace().is_overview_open());
+    h.shell.back();
+    h.run_for(0.3);
+    assert!(!h.shell.workspace().is_overview_open(), "stuck open");
+    h.shell.back();
+    h.run_for(0.6);
+    assert!(
+        h.shell.workspace().is_home(),
+        "back still goes to the cards"
+    );
+    Ok(())
+}
+
+/// A card thrown with no time to fly still ends its task.
+#[test]
+fn a_card_thrown_with_no_animation_time_ends_its_task() -> fairing::Result<()> {
+    let log = Log::default();
+    let mut h = untimed(&log)?;
+    h.shell.launch(LaunchAction::OpenOverview);
+    h.run_for(0.3);
+    let from = h
+        .shell
+        .workspace()
+        .overview_cards_drawn()
+        .first()
+        .ok_or_else(|| fail("no cards"))?
+        .rect
+        .center();
+    h.drag(from, from - egui::vec2(0.0, 300.0), 3);
+    h.run_for(0.3);
+    assert!(h.shell.workspace().find("b").is_none(), "still flying");
+    assert!(h.shell.workspace().find("a").is_some());
+    Ok(())
+}
+
+/// A split with no time to come in or go resumes the pane that came in and lets the other go.
+#[test]
+fn a_split_with_no_animation_time_comes_in_and_goes() -> fairing::Result<()> {
+    let log = Log::default();
+    let mut h = untimed(&log)?;
+    log.borrow_mut().clear();
+    h.shell.launch(LaunchAction::Open {
+        id: "a".to_owned(),
+        in_other_pane: true,
+    });
+    h.run_for(0.3);
+    assert!(h.shell.workspace().is_split());
+    let told = |tag: &str, want: Lifecycle| {
+        log.borrow()
+            .iter()
+            .filter(|(t, e)| t == tag && *e == want)
+            .count()
+    };
+    assert_eq!(told("a", Lifecycle::Resumed), 1, "{:?}", log.borrow());
+    h.shell.launch(LaunchAction::ToggleSplit);
+    h.run_for(0.3);
+    assert!(!h.shell.workspace().is_split(), "still leaving");
+    assert_eq!(
+        told("b", Lifecycle::Stopped) + told("a", Lifecycle::Stopped),
+        1
+    );
+    Ok(())
+}
+
+// ── Something asked while a motion runs ─────────────────────────────────────────────────────────
+
+/// `a`, then `b`, each a task of its own, everything at rest and `b` on show — animations on.
+fn moving(log: &Log, mut config: fairing::ShellConfig) -> fairing::Result<Harness> {
+    "gesture".clone_into(&mut config.nav_bar.style);
+    let services = fairing::Services::builder()
+        .clock(fairing::services::null::NullClock)
+        .build();
+    let mut h = Harness::new(config, services)?;
+    for tag in ["a", "b", "c"] {
+        let log = Rc::clone(log);
+        h.shell.add(screen_with(
+            tag,
+            fairing::once(move |()| Rec {
+                tag: tag.to_owned(),
+                log: Rc::clone(&log),
+            }),
+        ));
+    }
+    h.frames(2);
+    for id in ["a", "b"] {
+        h.shell.home();
+        h.run_for(0.6);
+        h.shell.launch(LaunchAction::open(id));
+        h.run_for(0.6);
+    }
+    Ok(h)
+}
+
+fn beside(id: &str) -> LaunchAction {
+    LaunchAction::Open {
+        id: id.to_owned(),
+        in_other_pane: true,
+    }
+}
+
+fn on_show(h: &Harness) -> Option<String> {
+    let top = h.shell.workspace().focused();
+    top.map(|i| i.decl_id().to_owned())
+}
+
+fn last_told(log: &Log, tag: &str) -> Option<Lifecycle> {
+    let log = log.borrow();
+    log.iter().rev().find(|(t, _)| t == tag).map(|(_, e)| *e)
+}
+
+/// Along the indicator to the right and let go: the task before slides in, still landing.
+fn slide_landing(h: &mut Harness) {
+    let from = egui::pos2(h.screen_rect().center().x, h.screen_rect().max.y - 6.0);
+    h.drag(from, from + egui::vec2(500.0, 0.0), 5);
+    h.frame();
+}
+
+/// A launch of the screen whose pane is on its way out brings it back, not to nothing.
+#[test]
+fn a_launch_reaches_a_screen_whose_pane_is_leaving() -> fairing::Result<()> {
+    let log = Log::default();
+    let mut h = moving(&log, fairing::ShellConfig::default())?;
+    h.shell.launch(beside("a"));
+    h.run_for(0.6);
+    assert!(h.shell.workspace().is_split());
+    h.shell.launch(LaunchAction::ToggleSplit);
+    h.frames(2);
+    assert!(h.shell.workspace().is_split(), "still leaving");
+    h.shell.launch(LaunchAction::open("b"));
+    h.run_for(0.6);
+    assert_eq!(on_show(&h).as_deref(), Some("b"));
+    Ok(())
+}
+
+/// A split sent home and called back on the way is on show whole: both screens are resumed.
+#[test]
+fn a_split_called_back_on_its_way_home_resumes_both_screens() -> fairing::Result<()> {
+    let log = Log::default();
+    let mut h = moving(&log, fairing::ShellConfig::default())?;
+    h.shell.launch(beside("a"));
+    h.run_for(0.6);
+    h.shell.home();
+    h.frames(2);
+    h.shell.launch(LaunchAction::open("a"));
+    h.run_for(0.6);
+    assert!(h.shell.workspace().is_split());
+    assert_eq!(last_told(&log, "a"), Some(Lifecycle::Resumed));
+    assert_eq!(last_told(&log, "b"), Some(Lifecycle::Resumed));
+    Ok(())
+}
+
+/// The split control pressed on the way home leaves a workspace the next launch still opens in.
+#[test]
+fn the_split_control_on_the_way_home_keeps_the_workspace_working() -> fairing::Result<()> {
+    let log = Log::default();
+    let mut h = moving(&log, fairing::ShellConfig::default())?;
+    h.shell.launch(beside("a"));
+    h.run_for(0.6);
+    h.shell.home();
+    h.frames(2);
+    h.shell.launch(LaunchAction::ToggleSplit);
+    h.run_for(0.6);
+    assert!(h.shell.workspace().is_home());
+    h.shell.launch(LaunchAction::open("c"));
+    h.run_for(0.6);
+    assert_eq!(on_show(&h).as_deref(), Some("c"));
+    Ok(())
+}
+
+/// A launch while a slide lands is what stays on show.
+#[test]
+fn a_launch_outlives_a_slide_still_landing() -> fairing::Result<()> {
+    let log = Log::default();
+    let mut h = moving(&log, fairing::ShellConfig::default())?;
+    h.shell.home();
+    h.run_for(0.6);
+    h.shell.launch(LaunchAction::open("c"));
+    h.run_for(0.6);
+    slide_landing(&mut h);
+    assert!(h.shell.workspace().is_switching());
+    h.shell.launch(LaunchAction::open("a"));
+    h.run_for(0.6);
+    assert_eq!(on_show(&h).as_deref(), Some("a"));
+    Ok(())
+}
+
+/// Back, or a screen finishing, while a slide lands never ends screens of the other task.
+#[test]
+fn back_and_finish_during_a_slide_end_one_screen_of_the_right_task() -> fairing::Result<()> {
+    for finish in [false, true] {
+        let log = Log::default();
+        let mut h = moving(&log, fairing::ShellConfig::default())?;
+        // `a`'s task is two deep: `c` over `a`.
+        h.shell.launch(LaunchAction::open("a"));
+        h.run_for(0.6);
+        h.shell.launch(LaunchAction::open("c"));
+        h.run_for(0.6);
+        h.shell.launch(LaunchAction::open("b"));
+        h.run_for(0.6);
+        let _ = h.shell.poll_events();
+        slide_landing(&mut h);
+        assert!(h.shell.workspace().is_switching());
+        let ends = if finish {
+            let id = h.shell.workspace().find("b").map(Instance::id);
+            h.shell
+                .handle()
+                .close_screen(id.ok_or_else(|| fail("no b"))?);
+            "b"
+        } else {
+            h.shell.back();
+            "c"
+        };
+        h.run_for(0.6);
+        assert_eq!(closed_ids(&h.shell.poll_events()), [ends]);
+        for id in ["a", "b", "c"] {
+            assert_eq!(h.shell.workspace().find(id).is_some(), id != ends, "{id}");
+        }
+    }
+    Ok(())
+}
+
+/// A screen finishing on its way home really ends.
+#[test]
+fn a_screen_finishing_on_the_way_home_ends() -> fairing::Result<()> {
+    let log = Log::default();
+    let mut h = moving(&log, fairing::ShellConfig::default())?;
+    let id = h.shell.workspace().find("b").map(Instance::id);
+    h.shell.home();
+    h.frames(2);
+    h.shell
+        .handle()
+        .close_screen(id.ok_or_else(|| fail("no b"))?);
+    h.run_for(0.6);
+    assert!(h.shell.workspace().find("b").is_none());
+    assert!(h.shell.workspace().find("a").is_some());
+    Ok(())
+}
+
+/// A screen opened from elsewhere under the shade is paused until the shade goes.
+#[cfg(feature = "overlay")]
+#[test]
+fn a_screen_opened_under_the_shade_waits_for_it() -> fairing::Result<()> {
+    let log = Log::default();
+    let mut h = moving(&log, fairing::ShellConfig::default())?;
+    h.shell.launch(LaunchAction::OpenOverlay);
+    h.run_for(0.6);
+    log.borrow_mut().clear();
+    h.shell.launch(LaunchAction::open("a"));
+    h.run_for(0.6);
+    if h.shell.overlay().is_closed() {
+        return Err(fail("the shade went with the launch"));
+    }
+    assert_eq!(last_told(&log, "a"), Some(Lifecycle::Paused));
+    h.shell.back();
+    h.run_for(0.6);
+    assert_eq!(last_told(&log, "a"), Some(Lifecycle::Resumed));
+    Ok(())
+}
+
+/// A screen the session may no longer see is off the glass at once, even one already closing:
+/// cleared away by a relaunch, or swiped back.
+#[test]
+fn a_revoked_screen_on_its_way_out_is_not_drawn_again() -> fairing::Result<()> {
+    for swipe in [false, true] {
+        let log = Log::default();
+        let mut config = fairing::testing::access_config(&["viewer", "maintainer"], Some("bottom"));
+        let gates = &mut config.access.gates;
+        gates.insert("secret".to_owned(), "maintainer".to_owned());
+        config.nav_bar.back_edges = vec!["left".to_owned()];
+        let mut h = moving(&log, config)?;
+        let drawn: Rc<RefCell<u32>> = Rc::default();
+        let count = Rc::clone(&drawn);
+        h.shell.add(screen(
+            "secret",
+            move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                *count.borrow_mut() += 1;
+                ui.label("secret");
+            },
+        ));
+        h.frame();
+        h.shell.set_subject(fairing::access::Subject {
+            level: fairing::access::Level(1),
+            ..Default::default()
+        });
+        h.frame();
+        h.shell.launch(LaunchAction::open("secret"));
+        h.run_for(0.6);
+        if swipe {
+            let y = h.screen_rect().center().y;
+            let from = egui::pos2(1.0, y);
+            h.drag(from, from + egui::vec2(500.0, 0.0), 5);
+        } else {
+            h.shell.launch(LaunchAction::open("b"));
+        }
+        h.frame();
+        assert!(h.shell.workspace().is_animating(), "still going");
+        let before = *drawn.borrow();
+        assert!(before > 0);
+        h.shell.set_subject(fairing::access::Subject::default());
+        h.frames(3);
+        assert_eq!(*drawn.borrow(), before, "drawn after the revocation");
+    }
+    Ok(())
+}
+
+/// A window squeezed until the panes have less room than the divider keeps the shell running,
+/// under a status bar thin enough that the edges round towards each other.
+#[test]
+fn a_split_outlives_a_window_smaller_than_its_divider() -> fairing::Result<()> {
+    let log = Log::default();
+    let mut config = fairing::ShellConfig::default();
+    "stacked".clone_into(&mut config.workspace.split_axis);
+    let mut h = moving(&log, config)?;
+    assert!(h.shell.set_status_bar_height(1.1));
+    h.frame();
+    let size = h.screen_rect().size();
+    let bars = size.y - h.shell.layout().content.height();
+    for step in [21_u8, 26, 31] {
+        h.shell.launch(beside("a"));
+        h.run_for(0.6);
+        assert!(h.shell.workspace().is_split());
+        h.set_size(size.x, bars + f32::from(step) * 0.1);
+        h.frame();
+        h.set_size(size.x, size.y);
+        h.shell.launch(LaunchAction::open("b"));
+        h.run_for(0.6);
+        assert_eq!(on_show(&h).as_deref(), Some("b"));
     }
     Ok(())
 }

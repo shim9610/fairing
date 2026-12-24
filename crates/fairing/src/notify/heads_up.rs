@@ -59,6 +59,10 @@ pub(crate) enum HeadsUpAction {
     Swiped(NotificationId),
 }
 
+/// No finger on the banner, as [`HeadsUp::finger`] reads one.
+pub(super) const NO_FINGER: (bool, bool, Option<(f32, f32)>, Option<f32>, bool) =
+    (false, false, None, None, false);
+
 /// One heads-up banner (only ever one at a time).
 #[doc(hidden)]
 pub struct HeadsUp {
@@ -85,6 +89,7 @@ impl std::fmt::Debug for HeadsUp {
 }
 
 #[derive(Debug)]
+#[cfg_attr(test, derive(Clone))]
 struct Banner {
     id: NotificationId,
     title: String,
@@ -172,6 +177,26 @@ impl HeadsUp {
             painter: None,
             layout: None,
         }
+    }
+
+    /// A copy without the integrator's hooks, for the state search.
+    #[cfg(test)]
+    pub(super) fn fork(&self) -> Self {
+        let mut copy = Self::new(self.height);
+        copy.current.clone_from(&self.current);
+        copy
+    }
+
+    /// The banner's hold: when it runs out, and whether a resting finger has stopped it.
+    #[cfg(test)]
+    pub(super) fn hold(&self) -> Option<(Option<Instant>, bool)> {
+        self.current.as_ref().map(|b| (b.until, b.pressed))
+    }
+
+    /// Where the banner is headed.
+    #[cfg(test)]
+    pub(super) fn heading(&self) -> Option<f32> {
+        self.current.as_ref().map(|b| b.y.target())
     }
 
     /// Draw the banner with `painter` instead of the built-in one.
@@ -447,14 +472,16 @@ impl HeadsUp {
         let Some(layout) = self.layout.as_mut() else {
             return place;
         };
-        layout(
+        fairing_widgets::kernel::scoped2(
+            layout.by_mut(),
             &HeadsUpLayoutCx {
                 screen,
                 height: h,
                 theme,
             },
             &mut place,
-        );
+        )
+        .unwrap_or_default();
         if place.width() > 0.0 {
             Rect::from_min_size(place.min, egui::vec2(place.width(), h))
         } else {
@@ -479,7 +506,7 @@ impl HeadsUp {
         access: &Access,
     ) -> Option<HeadsUpAction> {
         let h = self.h();
-        let id = self.current.as_ref()?.id;
+        self.current.as_ref()?;
         let y = self.y();
         let place = self.at_rest(screen, theme, h);
         let Self {
@@ -489,10 +516,11 @@ impl HeadsUp {
             ..
         } = self;
         let banner = current.as_mut()?;
-        // A rect the layout emptied keeps the banner off the screen, still timed.
+        // A rect the layout emptied keeps the banner off the screen, still timed: no finger is
+        // on what is not drawn.
         if !place.is_positive() {
             banner.rect = Rect::NOTHING;
-            return None;
+            return self.finger(NO_FINGER, now, tokens);
         }
         let rect = place.translate(egui::vec2(0.0, y));
         banner.rect = rect;
@@ -524,31 +552,64 @@ impl HeadsUp {
                 banner.y.to(0.0, tokens.heads_up_in);
             }
         }
-        banner.pressed = response.is_pointer_button_down_on();
         // Its drag — up and away — is its own, and it says so.
-        crate::drag::claim_if_held(&response);
-        if response.drag_started() {
+        crate::drag::claim_if_held(&response, crate::SHELL_UI);
+        let finger = (
+            response.is_pointer_button_down_on(),
+            response.drag_started(),
+            response.dragged().then(|| {
+                ctx.input(|i| {
+                    (
+                        i.pointer
+                            .press_origin()
+                            .and_then(|o| i.pointer.interact_pos().map(|p| p.y - o.y))
+                            .unwrap_or(0.0),
+                        i.pointer.velocity().y,
+                    )
+                })
+            }),
+            response
+                .drag_stopped()
+                .then(|| ctx.input(|i| i.pointer.velocity().y)),
+            response.clicked(),
+        );
+        self.finger(finger, now, tokens)
+    }
+
+    /// The frame's finger on the banner: whether it rests on it and stops the hold timer;
+    /// whether a drag began; mid-drag, how far from the press (negative upward) and how fast;
+    /// the velocity a drag ended at; and whether it was a tap. A tuple, since a frame's reading
+    /// is not state the shell keeps.
+    pub(super) fn finger(
+        &mut self,
+        (down, started, dragged, released, clicked): (
+            bool,
+            bool,
+            Option<(f32, f32)>,
+            Option<f32>,
+            bool,
+        ),
+        now: Instant,
+        tokens: &MotionTokens,
+    ) -> Option<HeadsUpAction> {
+        let banner = self.current.as_mut()?;
+        let id = banner.id;
+        banner.pressed = down;
+        // A drag whose finger is gone without a release — the banner went off the screen under
+        // it — is let go where it stands.
+        let lost = banner.phase == HeadsUpPhase::Dragging && !down;
+        if started {
             self.begin_drag();
         }
-        if response.dragged() {
-            let (dy, vy) = ctx.input(|i| {
-                (
-                    i.pointer
-                        .press_origin()
-                        .and_then(|o| i.pointer.interact_pos().map(|p| p.y - o.y))
-                        .unwrap_or(0.0),
-                    i.pointer.velocity().y,
-                )
-            });
+        if let Some((dy, vy)) = dragged {
             self.drag(dy, vy);
         }
-        if response.drag_stopped() {
-            let vy = ctx.input(|i| i.pointer.velocity().y);
+        if let Some(vy) = released.or(lost.then_some(0.0)) {
             if self.release(vy, now, tokens) {
                 return Some(HeadsUpAction::Swiped(id));
             }
         }
-        if response.clicked() {
+        if clicked {
             self.dismiss(tokens);
             return Some(HeadsUpAction::Tapped(id));
         }
@@ -600,10 +661,42 @@ fn paint_with(
             pressed: *pressed,
         }
     };
-    painter(
+    fairing_widgets::kernel::scoped2(
+        painter.by_mut(),
         ui,
         &mut HeadsUpCx::new(rect, view, theme, icons, strings, needed),
-    );
+    )
+    .unwrap_or_default();
+}
+
+/// The banner's leading mark: the level's status mark where the theme draws one and the
+/// content is not hidden (`level` is `None` then), the built-in icon in `accent` otherwise.
+fn paint_banner_icon(
+    painter: &egui::Painter,
+    theme: &Theme,
+    icon_rect: Rect,
+    (level, icon, accent): (Option<Level>, &IconRef, egui::Color32),
+    icons: &mut IconCache,
+) {
+    if level.is_some_and(|level| {
+        super::model::paint_level_mark(painter, theme, icon_rect, level, 1.0, crate::SHELL_UI)
+    }) {
+        return;
+    }
+    if let IconRef::Builtin(name) = icon {
+        if let Some(def) = crate::icons::find(name) {
+            let style = IconStyle::sized(icon_rect.width());
+            crate::icons::paint(
+                painter,
+                icon_rect,
+                def,
+                accent,
+                style.stroke_px(),
+                icons,
+                crate::SHELL_UI,
+            );
+        }
+    }
 }
 
 /// One banner. Failed owned-text copies omit this optional display.
@@ -630,20 +723,7 @@ fn paint_banner(
     };
     let painter = ui.painter();
     let metrics = theme.metrics;
-    painter.rect_filled(
-        rect,
-        metrics.corner_radius,
-        theme.color(ColorRole::SurfaceVariant),
-    );
-    painter.rect_stroke(
-        rect,
-        metrics.corner_radius,
-        egui::Stroke::new(
-            theme.control.stroke_hairline,
-            theme.color(ColorRole::Outline),
-        ),
-        egui::StrokeKind::Inside,
-    );
+    paint_banner_background(painter, rect, theme);
     // The in-chrome icon size rule (half of `icon_size` = 24 px) — the same as a panel tile's.
     let m = theme.components.heads_up;
     let icon_size = metrics.icon_size * 0.5;
@@ -695,16 +775,13 @@ fn paint_banner(
     } else {
         &banner.icon
     };
-    if let IconRef::Builtin(name) = icon {
-        if let Some(def) = crate::icons::find(name) {
-            let style = IconStyle::sized(icon_size);
-            let icon_rect = Rect::from_center_size(
-                egui::pos2(rect.min.x + inset + icon_size / 2.0, y + block_h / 2.0),
-                egui::vec2(icon_size, icon_size),
-            );
-            crate::icons::paint(painter, icon_rect, def, accent, style.stroke_px(), icons);
-        }
-    }
+    let icon_rect = Rect::from_center_size(
+        egui::pos2(rect.min.x + inset + icon_size / 2.0, y + block_h / 2.0),
+        egui::vec2(icon_size, icon_size),
+    );
+    // The theme's status mark is the severity where it draws one; the icon otherwise.
+    let level = hidden.is_none().then_some(banner.level);
+    paint_banner_icon(painter, theme, icon_rect, (level, icon, accent), icons);
     painter.galley(
         egui::pos2(text_x, y),
         title,
@@ -722,8 +799,33 @@ fn paint_banner(
         // Through the widget's own painter rather than two `rect_filled` calls of its own. The
         // pair it replaces drew the track in `Outline`, which measures 1.15-1.65 against these
         // grounds: an empty banner bar was **invisible in all four shipped palettes**.
-        crate::widgets::paint_bar(painter, theme, track, progress, ColorRole::Primary);
+        crate::widgets::paint_bar(
+            painter,
+            theme,
+            track,
+            progress,
+            ColorRole::Primary,
+            crate::SHELL_UI,
+        );
     }
+}
+
+fn paint_banner_background(painter: &egui::Painter, rect: Rect, theme: &Theme) {
+    let metrics = theme.metrics;
+    painter.rect_filled(
+        rect,
+        metrics.corner_radius,
+        theme.color(ColorRole::SurfaceVariant),
+    );
+    painter.rect_stroke(
+        rect,
+        metrics.corner_radius,
+        egui::Stroke::new(
+            theme.control.stroke_hairline,
+            theme.color(ColorRole::Outline),
+        ),
+        egui::StrokeKind::Inside,
+    );
 }
 
 #[cfg(test)]
@@ -914,6 +1016,17 @@ mod tests {
         let now = Instant::now();
         let mut banner = HeadsUp::new(88.0);
         banner.show(&note(), now, &tokens);
+        for _ in 0..32 {
+            banner.tick(0.05, now, &tokens);
+        }
+        assert_eq!(banner.visible(), Some(note().id));
+        assert_eq!(banner.next_deadline(), None);
+
+        // A drag released short of dismissal restarts the same unrepresentable hold.
+        let (mut banner, now) = settled(88.0, &tokens);
+        banner.begin_drag();
+        banner.drag(-10.0, 0.0);
+        assert!(!banner.release(0.0, now, &tokens));
         for _ in 0..32 {
             banner.tick(0.05, now, &tokens);
         }

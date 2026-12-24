@@ -54,7 +54,7 @@ fn add_tiny(shell: &mut fairing::Shell) {
 #[test]
 fn small_custom_status_item_is_measured_after_a_collapse() -> fairing::Result<()> {
     // Measure everything on a wide bar first.
-    let mut wide = test_shell(single_level_access(), add_tiny)?;
+    let mut wide = test_shell(single_level_access(), fairing::once(add_tiny))?;
     wide.frames(4);
     let sb = wide.shell.status_bar();
     let ids = [

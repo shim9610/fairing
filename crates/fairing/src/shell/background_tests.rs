@@ -185,6 +185,48 @@ fn hidden_logic_arms_backend_deadlines_without_running_a_ui_clock() -> crate::Re
     Ok(())
 }
 
+/// Hidden logic asks for its next update by the time the session drops, so an
+/// unlocked level does not outlast its timeout while no UI pass runs.
+#[test]
+fn hidden_logic_arms_the_session_deadline() -> crate::Result<()> {
+    use std::sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    };
+    let ctx = Context::default();
+    let start = Instant::now();
+    let mut cfg = access_config(&["viewer", "operator"], Some("top"));
+    cfg.access.session_timeout_secs = 10;
+    let mut shell = Shell::builder(cfg).build(&ctx)?;
+    shell.clock_wall = start;
+    shell.mono = start;
+    shell.access.set_subject_at(
+        Subject {
+            level: Level(1),
+            ..Subject::default()
+        },
+        start,
+    );
+    for _ in 0..3 {
+        let _ = ctx.run_logic(&RawInput::default(), |_| {});
+    }
+    let delay = Arc::new(AtomicU64::new(u64::MAX));
+    let seen = Arc::clone(&delay);
+    ctx.set_request_repaint_callback(move |info| {
+        seen.fetch_min(info.delay.as_secs(), Ordering::Relaxed);
+    });
+    let _ = ctx.run_logic(&RawInput::default(), |ctx| {
+        shell.logic_at(ctx, &mut None, start + Duration::from_secs(3));
+    });
+    assert_eq!(
+        shell.access.session().subject.level,
+        Level(1),
+        "precondition"
+    );
+    assert_eq!(delay.load(Ordering::Relaxed), 7);
+    Ok(())
+}
+
 #[test]
 fn continuous_repaint_policy_does_not_spin_hidden_logic() -> crate::Result<()> {
     let (ctx, mut shell, _) = counted()?;
@@ -344,7 +386,9 @@ fn hidden_eviction_flushes_destroyed_requests_with_the_app_state() -> crate::Res
     let mut cfg = single_level_access();
     cfg.motion.reduce = true;
     let mut shell = Shell::builder(cfg).build(&ctx)?;
-    shell.add(crate::screen_with("saver", || Saver).evict_after(Duration::from_secs(1)));
+    shell.add(
+        crate::screen_with("saver", crate::once(|()| Saver)).evict_after(Duration::from_secs(1)),
+    );
     let wall = shell.clock_wall;
     let mut saved = false;
     shell.handle().launch(LaunchAction::open("saver"));
@@ -397,10 +441,13 @@ fn background_created_has_a_viewport_and_later_resize_is_delivered() -> crate::R
     let seen = Rc::clone(&sizes);
     let drawn = Rc::new(Cell::new(egui::Vec2::ZERO));
     let body_size = Rc::clone(&drawn);
-    shell.add(crate::screen_with("sized", move || SizedScreen {
-        events: Rc::clone(&seen),
-        drawn: Rc::clone(&body_size),
-    }));
+    shell.add(crate::screen_with(
+        "sized",
+        crate::once(move |()| SizedScreen {
+            events: Rc::clone(&seen),
+            drawn: Rc::clone(&body_size),
+        }),
+    ));
     shell.handle().launch(LaunchAction::open("sized"));
     let mut input = RawInput::default();
     input
@@ -475,9 +522,10 @@ fn a_backend_deadline_armed_by_a_lifecycle_callback_is_not_stranded() -> crate::
         .services(services)
         .build(&ctx)?;
     let factory_deadline = Rc::clone(&armed);
-    shell.add(crate::screen_with("armer", move || {
-        Armer(Rc::clone(&factory_deadline))
-    }));
+    shell.add(crate::screen_with(
+        "armer",
+        crate::once(move |()| Armer(Rc::clone(&factory_deadline))),
+    ));
     shell.handle().launch(LaunchAction::open("armer"));
     for _ in 0..4 {
         let _ = ctx.run_logic(&RawInput::default(), |_| {});
@@ -489,5 +537,66 @@ fn a_backend_deadline_armed_by_a_lifecycle_callback_is_not_stranded() -> crate::
     });
     let _ = ctx.run_logic(&RawInput::default(), |ctx| shell.logic(ctx));
     assert_eq!(delay.load(Ordering::Relaxed), 5);
+    Ok(())
+}
+
+#[test]
+fn a_backend_deadline_armed_while_drawing_a_ui_frame_is_not_stranded() -> crate::Result<()> {
+    use std::sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    };
+    struct Deadline(Rc<Cell<Option<Instant>>>);
+    impl Backend for Deadline {
+        fn next_wake(&self) -> Option<Instant> {
+            self.0.get()
+        }
+    }
+    let ctx = Context::default();
+    let armed = Rc::new(Cell::new(None));
+    let go = Rc::new(Cell::new(false));
+    let services = Services::builder()
+        .custom(Deadline(Rc::clone(&armed)))
+        // A fixed wall clock keeps the status clock's minute wake from racing the deadline.
+        .clock(crate::services::null::NullClock)
+        .build();
+    let mut shell = Shell::builder(single_level_access())
+        .services(services)
+        .build(&ctx)?;
+    let (arm, start) = (Rc::clone(&armed), Rc::clone(&go));
+    shell.add(crate::screen("armer", move |_ui, cx| {
+        if start.get() && arm.get().is_none() {
+            arm.set(Some(cx.now + Duration::from_secs(5)));
+        }
+    }));
+    shell.handle().launch(LaunchAction::open("armer"));
+    let input = |time: f64| RawInput {
+        time: Some(time),
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(800.0, 600.0),
+        )),
+        ..RawInput::default()
+    };
+    for frame in 0..40 {
+        ctx.run_ui(input(f64::from(frame) * 0.05), |ui| shell.frame(ui))
+            .drop_without_applying_deltas();
+    }
+    // The shortest delay any repaint request of the next frame asked for, in milliseconds.
+    let shortest = Arc::new(AtomicU64::new(u64::MAX));
+    let seen = Arc::clone(&shortest);
+    ctx.set_request_repaint_callback(move |info| {
+        let millis = u64::try_from(info.delay.as_millis()).unwrap_or(u64::MAX);
+        seen.fetch_min(millis, Ordering::Relaxed);
+    });
+    go.set(true);
+    ctx.run_ui(input(3.0), |ui| shell.frame(ui))
+        .drop_without_applying_deltas();
+    assert!(armed.get().is_some(), "the screen did not draw");
+    let shortest = shortest.load(Ordering::Relaxed);
+    assert!(
+        (4_000..=5_000).contains(&shortest),
+        "no repaint was scheduled for the backend deadline: {shortest} ms"
+    );
     Ok(())
 }

@@ -1,6 +1,6 @@
 //! Reusable authorization for immutable layout data within one frame observation.
 //! It owns no executable element and cannot dispatch a callback.
-use crate::access::{Permission, PermissionBinding, SessionId};
+use crate::access::{PermissionBinding, PermissionValue as Permission, SessionId};
 use crate::screen::Cx;
 use std::time::Instant;
 

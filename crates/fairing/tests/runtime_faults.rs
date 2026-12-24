@@ -24,11 +24,13 @@ fn failed_ui_erases_output_and_cannot_execute_queued_payment_or_clipboard() -> f
             ui.label("sensitive test output");
             ui.ctx().copy_text("synthetic secret".into());
             producer.launch(LaunchAction::run("pay"));
-            cx.with_app::<u32, ()>(|state, cx| {
-                *state += 1;
-                cx.launch(LaunchAction::run("pay"));
-                panic!("synthetic borrowed-state failure");
-            });
+            cx.with_app::<u32, ()>(fairing::once(
+                |state: &mut u32, cx: &mut fairing::Cx<'_>| {
+                    *state += 1;
+                    cx.launch(LaunchAction::run("pay"));
+                    panic!("synthetic borrowed-state failure");
+                },
+            ));
             continued.set(true);
         },
     ));
@@ -162,7 +164,7 @@ fn restart_replaces_the_shell_without_replaying_old_work() -> Result<(), Box<dyn
     let seen = payments.clone();
     shell.add(action("pay", move |_| seen.set(seen.get() + 1)));
     old.launch(LaunchAction::run("pay"));
-    shell.restart_with(|| {
+    shell.restart_with(fairing::once(|()| {
         assert_eq!(
             old.try_send(fairing::shell::Command::Home)
                 .unwrap_err()
@@ -174,7 +176,7 @@ fn restart_replaces_the_shell_without_replaying_old_work() -> Result<(), Box<dyn
         let seen = payments.clone();
         fresh.add(action("pay", move |_| seen.set(seen.get() + 1)));
         Ok(fresh)
-    })?;
+    }))?;
     assert!(!shell.is_faulted());
     shell.logic(&ctx);
     assert_eq!(payments.get(), 0, "old queued work was replayed");
@@ -201,27 +203,32 @@ fn failed_restart_stays_closed_and_allows_a_later_developer_attempt() -> fairing
     let ctx = fairing::egui::Context::default();
     let mut shell = Shell::builder(fairing::testing::single_level_access()).build(&ctx)?;
     assert!(matches!(
-        shell.restart_with(|| Err(fairing::Error::Config("test".into()))),
+        shell.restart_with(fairing::once(|()| Err(fairing::Error::Config(
+            "test".into()
+        )))),
         Err(RestartError::Build(_))
     ));
     assert!(shell.is_faulted());
     assert!(matches!(
-        shell.restart_with(|| panic!("synthetic factory failure")),
+        shell.restart_with(fairing::once(|()| panic!("synthetic factory failure"))),
         Err(RestartError::Panicked)
     ));
     assert!(shell.is_faulted());
     assert!(matches!(
-        shell.restart_with(|| {
+        shell.restart_with(fairing::once(|()| {
             let mut replacement =
                 Shell::builder(fairing::testing::single_level_access()).build(&ctx)?;
             replacement.quarantine();
             Ok(replacement)
-        }),
+        })),
         Err(RestartError::FaultedReplacement)
     ));
     assert!(shell.is_faulted());
     assert!(shell
-        .restart_with(|| Shell::builder(fairing::testing::single_level_access()).build(&ctx))
+        .restart_with(fairing::once(|()| Shell::builder(
+            fairing::testing::single_level_access()
+        )
+        .build(&ctx)))
         .is_ok());
     assert!(!shell.is_faulted());
     Ok(())
@@ -243,11 +250,11 @@ fn disposal_unwind_quarantines_the_replacement() -> fairing::Result<()> {
     }));
     let old = shell.handle();
     let mut fresh_handle = None;
-    let result = shell.restart_with(|| {
+    let result = shell.restart_with(fairing::once(|()| {
         let fresh = Shell::builder(fairing::testing::single_level_access()).build(&ctx)?;
         fresh_handle = Some(fresh.handle());
         Ok(fresh)
-    });
+    }));
     assert!(matches!(
         result,
         Err(fairing::recovery::RestartError::Panicked)

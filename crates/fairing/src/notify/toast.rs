@@ -39,6 +39,7 @@ pub enum ToastPhase {
 
 /// A toast on screen.
 #[derive(Debug)]
+#[cfg_attr(test, derive(Clone))]
 #[doc(hidden)]
 pub struct ActiveToast {
     /// The content.
@@ -70,6 +71,12 @@ impl ActiveToast {
     #[must_use]
     fn offset_y(&self, m: ToastMetrics) -> f32 {
         (1.0 - self.t.value().clamp(0.0, 1.0)).mul_add(m.enter_offset, -self.lift.value())
+    }
+
+    /// Pushed again, with the hold not yet started over.
+    #[cfg(test)]
+    pub(super) fn renewed(&self) -> bool {
+        self.renew
     }
 
     /// This frame's opacity.
@@ -191,6 +198,23 @@ impl ToastQueue {
         Ok(())
     }
 
+    /// A copy without the integrator's hooks, for the state search.
+    #[cfg(test)]
+    pub(super) fn fork(&self) -> Self {
+        let mut copy = Self::new(self.max_visible, self.default_duration);
+        copy.queue.clone_from(&self.queue);
+        copy.pending_capacity = self.pending_capacity;
+        copy.overflow = self.overflow;
+        copy.visible.clone_from(&self.visible);
+        copy
+    }
+
+    /// The toasts waiting, the next to show first.
+    #[cfg(test)]
+    pub(super) fn waiting(&self) -> impl Iterator<Item = &Toast> {
+        self.queue.iter()
+    }
+
     /// Draw each toast with `painter` instead of the built-in card.
     pub(crate) fn set_painter(&mut self, painter: ToastPainter) {
         self.painter = Some(painter);
@@ -208,14 +232,6 @@ impl ToastQueue {
     /// one that repeats a toast still waiting is dropped. Two "Saved" cards one under the other
     /// say nothing the first did not, and were the mess the demo showed.
     pub fn push(&mut self, toast: Toast) {
-        let same = |other: &Toast| other.text == toast.text && other.level == toast.level;
-        if let Some(shown) = self.visible.iter_mut().find(|i| same(&i.toast)) {
-            shown.renew = true;
-            return;
-        }
-        if self.queue.iter().any(same) {
-            return;
-        }
         let _ = self.try_push(toast);
     }
 
@@ -396,17 +412,8 @@ impl ToastQueue {
                 item.t.to(1.0, tokens.toast_in);
             }
         }
-        // How far it is lifted is settled again every frame as "the number of toasts that came in after
-        // me × components.toast.lift_step" — a new one raises it, and it comes back down as older items go (A6).
-        let count = self.visible.len();
-        for (index, item) in self.visible.iter_mut().enumerate() {
-            let later = u16::try_from(count - 1 - index).unwrap_or(u16::MAX);
-            let lift = m.lift_step * f32::from(later);
-            if (item.lift.target() - lift).abs() > f32::EPSILON {
-                item.lift.to(lift, tokens.toast_shift);
-            }
+        for item in &mut self.visible {
             animating |= item.t.tick(dt);
-            animating |= item.lift.tick(dt);
             match item.phase {
                 ToastPhase::Entering if !item.t.is_animating() => item.phase = ToastPhase::Holding,
                 ToastPhase::Holding if item.until.is_some_and(|until| now >= until) => {
@@ -419,6 +426,19 @@ impl ToastQueue {
         }
         self.visible
             .retain(|item| item.phase != ToastPhase::Leaving || item.t.is_animating());
+        // How far it is lifted is settled again every frame as "the number of toasts that came in after
+        // me × components.toast.lift_step" — a new one raises it, and it comes back down as later ones
+        // go (A6). Counted after the ones that left this frame: a frame that asks for no other
+        // leaves no toast lifted over one that is gone.
+        let count = self.visible.len();
+        for (index, item) in self.visible.iter_mut().enumerate() {
+            let later = u16::try_from(count - 1 - index).unwrap_or(u16::MAX);
+            let lift = m.lift_step * f32::from(later);
+            if (item.lift.target() - lift).abs() > f32::EPSILON {
+                item.lift.to(lift, tokens.toast_shift);
+            }
+            animating |= item.lift.tick(dt);
+        }
         animating
     }
 
@@ -453,12 +473,13 @@ impl ToastQueue {
         !self.allocation_blocked && !self.queue.is_empty() && self.visible.len() < self.max_visible
     }
 
-    /// Whether anything is moving.
+    /// Whether anything is moving. A toast on its way out counts until it is gone: with tweens
+    /// off it has nowhere left to move, and the frame that takes it away still has to come.
     #[must_use]
     pub fn is_animating(&self) -> bool {
         self.visible
             .iter()
-            .any(|i| i.t.is_animating() || i.lift.is_animating())
+            .any(|i| i.t.is_animating() || i.lift.is_animating() || i.phase == ToastPhase::Leaving)
     }
 
     /// The next expiry to arm an idle repaint for (while a toast is holding).
@@ -531,13 +552,15 @@ impl ToastQueue {
             ..
         } = self;
         if let Some(layout) = layout.as_mut() {
-            layout(
+            fairing_widgets::kernel::scoped2(
+                layout.by_mut(),
                 &ToastLayoutCx {
                     area: anchor,
                     theme,
                 },
                 rests,
-            );
+            )
+            .unwrap_or_default();
         }
         for (index, item) in visible.iter_mut().enumerate() {
             // A rect the layout emptied keeps its toast off the screen, still timed.
@@ -558,10 +581,12 @@ impl ToastQueue {
                     match painter.as_mut() {
                         Some(painter) => {
                             let ActiveToast { toast, height, .. } = item;
-                            painter(
+                            fairing_widgets::kernel::scoped2(
+                                painter.by_mut(),
                                 ui,
                                 &mut ToastCx::new(rect, toast, theme, icons, strings, height),
-                            );
+                            )
+                            .unwrap_or_default();
                         }
                         None => paint_toast(ui, rect, item, theme, cache, icon_size, wrap),
                     }
@@ -612,6 +637,14 @@ fn paint_toast(
         theme.metrics.corner_radius,
         theme.color(ColorRole::SurfaceVariant),
     );
+    crate::theme::paint_surface_edge(
+        painter,
+        theme,
+        rect,
+        theme.metrics.corner_radius,
+        1.0,
+        crate::SHELL_UI,
+    );
     // The severity band — used with the icon so that colour is not the only distinction (`level`). An
     // info toast has no band and keeps the body colour — colour on every toast buries the warnings and errors.
     let m = theme.components.toast;
@@ -632,13 +665,30 @@ fn paint_toast(
             _ => None,
         },
     };
-    if let Some(def) = name.and_then(crate::icons::find) {
+    let icon_rect = Rect::from_center_size(
+        egui::pos2(rect.min.x + inset + icon_size / 2.0, rect.center().y),
+        egui::vec2(icon_size, icon_size),
+    );
+    if super::model::paint_level_mark(
+        painter,
+        theme,
+        icon_rect,
+        item.toast.level,
+        1.0,
+        crate::SHELL_UI,
+    ) {
+        // The theme's status mark is the severity; nothing else is drawn in its place.
+    } else if let Some(def) = name.and_then(crate::icons::find) {
         let style = IconStyle::sized(icon_size);
-        let icon_rect = Rect::from_center_size(
-            egui::pos2(rect.min.x + inset + icon_size / 2.0, rect.center().y),
-            egui::vec2(icon_size, icon_size),
+        crate::icons::paint(
+            painter,
+            icon_rect,
+            def,
+            accent,
+            style.stroke_px(),
+            icons,
+            crate::SHELL_UI,
         );
-        crate::icons::paint(painter, icon_rect, def, accent, style.stroke_px(), icons);
     }
     item.wrap = wrap;
     // The galleys are not held across frames — a growing atlas throws the UVs out.
@@ -782,6 +832,51 @@ mod tests {
     }
 
     /// A tap (`dismiss`) switches it to leaving immediately, and calling it twice does not restart the curve.
+    /// A toast that leaves takes its lift off the one before it on the same frame: the frame
+    /// after which nothing moves does not leave that one lifted over nothing.
+    #[test]
+    fn a_toast_comes_down_as_the_one_after_it_goes() {
+        let (t, m) = (tokens(), toast_metrics());
+        let mut queue = ToastQueue::new(2, Duration::from_secs(60));
+        queue.push(Toast::new("first"));
+        queue.push(Toast::new("second"));
+        let mut now = Instant::now();
+        queue.tick(0.016, now, &t, m);
+        queue.dismiss(1, &t);
+        for _ in 0..120 {
+            now += Duration::from_millis(16);
+            if !queue.tick(0.016, now, &t, m) {
+                break;
+            }
+        }
+        let lift = queue.visible().first().map(|item| item.lift.value());
+        assert_eq!(queue.visible().len(), 1);
+        assert!(lift.is_some_and(|lift| lift.abs() < 1e-3), "{lift:?}");
+    }
+
+    /// With tweens off a tapped toast has nowhere to move, and still asks for the frame that
+    /// takes it away and lets the next one up.
+    #[test]
+    fn a_tapped_toast_asks_for_its_last_frame_with_tweens_off() {
+        let t = MotionTokens {
+            reduce: true,
+            toast_in: crate::motion::Tween::instant(),
+            toast_out: crate::motion::Tween::instant(),
+            toast_shift: crate::motion::Tween::instant(),
+            ..tokens()
+        };
+        let mut queue = ToastQueue::new(1, Duration::from_secs(60));
+        queue.push(Toast::new("first"));
+        queue.push(Toast::new("second"));
+        let now = Instant::now();
+        queue.tick(0.016, now, &t, toast_metrics());
+        queue.dismiss(0, &t);
+        assert!(
+            queue.is_animating() || queue.has_room_for_next(),
+            "no frame is asked for, and the second toast waits behind one that was tapped away"
+        );
+    }
+
     #[test]
     fn dismiss_is_idempotent() {
         let t = tokens();
@@ -802,11 +897,11 @@ mod tests {
     /// Under `reduce` the tweens are 0 ms, so entering and leaving finish on that frame.
     #[test]
     fn reduce_settles_immediately() {
-        let t = MotionTokens::from_config(&(crate::config::MotionConfig::default()).configure(
-            |api_config_value| {
-                api_config_value.reduce = true;
-            },
-        ));
+        let t = MotionTokens::from_config(&{
+            let mut api_config_value = crate::config::MotionConfig::default();
+            api_config_value.reduce = true;
+            api_config_value
+        });
         let now = Instant::now();
         let mut q = ToastQueue::new(2, Duration::from_secs(3));
         q.push(Toast::new("a"));

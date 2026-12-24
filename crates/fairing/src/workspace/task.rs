@@ -41,6 +41,15 @@ impl Task {
         self.stack.last_mut()
     }
 
+    /// The same task over `stack`.
+    #[cfg(test)]
+    pub(crate) fn fork(&self, stack: Vec<Instance>) -> Self {
+        Self {
+            stack,
+            last_active: self.last_active,
+        }
+    }
+
     /// push.
     pub fn push(&mut self, instance: Instance) {
         self.stack.push(instance);
@@ -158,7 +167,7 @@ mod tests {
     }
 
     fn decl(id: &str) -> ScreenDecl {
-        screen_with(id, || Blank)
+        screen_with(id, crate::once(|()| Blank))
     }
 
     fn instance(decl: &ScreenDecl, id: u64) -> Instance {

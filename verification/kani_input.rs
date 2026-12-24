@@ -37,3 +37,27 @@ fn modals_and_overviews_always_preempt_region_capture() {
         assert!(capture);
     }
 }
+
+#[kani::proof]
+fn delivery_requires_original_editor_and_scope() {
+    let target: u64 = kani::any();
+    let focus: u64 = kani::any();
+    let issued: u64 = kani::any();
+    let current: u64 = kani::any();
+    let active: bool = kani::any();
+    let redirect: bool = kani::any();
+    let allowed = input_route::admits_edit(target, focus, issued, current, active, redirect);
+    if target != focus || issued != current || !active || redirect {
+        assert!(!allowed);
+    } else {
+        assert!(allowed);
+    }
+    assert!(!input_route::admits_edit(
+        target,
+        target,
+        issued,
+        issued.wrapping_add(1),
+        true,
+        false
+    ));
+}

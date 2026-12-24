@@ -40,7 +40,7 @@ def audit():
         'no-stored-admission': 'required: P,' in p and 'gate: Gate,' in p and 'allowed: bool,' not in p,
         'factory-recheck': 'body.as_mut()' in ''.join(execution.split()) and execution[execution.index('impl ScreenStorage {'):].count('invoke(requirement.admission(), cx, |cx|') == 2,
         'application-owned-value': 'fn gate(self) -> Gate;' in p and 'fn required_permission(&self) -> Self::Required;' in p and 'const GATE:' not in p,
-        'automatic-element-registration': 'pub fn add_elements<P: Permission>' in shell and 'self.add_screen(id, tree);' in shell,
+        'automatic-element-registration': 'pub fn add_elements<P: Permission>' in shell and 'self.add_screen(id, tree.root_key(), tree);' in shell,
         'mandatory-registration': 'element: Protected<P, D>' in shell and 'self.inner.add(element.into_decl());' in shell,
         'no-mutable-shell-escape': 'inner: Shell,' in shell and '-> &mut Shell' not in shell and 'Deref' not in shell,
         'protected-builder-rejects-hooks': 'self.validate_protected_hooks()?;' in builder and 'build_protected rejects untyped hook' in builder,

@@ -52,7 +52,7 @@ let mut anims = AnimationStore::new();
 let (mut on, mut count) = (true, 3);
 
 // Inside your egui update, where you have a `ui`:
-let mut cx = WidgetCx {
+let mut cx = WidgetCx::standalone(fairing_widgets::WidgetResources {
     theme: &theme,
     icons: &mut icons,
     anims: &mut anims,
@@ -60,11 +60,11 @@ let mut cx = WidgetCx {
     frame: 0,
     inset_bottom: 0.0,
     painters: None,
-};
-if Switch::new(&mut on).show(ui, &mut cx).changed() {
+});
+if fairing_widgets::widgets::show(Switch::new(&mut on), ui, &mut cx).changed() {
     // `on` was flipped.
 }
-let _ = Stepper::new(&mut count).show(ui, &mut cx);
+let _ = fairing_widgets::widgets::show(Stepper::new(&mut count), ui, &mut cx);
 ```
 
 The same widget calls run as a doctest in `src/lib.rs`. Build the local API reference

@@ -58,7 +58,7 @@ fn native_options(options: &Options) -> eframe::NativeOptions {
 /// # Errors
 /// [`Error::Runner`] if creating the window or initialising the graphics context fails.
 #[allow(clippy::needless_pass_by_value)] // Builder-style consumption is the intended shape of this API.
-pub fn run(options: Options, app: impl FnMut(&mut egui::Ui) + 'static) -> Result<()> {
+pub fn run(options: Options, app: RawUi) -> Result<()> {
     eframe::run_native(
         &options.title,
         native_options(&options),
@@ -81,11 +81,15 @@ pub fn run(options: Options, app: impl FnMut(&mut egui::Ui) + 'static) -> Result
 #[allow(clippy::needless_pass_by_value)]
 pub fn run_shell<H: HostedShell + 'static>(
     options: Options,
-    build: impl FnOnce(&egui::Context) -> Result<H> + 'static,
+    build: fairing_widgets::kernel::Callback<impl FnOnce(&egui::Context) -> Result<H> + 'static>,
 ) -> Result<()> {
-    run_shell_with(options, build, |event| {
-        log::debug!("shell event: {event:?}");
-    })
+    run_shell_with(
+        options,
+        build,
+        crate::once(Box::new(|event| {
+            log::debug!("shell event: {event:?}");
+        })),
+    )
 }
 
 /// [`run_shell`] with an application event handler.
@@ -100,12 +104,12 @@ pub fn run_shell<H: HostedShell + 'static>(
 ///
 /// runner::run_shell_with(
 ///     runner::Options::default(),
-///     |ctx| fairing::Shell::builder(fairing::ShellConfig::default()).build(ctx),
-///     |event| {
+///     fairing::once(|ctx: &fairing::egui::Context| fairing::Shell::builder(fairing::ShellConfig::default()).build(ctx)),
+///     fairing::once(Box::new(|event| {
 ///         if let ShellEvent::Access(ev) = event {
 ///             log::info!("authentication needed: {ev:?}");
 ///         }
-///     },
+///     })),
 /// )
 /// # }
 /// ```
@@ -115,10 +119,10 @@ pub fn run_shell<H: HostedShell + 'static>(
 #[allow(clippy::needless_pass_by_value)]
 pub fn run_shell_with<H: HostedShell + 'static>(
     options: Options,
-    build: impl FnOnce(&egui::Context) -> Result<H> + 'static,
-    on_event: impl FnMut(&crate::ShellEvent) + 'static,
+    build: fairing_widgets::kernel::Callback<impl FnOnce(&egui::Context) -> Result<H> + 'static>,
+    on_event: EventHandler,
 ) -> Result<()> {
-    run_shell_with_recovery(options, build, on_event, |_, _| {})
+    run_shell_with_recovery(options, build, on_event, crate::once(Box::new(|_, _| {})))
 }
 
 /// Run with an application-controlled recovery callback.
@@ -144,14 +148,14 @@ pub fn run_shell_with<H: HostedShell + 'static>(
 ///         ..Default::default()
 ///     }).build(ctx)
 /// }
-/// runner::run_shell_with_recovery(runner::Options::default(), build, |_| {}, |ctx, shell| {
+/// runner::run_shell_with_recovery(runner::Options::default(), fairing::once(build), fairing::once(Box::new(|_| {})), fairing::once(Box::new(|ctx, shell| {
 ///     // Application policy: this example waits for a button; an automatic policy need not.
 ///     if shell.take_restart_request() {
-///         if let Err(error) = shell.restart_with(|| build(ctx)) {
+///         if let Err(error) = shell.restart_with(fairing::once(|()| build(ctx))) {
 ///             log::warn!("{error}");
 ///         }
 ///     }
-/// })
+/// })))
 /// # }
 /// ```
 ///
@@ -160,20 +164,21 @@ pub fn run_shell_with<H: HostedShell + 'static>(
 #[allow(clippy::needless_pass_by_value)]
 pub fn run_shell_with_recovery<H: HostedShell + 'static>(
     options: Options,
-    build: impl FnOnce(&egui::Context) -> Result<H> + 'static,
-    on_event: impl FnMut(&crate::ShellEvent) + 'static,
-    on_recovery: impl FnMut(&egui::Context, &mut H) + 'static,
+    build: fairing_widgets::kernel::Callback<impl FnOnce(&egui::Context) -> Result<H> + 'static>,
+    on_event: EventHandler,
+    on_recovery: fairing_widgets::kernel::Callback<Box<ShellRecovery<H>>>,
 ) -> Result<()> {
     eframe::run_native(
         &options.title,
         native_options(&options),
         Box::new(move |cc| {
-            let shell = build(&cc.egui_ctx)
+            let shell = fairing_widgets::kernel::scoped(build, &cc.egui_ctx)
+                .ok_or("shell construction denied")?
                 .map_err(|err| -> Box<dyn std::error::Error + Send + Sync> { Box::new(err) })?;
             Ok(Box::new(ShellApp {
                 shell,
-                on_event: Box::new(on_event),
-                on_recovery: Box::new(on_recovery),
+                on_recovery,
+                on_event,
             }))
         }),
     )
@@ -192,10 +197,10 @@ pub fn run_shell_with_recovery<H: HostedShell + 'static>(
 /// # #[derive(Default)] struct Console;
 /// use fairing::{runner, Services, Shell, ShellConfig};
 ///
-/// runner::run_app(runner::Options::default(), |ctx| {
+/// runner::run_app(runner::Options::default(), fairing::once(|ctx: &fairing::egui::Context| {
 ///     let shell = Shell::new(ShellConfig::default(), Services::null(), ctx)?;
 ///     Ok((shell, Console::default()))
-/// })
+/// }))
 /// # }
 /// ```
 ///
@@ -204,11 +209,17 @@ pub fn run_shell_with_recovery<H: HostedShell + 'static>(
 #[allow(clippy::needless_pass_by_value)]
 pub fn run_app<S: std::any::Any, H: HostedShell + 'static>(
     options: Options,
-    build: impl FnOnce(&egui::Context) -> Result<(H, S)> + 'static,
+    build: fairing_widgets::kernel::Callback<
+        impl FnOnce(&egui::Context) -> Result<(H, S)> + 'static,
+    >,
 ) -> Result<()> {
-    run_app_with(options, build, |event| {
-        log::debug!("shell event: {event:?}");
-    })
+    run_app_with(
+        options,
+        build,
+        crate::once(Box::new(|event| {
+            log::debug!("shell event: {event:?}");
+        })),
+    )
 }
 
 /// [`run_app`], but it hands you the [`ShellEvent`](crate::ShellEvent)s — [`run_shell_with`]'s
@@ -219,10 +230,17 @@ pub fn run_app<S: std::any::Any, H: HostedShell + 'static>(
 #[allow(clippy::needless_pass_by_value)]
 pub fn run_app_with<S: std::any::Any, H: HostedShell + 'static>(
     options: Options,
-    build: impl FnOnce(&egui::Context) -> Result<(H, S)> + 'static,
-    on_event: impl FnMut(&crate::ShellEvent) + 'static,
+    build: fairing_widgets::kernel::Callback<
+        impl FnOnce(&egui::Context) -> Result<(H, S)> + 'static,
+    >,
+    on_event: EventHandler,
 ) -> Result<()> {
-    run_app_with_recovery(options, build, on_event, |_, _, _| {})
+    run_app_with_recovery(
+        options,
+        build,
+        on_event,
+        crate::once(Box::new(|_, _, _| {})),
+    )
 }
 
 /// Run with an application-controlled recovery callback.
@@ -243,27 +261,32 @@ pub fn run_app_with<S: std::any::Any, H: HostedShell + 'static>(
 #[allow(clippy::needless_pass_by_value)]
 pub fn run_app_with_recovery<S: std::any::Any, H: HostedShell + 'static>(
     options: Options,
-    build: impl FnOnce(&egui::Context) -> Result<(H, S)> + 'static,
-    on_event: impl FnMut(&crate::ShellEvent) + 'static,
-    on_recovery: impl FnMut(&egui::Context, &mut H, &mut S) + 'static,
+    build: fairing_widgets::kernel::Callback<
+        impl FnOnce(&egui::Context) -> Result<(H, S)> + 'static,
+    >,
+    on_event: EventHandler,
+    on_recovery: fairing_widgets::kernel::Callback<Box<StateRecovery<S, H>>>,
 ) -> Result<()> {
     eframe::run_native(
         &options.title,
         native_options(&options),
         Box::new(move |cc| {
-            let (shell, state) = build(&cc.egui_ctx)
+            let (shell, state) = fairing_widgets::kernel::scoped(build, &cc.egui_ctx)
+                .ok_or("shell construction denied")?
                 .map_err(|err| -> Box<dyn std::error::Error + Send + Sync> { Box::new(err) })?;
             Ok(Box::new(StateApp {
                 shell,
                 state,
-                on_event: Box::new(on_event),
-                on_recovery: Box::new(on_recovery),
+                on_recovery,
+                on_event,
             }))
         }),
     )
     .map_err(|err| Error::Runner(err.to_string()))
 }
 
+type EventHandler = fairing_widgets::kernel::Callback<Box<dyn FnMut(&crate::ShellEvent)>>;
+type RawUi = fairing_widgets::kernel::Callback<Box<dyn FnMut(&mut egui::Ui)>>;
 type StateRecovery<S, H> = dyn FnMut(&egui::Context, &mut H, &mut S);
 type ShellRecovery<H> = dyn FnMut(&egui::Context, &mut H);
 
@@ -271,15 +294,21 @@ type ShellRecovery<H> = dyn FnMut(&egui::Context, &mut H);
 struct StateApp<S, H: HostedShell = Shell> {
     shell: H,
     state: S,
-    on_recovery: Box<StateRecovery<S, H>>,
-    on_event: Box<dyn FnMut(&crate::ShellEvent)>,
+    on_recovery: fairing_widgets::kernel::Callback<Box<StateRecovery<S, H>>>,
+    on_event: EventHandler,
 }
 
 impl<S: std::any::Any, H: HostedShell> eframe::App for StateApp<S, H> {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if self.shell.is_faulted() {
             if !crate::runtime::contain(|| {
-                (self.on_recovery)(ctx, &mut self.shell, &mut self.state);
+                fairing_widgets::kernel::scoped3(
+                    self.on_recovery.by_mut(),
+                    ctx,
+                    &mut self.shell,
+                    &mut self.state,
+                )
+                .unwrap_or_default();
             }) {
                 self.shell.quarantine();
                 crate::runtime::blank_faulted_frame(ctx);
@@ -289,7 +318,7 @@ impl<S: std::any::Any, H: HostedShell> eframe::App for StateApp<S, H> {
         if !crate::runtime::contain(|| {
             self.shell.logic_with(ctx, &mut self.state);
             for event in self.shell.poll_events() {
-                (self.on_event)(&event);
+                fairing_widgets::kernel::scoped(self.on_event.by_mut(), &event).unwrap_or_default();
             }
         }) {
             self.shell.quarantine();
@@ -307,7 +336,7 @@ impl<S: std::any::Any, H: HostedShell> eframe::App for StateApp<S, H> {
         if !crate::runtime::contain(|| {
             self.shell.frame_with(ui, &mut self.state);
             for event in self.shell.poll_events() {
-                (self.on_event)(&event);
+                fairing_widgets::kernel::scoped(self.on_event.by_mut(), &event).unwrap_or_default();
             }
         }) {
             self.shell.quarantine();
@@ -319,20 +348,19 @@ impl<S: std::any::Any, H: HostedShell> eframe::App for StateApp<S, H> {
 }
 
 /// An adapter wrapping one `FnMut(&mut egui::Ui)` closure as an `eframe::App`.
-struct ClosureApp<F> {
-    app: F,
+struct ClosureApp {
+    app: RawUi,
     faulted: bool,
 }
 
-impl<F> eframe::App for ClosureApp<F>
-where
-    F: FnMut(&mut egui::Ui) + 'static,
-{
+impl eframe::App for ClosureApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         if self.faulted {
             return;
         }
-        if !crate::runtime::contain(|| (self.app)(ui)) {
+        if !crate::runtime::contain(|| {
+            fairing_widgets::kernel::scoped(self.app.by_mut(), ui).unwrap_or_default();
+        }) {
             self.faulted = true;
         }
         if self.faulted {
@@ -344,15 +372,16 @@ where
 /// A [`Shell`] as an `eframe::App`.
 struct ShellApp<H: HostedShell = Shell> {
     shell: H,
-    on_recovery: Box<ShellRecovery<H>>,
-    on_event: Box<dyn FnMut(&crate::ShellEvent)>,
+    on_recovery: fairing_widgets::kernel::Callback<Box<ShellRecovery<H>>>,
+    on_event: EventHandler,
 }
 
 impl<H: HostedShell> eframe::App for ShellApp<H> {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if self.shell.is_faulted() {
             if !crate::runtime::contain(|| {
-                (self.on_recovery)(ctx, &mut self.shell);
+                fairing_widgets::kernel::scoped2(self.on_recovery.by_mut(), ctx, &mut self.shell)
+                    .unwrap_or_default();
             }) {
                 self.shell.quarantine();
                 crate::runtime::blank_faulted_frame(ctx);
@@ -362,7 +391,7 @@ impl<H: HostedShell> eframe::App for ShellApp<H> {
         if !crate::runtime::contain(|| {
             self.shell.logic(ctx);
             for event in self.shell.poll_events() {
-                (self.on_event)(&event);
+                fairing_widgets::kernel::scoped(self.on_event.by_mut(), &event).unwrap_or_default();
             }
         }) {
             self.shell.quarantine();
@@ -380,7 +409,7 @@ impl<H: HostedShell> eframe::App for ShellApp<H> {
         if !crate::runtime::contain(|| {
             self.shell.frame(ui);
             for event in self.shell.poll_events() {
-                (self.on_event)(&event);
+                fairing_widgets::kernel::scoped(self.on_event.by_mut(), &event).unwrap_or_default();
             }
         }) {
             self.shell.quarantine();
@@ -408,25 +437,28 @@ mod tests {
     ) -> crate::Result<()> {
         let ctx = egui::Context::default();
         let build = |ctx: &egui::Context| {
-            let config =
-                crate::ShellConfig::default().configure(|c| c.access.session_tokens = true);
+            let config = {
+                let mut c = crate::ShellConfig::default();
+                c.access.session_tokens = true;
+                c
+            };
             Shell::builder(config).build_protected(ctx)
         };
         let shell = build(&ctx)?;
         shell.handle().logout();
         let mut app = ShellApp {
             shell,
-            on_event: Box::new(|_| panic!("synthetic protected host event fault")),
-            on_recovery: Box::new(|_, _| {}),
+            on_event: crate::once(Box::new(|_| panic!("synthetic protected host event fault"))),
+            on_recovery: crate::once(Box::new(|_, _| {})),
         };
         let mut frame = eframe::Frame::_new_kittest();
         let output = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx, &mut frame));
         assert_eq!(output.platform_output.commands.len(), 0);
         assert!(app.shell.is_faulted());
         let old = app.shell.handle();
-        app.on_recovery = Box::new(move |ctx, shell| {
-            assert!(shell.restart_with(|| build(ctx)).is_ok());
-        });
+        app.on_recovery = crate::once(Box::new(move |ctx, shell| {
+            assert!(shell.restart_with(crate::once(|()| build(ctx))).is_ok());
+        }));
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx, &mut frame));
         assert!(!app.shell.is_faulted());
         assert!(old.try_send(crate::shell::Command::Home).is_err());
@@ -444,18 +476,18 @@ mod tests {
         let mut app = StateApp {
             shell,
             state: 41usize,
-            on_event: Box::new(move |_| seen.set(seen.get() + 1)),
-            on_recovery: Box::new(|ctx, shell, state| {
+            on_event: crate::once(Box::new(move |_| seen.set(seen.get() + 1))),
+            on_recovery: crate::once(Box::new(|ctx, shell, state| {
                 *state += 1; // Only the application decides how to reconcile its state.
                 assert!(shell
-                    .restart_with(|| {
+                    .restart_with(crate::once(|()| {
                         let fresh =
                             Shell::builder(crate::testing::single_level_access()).build(ctx)?;
                         fresh.handle().logout();
                         Ok(fresh)
-                    })
+                    }))
                     .is_ok());
-            }),
+            })),
         };
         let mut frame = eframe::Frame::_new_kittest();
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx, &mut frame));
@@ -482,17 +514,18 @@ mod tests {
         let seen = events.clone();
         let mut app = ShellApp {
             shell,
-            on_event: Box::new(move |_| seen.set(seen.get() + 1)),
-            on_recovery: Box::new(|ctx, shell| {
+            on_event: crate::once(Box::new(move |_| seen.set(seen.get() + 1))),
+            on_recovery: crate::once(Box::new(|ctx, shell| {
                 assert!(shell
-                    .restart_with(
-                        || Shell::builder(crate::testing::single_level_access()).build(ctx)
+                    .restart_with(crate::once(|()| Shell::builder(
+                        crate::testing::single_level_access()
                     )
+                    .build(ctx)))
                     .is_ok());
                 shell.handle().logout();
                 ctx.copy_text("private recovery output".into());
                 panic!("synthetic recovery hook failure");
-            }),
+            })),
         };
         let mut frame = eframe::Frame::_new_kittest();
         let output = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx, &mut frame));
@@ -527,16 +560,17 @@ mod tests {
         shell.quarantine();
         let mut app = ShellApp {
             shell,
-            on_event: Box::new(|_| {}),
-            on_recovery: Box::new(|ctx, shell| {
+            on_event: crate::once(Box::new(|_| {})),
+            on_recovery: crate::once(Box::new(|ctx, shell| {
                 if shell.take_restart_request() {
                     assert!(shell
-                        .restart_with(
-                            || Shell::builder(crate::testing::single_level_access()).build(ctx)
+                        .restart_with(crate::once(|()| Shell::builder(
+                            crate::testing::single_level_access()
                         )
+                        .build(ctx)))
                         .is_ok());
                 }
-            }),
+            })),
         };
         let mut frame = eframe::Frame::_new_kittest();
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx, &mut frame));
@@ -577,11 +611,11 @@ mod tests {
         let seen = Rc::clone(&calls);
         let mut app = ShellApp {
             shell,
-            on_recovery: Box::new(|_, _| {}),
-            on_event: Box::new(move |_| {
+            on_recovery: crate::once(Box::new(|_, _| {})),
+            on_event: crate::once(Box::new(move |_| {
                 seen.set(seen.get() + 1);
                 panic!("synthetic event failure");
-            }),
+            })),
         };
         let mut frame = eframe::Frame::_new_kittest();
         for _ in 0..3 {
@@ -599,7 +633,7 @@ mod tests {
         let calls = Rc::new(Cell::new(0));
         let seen = Rc::clone(&calls);
         let mut app = super::ClosureApp {
-            app: move |ui: &mut egui::Ui| {
+            app: crate::once(Box::new(move |ui: &mut egui::Ui| {
                 seen.set(seen.get() + 1);
                 egui::Window::new("private window").show(ui.ctx(), |ui| {
                     egui::ScrollArea::vertical().show(ui, |ui| -> () {
@@ -608,7 +642,7 @@ mod tests {
                         panic!("synthetic nested raw UI failure");
                     });
                 });
-            },
+            })),
             faulted: false,
         };
         let mut frame = eframe::Frame::_new_kittest();
@@ -638,14 +672,14 @@ mod tests {
         shell.handle().launch(LaunchAction::run("work"));
         let mut app = StateApp {
             shell,
-            on_recovery: Box::new(|_, _, _| {}),
+            on_recovery: crate::once(Box::new(|_, _, _| {})),
             state: 0usize,
-            on_event: Box::new(move |event| {
+            on_event: crate::once(Box::new(move |event| {
                 if matches!(event, crate::ShellEvent::SettingChanged { key, .. } if key.0.as_ref() == "app.done")
                 {
                     seen.set(seen.get() + 1);
                 }
-            }),
+            })),
         };
         let mut frame = eframe::Frame::_new_kittest();
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx, &mut frame));
@@ -671,12 +705,12 @@ mod tests {
         shell.handle().logout();
         let mut app = ShellApp {
             shell,
-            on_recovery: Box::new(|_, _| {}),
-            on_event: Box::new(move |event| {
+            on_recovery: crate::once(Box::new(|_, _| {})),
+            on_event: crate::once(Box::new(move |event| {
                 if matches!(event, crate::ShellEvent::LogoutRequested) {
                     seen.set(seen.get() + 1);
                 }
-            }),
+            })),
         };
         let mut frame = eframe::Frame::_new_kittest();
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx, &mut frame));
@@ -689,8 +723,12 @@ mod tests {
 impl Options {
     /// Customize an extensible configuration without an exhaustive literal.
     #[must_use]
-    pub fn configure(mut self, customize: impl FnOnce(&mut Self)) -> Self {
-        customize(&mut self);
-        self
+    pub fn configure(
+        mut self,
+        security: fairing_widgets::kernel::SecurityContext<'_>,
+        customize: fairing_widgets::kernel::Callback<impl FnOnce(&mut Self)>,
+    ) -> Option<Self> {
+        customize.call1(security, &mut self)?;
+        Some(self)
     }
 }

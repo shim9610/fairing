@@ -26,31 +26,42 @@ const SECOND: egui::Color32 = egui::Color32::from_rgb(40, 160, 40);
 /// A screen of two pages under `transit`, keyed by `K`, showing `first` — with the motion
 /// reduced, or not.
 fn harness<K: Transit + Copy>(first: K, reduce: bool) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut config = single_level_access();
         config.motion.reduce = reduce;
         let mut shell = Shell::builder(config).build(ctx)?;
         shell.add(screen("t", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            cx.with_app::<Tabs<K>, _>(|t, cx| {
-                t.area = ui.available_rect_before_wrap();
-                let tab = t.tab;
-                layout::transit(ui, cx, tab, |ui, cx, tab| {
-                    let rect = ui.available_rect_before_wrap();
-                    let ink = if *tab == first { FIRST } else { SECOND };
-                    ui.painter().rect_filled(rect, 0.0, ink);
-                    if *tab == first {
-                        let shown = BigButton::new("Go").show(ui, &mut cx.widgets());
-                        t.button = shown.response.rect;
-                        if shown.response.clicked() {
-                            t.presses += 1;
-                        }
-                    }
-                });
-            });
+            cx.with_app::<Tabs<K>, _>(fairing::once(
+                |t: &mut Tabs<K>, cx: &mut fairing::Cx<'_>| {
+                    t.area = ui.available_rect_before_wrap();
+                    let tab = t.tab;
+                    layout::transit(
+                        ui,
+                        cx,
+                        tab,
+                        fairing::layout::transition(|ui, cx, tab| {
+                            let rect = ui.available_rect_before_wrap();
+                            let ink = if *tab == first { FIRST } else { SECOND };
+                            ui.painter().rect_filled(rect, 0.0, ink);
+                            if *tab == first {
+                                let shown = fairing::widgets::show(
+                                    BigButton::new("Go"),
+                                    ui,
+                                    &mut cx.widgets(),
+                                );
+                                t.button = shown.response.rect;
+                                if shown.response.clicked() {
+                                    t.presses += 1;
+                                }
+                            }
+                        }),
+                    );
+                },
+            ));
         }));
         shell.launch(fairing::LaunchAction::open("t"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Tabs {
         tab: first,
         area: egui::Rect::NOTHING,

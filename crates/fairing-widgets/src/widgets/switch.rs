@@ -55,72 +55,22 @@ impl<'a> Switch<'a> {
         Vec2::new(ms * theme.control.switch_aspect, ms)
     }
 
-    /// Draw it standing on its own. On the frame the value changed, `response.changed()`.
-    pub fn show(mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        // `cx.theme` is a shared reference field, so copying it out leaves `cx` free for `animate`.
-        let theme = cx.theme;
-        let drawn = Self::drawn_size(theme);
-        // Rule 1.1: a full target on **both** axes, `max` so a device whose mark is larger than its
-        // target still gets a slot that holds the drawing.
-        let slot = Vec2::new(
-            drawn
-                .x
-                .max(crate::theme::control_height(&theme.metrics, &theme.control)),
-            drawn
-                .y
-                .max(crate::theme::control_height(&theme.metrics, &theme.control)),
-        );
-        let sense = if self.enabled {
-            Sense::click_and_drag()
-        } else {
-            Sense::hover()
-        };
-        let (slot_rect, mut response) = ui.allocate_exact_size(slot, sense);
-        // The knob follows the finger, and says so: the rail's page swipe leaves this drag alone.
-        crate::drag::claim_if_held(&response);
-        // The track is centred in the slot on both axes: the silhouette is derived from the slot,
-        // never the other way round.
-        let track = Rect::from_center_size(slot_rect.center(), drawn);
-        let dragged_to = if self.enabled {
-            self.settle(ui, &mut response, track, theme.motion.fling_px_s)
-        } else {
-            None
-        };
-        // The press runs on its own clock — 80 ms out, 120 ms back — so a tap part-way through the
-        // travel does not restart it, and the tint fades out with the shape instead of popping.
-        let held = self.enabled && response.is_pointer_button_down_on();
-        let press = cx.animate(
-            response.id.with(PRESS_KEY),
-            if held { 1.0 } else { 0.0 },
-            if held {
-                theme.motion.press
-            } else {
-                theme.motion.press_release
-            },
-        );
-        let drive = Drive {
-            press,
-            held,
-            dragged_to,
-            focused: response.has_focus(),
-        };
-        self.paint(ui.painter(), cx, response.id, (slot_rect, track), drive);
-        response
-    }
-
     /// Draw a switch into a caller-owned rectangle without allocating a separate UI
     /// slot or sensing a separate press. The owner handles interaction and updates the
     /// Boolean value. No independent focus ring or press growth is added.
     /// The row ID keys retained travel animation.
     pub fn draw(self, painter: &egui::Painter, cx: &mut Cx<'_>, id: Id, rect: Rect) {
-        let track = Rect::from_center_size(rect.center(), Self::drawn_size(cx.theme));
-        self.paint(painter, cx, id, (rect, track), Drive::default());
+        crate::kernel::dispatch(cx.security, self, |widget| {
+            let track = Rect::from_center_size(rect.center(), Self::drawn_size(cx.theme));
+            widget.paint(painter, cx, id, (rect, track), Drive::default());
+        })
+        .unwrap_or_default();
     }
 
     /// The pointer half: a tap flips it, a drag carries the knob, and the release decides. Returns
     /// the knob position the finger is holding it at, if it is being dragged right now.
     ///
-    /// Split out of [`Switch::show`] because it is the one part of the widget the vocabulary did
+    /// Split out of [`crate::widgets::show`] because it is the one part of the widget the vocabulary did
     /// **not** change, and keeping it whole makes that visible in the diff.
     fn settle(
         &mut self,
@@ -187,7 +137,7 @@ impl<'a> Switch<'a> {
             ),
         };
         if let Some(paint) = cx.painters.as_deref_mut().and_then(|p| p.switch.as_mut()) {
-            paint(
+            paint.invoke(
                 painter,
                 &mut SwitchLook {
                     rect,
@@ -201,6 +151,7 @@ impl<'a> Switch<'a> {
                     theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return;
         }
@@ -241,8 +192,11 @@ impl<'a> Switch<'a> {
     ///
     /// `t_on` is 0 off and 1 on; `t_press` is the press tween.
     fn ink(&self, theme: &Theme, t_on: f32, t_press: f32) -> Ink {
+        // The off face is the quiet fill its knob reads on: `Outline`, or — in a palette whose
+        // `Outline` is as dark as the knob — the card's own tone, bounded by the edge below, so
+        // off is a hollow track and on a filled one.
         let face = theme
-            .color(ColorRole::Outline)
+            .quiet_fill(theme.color(ColorRole::Muted), 3.0)
             .lerp_to_gamma(theme.color(ColorRole::Primary), t_on)
             // `face.blend(tint)`, not `tint.blend(face)`: `blend`'s **receiver is the layer
             // behind**, so the other order multiplies the tint by `255 - 255` over an opaque face
@@ -281,6 +235,65 @@ impl<'a> Switch<'a> {
         } else {
             color.gamma_multiply(theme.control.disabled_alpha)
         }
+    }
+}
+
+impl crate::kernel::Control for Switch<'_> {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (mut widget, ui, cx) = approval.into_frame();
+        // `cx.theme` is a shared reference field, so copying it out leaves `cx` free for `animate`.
+        let theme = cx.theme;
+        let drawn = Self::drawn_size(theme);
+        // Rule 1.1: a full target on **both** axes, `max` so a device whose mark is larger than its
+        // target still gets a slot that holds the drawing.
+        let slot = Vec2::new(
+            drawn
+                .x
+                .max(crate::theme::control_height(&theme.metrics, &theme.control)),
+            drawn
+                .y
+                .max(crate::theme::control_height(&theme.metrics, &theme.control)),
+        );
+        let sense = if widget.enabled {
+            Sense::click_and_drag()
+        } else {
+            Sense::hover()
+        };
+        let (slot_rect, mut response) = ui.allocate_exact_size(slot, sense);
+        // The knob follows the finger, and says so: the rail's page swipe leaves this drag alone.
+        crate::drag::claim_if_held(&response, cx.security);
+        // The track is centred in the slot on both axes: the silhouette is derived from the slot,
+        // never the other way round.
+        let track = Rect::from_center_size(slot_rect.center(), drawn);
+        let dragged_to = if widget.enabled {
+            widget.settle(ui, &mut response, track, theme.motion.fling_px_s)
+        } else {
+            None
+        };
+        // The press runs on its own clock — 80 ms out, 120 ms back — so a tap part-way through the
+        // travel does not restart it, and the tint fades out with the shape instead of popping.
+        let held = widget.enabled && response.is_pointer_button_down_on();
+        let press = cx.animate(
+            response.id.with(PRESS_KEY),
+            if held { 1.0 } else { 0.0 },
+            if held {
+                theme.motion.press
+            } else {
+                theme.motion.press_release
+            },
+        );
+        let drive = Drive {
+            press,
+            held,
+            dragged_to,
+            focused: response.has_focus(),
+        };
+        widget.paint(ui.painter(), cx, response.id, (slot_rect, track), drive);
+        response
     }
 }
 
@@ -379,8 +392,20 @@ mod tests {
             for dark in [true, false] {
                 let p = crate::theme::Palette::preset(preset, dark);
                 let (name, mode) = (preset.as_str(), if dark { "dark" } else { "light" });
+                // The off face is `Theme::quiet_fill`: `Outline` where the knob reads on it, the
+                // card's tone — bounded by the control edge — where it does not.
+                let off_face = if contrast(p.muted, p.outline) >= 3.0 {
+                    p.outline
+                } else {
+                    let edge = contrast(p.control_edge, p.surface_variant);
+                    assert!(
+                        edge >= 3.0,
+                        "{name} {mode}: a hollow off track's edge measures {edge:.2} on the card"
+                    );
+                    p.surface_variant
+                };
                 for (label, knob, face) in
-                    [("on", p.on_primary, p.primary), ("off", p.muted, p.outline)]
+                    [("on", p.on_primary, p.primary), ("off", p.muted, off_face)]
                 {
                     let got = contrast(knob, face);
                     assert!(

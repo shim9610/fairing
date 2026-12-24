@@ -197,21 +197,42 @@ impl DesktopView {
     pub(super) fn swipe_width(&self) -> f32 {
         self.page_width.max(1.0)
     }
+    /// A frame's pages (A4): the grid fitted to `rect`, the swipe told the page count, one page's
+    /// width `W` and the current theme's rubber band, and the finger followed. The grid, and
+    /// whether the finger drives the page.
+    ///
+    /// The automatic grid is reckoned on the area with the dock and the indicator taken out; a
+    /// change of placement can change the page count, so the area is worked out once more.
+    pub(super) fn page_frame(
+        &mut self,
+        rect: Rect,
+        metrics: &Metrics,
+        raw: Option<(egui::Pos2, egui::Pos2)>,
+        vx: f32,
+        tokens: &MotionTokens,
+    ) -> (Rect, bool) {
+        self.fit_grid(rect, metrics);
+        let grid = self.grid_rect(rect, metrics);
+        self.page_width = grid.width();
+        self.swipe.set_rubber(tokens.page.rubber);
+        self.swipe.configure(self.pages.len(), grid.width());
+        (grid, self.drive_page_swipe(vx, grid, raw, tokens))
+    }
     /// The A4 finger binding. Pressed within the grid, with a horizontal movement past the slop and
     /// **greater than the vertical**, it drives the page. `true` while it is active — that frame's icon
     /// presses and taps are cancelled.
     ///
-    /// `raw` is [`raw_press`]'s result (where it went down, where it is now). On the frame of the
-    /// release it is `None`, and [`PageSwipe::release`] is called there — egui's `velocity()` is still
-    /// valid on that frame (the 100 ms window regression).
-    pub(super) fn drive_page_swipe(
+    /// `raw` is [`raw_press`]'s result (where it went down, where it is now) and `vx` the pointer's
+    /// horizontal velocity. On the frame of the release `raw` is `None`, and [`PageSwipe::release`]
+    /// is called there — egui's `velocity()` is still valid on that frame (the 100 ms window
+    /// regression).
+    fn drive_page_swipe(
         &mut self,
-        ui: &egui::Ui,
+        vx: f32,
         grid: Rect,
         raw: Option<(egui::Pos2, egui::Pos2)>,
         tokens: &MotionTokens,
     ) -> bool {
-        let vx = ui.input(|i| i.pointer.velocity().x);
         let Some((origin, now)) = raw else {
             if self.drag.active {
                 let target = self.swipe.release(vx, &tokens.page);

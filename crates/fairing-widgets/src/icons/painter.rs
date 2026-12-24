@@ -374,70 +374,74 @@ pub fn paint(
     color: Color32,
     stroke_px: f32,
     cache: &mut IconCache,
+    security: crate::kernel::SecurityContext<'_>,
 ) {
-    let size = rect.width().min(rect.height());
-    if size <= 0.0 || color == Color32::TRANSPARENT {
-        return;
-    }
-    let Some(flat) = cache.get(def, size) else {
-        return;
-    };
-    let offset = (rect.center() - Vec2::splat(size / 2.0)).to_vec2();
-    let cap = stroke_px / 2.0;
-    let mut omitted = 0usize;
-    for line in &flat.polylines {
-        if flat.fill {
-            if line.points.len() >= 3 {
-                let Some(points) = translated(line, offset) else {
-                    omitted = omitted.saturating_add(1);
-                    continue;
-                };
-                painter.add(Shape::Path(PathShape::convex_polygon(
-                    points,
-                    color,
-                    Stroke::NONE,
-                )));
-            }
-            continue;
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
+        let size = rect.width().min(rect.height());
+        if size <= 0.0 || color == Color32::TRANSPARENT {
+            return;
         }
-        if stroke_px <= 0.0 {
-            continue;
-        }
-        match line.points.as_slice() {
-            [] | [_] => {}
-            // Two points — drawn without a `Vec`.
-            [first, last] => {
-                let (first, last) = (*first + offset, *last + offset);
-                if first != last {
-                    painter.line_segment([first, last], Stroke::new(stroke_px, color));
+        let Some(flat) = cache.get(def, size) else {
+            return;
+        };
+        let offset = (rect.center() - Vec2::splat(size / 2.0)).to_vec2();
+        let cap = stroke_px / 2.0;
+        let mut omitted = 0usize;
+        for line in &flat.polylines {
+            if flat.fill {
+                if line.points.len() >= 3 {
+                    let Some(points) = translated(line, offset) else {
+                        omitted = omitted.saturating_add(1);
+                        continue;
+                    };
+                    painter.add(Shape::Path(PathShape::convex_polygon(
+                        points,
+                        color,
+                        Stroke::NONE,
+                    )));
                 }
-                painter.circle_filled(first, cap, color);
-                painter.circle_filled(last, cap, color);
+                continue;
             }
-            _ => {
-                let Some(points) = translated(line, offset) else {
-                    omitted = omitted.saturating_add(1);
-                    continue;
-                };
-                let stroke = PathStroke::new(stroke_px, color);
-                if line.closed {
-                    painter.add(Shape::Path(PathShape::closed_line(points, stroke)));
-                } else {
-                    if let (Some(first), Some(last)) =
-                        (points.first().copied(), points.last().copied())
-                    {
-                        painter.circle_filled(first, cap, color);
-                        painter.circle_filled(last, cap, color);
+            if stroke_px <= 0.0 {
+                continue;
+            }
+            match line.points.as_slice() {
+                [] | [_] => {}
+                // Two points — drawn without a `Vec`.
+                [first, last] => {
+                    let (first, last) = (*first + offset, *last + offset);
+                    if first != last {
+                        painter.line_segment([first, last], Stroke::new(stroke_px, color));
                     }
-                    painter.add(Shape::Path(PathShape::line(points, stroke)));
+                    painter.circle_filled(first, cap, color);
+                    painter.circle_filled(last, cap, color);
+                }
+                _ => {
+                    let Some(points) = translated(line, offset) else {
+                        omitted = omitted.saturating_add(1);
+                        continue;
+                    };
+                    let stroke = PathStroke::new(stroke_px, color);
+                    if line.closed {
+                        painter.add(Shape::Path(PathShape::closed_line(points, stroke)));
+                    } else {
+                        if let (Some(first), Some(last)) =
+                            (points.first().copied(), points.last().copied())
+                        {
+                            painter.circle_filled(first, cap, color);
+                            painter.circle_filled(last, cap, color);
+                        }
+                        painter.add(Shape::Path(PathShape::line(points, stroke)));
+                    }
                 }
             }
         }
-    }
-    if omitted != 0 {
-        cache.status.allocation_failed = true;
-        cache.status.discarded = cache.status.discarded.saturating_add(omitted);
-    }
+        if omitted != 0 {
+            cache.status.allocation_failed = true;
+            cache.status.discarded = cache.status.discarded.saturating_add(omitted);
+        }
+    })
+    .unwrap_or_default();
 }
 
 #[cfg(test)]
@@ -645,6 +649,7 @@ mod tests {
                     egui::Color32::WHITE,
                     stroke,
                     &mut cache,
+                    crate::kernel::SecurityContext::public(),
                 );
             });
             let shapes = std::mem::take(&mut output.shapes);

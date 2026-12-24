@@ -181,33 +181,39 @@ impl<'a> ProgressBar<'a> {
         self.salt = salt;
         self
     }
+}
 
-    /// Draw it.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        let thickness = self
+impl crate::kernel::Control for ProgressBar<'_> {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let thickness = widget
             .thickness
             .unwrap_or_else(|| cx.theme.control.progress_track());
         let gap = cx.theme.control.gap;
-        let mut ink = Ink::of(cx, self.tone, self.enabled);
+        let mut ink = Ink::of(cx, widget.tone, widget.enabled);
 
         // The row is as tall as the read-out's line where there is one. The read-out itself is
         // laid out after the stall is known, because its colour depends on it.
         let font = egui::TextStyle::Body.resolve(ui.style());
-        let line = self
+        let line = widget
             .trailing
             .map_or(0.0, |_| ui.text_style_height(&egui::TextStyle::Body));
         let height = thickness.max(line);
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
 
-        let id = response.id.with(self.salt);
-        let fill = if let Some(t) = self.value {
-            Fill::To(eased_value(ui, cx, id, t, self.allow_rewind))
+        let id = response.id.with(widget.salt);
+        let fill = if let Some(t) = widget.value {
+            Fill::To(eased_value(ui, cx, id, t, widget.allow_rewind))
         } else {
             sweep(ui, cx)
         };
-        let stale = self.stale_after.and_then(|after| {
-            let beat = beat_of(self.value, self.heartbeat);
+        let stale = widget.stale_after.and_then(|after| {
+            let beat = beat_of(widget.value, widget.heartbeat);
             stalled(ui, id.with("beat"), beat, after).map(|since| stall_alpha(ui, cx, since))
         });
         if let Some(alpha) = stale {
@@ -215,14 +221,27 @@ impl<'a> ProgressBar<'a> {
             ink.label = ink.label.gamma_multiply(cx.theme.control.disabled_alpha);
         }
 
-        let label = self.trailing.map(|text| {
+        let label = widget.trailing.map(|text| {
             ui.painter()
                 .layout_no_wrap(text.to_owned(), font, ink.label)
         });
         // The read-out takes what it needs and no more than its share, so a long string cannot
         // squeeze the track it belongs to out of existence.
         let cap = rect.width() * cx.theme.control.trailing_text_max;
-        let label_w = label.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
+        let text_w = label.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
+        // A bar toned with a verdict's role (`Success`, `Warning`, `Danger`) says so by hue. A
+        // theme with status marks keeps a square before the read-out for that verdict's shape.
+        let status = crate::theme::Status::of_role(widget.tone).filter(|_| cx.theme.status_marks());
+        let mark_side = status.map_or(0.0, |_| {
+            (ui.text_style_height(&egui::TextStyle::Body) * 0.72).max(thickness)
+        });
+        let label_w = text_w
+            + mark_side
+            + if mark_side > 0.0 && text_w > 0.0 {
+                gap * 0.5
+            } else {
+                0.0
+            };
         let track = Rect::from_min_size(
             egui::pos2(rect.min.x, rect.center().y - thickness * 0.5),
             Vec2::new(
@@ -244,34 +263,58 @@ impl<'a> ProgressBar<'a> {
             .as_deref_mut()
             .and_then(|p| p.progress_bar.as_mut())
         {
-            custom(
+            custom.invoke(
                 ui.painter(),
                 &mut ProgressBarLook {
                     rect,
                     track,
                     fill,
-                    readout: self.trailing.zip(readout_at),
-                    tone: self.tone,
-                    stop_indicator: self.stop_indicator,
-                    steps: self.steps,
+                    readout: widget.trailing.zip(readout_at),
+                    tone: widget.tone,
+                    stop_indicator: widget.stop_indicator,
+                    steps: widget.steps,
                     stale,
-                    enabled: self.enabled,
+                    enabled: widget.enabled,
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return response;
         }
         let look = Look {
-            stop: self.stop_indicator,
-            steps: self.steps,
+            stop: widget.stop_indicator,
+            steps: widget.steps,
         };
         paint_track(ui.painter(), cx.theme, track, ink, fill, look);
+        if let Some(status) = status {
+            let at = Rect::from_min_size(
+                egui::pos2(rect.max.x - label_w, rect.center().y - mark_side * 0.5),
+                Vec2::splat(mark_side),
+            );
+            paint_tone_mark(ui.painter(), cx, at, status, widget.enabled);
+        }
         if let (Some(galley), Some(at)) = (label, readout_at) {
             ui.painter().galley(at.min, galley, ink.label);
         }
         response
     }
+}
+
+/// The status mark of a bar toned with a verdict's role, in `at`.
+fn paint_tone_mark(
+    painter: &egui::Painter,
+    cx: &Cx<'_>,
+    at: Rect,
+    status: crate::theme::Status,
+    enabled: bool,
+) {
+    let fade = if enabled {
+        1.0
+    } else {
+        cx.theme.control.disabled_alpha
+    };
+    crate::theme::paint_status_mark(painter, cx.theme, at, status, fade, cx.security);
 }
 
 /// The indeterminate fill for this frame, and the repaint that keeps it running.
@@ -456,7 +499,7 @@ fn cell(track: Rect, n: u8, i: u8) -> Rect {
 
 /// The track and its fill.
 ///
-/// **The one place a bar is drawn.** [`ProgressBar::show`] and [`paint_bar`] both come here, so the
+/// **The one place a bar is drawn.** [`crate::widgets::show`] and [`paint_bar`] both come here, so the
 /// widget and the shell's own notification banner cannot drift the way the two hand-rolled
 /// drawings did.
 fn paint_track(
@@ -533,15 +576,25 @@ fn stop_dot(last: Rect, head_x: f32) -> Option<egui::Pos2> {
 ///
 /// Determinate only: an indeterminate bar needs a clock and a repaint request, and both come from
 /// a `Ui`.
-pub fn paint_bar(painter: &egui::Painter, theme: &Theme, rect: Rect, value: f32, tone: ColorRole) {
-    let ink = Ink {
-        track: theme.color(ColorRole::SurfaceVariant),
-        edge: theme.color(ColorRole::ControlEdge),
-        fill: theme.color(tone),
-        label: theme.color(ColorRole::Muted),
-    };
-    let t = if value.is_finite() { value } else { 0.0 };
-    paint_track(painter, theme, rect, ink, Fill::To(t), Look::default());
+pub fn paint_bar(
+    painter: &egui::Painter,
+    theme: &Theme,
+    rect: Rect,
+    value: f32,
+    tone: ColorRole,
+    security: crate::kernel::SecurityContext<'_>,
+) {
+    crate::kernel::dispatch(security, crate::kernel::Primitive, |_| {
+        let ink = Ink {
+            track: theme.color(ColorRole::SurfaceVariant),
+            edge: theme.color(ColorRole::ControlEdge),
+            fill: theme.color(tone),
+            label: theme.color(ColorRole::Muted),
+        };
+        let t = if value.is_finite() { value } else { 0.0 };
+        paint_track(painter, theme, rect, ink, Fill::To(t), Look::default());
+    })
+    .unwrap_or_default();
 }
 
 #[cfg(test)]
@@ -662,8 +715,10 @@ mod tests {
                         "{name} {mode}: the track's edge measures {edge:.2} on the {label}"
                     );
                     let ghost = contrast(p.outline, ground);
+                    // A palette that draws its outlines in the control edge's own colour
+                    // (Contrast) has no ghost to keep out: there `Outline` *is* the boundary.
                     assert!(
-                        ghost < 3.0,
+                        ghost < 3.0 || p.outline == p.control_edge,
                         "{name} {mode}: `Outline` now measures {ghost:.2} on the {label} — if it \
                          has become a boundary, this element's reason for not using it is gone"
                     );

@@ -19,17 +19,20 @@ struct Bench {
 }
 
 fn bench(selected: usize, wrap: bool) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("w", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let Some((mut selected, wrap)) = cx.app_mut::<Bench>().map(|b| (b.selected, b.wrap))
             else {
                 return;
             };
-            let response = WheelPicker::new("w", &HOURS, &mut selected)
-                .wrap(wrap)
-                .width(200.0)
-                .show(ui, &mut cx.widgets());
+            let response = fairing::widgets::show(
+                WheelPicker::new("w", &HOURS, &mut selected)
+                    .wrap(wrap)
+                    .width(200.0),
+                ui,
+                &mut cx.widgets(),
+            );
             if let Some(b) = cx.app_mut::<Bench>() {
                 b.selected = selected;
                 b.drum = response.rect;
@@ -40,7 +43,7 @@ fn bench(selected: usize, wrap: bool) -> fairing::Result<Harness> {
         }));
         shell.launch(fairing::LaunchAction::open("w"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Bench {
         selected,
         wrap,

@@ -23,20 +23,25 @@ fn shell_with(
     tune: impl FnOnce(&mut fairing::ShellConfig) + 'static,
 ) -> fairing::Result<Harness> {
     let reveal = reveal.to_owned();
-    Harness::from_builder(move |ctx| {
+    Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut config = single_level_access();
         config.overlay.reveal = reveal;
         config.overlay.two_step = two_step;
         tune(&mut config);
         let mut shell = Shell::builder(config).build(ctx)?;
         shell.add(screen("s", |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-            fairing::layout::page(ui, cx, "s", |ui, cx| {
-                fairing::layout::note(ui, cx, "body");
-            });
+            fairing::layout::page(
+                ui,
+                cx,
+                "s",
+                fairing::layout::content(|ui, cx| {
+                    fairing::layout::note(ui, cx, "body");
+                }),
+            );
         }));
         shell.launch(fairing::LaunchAction::open("s"));
         Ok(shell)
-    })
+    }))
     .map(|h| {
         let mut h = h.with_size(size.0, size.1);
         h.frames(3);

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Run source-bound component proofs and require both verifiers to reject a broken acknowledgement check."""
+from concurrent.futures import Future, ThreadPoolExecutor
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -12,9 +14,17 @@ import install
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "target/assurance/proofs"
 OUT.mkdir(parents=True, exist_ok=True)
+pool = ThreadPoolExecutor(3)
 
 
 def execute(name, command, env, expected_failure=False, marker=""):
+    """Run one proof or control. Kani's controls are the slow ones and stand alone: they go to `pool`."""
+    if expected_failure and command[0] == kani:
+        return pool.submit(run, name, command, env, expected_failure, marker)
+    return run(name, command, env, expected_failure, marker)
+
+
+def run(name, command, env, expected_failure, marker):
     log = OUT / (name + ".log")
     with log.open("w") as output:
         result = subprocess.run(list(map(str, command)), cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT)
@@ -25,6 +35,9 @@ def execute(name, command, env, expected_failure=False, marker=""):
     elif result.returncode:
         print(content[-12000:], file=sys.stderr)
         raise SystemExit(f"Proof failed: {log}")
+    elif UNREACHED.search(content):
+        # An assertion no path reaches proves nothing, whatever the verdict says.
+        raise SystemExit(f"Proof passed with an assertion it never reached: {log}")
     print(f"{name}: {'rejected contract violation' if expected_failure else 'verified'}", flush=True)
     return {"name": name, "exit_code": result.returncode, "expected_failure": expected_failure, "log": str(log)}
 
@@ -33,11 +46,20 @@ def hashes(paths):
     return {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
 
 
+DRIVER = [ROOT / "verification" / name for name in ("proofs.py", "tools.json", "install.py")]
+UNREACHED = re.compile(r'Status: UNREACHABLE\n\t - Description: "assertion failed')
+receipts = {}
+for stale in OUT.glob("*-receipt.json"):
+    # A receipt is this run's or nobody's: one left by an earlier run would outlive a failure.
+    stale.unlink()
+
+
 def receipt(name, paths, before=None):
+    """Note what was proved. It is written only after every control has been refused."""
     inputs = hashes(paths)
     if before is not None and before != inputs:
         raise SystemExit("Proof inputs changed during verification: " + name)
-    (OUT / (name + "-receipt.json")).write_text(json.dumps({"inputs": inputs}, indent=2) + "\n")
+    receipts[name] = inputs
 
 
 verus = install.tool("verus")
@@ -62,6 +84,11 @@ results.append(execute("verus-back", [sys.executable, ROOT / "verification/verus
 results.append(execute("kani-back", [kani, ROOT / "verification/kani_back.rs"], kani_env))
 if hashlib.sha256(back_checked_source.read_bytes()).hexdigest() != back_digest:
     raise SystemExit("Back source changed while proofs were running")
+from joint_state import inputs as joint_inputs
+
+joint_before = hashes(joint_inputs())
+results.append(execute("joint-state", [sys.executable, ROOT / "verification/joint_state.py"], dict(kani_env, KANI=str(kani))))
+receipt("joint-state", joint_inputs(), joint_before)
 receipt("back", [back_checked_source, ROOT / "verification/kani_back.rs", ROOT / "verification/verus/back.py"])
 interaction_source = ROOT / "crates/fairing-widgets/src/interaction/rules.rs"
 interaction_digest = hashlib.sha256(interaction_source.read_bytes()).hexdigest()
@@ -133,8 +160,8 @@ protected_before = hashes(protected_inputs())
 results.append(execute("verus-protected", [sys.executable, ROOT / "verification/verus/protected.py"], environment))
 results.append(execute("kani-protected", [kani, ROOT / "verification/kani_protected.rs"], kani_env))
 results.append(execute("protected-capability-types", ["cargo", "test", "--locked", "-p", "fairing", "--no-default-features", "--doc", "access::mediation::protected"], environment))
-if "test result: ok. 5 passed;" not in (OUT / "protected-capability-types.log").read_text():
-    raise SystemExit("Expected one positive and four compile-fail protected clients")
+if "test result: ok. 8 passed;" not in (OUT / "protected-capability-types.log").read_text():
+    raise SystemExit("Expected one positive and seven compile-fail protected clients")
 results.append(execute("element-contract-types", ["cargo", "test", "--locked", "-p", "fairing", "--no-default-features", "--doc", "elements"], environment))
 if "test result: ok. 5 passed;" not in (OUT / "element-contract-types.log").read_text():
     raise SystemExit("Expected one positive and four compile-fail element clients")
@@ -162,6 +189,10 @@ session_harness = (ROOT / "verification/kani_session.rs").read_text()
 session_declaration = '#[path = "../crates/fairing/src/access/session_rules.rs"]\nmod session_rules;'
 shared_declaration = '#[path = "../crates/fairing/src/access/session_shared.rs"]\nmod session_shared;'
 if session_harness.count(shared_declaration) != 1: raise SystemExit("Review actual session storage binding")
+recall_declaration = '#[path = "../crates/fairing/src/access/session_recall.rs"]\nmod session_recall;'
+if session_harness.count(recall_declaration) != 1: raise SystemExit("Review token answer recall binding")
+# Mutants are written elsewhere, so the recall storage is bound by absolute path.
+session_harness = session_harness.replace(recall_declaration, '#[path = ' + json.dumps(str(ROOT / 'crates/fairing/src/access/session_recall.rs')) + ']\nmod session_recall;')
 session_mutation_harness = session_harness.replace(shared_declaration, '#[path = ' + json.dumps(str(ROOT / 'crates/fairing/src/access/session_shared.rs')) + ']\nmod session_shared;')
 
 if session_harness.count(session_declaration) != 1: raise SystemExit("Review session harness binding")
@@ -191,10 +222,28 @@ for name, old, new in [
     ("session-storage-revocation", "self.revoked.store(next.revoked, Ordering::SeqCst);", "self.revoked.store(false, Ordering::SeqCst);"),
     ("session-storage-epoch", ".store(self.commit_revision, Ordering::SeqCst);", ".store(self.commit_revision - 2, Ordering::SeqCst);"),
     ("session-storage-permission", "let temporary = cell.temporary.load(Ordering::SeqCst);", "let temporary = cell.base.load(Ordering::SeqCst);"),
+    ("session-unchanged-revocation", "== revision && !self.revoked.load(Ordering::SeqCst)", "== revision"),
+    ("session-unchanged-publication", "self.revision.load(Ordering::SeqCst) == revision && ", ""),
 ]:
     if shared_source.count(old) != 1: raise SystemExit("Review concrete storage mutation: " + name)
     mutant = shared_source.replace(old, new, 1)
     harness = session_harness.replace(shared_declaration, "mod session_shared {\n" + mutant + "\n}")
+    harness = harness.replace(session_declaration, '#[path = ' + json.dumps(str(ROOT / 'crates/fairing/src/access/session_rules.rs')) + ']\nmod session_rules;')
+    path = OUT / (name + "-kani.rs"); path.write_text(harness)
+    results.append(execute("kani-" + name, [kani, path], kani_env, expected_failure=True, marker="VERIFICATION:- FAILED"))
+
+# Token answer recall storage. Each defect returns a kept answer it must not.
+recall_source = (ROOT / "crates/fairing/src/access/session_recall.rs").read_text()
+recall_binding = '#[path = ' + json.dumps(str(ROOT / 'crates/fairing/src/access/session_recall.rs')) + ']\nmod session_recall;'
+for name, old, new in [
+    ("session-recall-key", "if self.key != Some(key) {\n            return None;", "if false {\n            return None;"),
+    ("session-recall-address", ".find(|slot| slot.address == address)\n            .map(", ".find(|_| true)\n            .map("),
+    ("session-recall-reset", "self.key = Some(key);\n            self.len = 0;", "self.key = Some(key);"),
+    ("session-recall-overflow", "} else if let Some(slot) = self.slots.get_mut(len) {", "} else if let Some(slot) = self.slots.get_mut(len.min(SLOTS - 1)) {"),
+]:
+    if recall_source.count(old) != 1: raise SystemExit("Review token answer recall mutation: " + name)
+    harness = session_harness.replace(recall_binding, "mod session_recall {\n" + recall_source.replace(old, new, 1) + "\n}")
+    harness = harness.replace(shared_declaration, '#[path = ' + json.dumps(str(ROOT / 'crates/fairing/src/access/session_shared.rs')) + ']\nmod session_shared;')
     harness = harness.replace(session_declaration, '#[path = ' + json.dumps(str(ROOT / 'crates/fairing/src/access/session_rules.rs')) + ']\nmod session_rules;')
     path = OUT / (name + "-kani.rs"); path.write_text(harness)
     results.append(execute("kani-" + name, [kani, path], kani_env, expected_failure=True, marker="VERIFICATION:- FAILED"))
@@ -286,6 +335,9 @@ declaration = '#[path = "../crates/fairing/src/shell/input_route.rs"]\nmod input
 if input_harness.count(declaration) != 1:
     raise SystemExit("Review input Kani source binding")
 for name, old, new in [
+    ("edit-owner", "target == focus && issued == current", "issued == current"),
+    ("edit-scope", "target == focus && issued == current", "target == focus"),
+    ("edit-redirect", "active && !redirect", "active"),
     ("input-route", "geometry_changed && fresh_primary_press && region_claimed", "geometry_changed || fresh_primary_press || region_claimed"),
     ("modal-capture", "overlay_closed && !prompt_open && !overview_open", "overlay_closed && !overview_open"),
 ]:
@@ -368,7 +420,16 @@ for name, old, new in [
     path.write_text(harness)
     results.append(execute("kani-" + name, [kani, path], kani_env,
                            expected_failure=True, marker="VERIFICATION:- FAILED"))
+# Every control has to end refused; `result` raises for one that did not.
+results = [r.result() if isinstance(r, Future) else r for r in results]
 (OUT / "summary.json").write_text(json.dumps(results, indent=2) + "\n")
+for name, inputs in receipts.items():
+    if hashes(list(map(ROOT.__truediv__, inputs))) != inputs:
+        raise SystemExit("Proof inputs changed during verification: " + name)
+    (OUT / (name + "-receipt.json")).write_text(json.dumps({
+        "inputs": inputs, "driver": hashes(DRIVER),
+        "ran": sorted(r["name"] for r in results if not r["expected_failure"]),
+        "refused": sorted(r["name"] for r in results if r["expected_failure"])}, indent=2) + "\n")
 
 # Keep component-proof status separate from the whole-application theorem.
 subprocess.run([sys.executable, ROOT / "verification/proof_obligations.py", "--require-components"], check=True)

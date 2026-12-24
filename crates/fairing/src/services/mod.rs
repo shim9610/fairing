@@ -742,8 +742,11 @@ impl Services {
     /// Name every backend whose `next_wake` is at or before `now` — a built-in one by its field,
     /// a custom one by its type — for the shell's warning about a backend that keeps it from
     /// going idle. Visits backends without building a temporary list; backend deadline
-    /// methods and the supplied callback determine their own allocation behavior.
-    pub(crate) fn for_each_stale(&self, now: Instant, mut name: impl FnMut(&str)) {
+    /// methods determine their own allocation behavior.
+    pub(crate) fn for_each_stale(&self, now: Instant, frames: u64) {
+        fn warn(name: &str, frames: u64) {
+            log::warn!("backend `{name}` has had next_wake in the past for {frames} frames - the shell cannot go idle (guide 06 §1)");
+        }
         let builtin: [(&str, &dyn Backend); 8] = [
             ("clock", &*self.clock),
             ("power", &*self.power),
@@ -757,12 +760,12 @@ impl Services {
         let stale = |backend: &dyn Backend| backend.next_wake().is_some_and(|at| at <= now);
         for (label, backend) in builtin {
             if stale(backend) {
-                name(label);
+                warn(label, frames);
             }
         }
         for backend in &self.custom {
             if stale(&**backend) {
-                name((**backend).type_name());
+                warn((**backend).type_name(), frames);
             }
         }
     }
@@ -892,8 +895,219 @@ impl ServicesBuilder {
 
 #[cfg(test)]
 mod tests {
-    use super::{null::NullClock, Backend, Services, Waker};
+    use super::{null::NullClock, Backend, Capabilities, Services, Waker};
     use std::time::{Duration, Instant};
+
+    /// Each capability is its own bit, so one backend's support never implies another's.
+    #[test]
+    fn every_capability_is_a_distinct_bit() {
+        let all = [
+            Capabilities::BATTERY,
+            Capabilities::POWER_CONTROL,
+            Capabilities::WIFI,
+            Capabilities::BLUETOOTH,
+            Capabilities::CLOCK_SET,
+            Capabilities::VOLUME,
+            Capabilities::BRIGHTNESS,
+            Capabilities::ETHERNET,
+        ];
+        for (i, a) in all.iter().enumerate() {
+            assert_eq!(a.0.count_ones(), 1, "capability {i} is not one bit");
+            assert!(
+                !Capabilities::NONE.contains(*a),
+                "nothing supports capability {i}"
+            );
+            for (j, b) in all.iter().enumerate() {
+                assert_eq!(a.contains(*b), i == j, "capability {i} implies {j}");
+            }
+        }
+    }
+
+    struct Radios {
+        wifi: super::WifiSnapshot,
+        bt: super::BtSnapshot,
+        ifaces: Vec<super::IfaceSnapshot>,
+    }
+    impl Backend for Radios {}
+    impl super::WifiBackend for Radios {
+        fn snapshot(&self) -> super::WifiSnapshot {
+            self.wifi.clone()
+        }
+        fn set_enabled(&mut self, _: bool) -> super::ServiceResult {
+            Ok(())
+        }
+        fn scan(&mut self) -> super::ServiceResult {
+            Ok(())
+        }
+        fn connect(&mut self, _: &str, _: Option<&str>, _: bool) -> super::ServiceResult {
+            Ok(())
+        }
+        fn disconnect(&mut self) -> super::ServiceResult {
+            Ok(())
+        }
+        fn forget(&mut self, _: &str) -> super::ServiceResult {
+            Ok(())
+        }
+    }
+    impl super::BluetoothBackend for Radios {
+        fn snapshot(&self) -> super::BtSnapshot {
+            self.bt.clone()
+        }
+        fn set_enabled(&mut self, _: bool) -> super::ServiceResult {
+            Ok(())
+        }
+        fn set_discovering(&mut self, _: bool) -> super::ServiceResult {
+            Ok(())
+        }
+        fn pair(&mut self, _: &str) -> super::ServiceResult {
+            Ok(())
+        }
+        fn respond_pairing(&mut self, _: bool, _: Option<u32>) -> super::ServiceResult {
+            Ok(())
+        }
+        fn connect(&mut self, _: &str, _: bool) -> super::ServiceResult {
+            Ok(())
+        }
+        fn remove(&mut self, _: &str) -> super::ServiceResult {
+            Ok(())
+        }
+    }
+    impl super::DisplayBackend for Radios {
+        fn brightness(&self) -> Option<u8> {
+            None
+        }
+        fn set_brightness(&mut self, _: u8) -> super::ServiceResult {
+            Ok(())
+        }
+        fn set_idle_inhibit(&mut self, _: bool) {}
+        fn set_power(&mut self, _: bool) -> super::ServiceResult {
+            Ok(())
+        }
+    }
+    impl super::NetworkBackend for Radios {
+        fn interfaces(&self) -> Vec<super::IfaceSnapshot> {
+            self.ifaces.clone()
+        }
+    }
+
+    fn radios() -> Radios {
+        Radios {
+            wifi: super::WifiSnapshot::default(),
+            bt: super::BtSnapshot::default(),
+            ifaces: Vec::new(),
+        }
+    }
+
+    /// The default status queries answer from the snapshot, so a backend that implements only
+    /// the snapshot still shows its real state.
+    #[test]
+    fn default_status_queries_read_the_snapshot() {
+        use super::{BluetoothBackend, WifiBackend};
+        let mut backend = radios();
+        assert_eq!(
+            WifiBackend::strength(&backend),
+            0,
+            "not connected is no signal"
+        );
+        backend.wifi.state = super::WifiState::Connected {
+            ssid: "home".to_owned(),
+            strength: 3,
+        };
+        assert_eq!(WifiBackend::strength(&backend), 3);
+        let device = |connected| super::BtDevice {
+            addr: "a".to_owned(),
+            name: "n".to_owned(),
+            paired: true,
+            connected,
+            rssi: None,
+        };
+        assert!(!BluetoothBackend::enabled(&backend));
+        backend.bt.devices = vec![device(false)];
+        assert!(
+            !BluetoothBackend::any_connected(&backend),
+            "a paired device is not a connection"
+        );
+        backend.bt.enabled = true;
+        backend.bt.devices.push(device(true));
+        assert!(BluetoothBackend::enabled(&backend));
+        assert!(BluetoothBackend::any_connected(&backend));
+    }
+
+    /// A wired link is reported only from wired interfaces.
+    #[test]
+    fn ethernet_up_reads_only_wired_interfaces() {
+        use super::{IfaceKind, IfaceSnapshot, NetworkBackend};
+        let iface = |kind, up| IfaceSnapshot {
+            kind,
+            up,
+            ..IfaceSnapshot::default()
+        };
+        let mut backend = radios();
+        assert_eq!(backend.ethernet_up(), None, "no interface at all");
+        backend.ifaces = vec![iface(IfaceKind::Wifi, true)];
+        assert_eq!(
+            backend.ethernet_up(),
+            None,
+            "a wireless link is not a wired one"
+        );
+        backend.ifaces.push(iface(IfaceKind::Ethernet, false));
+        assert_eq!(backend.ethernet_up(), Some(false));
+        backend.ifaces.push(iface(IfaceKind::Ethernet, true));
+        assert_eq!(backend.ethernet_up(), Some(true));
+    }
+
+    /// What a backend does not report stays unknown instead of a made-up value.
+    #[test]
+    fn unreported_facts_stay_unknown() {
+        use super::{DisplayBackend, NetworkBackend};
+        let backend = radios();
+        assert_eq!(backend.hostname(), None);
+        assert_eq!(backend.idle_inhibited(), None);
+        assert_eq!(backend.info(), super::DisplayInfo::default());
+        assert_eq!(format!("{:?}", Services::null()), "Services { .. }");
+    }
+
+    /// A union keeps both sides, overlapping bits included.
+    #[test]
+    fn a_union_keeps_both_sides() {
+        let both = Capabilities::WIFI.union(Capabilities::BATTERY);
+        assert!(both.contains(Capabilities::WIFI) && both.contains(Capabilities::BATTERY));
+        assert_eq!(
+            both.union(Capabilities::WIFI),
+            both,
+            "an overlapping bit was lost"
+        );
+    }
+
+    /// An error reads as its kind and message.
+    #[test]
+    fn a_service_error_reads_as_kind_and_message() {
+        let error = super::ServiceError::new(super::ErrorKind::Unsupported, "no radio");
+        assert_eq!(error.to_string(), "Unsupported: no radio");
+    }
+
+    /// A wake asks for the next frame; a delayed wake asks for a later one.
+    #[test]
+    fn a_wake_requests_a_frame() {
+        let ctx = egui::Context::default();
+        let (record, asked) = std::sync::mpsc::channel();
+        ctx.set_request_repaint_callback(move |info| {
+            let _ = record.send(info.delay);
+        });
+        let waker = Waker::new(&ctx);
+        assert_eq!(format!("{waker:?}"), "Waker");
+        let taken = || asked.try_iter().collect::<Vec<_>>();
+        let _ = taken();
+        // egui skips a later request while an earlier frame is already due.
+        waker.wake_after(Duration::from_secs(60));
+        assert_eq!(
+            taken(),
+            vec![Duration::from_secs(60)],
+            "a delayed wake requested no frame"
+        );
+        waker.wake();
+        assert_eq!(taken(), vec![Duration::ZERO], "a wake requested no frame");
+    }
 
     struct Gpio {
         level: bool,

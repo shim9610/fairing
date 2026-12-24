@@ -62,11 +62,17 @@ impl<'a> Stepper<'a> {
         self.enabled = enabled;
         self
     }
+}
 
-    /// Draw it. On the frame the value changed, `response.changed()`.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
+impl crate::kernel::Control for Stepper<'_> {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
         let target = crate::theme::control_height(&cx.theme.metrics, &cx.theme.control);
-        let digits = digit_cells(*self.range.start(), *self.range.end());
+        let digits = digit_cells(*widget.range.start(), *widget.range.end());
         let value_w = value_width(ui, cx, digits, target);
         let size = Vec2::new(2.0f32.mul_add(target, value_w), target);
 
@@ -74,20 +80,15 @@ impl<'a> Stepper<'a> {
         // sensed would swallow a tap that missed an end and report nothing, which reads as a
         // broken control rather than as a miss.
         let (rect, mut response) = ui.allocate_exact_size(size, Sense::hover());
-        *self.value = (*self.value).clamp(*self.range.start(), *self.range.end());
+        *widget.value = (*widget.value).clamp(*widget.range.start(), *widget.range.end());
 
         // The two ends are their own targets inside the track; the figure between is not tappable,
         // so a fat finger landing on the number does nothing rather than guessing a direction.
         let mut moved = 0;
-        let mut ends = [StepEnd {
-            rect: Rect::NOTHING,
-            live: false,
-            pressed: false,
-            press: 0.0,
-        }; 2];
+        let mut ends = [Self::IDLE; 2];
         for (slot, (delta, at_end)) in [
-            (-self.step, *self.value <= *self.range.start()),
-            (self.step, *self.value >= *self.range.end()),
+            (-widget.step, *widget.value <= *widget.range.start()),
+            (widget.step, *widget.value >= *widget.range.end()),
         ]
         .into_iter()
         .enumerate()
@@ -100,7 +101,7 @@ impl<'a> Stepper<'a> {
                     Vec2::new(target, target),
                 )
             };
-            let live = self.enabled && !at_end;
+            let live = widget.enabled && !at_end;
             let end = ui.interact(
                 cell,
                 response.id.with(slot),
@@ -129,30 +130,31 @@ impl<'a> Stepper<'a> {
             }
         }
         if moved != 0 {
-            *self.value = self
+            *widget.value = widget
                 .value
                 .saturating_add(moved)
-                .clamp(*self.range.start(), *self.range.end());
+                .clamp(*widget.range.start(), *widget.range.end());
             response.mark_changed();
         }
         let [minus, plus] = ends;
         if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.stepper.as_mut()) {
-            custom(
+            custom.invoke(
                 ui.painter(),
                 &mut StepperLook {
                     rect,
                     minus,
                     plus,
-                    value: *self.value,
-                    range: self.range.clone(),
-                    enabled: self.enabled,
+                    value: *widget.value,
+                    range: widget.range.clone(),
+                    enabled: widget.enabled,
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return response;
         }
-        let ink = Ink::of(cx, self.enabled);
+        let ink = Ink::of(cx, widget.enabled);
         paint_track(ui.painter(), cx, rect, ink);
         for (end, icon) in [(minus, builtin::MINUS), (plus, builtin::PLUS)] {
             let style = End {
@@ -166,7 +168,7 @@ impl<'a> Stepper<'a> {
         ui.painter().text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
-            self.value.to_string(),
+            widget.value.to_string(),
             font,
             ink.figure,
         );
@@ -281,7 +283,17 @@ fn paint_end(ui: &egui::Ui, cx: &mut Cx<'_>, cell: Rect, icon: &IconRef, end: En
         color: IconColor::Fixed(ink.glyph.gamma_multiply(alpha)),
         ..IconStyle::default()
     };
-    cx.icons.paint(ui.painter(), at, icon, &style, cx.theme);
+    cx.icons
+        .paint(ui.painter(), at, icon, &style, cx.theme, cx.security);
+}
+
+impl Stepper<'_> {
+    const IDLE: StepEnd = StepEnd {
+        rect: Rect::NOTHING,
+        live: false,
+        pressed: false,
+        press: 0.0,
+    };
 }
 
 #[cfg(test)]

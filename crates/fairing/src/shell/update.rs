@@ -5,6 +5,12 @@ use super::{
     ShellEvent, TOUCH_GRACE,
 };
 
+pub(crate) struct PowerCommand(crate::services::PowerRequest);
+impl PowerCommand {
+    pub(crate) fn take(self) -> crate::services::PowerRequest {
+        self.0
+    }
+}
 impl Shell {
     /// Handle a knock's result: on an opening, check the gate; otherwise only the hint.
     pub(super) fn after_knock(
@@ -58,12 +64,18 @@ impl Shell {
     /// # Errors
     ///
     /// A [`ServiceError`](crate::services::ServiceError) where the backend does not support it or it
-    /// fails.
+    /// fails, or `Other` when the shell is quarantined and issues no command.
     pub fn commit_power(
         &mut self,
         request: crate::services::PowerRequest,
     ) -> crate::services::ServiceResult {
-        self.services.power.request(request)
+        if self.faulted {
+            return Err(crate::services::ServiceError::new(
+                crate::services::ErrorKind::Other,
+                "shell unavailable",
+            ));
+        }
+        self.services.submit_power(PowerCommand(request))
     }
     /// Decide whether to show the mouse cursor (`[shell] cursor`).
     ///
@@ -111,6 +123,8 @@ impl Shell {
     ///
     /// It leaves a transition in progress alone — reopening mid-close makes the A2 transition jump.
     pub(super) fn open_rail_home(&mut self, app: &mut AppRef<'_>) {
+        // The rail-and-alarm-band structure's home is a destination of its own.
+        self.rail_ensure_home(app);
         if self.layout.rail.is_none() || !self.workspace.is_home() || self.workspace.is_animating()
         {
             return;
@@ -189,14 +203,15 @@ impl Shell {
         path: impl AsRef<std::path::Path>,
         fit: crate::desktop::Fit,
     ) -> crate::Result<()> {
-        let Some(loader) = self.image_loader.as_deref() else {
+        let Some(loader) = self.image_loader.as_ref() else {
             return Err(crate::Error::Config(
                 "no `ShellBuilder::image_loader` - the crate does not decode images \
                  (guide 09 §1)"
                     .to_owned(),
             ));
         };
-        let texture = loader(ctx, path.as_ref())?;
+        let texture = fairing_widgets::kernel::scoped2(loader.by_ref(), ctx, path.as_ref())
+            .ok_or_else(|| crate::Error::Config("image loader denied".to_owned()))??;
         self.desktop
             .set_wallpaper(crate::desktop::Wallpaper::owned(texture, fit));
         Ok(())
@@ -232,6 +247,7 @@ impl Shell {
             || self.theme_fade.is_animating()
             || self.status_bar.is_animating(self.mono)
             || self.guard.is_animating()
+            || self.rail_is_animating()
             || self
                 .prompt
                 .is_animating(self.mono, self.theme.motion.reduce)
@@ -416,11 +432,11 @@ impl Shell {
             self.show_recovery_ui(ui);
             return;
         }
-        self.contain_fault(|shell| {
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
             let mut app = Some(app);
             shell.sync_session(&mut app);
             shell.frame_inner(ui, &mut app);
-        });
+        }));
         if self.faulted {
             crate::runtime::blank_faulted_frame(ui.ctx());
         }

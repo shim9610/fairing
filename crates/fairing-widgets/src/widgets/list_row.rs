@@ -20,9 +20,7 @@ use crate::theme::{ColorRole, Theme};
 use egui::{Response, Sense, Vec2};
 
 // The three dimensions (`pad` · `two_line_offset` · `chevron_w`) are `theme.components.list_row`.
-// `SEPARATOR_PX` is a hairline and stays a global.
-/// The separator's thickness (px).
-const SEPARATOR_PX: f32 = 1.0;
+// The separator's thickness is `theme.control.stroke_rule` (1 du by default).
 /// Arguments for [`ListRow::paint_trailing`].
 struct Trailing<'a> {
     /// The row's whole rect.
@@ -256,11 +254,6 @@ impl ListRow {
         self
     }
 
-    /// Draw it. A tap is `response.clicked()`. Disabled, no tap arrives.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        self.show_with_long_press(ui, cx).response
-    }
-
     /// The right-hand furniture — chevron, trailing icon, trailing text — taken from the right edge
     /// inwards. Returns the x the title may run to. Split out of `show_with_long_press` for length.
     fn paint_trailing(&mut self, ui: &egui::Ui, cx: &mut Cx<'_>, t: &Trailing<'_>) -> f32 {
@@ -305,7 +298,8 @@ impl ListRow {
             let style = crate::icons::IconStyle::sized(mark)
                 .enabled(self.enabled)
                 .color(crate::icons::IconColor::Role(ColorRole::Muted));
-            cx.icons.paint(ui.painter(), at, &icon, &style, cx.theme);
+            cx.icons
+                .paint(ui.painter(), at, &icon, &style, cx.theme, cx.security);
             right -= mark + c.pad;
         }
         if let (Some(on), Some(slot)) = (self.trailing_switch.take(), switch_slot) {
@@ -355,7 +349,7 @@ impl ListRow {
             return false;
         };
         let (switch, radio) = self.control_slots(cx.theme, rect);
-        custom(
+        custom.invoke(
             ui.painter(),
             &mut RowLook {
                 rect,
@@ -378,6 +372,7 @@ impl ListRow {
                 theme: cx.theme,
                 icons: &mut *cx.icons,
             },
+            cx.security,
         );
         if let (Some(on), Some(slot)) = (self.trailing_switch, switch) {
             self.switch_slot = Some(slot);
@@ -440,12 +435,21 @@ impl ListRow {
     ) {
         let title_color = if self.enabled {
             cx.theme
-                .color(self.title_role.unwrap_or(ColorRole::OnSurface))
+                .status_text(self.title_role.unwrap_or(ColorRole::OnSurface))
         } else {
             cx.theme.color(ColorRole::Muted)
         };
-        let muted = cx.theme.color(ColorRole::Muted);
-        if self.enabled && response.is_pointer_button_down_on() {
+        let held = self.enabled && response.is_pointer_button_down_on();
+        // Under the finger the row's ground is the press tint over the card: a theme with a text
+        // floor keeps the quiet lines readable on it.
+        let muted = if held {
+            let c = |role| cx.theme.color(role);
+            let ground = c(ColorRole::SurfaceVariant).blend(c(ColorRole::Pressed));
+            cx.theme.text_on(ColorRole::Muted, ground)
+        } else {
+            cx.theme.color(ColorRole::Muted)
+        };
+        if held {
             // A7: use the current pointer-down response for the tint, without scale animation.
             ui.painter()
                 .rect_filled(rect, 0.0, cx.theme.color(ColorRole::Pressed));
@@ -505,10 +509,11 @@ impl ListRow {
         );
         // The separator (laid below the last row too — the list container clips it).
         if self.separator {
+            let rule = cx.theme.control.stroke_rule;
             painter.hline(
                 rect.min.x + cx.theme.metrics.content_inset..=rect.max.x,
-                rect.max.y - SEPARATOR_PX,
-                egui::Stroke::new(SEPARATOR_PX, cx.theme.color(ColorRole::Outline)),
+                rect.max.y - rule,
+                egui::Stroke::new(rule, cx.theme.color(ColorRole::Outline)),
             );
         }
     }
@@ -522,36 +527,55 @@ impl ListRow {
     /// its own press, off the same `[gesture] long_press` token the engine uses, and it works the
     /// same way the tiles do: it fires **once** at the threshold, and the release that ends it is
     /// not also a tap.
-    pub fn show_with_long_press(mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> RowPress {
-        let m = &cx.theme.metrics;
-        // Floor row height against the configured row/widget heights, touch target
-        // and the measured title/subtitle height.
-        let height = self
-            .height
-            .unwrap_or_else(|| m.row_height.max(m.widget_height))
-            .max(m.touch_target)
-            .max(text_floor(ui, cx, self.subtitle.is_some()));
-        let sense = if self.enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), height), sense);
-        if !self.paint_custom(ui, cx, rect, &response) {
-            self.paint_built_in(ui, cx, rect, &response);
-        }
-        // Read before timing: on the releasing frame the pointer is already up, so `long_press`
-        // clears the state — the answer to "did this press become a long one" has to be taken first.
-        let already_fired = fired_this_press(ui, &response);
-        let long_pressed = self.enabled && long_press(ui, cx, &response);
-        RowPress {
-            // A press that became a long press is not also a tap — the same rule the tiles keep.
-            tapped: response.clicked() && !already_fired,
-            long_pressed,
-            switch: self.switch_slot,
-            response,
-        }
+    pub fn show_with_long_press(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> RowPress {
+        crate::kernel::dispatch(cx.security, self, |mut widget| {
+            let m = &cx.theme.metrics;
+            // Floor row height against the configured row/widget heights, touch target
+            // and the measured title/subtitle height.
+            let height = widget
+                .height
+                .unwrap_or_else(|| m.row_height.max(m.widget_height))
+                .max(m.touch_target)
+                .max(text_floor(ui, cx, widget.subtitle.is_some()));
+            let sense = if widget.enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            };
+            let (rect, response) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), height), sense);
+            if !widget.paint_custom(ui, cx, rect, &response) {
+                widget.paint_built_in(ui, cx, rect, &response);
+            }
+            // Read before timing: on the releasing frame the pointer is already up, so `long_press`
+            // clears the state — the answer to "did this press become a long one" has to be taken first.
+            let already_fired = fired_this_press(ui, &response);
+            let long_pressed = widget.enabled && long_press(ui, cx, &response);
+            RowPress {
+                // A press that became a long press is not also a tap — the same rule the tiles keep.
+                tapped: response.clicked() && !already_fired,
+                long_pressed,
+                switch: widget.switch_slot,
+                response,
+            }
+        })
+        .unwrap_or_else(|| RowPress {
+            response: crate::kernel::denied(ui),
+            tapped: false,
+            long_pressed: false,
+            switch: None,
+        })
+    }
+}
+
+impl crate::kernel::Control for ListRow {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        widget.show_with_long_press(ui, cx).response
     }
 }
 
@@ -580,12 +604,16 @@ fn press_key(response: &Response) -> egui::Id {
 }
 
 /// Whether the long press already fired during the press that is ending now.
+///
+/// Only a frame that reports a click asks, and the state then belongs to the press that click
+/// ends, even when the next press came down in the same frame. `long_press` retires it for that
+/// next press right after.
 fn fired_this_press(ui: &egui::Ui, response: &Response) -> bool {
     crate::interaction::load::<PressState>(
         ui.ctx(),
         press_key(response),
         response.enabled(),
-        crate::interaction::Lifetime::Press,
+        crate::interaction::Lifetime::Mounted,
     )
     .is_some_and(|(_, _, fired)| fired)
 }
@@ -595,7 +623,14 @@ fn long_press(ui: &egui::Ui, cx: &Cx<'_>, response: &Response) -> bool {
     let key = press_key(response);
     if !response.is_pointer_button_down_on() {
         let _ = crate::interaction::take::<PressState>(ui.ctx(), key);
-        return false;
+        // A release and the next press can share a frame. The press then begins here: egui
+        // reports the row down only from the next frame, which brings no fresh press of its own.
+        // A press elsewhere needs no check: the next frame finds the row not down and takes it.
+        let next =
+            ui.input(|input| input.pointer.primary_pressed() && input.pointer.primary_down());
+        if !next {
+            return false;
+        }
     }
     let now = ui.input(|i| i.time);
     let Some(at) = ui.ctx().pointer_interact_pos() else {
@@ -611,7 +646,9 @@ fn long_press(ui: &egui::Ui, cx: &Cx<'_>, response: &Response) -> bool {
             return false;
         }
         // From where the finger came down: the slop below is measured from there.
-        let origin = ui.input(crate::drag::press_point).unwrap_or(at);
+        let origin = ui
+            .input(|input| crate::drag::press_point(input, cx.security))
+            .unwrap_or(at);
         crate::interaction::store(ui.ctx(), key, (now, origin, false));
         return false;
     };
@@ -712,7 +749,7 @@ fn paint_icon(
         style = style.color(crate::icons::IconColor::Role(role));
     }
     cx.icons
-        .paint(ui.painter(), icon_rect, icon, &style, cx.theme);
+        .paint(ui.painter(), icon_rect, icon, &style, cx.theme, cx.security);
     size
 }
 

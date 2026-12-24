@@ -438,6 +438,13 @@ impl Overlay {
                     // alone, there is no value just after boot and it reads `Off` while the shell is
                     // already dark — drawing something that is on as off. The same reason Wi-Fi and
                     // Bluetooth ask the services.
+                    // A one-mode preset has no other side to switch to.
+                    keys::THEME_DARK
+                        if settings.get(&keys::THEME_MODE_FIXED.into())
+                            == Some(&SettingValue::Bool(true)) =>
+                    {
+                        TileState::Unavailable
+                    }
                     keys::THEME_DARK => on_off(dark),
                     keys::DISPLAY_ROTATION_LOCK
                         if !tiles::rotation_lock_available(services.display.capabilities()) =>

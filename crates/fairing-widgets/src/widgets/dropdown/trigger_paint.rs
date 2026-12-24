@@ -1,9 +1,9 @@
 //! Trigger paint for `Dropdown<'a>`.
 
 use super::{
-    chevron, chevron_at, paint_skin, paint_words, round_u8, text_width, truncated, Color32,
-    CornerRadius, Cx, Dropdown, DropdownLook, DropdownPart, Elevation, Face, FieldLook, Ink, Pos2,
-    PressedIf, Rect, Skin, Stroke, StrokeKind, Tokens, Trigger, Vec2, Words, MAX_ROWS,
+    chevron, chevron_at, paint_skin, paint_words, pressed_if, round_u8, text_width, truncated,
+    Color32, CornerRadius, Cx, Dropdown, DropdownLook, DropdownPart, Elevation, Face, FieldLook,
+    Ink, Pos2, Rect, Skin, Stroke, StrokeKind, Tokens, Trigger, Vec2, Words, MAX_ROWS,
 };
 
 impl Dropdown<'_> {
@@ -41,7 +41,7 @@ impl Dropdown<'_> {
             theme: cx.theme,
             icons: &mut *cx.icons,
         };
-        custom(painter, &mut look);
+        custom.invoke(painter, &mut look, cx.security);
         *ground = look.ground;
         true
     }
@@ -148,7 +148,7 @@ impl Dropdown<'_> {
         if face.container {
             let radius = CornerRadius::same(round_u8(t.control_radius));
             let painter = ui.painter();
-            painter.rect_filled(face.rect, radius, ink.face.pressed_if(face.pressed, ink));
+            painter.rect_filled(face.rect, radius, pressed_if(ink.face, face.pressed, ink));
             painter.rect_stroke(
                 face.rect,
                 radius,
@@ -198,7 +198,7 @@ impl Dropdown<'_> {
         if face.container {
             let painter = ui.painter();
             if fill != Color32::TRANSPARENT || face.pressed {
-                painter.rect_filled(rect, corners, fill.pressed_if(face.pressed, ink));
+                painter.rect_filled(rect, corners, pressed_if(fill, face.pressed, ink));
             }
             // Open, the edge is the focus ring: an open field is a field being written to.
             let edge = if face.open {
@@ -286,9 +286,16 @@ impl Dropdown<'_> {
         let rect = face.rect;
         if face.container {
             let radius = CornerRadius::same(round_u8(t.card_radius));
-            crate::theme::paint_elevation(ui.painter(), cx.theme, rect, radius, Elevation::Raised);
+            crate::theme::paint_elevation(
+                ui.painter(),
+                cx.theme,
+                rect,
+                radius,
+                Elevation::Raised,
+                cx.security,
+            );
             let painter = ui.painter();
-            painter.rect_filled(rect, radius, ink.face.pressed_if(face.pressed, ink));
+            painter.rect_filled(rect, radius, pressed_if(ink.face, face.pressed, ink));
             painter.rect_stroke(
                 rect,
                 radius,
@@ -334,7 +341,7 @@ impl Dropdown<'_> {
         // An open chip's accent face is its content — the head of the open panel wears it too.
         if face.container || face.open {
             let painter = ui.painter();
-            painter.rect_filled(face.rect, radius, fill.pressed_if(face.pressed, ink));
+            painter.rect_filled(face.rect, radius, pressed_if(fill, face.pressed, ink));
             if !face.open {
                 painter.rect_stroke(
                     face.rect,

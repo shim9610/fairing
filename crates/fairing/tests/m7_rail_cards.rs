@@ -16,7 +16,7 @@ fn drawing<S: std::any::Any>(
     body: impl FnMut(&mut egui::Ui, &mut Cx<'_>) + 'static,
 ) -> fairing::Result<Harness> {
     let mut body = body;
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen(
             "probe",
@@ -26,7 +26,7 @@ fn drawing<S: std::any::Any>(
         ));
         shell.launch(fairing::LaunchAction::open("probe"));
         Ok(shell)
-    })?
+    }))?
     .with_app(state);
     // Past the open transition, which draws the arriving screen as a picture of itself.
     h.frames(30);
@@ -52,9 +52,13 @@ fn card_fills(h: &mut Harness) -> Vec<egui::Color32> {
 }
 
 fn one_group(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
-    layout::group(ui, cx, |ui, cx| {
-        layout::info_row(ui, cx, "Pressure", "1.2 bar");
-    });
+    layout::group(
+        ui,
+        cx,
+        fairing::layout::content(|ui, cx| {
+            layout::info_row(ui, cx, "Pressure", "1.2 bar");
+        }),
+    );
 }
 
 /// **On a plain screen a `Filled` card is `SurfaceVariant`** — the step in from the `Surface`
@@ -86,10 +90,10 @@ fn a_card_on_a_rail_page_is_surface() -> fairing::Result<()> {
         let _ = layout::Rail::new().show(
             ui,
             cx,
-            |ui, cx| {
+            fairing::layout::content(|ui, cx| {
                 let _ = layout::list_item(ui, cx, fairing::icon::GAUGE, "Overview", true);
-            },
-            one_group,
+            }),
+            fairing::layout::content(one_group),
         );
     })?;
     let (surface, variant) = (
@@ -118,9 +122,14 @@ struct Shown(usize);
 fn a_page_transit_keeps_the_shell_animating() -> fairing::Result<()> {
     let mut h = drawing(Shown(0), |ui, cx| {
         let key = cx.app::<Shown>().map_or(0, |s| s.0);
-        layout::transit(ui, cx, key, |ui, _cx, k| {
-            ui.label(format!("page {k}"));
-        });
+        layout::transit(
+            ui,
+            cx,
+            key,
+            fairing::layout::transition(|ui, _cx, k| {
+                ui.label(format!("page {k}"));
+            }),
+        );
     })?;
     h.frames(10);
     assert!(!h.shell.is_animating(), "still at rest before the change");

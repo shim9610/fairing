@@ -1,10 +1,40 @@
 //! Lifecycle for `Workspace`.
 
 use super::{
-    pane_info, screen_rect, transition, CxParts, Easing, HomeTransition, Instance, InstanceId,
+    pane_info, screen_rect_of, transition, CxParts, Easing, HomeTransition, Instance, InstanceId,
     Instant, Lifecycle, MotionTokens, PaneId, Phase, Rect, SplitSupport, StackTransition,
     TSTransform, Task, Tween, Workspace, WorkspaceView,
 };
+
+/// A public predicate is always checked before use. Mandatory cleanup is a
+/// closed data operation and cannot be vetoed by an unrelated UI policy.
+pub type ClosePredicate<'a> =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&Instance) -> bool + 'a>>;
+
+pub(super) enum CloseRule<'a> {
+    Predicate(ClosePredicate<'a>),
+    Instance(InstanceId),
+    Decl(&'a str),
+    Card(&'a [InstanceId]),
+    All,
+    Expired(Instant),
+    Revoked(&'a crate::access::Access),
+}
+impl CloseRule<'_> {
+    pub(super) fn matches(&mut self, instance: &Instance) -> bool {
+        match self {
+            Self::Predicate(pred) => {
+                fairing_widgets::kernel::scoped(pred.by_mut(), instance).unwrap_or(false)
+            }
+            Self::Instance(id) => instance.id() == *id,
+            Self::Decl(id) => instance.decl_id() == *id,
+            Self::Card(ids) => ids.contains(&instance.id()),
+            Self::All => true,
+            Self::Expired(now) => instance.evict_due(*now),
+            Self::Revoked(access) => !access.allows(instance.gate()),
+        }
+    }
+}
 
 impl Workspace {
     /// Finish every running transition at once — called by the shell when it starts something of
@@ -22,6 +52,7 @@ impl Workspace {
         self.settle_stack();
         self.settle_split();
         self.drop_gestures();
+        self.finish_swap();
     }
     /// Land a split on its way in or out, and a divider still springing (the same "no queue" rule).
     pub(super) fn settle_split(&mut self) {
@@ -106,10 +137,15 @@ impl Workspace {
             self.view = WorkspaceView::Tasks;
             self.start_home_open(icon_rect, tokens);
         } else {
+            let header = self.deep_header;
             if let Some(task) = self.active_task_mut() {
                 // At the start the side leaving (losing focus) gets `Paused` only — `Stopped` comes at the end.
                 if let Some(top) = task.top_mut() {
                     top.queue(Lifecycle::Paused);
+                }
+                let mut instance = instance;
+                if header > 0.0 {
+                    instance.set_header(header, tokens.crossfade);
                 }
                 task.push(instance);
             }
@@ -154,7 +190,9 @@ impl Workspace {
         if index >= self.tasks.len() {
             return false;
         }
+        // A pane still moving lands first: it may be the one showing this task.
         self.settle_stack();
+        self.settle_split();
         let from_home = self.view == WorkspaceView::Home;
         let previous = self.pane_task_index();
         if !from_home && previous == Some(index) {
@@ -217,6 +255,7 @@ impl Workspace {
             return false;
         }
         self.settle();
+        let on_show = self.on_show();
         let Some(task) = self.active_task_mut() else {
             return false;
         };
@@ -227,7 +266,7 @@ impl Workspace {
         if popped.is_empty() {
             // Already at the top — nothing to clear away, so no transition either.
             if let Some(top) = task.top_mut() {
-                top.queue(Lifecycle::Resumed);
+                top.queue(on_show);
             }
             return true;
         }
@@ -269,6 +308,13 @@ impl Workspace {
     /// a pop happened. The one leaving gets a `Paused` at the start and a `Destroyed` at the end; the
     /// new top a `Resumed` at the end.
     pub fn pop(&mut self, tokens: &MotionTokens) -> bool {
+        // In the rail structure a back pressed while a deeper screen is still arriving turns
+        // it round where it is, instead of landing it first and leaving from the far edge.
+        let from = if self.bare {
+            self.stack.reversed()
+        } else {
+            0.0
+        };
         self.settle();
         let base = Self::slot_base(self.focus);
         let Some(task) = self.active_task_mut() else {
@@ -289,22 +335,23 @@ impl Workspace {
             self.bury(outgoing);
             self.finish_stack();
         } else {
-            self.stack.pop(outgoing, tokens.pop);
+            self.stack.pop_from(outgoing, tokens.pop, from);
         }
         true
     }
     /// Close a particular instance (`cx.finish`). On the top it is the same as a pop; otherwise it is
     /// removed quietly (with no animation — a transition in progress is finished).
     pub(crate) fn close_instance(&mut self, id: InstanceId, tokens: &MotionTokens) -> bool {
-        if self
-            .active_task()
-            .and_then(Task::top)
-            .is_some_and(|t| t.id() == id)
-        {
-            return self.pop(tokens);
+        let on_top = |ws: &Self| ws.active_task().and_then(Task::top).map(Instance::id) == Some(id);
+        // What was moving may land another task in the pane, or none: the pop is for `id` alone.
+        if on_top(self) {
+            self.settle();
+            if on_top(self) {
+                return self.pop(tokens);
+            }
         }
         !self
-            .close_where(|instance| instance.id() == id, tokens)
+            .close_matching(CloseRule::Instance(id), tokens)
             .is_empty()
     }
     /// The home button: the task stays alive (`Stopped`) and can be returned to from recents. An A2
@@ -415,7 +462,7 @@ impl Workspace {
     /// `remove(id)`: end every instance of that declaration. No animation. With none at all, a
     /// transition in progress is left alone.
     pub(crate) fn close_decl(&mut self, decl_id: &str, tokens: &MotionTokens) {
-        let _closed = self.close_where(|instance| instance.decl_id() == decl_id, tokens);
+        let _closed = self.close_matching(CloseRule::Decl(decl_id), tokens);
     }
     /// End every instance matching a condition (an instance failing its gate on a session downgrade,
     /// `evict_after`). No animation. It hands back the (declaration id, instance id) pairs closed —
@@ -429,7 +476,22 @@ impl Workspace {
     /// interrupts a transition, and memory policy stays out of sight.
     pub fn close_where(
         &mut self,
-        mut pred: impl FnMut(&Instance) -> bool,
+        pred: ClosePredicate<'_>,
+        tokens: &MotionTokens,
+    ) -> Vec<(String, InstanceId)> {
+        self.close_matching(CloseRule::Predicate(pred), tokens)
+    }
+
+    pub(crate) fn close_revoked(
+        &mut self,
+        access: &crate::access::Access,
+        tokens: &MotionTokens,
+    ) -> Vec<(String, InstanceId)> {
+        self.close_matching(CloseRule::Revoked(access), tokens)
+    }
+    pub(super) fn close_matching(
+        &mut self,
+        mut rule: CloseRule<'_>,
         tokens: &MotionTokens,
     ) -> Vec<(String, InstanceId)> {
         // Of the active task only the top two are drawn — the one on show and the one a push or
@@ -439,11 +501,31 @@ impl Workspace {
             .and_then(|i| self.tasks.get(i))
             .into_iter()
             .flat_map(|task| task.iter().skip(task.len().saturating_sub(2)))
-            .any(&mut pred);
-        let in_stacks = in_active || self.tasks.iter().flat_map(Task::iter).any(&mut pred);
-        let in_transit = self.closing_task.iter().flat_map(Task::iter).any(&mut pred)
-            || self.leaving_task.iter().flat_map(Task::iter).any(&mut pred)
-            || matches!(&self.stack, StackTransition::Popping { outgoing: Some(out), .. } if pred(out));
+            .any(|v| rule.matches(v));
+        let in_stacks = in_active
+            || self
+                .tasks
+                .iter()
+                .flat_map(Task::iter)
+                .any(|v| rule.matches(v));
+        let in_transit = self
+            .closing_task
+            .iter()
+            .flat_map(Task::iter)
+            .any(|v| rule.matches(v))
+            || self
+                .leaving_task
+                .iter()
+                .flat_map(Task::iter)
+                .any(|v| rule.matches(v))
+            || self.clearing.iter().any(|v| rule.matches(v))
+            // A swap is cut short for a revocation alone: memory policy stays out of sight.
+            || (matches!(rule, CloseRule::Revoked(_)) && self.swap_shows(&mut rule))
+            || matches!(
+                &self.stack,
+                StackTransition::Popping { outgoing: Some(out), .. }
+                | StackTransition::DraggingBack { outgoing: Some(out), .. } if rule.matches(out)
+            );
         if !in_stacks && !in_transit {
             return Vec::new();
         }
@@ -463,7 +545,7 @@ impl Workspace {
         let mut changed_shown: Vec<usize> = Vec::new();
         let mut buried = Vec::new();
         for (index, task) in self.tasks.iter_mut().enumerate() {
-            if !task.iter().any(&mut pred) {
+            if !task.iter().any(|v| rule.matches(v)) {
                 // A task with no match is left alone (`last_active` too).
                 continue;
             }
@@ -474,7 +556,7 @@ impl Workspace {
             }
             all.reverse();
             for mut instance in all {
-                if pred(&instance) {
+                if rule.matches(&instance) {
                     closed.push((instance.decl_id().to_owned(), instance.id()));
                     if shown.contains(&index) && was_top == Some(instance.id()) {
                         instance.queue(Lifecycle::Paused);
@@ -511,7 +593,7 @@ impl Workspace {
         now: Instant,
         tokens: &MotionTokens,
     ) -> Vec<(String, InstanceId)> {
-        self.close_where(|instance| instance.evict_due(now), tokens)
+        self.close_matching(CloseRule::Expired(now), tokens)
     }
     /// The earliest moment [`Workspace::evict_expired`] has something to end, so that an idle
     /// panel wakes for it.
@@ -591,11 +673,9 @@ impl Workspace {
             if let Some(task) = self.closing_task.take() {
                 self.bury_task(task);
             }
-        } else if let Some(top) = index
-            .and_then(|i| self.tasks.get_mut(i))
-            .and_then(Task::top_mut)
-        {
-            top.queue(Lifecycle::Resumed);
+        } else {
+            // Split, the other pane went home with it and is back too.
+            self.resume_focused();
         }
     }
     /// Handle the end of a stack transition: `Resumed` on the top, `Stopped` below it.
@@ -636,6 +716,10 @@ impl Workspace {
             self.finish_stack();
         }
         self.tick_split(dt);
+        self.tick_swap(dt);
+        if let Some(top) = self.active_task_mut().and_then(Task::top_mut) {
+            let _ = top.tick_header(dt);
+        }
         if let Some(ticked) = self.overview.as_mut().map(|o| o.tick(dt)) {
             if ticked.returned {
                 self.finish_overview_return();
@@ -697,7 +781,7 @@ impl Workspace {
                 .map_or(rect, |(_, r)| *r);
             let shown = placed.iter().any(|(t, _)| *t == index);
             for instance in task.iter_mut() {
-                let inner = screen_rect(outer, &instance.chrome(), &metrics);
+                let inner = screen_rect_of(outer, instance, &metrics);
                 let pane = pane_info(outer, inner, instance.id(), false, inset, split && shown);
                 let mut cx = parts.cx_in(pane, None, Some(&mut *registry));
                 instance.flush_lifecycle(&mut cx);
@@ -708,9 +792,10 @@ impl Workspace {
             .iter_mut()
             .chain(self.leaving_task.iter_mut())
             .flat_map(Task::iter_mut)
-            .chain(self.clearing.iter_mut());
+            .chain(self.clearing.iter_mut())
+            .chain(self.swap.iter_mut().flat_map(|swap| swap.popped.iter_mut()));
         for instance in in_transit {
-            let inner = screen_rect(rect, &instance.chrome(), &metrics);
+            let inner = screen_rect_of(rect, instance, &metrics);
             let pane = pane_info(rect, inner, instance.id(), false, inset, false);
             let mut cx = parts.cx_in(pane, None, Some(&mut *registry));
             instance.flush_lifecycle(&mut cx);
@@ -724,13 +809,13 @@ impl Workspace {
             ..
         } = &mut self.stack
         {
-            let inner = screen_rect(rect, &outgoing.chrome(), &metrics);
+            let inner = screen_rect_of(rect, outgoing, &metrics);
             let pane = pane_info(rect, inner, outgoing.id(), false, inset, false);
             let mut cx = parts.cx_in(pane, None, Some(&mut *registry));
             outgoing.flush_lifecycle(&mut cx);
         }
         for mut instance in self.graveyard.drain(..) {
-            let inner = screen_rect(rect, &instance.chrome(), &metrics);
+            let inner = screen_rect_of(rect, &instance, &metrics);
             let pane = pane_info(rect, inner, instance.id(), false, inset, false);
             let mut cx = parts.cx_in(pane, None, Some(&mut *registry));
             instance.flush_lifecycle(&mut cx);

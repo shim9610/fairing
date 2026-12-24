@@ -13,7 +13,7 @@
 //!
 //! let shell = fairing::Shell::builder(config)
 //!     // One field to a screen, so no focus keys: ⏮ and ⏭ go, and the space bar takes their room.
-//!     .osk_key_layout(|keys: &OskKeyLayoutCx<'_>, rects: &mut [egui::Rect]| {
+//!     .osk_key_layout(fairing::once(Box::new(|keys: &OskKeyLayoutCx<'_>, rects: &mut [egui::Rect]| {
 //!         let (Some(prev), Some(space), Some(next)) =
 //!             (keys.index_of("⏮"), keys.index_of(" "), keys.index_of("⏭"))
 //!         else {
@@ -30,9 +30,9 @@
 //!                 *rect = egui::Rect::NOTHING;
 //!             }
 //!         }
-//!     })
+//!     })))
 //!     // Flat keys with a hairline round them.
-//!     .osk_key_painter(|painter: &egui::Painter, key: &mut OskKeyCx<'_>| {
+//!     .osk_key_painter(fairing::once(Box::new(|painter: &egui::Painter, key: &mut OskKeyCx<'_>| {
 //!         let theme = key.theme;
 //!         let ink = theme.color(fairing::ColorRole::OnSurface);
 //!         painter.rect_stroke(
@@ -48,7 +48,7 @@
 //!             egui::FontId::proportional(theme.metrics.type_scale.button),
 //!             ink,
 //!         );
-//!     })
+//!     })))
 //!     .build(&ctx)?;
 //! # let _ = shell;
 //! # Ok(())
@@ -133,7 +133,8 @@ impl std::fmt::Debug for OskKeyLayoutCx<'_> {
 
 /// The callback that places the keys. Given through
 /// [`crate::shell::ShellBuilder::osk_key_layout`].
-pub type OskKeyLayout = Box<dyn FnMut(&OskKeyLayoutCx<'_>, &mut [Rect])>;
+pub type OskKeyLayout =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&OskKeyLayoutCx<'_>, &mut [Rect])>>;
 
 /// What a key painter draws one key with (rung 5).
 ///
@@ -170,4 +171,32 @@ impl std::fmt::Debug for OskKeyCx<'_> {
 
 /// The callback that draws one key. Given through
 /// [`crate::shell::ShellBuilder::osk_key_painter`].
-pub type OskKeyPainter = Box<dyn FnMut(&egui::Painter, &mut OskKeyCx<'_>)>;
+pub type OskKeyPainter =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&egui::Painter, &mut OskKeyCx<'_>)>>;
+
+#[cfg(test)]
+mod tests {
+    use super::OskKeyLayoutCx;
+    use crate::osk::layouts::{KeyAction, KeyDef, KeyFace, KeyRow};
+    use crate::theme::Theme;
+
+    /// A layout hook is told how many keys the face has, and whether it has none.
+    #[test]
+    fn the_key_layout_counts_the_keys_of_its_face() {
+        let theme = Theme::light();
+        let panel = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 200.0));
+        let empty = KeyFace::default();
+        let keys = OskKeyLayoutCx::new(panel, 0, &empty, &theme);
+        assert_eq!((keys.len(), keys.is_empty()), (0, true));
+        let one = KeyFace {
+            rows: vec![
+                KeyRow::default(),
+                KeyRow {
+                    keys: vec![KeyDef::special(KeyAction::Backspace, "⌫", 1.0)],
+                },
+            ],
+        };
+        let keys = OskKeyLayoutCx::new(panel, 0, &one, &theme);
+        assert_eq!((keys.len(), keys.is_empty()), (1, false));
+    }
+}

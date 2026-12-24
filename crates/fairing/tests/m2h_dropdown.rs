@@ -52,7 +52,7 @@ struct Bench {
 }
 
 fn bench_with(spec: Spec) -> fairing::Result<Harness> {
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access()).build(ctx)?;
         shell.add(screen("d", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             let Some((mut selected, mut typed)) = cx
@@ -68,30 +68,37 @@ fn bench_with(spec: Spec) -> fairing::Result<Harness> {
             let mut button = egui::Rect::NOTHING;
             let mut hit = false;
             let mut field = egui::Rect::NOTHING;
-            layout::page(ui, cx, "bench", |ui, cx| {
-                ui.horizontal(|ui| {
-                    ui.scope(|ui| {
-                        ui.set_max_width(300.0);
-                        let mut d = Dropdown::new("d", &OPTIONS, &mut selected)
-                            .label("Letter")
-                            .trigger(spec.trigger)
-                            .opener(spec.opener);
-                        if spec.hints {
-                            d = d.hints(&HINTS);
-                        }
-                        trigger = d.show(ui, &mut cx.widgets()).rect;
+            layout::page(
+                ui,
+                cx,
+                "bench",
+                fairing::layout::content(|ui, cx| {
+                    ui.horizontal(|ui| {
+                        ui.scope(|ui| {
+                            ui.set_max_width(300.0);
+                            let mut d = Dropdown::new("d", &OPTIONS, &mut selected)
+                                .label("Letter")
+                                .trigger(spec.trigger)
+                                .opener(spec.opener);
+                            if spec.hints {
+                                d = d.hints(&HINTS);
+                            }
+                            trigger = fairing::widgets::show(d, ui, &mut cx.widgets()).rect;
+                        });
+                        ui.add_space(40.0);
+                        let r = ui.button("beside");
+                        hit = r.clicked();
+                        button = r.rect;
                     });
                     ui.add_space(40.0);
-                    let r = ui.button("beside");
-                    hit = r.clicked();
-                    button = r.rect;
-                });
-                ui.add_space(40.0);
-                field = TextField::new(&mut typed)
-                    .id_salt("typed")
-                    .show(ui, &mut cx.widgets())
+                    field = fairing::widgets::show(
+                        TextField::new(&mut typed).id_salt("typed"),
+                        ui,
+                        &mut cx.widgets(),
+                    )
                     .rect;
-            });
+                }),
+            );
             if let Some(b) = cx.app_mut::<Bench>() {
                 b.selected = selected;
                 b.trigger = trigger;
@@ -105,7 +112,7 @@ fn bench_with(spec: Spec) -> fairing::Result<Harness> {
         }));
         shell.launch(fairing::LaunchAction::open("d"));
         Ok(shell)
-    })?
+    }))?
     .with_app(Bench {
         selected: 0,
         trigger: egui::Rect::NOTHING,

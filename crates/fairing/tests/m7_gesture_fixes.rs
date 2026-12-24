@@ -36,16 +36,19 @@ fn gestures(mut config: ShellConfig) -> ShellConfig {
 
 /// A shell on `config` with screens `a`, `b`, `c` and `svc`, a couple of frames in.
 fn shell(config: ShellConfig) -> fairing::Result<Harness> {
-    let mut h = test_shell(config, |sh| {
-        for id in ["a", "b", "c", "svc"] {
-            sh.add(
-                screen(id, move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
-                    ui.label(id);
-                })
-                .title(id),
-            );
-        }
-    })?;
+    let mut h = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| {
+            for id in ["a", "b", "c", "svc"] {
+                sh.add(
+                    screen(id, move |ui: &mut egui::Ui, _: &mut Cx<'_>| {
+                        ui.label(id);
+                    })
+                    .title(id),
+                );
+            }
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events();
     Ok(h)

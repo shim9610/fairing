@@ -33,7 +33,11 @@ impl Workspace {
             }
             return true;
         }
-        if self.view != WorkspaceView::Tasks || self.is_animating() {
+        if self.view != WorkspaceView::Tasks
+            || self.lift.is_some()
+            || self.switch.is_some()
+            || self.is_animating()
+        {
             return false;
         }
         let Some(task) = self.active_task_mut() else {
@@ -88,8 +92,9 @@ impl Workspace {
         let outgoing = if confirm {
             self.active_task_mut().and_then(Task::pop)
         } else {
+            let on_show = self.on_show();
             if let Some(top) = self.active_task_mut().and_then(Task::top_mut) {
-                top.queue(Lifecycle::Resumed);
+                top.queue(on_show);
             }
             None
         };
@@ -175,7 +180,7 @@ impl Workspace {
         true
     }
     /// The lift held: the overview comes up, the screen carrying on from where the finger has it
-    /// into its card. It was paused when the lift began, so it is not paused again.
+    /// into its card.
     pub(crate) fn lift_to_overview(&mut self, mode: OverviewMode, theme: &crate::theme::Theme) {
         let Some(lift) = self.lift.take() else {
             return;
@@ -188,12 +193,14 @@ impl Workspace {
             overview.carry_from(lift.rect(self.last_content));
         }
         self.overview = Some(overview);
+        // Paused when the lift began, unless a shade has come and gone since.
+        self.queue_focused(Lifecycle::Paused);
     }
     /// The lift is back down: the screens on show go on.
     pub(super) fn finish_lift(&mut self) {
         if self.lift.take().is_some() {
             self.layers_dirty = true;
-            self.queue_focused(Lifecycle::Resumed);
+            self.resume_focused();
         }
     }
     /// The lift over this frame's home values: one pane scales about the press point
@@ -213,10 +220,10 @@ impl Workspace {
     }
     /// A launch, back or close takes over: a lift or a switch under way is dropped where it is —
     /// the screen on show back in place and going on.
-    pub(super) fn drop_gestures(&mut self) {
+    pub(crate) fn drop_gestures(&mut self) {
         if self.lift.take().is_some() {
             self.layers_dirty = true;
-            self.queue_focused(Lifecycle::Resumed);
+            self.resume_focused();
         }
         if let Some(switch) = self.switch.take() {
             self.layers_dirty = true;
@@ -225,7 +232,7 @@ impl Workspace {
                 self.switch = Some(switch);
                 self.finish_switch();
             } else {
-                self.queue_focused(Lifecycle::Resumed);
+                self.resume_focused();
             }
         }
     }
@@ -269,7 +276,7 @@ impl Workspace {
             self.quick = Some(QuickOrder::new(self.tasks_by_recency()));
         }
         let (older, newer) = self.quick.as_ref().map_or((None, None), |run| {
-            run.neighbours(|key| self.task_by_key(key).is_some())
+            run.neighbours(&crate::once(|key| self.task_by_key(key).is_some()))
         });
         if older.is_none() && newer.is_none() {
             return false;
@@ -324,7 +331,7 @@ impl Workspace {
             .filter(|_| switch.confirmed() == Some(true));
         let Some((key, index)) = incoming.and_then(|key| Some((key, self.task_by_key(key)?)))
         else {
-            self.queue_focused(Lifecycle::Resumed);
+            self.resume_focused();
             return;
         };
         if let Some(previous) = self
@@ -338,10 +345,8 @@ impl Workspace {
         self.set_pane_task(Some(index));
         if let Some(task) = self.tasks.get_mut(index) {
             task.touch();
-            if let Some(top) = task.top_mut() {
-                top.queue(Lifecycle::Resumed);
-            }
         }
+        self.resume_focused();
         // Its icon is not where it came from; home finds it again.
         self.origin = None;
         if let Some(run) = self.quick.as_mut() {

@@ -193,6 +193,7 @@ of all animation/value data, and applying a capture result preserves that payloa
 It also proves total/unique membership for sequences of timestamped captures of
 arbitrary length and all their joint state combinations. This composition theorem
 does not establish that egui's heterogeneous map has been mapped to those sequences.
+The joint-state proof below checks the adapter that reads and writes that map.
 
 The egui storage lookup/downcast/clone, response observation and actual assignment
 of the result are concrete integration boundaries. Miri exercises the real storage
@@ -211,8 +212,10 @@ compiler IDs or source positions are kept. Added/removed fields or variants fail
 CI until their state correspondence is reviewed; stripped or unresolved metadata
 fails extraction rather than silently omitting an entry.
 
-The current profiles contain 813 and 685 declarations respectively; 20 declarations
-are direct inputs to the lifecycle/concrete-carrier/session decision proofs. These counts describe
+The current profiles contain 881 and 737 declarations respectively; 112 and 93 of them
+are inputs to a proof, and 769 and 644 are unmapped: pinned by hash, with no proof behind
+them. The inventory detects a changed or new named type. It does not see a `static`, a
+thread-local, a tuple or a closure capture, so state kept in one of those is outside it. These counts describe
 type declarations, not reachable states or verified application behavior. Other
 declarations remain explicitly unmapped. The inventory includes configuration,
 rendering and builder types as well as retained state and does not enumerate
@@ -260,15 +263,232 @@ backend inventory. A stale receipt or changed inventory fails CI. The status rep
 records the discharged Back/protocol obligations separately from concrete carrier
 partition/refinement, unbounded capture-product partition and payload noninterference.
 
-The whole-application theorem still needs:
+### Joint shell state
 
-- A proved joint abstraction for shell/workspace/gesture state, widget geometry and
-  animation, caller state, and upstream egui memory. The two component projections
-  do not constitute this complete concrete partition.
-- Formal input realization through layout, clipping, z-order, hit testing and
-  upstream focus/capture. The concrete witnesses and mutation controls are tests.
-- Machine-checked termination/effect contracts for arbitrary application, painter,
-  backend and `on_back` callbacks.
+[`joint_state.py`](../verification/joint_state.py) copies production function bodies into
+[`kani_joint_state.rs`](../verification/kani_joint_state.rs) and runs Kani on them. A missing
+or ambiguous body stops the run. The bodies stand in structs declared by hand in that file;
+the Back handler is represented by two of its statements, and what the bodies call outside
+the copied set is a stub (the clearing of the prompt is one). A change to a copied body
+reaches the proof; a change to a stubbed one does not. Each proof runs alone with Kani's
+full output, and a run in which an assertion is never reached fails. Distances, easing and spring values are arbitrary, so the
+results do not depend on widget geometry. The split's geometry is proved on its own, below.
+
+- Every joint value of the fault, prompt, popover, shade, keyboard, overview and view state
+  has one Back owner. Back starts putting that owner away and changes none of the other
+  fields the proof compares. Gesture
+  regions are in play only with no overlay, prompt or overview up.
+- A closing shade, popover, keyboard, overview, thrown card or split has finished or is
+  still animating, with any motion tokens. A running tween of up to an hour, on a step of
+  1 ms to 1 s, ends or advances by at least half of the step as the motion system clamps it
+  (to 0.05 s). A bound of `2 * duration / min(dt, 0.05 s)` ticks follows by arithmetic;
+  that step is not checked, and it assumes the elapsed time stays inside the duration,
+  which nothing proves.
+- A lifted press returns the gesture engine to idle from any state that holds no press over
+  from another frame and whose current gesture is a long press or none. Idle takes every
+  fresh pointer press. A cancelled gesture is reported by the call that cancels it and owns
+  nothing afterwards.
+- The egui memory adapter returns a payload only for its own id and only while its lease is
+  live. A refused or taken entry is gone.
+
+- Two panes and their divider tile the content on either axis, for any ratio and any lengths
+  of up to 1e9 px: no overlap and no gap at rest. While a pane comes or goes the three
+  spans meet and the staying pane is inside the content. A screen smaller than its minimum
+  is laid out from its pane's outer edge; on the screen grid (up to 16384 px in 64ths) it
+  is then at least its minimum long, which `f32` does not give for every length. The targets
+  of a release and of equalising are inside the bounds, and the divider is kept within two
+  rounding steps of them unless it is dragged or moving. Only a finger lifted at an end
+  closes a pane.
+
+The split's motion proof runs over the results proved for the functions it calls. It assumes
+that `egui` lerps between the two ends it is given and that the enter and leave curves stay in
+`0..=1`; the ones `[motion.panes]` sets do.
+
+One part is tested, not proved: that a ratio inside the bounds gives both panes their
+minimums. Kani does not finish on that division at panel sizes. A test in `split.rs` runs every
+whole length up to 4096 px with every whole minimum, at both ends of the bounds, to 0.01 px.
+Between the ends it follows, because each rounded operation keeps order. Fractional lengths
+rest on a rounding estimate: a few operations, each off by at most one part in 2^24 of a
+coordinate, stay under 0.01 px at these sizes.
+
+The overview and split phase results use an invariant. A source check requires every write to its
+fields to lie inside a proved body, and requires the stubbed helpers to leave modelled fields
+alone. Each proof has at least one injected defect that Kani must reject, and the source
+checks have two.
+
+This proof found a defect: with `[motion.overview]` or `[motion.panes]` durations of 0 and
+`reduce` off, a closing overview, a thrown card or a split never finished, and Back stayed on
+the overview. The split's geometry had another: in content shorter than the divider, two edges
+could round past each other and `clamp` panicked. The regression tests are in
+`m7_workspace_fixes.rs`.
+
+### Workspace states
+
+[`reachable.rs`](../crates/fairing/src/workspace/reachable.rs) runs the production `Workspace`
+from its first state through every launch, back, home, finish, eviction, revocation, split,
+overview and gesture call, at every point of every transition, until no new state appears.
+Running motions may end in any order. For each step it checks:
+
+- the panes, tasks and focus agree, and no task is empty or in two panes;
+- exactly the screens asked to end do end, each through `Destroyed`, and what was asked for is
+  on show;
+- a revoked screen is off the glass at once, on its way out or not;
+- at rest, a screen on show is `Resumed`, a covered one `Paused` and any other `Stopped`.
+
+The search is complete for three declared screens and three live instances, with animations on
+and with `reduce`. It is a bounded check and proves nothing about more. Cards
+thrown by a finger are left to the joint-state proof. The order of calls the
+shell makes is written out in the search, and `m7_workspace_fixes.rs` checks it on the real
+shell. The test suite runs the search with two live instances.
+[`workspace_states.py`](../verification/workspace_states.py) runs it with three, then requires
+it to refuse each injected defect.
+
+The search and the review that led to it found defects where something was asked during a
+transition. They are listed in the changelog.
+
+The desktop has a search of its own, [`desktop/reachable.rs`](../crates/fairing/src/desktop/reachable.rs),
+run and challenged by the same script. It has two parts.
+
+- **Placement.** Every way three icons can be declared (`.desktop()`, `.desktop_at`, `.dock()`)
+  and configured (`[[desktop.pages]]` with and without a cell, `desktop.dock`), on every grid up
+  to two by two, goes through the production `rebuild`. The result is held to a separate
+  statement of where each icon belongs: the dock holds what was asked in order, every other
+  icon asked for is on the grid once, a pinned icon is in its cell unless an earlier one took
+  it, and the rest fill the first page with room from their own page on. That is 3,538,944
+  placements.
+- **Paging.** The production view runs from its first state through a frame's layout and
+  finger, a tick, `set_page`, `swipe_to`, the shell's settle and a rebuild with one to four
+  icons, until no new state appears. After each step the settled page exists, a page is
+  drawn, the page heads for a page there is, and at rest the settled page is the one on show.
+  From each state, every page can be gone to and comes to rest there.
+
+Placement is complete within its bounds. Paging is complete only for its samples: three
+widths, nine finger distances, five release velocities and 60 Hz ticks, with states told
+apart by the page position to an eighth of a page. It proves nothing about positions and
+frame times between them, more icons, or larger grids.
+
+[`workspace_states.py`](../verification/workspace_states.py) requires the two parts to refuse
+twenty injected defects, at least one for each statement checked.
+
+The paging search found one defect: an automatic grid that grew until its icons took fewer
+pages left the desktop on a page that was gone, with nothing drawn.
+
+The notifications have a search too, [`notify/reachable.rs`](../crates/fairing/src/notify/reachable.rs),
+with three parts on the production types.
+
+- **The centre.** Up to three rows of four ids from three sources, persistent or not, through
+  every push, dismissal, clear-all and opening of the shade. Each step is held to a separate
+  statement of the rows and the unread count it leaves, and the centre's own readings
+  (`groups`, `group_len`, `unread`, `get`) to the rows it holds. That is 37,105 states,
+  exhaustive within those bounds.
+- **The toasts.** Two places and two waiting, five texts of which one has no timed expiry,
+  with both overflow policies: a push, a tap, a frame, and a sleep until the next deadline.
+  Toasts come up in their order with their whole hold, go only when their time is up or they
+  were tapped, an older one is lifted by each one after it, every toast gets its turn, and a
+  sleep the queue allows leaves it as every frame in between would have.
+- **The banner.** Shown, updated, absorbed and dismissed, with a finger that rests, drags,
+  lets go and taps, and a layout that keeps it off the screen. The hold runs down unless a
+  finger rests on it, a release follows the third-of-the-way and fling rule, a banner goes
+  only by leaving, one no finger is on is moving or on its clock, and it goes when left alone
+  or kept off the screen.
+
+The toasts and the banner run on whole 16 ms frames with two-frame tweens and holds of three
+and four frames, with animations on and with `reduce`. A state is told apart by the frames
+left on a hold and a position to an eighth of its travel; the drags and release velocities
+are three samples each. The searches are complete for those and prove nothing about other
+durations, frame times or fingers.
+
+The shell joins the three to the shade. `m7_notify_fixes.rs` runs every history of five asks
+— two notifications, their dismissal, the shade and time — through the real shell, 7,776
+histories: a banner is up only for a notification that is held and never under the shade, a
+new notification is the one on the banner, and the unread count is what arrived since the
+shade was last opened.
+
+[`workspace_states.py`](../verification/workspace_states.py) requires these to refuse
+forty-five injected defects, at least one for each statement checked.
+
+The built-in prompt has one too, [`auth_histories.rs`](../crates/fairing/tests/auth_histories.rs).
+It runs every history of five asks through the real shell in `prompt` mode with three levels,
+248,832 histories: two actions behind different gates, a key into the prompt, the
+authenticator granting each level or denying, an answer for a request long retired, lock,
+logout, the host's cancel and the session timeout. After each ask four things are held to a
+separate statement: what ran, the level held, the lock screen and the prompt. An action runs
+only at or above its gate, once, and after a grant only if it is the one that grant was asked
+for; a grant counts only for the request that is current; lock, logout and the timeout put
+the session back and drop what waited. `workspace_states.py access` requires it to refuse
+seven injected defects. It found one: the host's `cancel_authentication` took the lock screen
+down with no answer. It covers the default `temporary` unlock within its hold, one
+authenticator with one method, and no token sessions, lockout, idle lock, subject
+replacement or authenticator replacement; `verification/src/sessions.rs` samples the routed
+token flow.
+
+The notification searches found four defects: a notification the host dismissed kept its banner; a toast stayed
+lifted after the one above it had gone; with `reduce` a tapped toast kept its place, and the
+next one waiting, until some other frame came; and a banner a layout took off the screen
+under a resting finger never timed out.
+
+### Changes to the access kernel's state
+
+The protected-contract check finds every call from outside `fairing::access` to a kernel
+body that writes `Access`, from the compiled MIR and whatever the method is called
+([`effect_gate.py`](../verification/effect_gate.py)). Each call is then settled by what it
+hands over ([`auth_flow.py`](../verification/auth_flow.py)):
+
+- `Access::unlock` is given the completed outcome's subject, on the true side of the branch
+  on `rules::grant_allowed` for that subject's level, and nowhere else.
+- A subject or policy comes from the host's own public method or command queue; a credential
+  batch is what the kernel's admission returned.
+- Every other call hands over a time and at most a constant reason. For those,
+  [`kernel_frame.py`](../verification/kernel_frame.py) reads the compiled body of the
+  method and of each kernel method it passes `self` to, and accepts it only when every write
+  is in its table: the subject set to the starting subject or to the one kept in the
+  session's own elevation; the token, the elevation or the pending subject change emptied;
+  quarantine or mediation set; a clock field set from the caller's time; or a field that no
+  compiled decision function (`allows`, `allows_name`, `still_allows_operation`,
+  `authority_stamp`) reads. The two id counters are accepted when their one atomic
+  operation is a `fetch_update` whose step is a `checked_add`.
+
+So a call that carries no authority leaves the session at the subject it had, the starting
+subject, or the subject held before a temporary unlock, with no token it did not have. The
+methods that do grant (`unlock`, `set_subject_at`, `install_session`, `set_policy`) are
+refused by the same table and stand on their call-site findings. Injected defects
+(`KernelFrameControls` in [`test_effect_gate.py`](../verification/test_effect_gate.py))
+cover a subject from the caller, quarantine lifted, a token put back, the policy, the
+starting subject or an elevation written, a clock set from stored state, the state handed
+to other code or borrowed out of sight, a decision function that starts to read a
+bookkeeping field, and a counter that wraps or is set.
+
+Not shown: that the time the shell passes is the present or never goes back, that reported
+activity was real input, or the order in which the shell calls these methods.
+
+### Trust boundaries and what is left to prove
+
+The report keeps two lists apart. `trust_boundaries` is what Fairing does not implement:
+each entry names the party, the assumption made about it, what Fairing checks on its own side
+of the call, and the evidence for that check. A trust boundary is not a proof and discharges
+nothing. `unproved_boundaries` is Fairing's own code that is not proved yet.
+
+| Trust boundary | Assumed | Fairing's side |
+|---|---|---|
+| Application callback bodies, host hooks, destructors | A body returns and does what its author intends with what it was handed | A protected callback is entered only through an admission checked for that call; a denied dispatch runs no body; a panic is contained |
+| Authenticators, credential administration, session issuers | Credentials are verified and only entitled permissions are granted | An answer counts only for the current request and consumes it; grants follow the level and lock rules; a request is retired before anything else is accepted |
+| Standard library atomics, the clock, the scheduler | SeqCst is sequentially consistent, the clock does not go back, a woken host runs a frame | One session clock, foreign samples refused, single-writer publication |
+| egui | Hit testing, layout, clipping, z-order, focus and capture deliver input to the widget acted on; memory keeps one entry per type and id | Admission only for a live lease and a fresh press; a payload returns only for its id; raw input reaches a protected field only through the kernel |
+
+Fairing's own code still to prove:
+
+- Its deferred work: that every queue of commands, continuations and outputs is cancelled or
+  re-admitted on revocation. Tests and the compiled-effect certificate cover the known sites.
+- The refinement from its concrete atomic publication to the proved single-writer model. Loom
+  covers bounded scenarios.
+- The authentication lifecycle beyond the histories above.
+- The rest of the joint abstraction: task and stack transitions with more than three live
+  instances, desktop placement and paging beyond the bounds above, notifications beyond the
+  bounds above, per-widget state beyond the retained-owner protocol, caller fields, spring
+  convergence in `f32`, and the frame order that runs each tick.
+- Its adapter from egui responses and events to kernel admissions, for every response.
+- Its own progress given callbacks that return: every stage each frame, and every promised
+  interaction taken within a bounded number of frames.
 
 `--require-whole-app` reports `OPEN_PROOF_OBLIGATIONS` for these missing contracts,
 separately from Kani/Verus proof results.

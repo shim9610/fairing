@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 
+from joint_state import inputs as joint_inputs
 from protected_bindings import audit as audit_protected, inputs as protected_inputs
 from retained_state import audit
 from session_bindings import audit as audit_sessions, inputs as session_inputs
@@ -37,7 +38,9 @@ def proved(name, paths):
  receipt_path = ROOT / ('target/assurance/proofs/' + name + '-receipt.json')
  receipt = json.loads(receipt_path.read_text()) if receipt_path.exists() else {}
  expected = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
- return receipt.get('inputs') == expected
+ driver = {'verification/' + n: hashlib.sha256((ROOT / 'verification' / n).read_bytes()).hexdigest() for n in ('proofs.py', 'tools.json', 'install.py')}
+ # A receipt stands for one whole run of this driver: its proofs ran and its controls were refused.
+ return receipt.get('inputs') == expected and receipt.get('driver') == driver and bool(receipt.get('ran')) and bool(receipt.get('refused'))
 
 checked = proved('back', [source, ROOT / 'verification/kani_back.rs', ROOT / 'verification/verus/back.py'])
 protocol = ROOT / 'crates/fairing-widgets/src/interaction/rules.rs'
@@ -55,11 +58,12 @@ session_bindings = audit_sessions()
 session_checked = proved("session", session_inputs())
 protected_bindings = audit_protected()
 protected_checked = proved("protected", protected_inputs())
+joint_checked = proved("joint-state", joint_inputs())
 obligations = [
  {"id": "typed-callback-admission", "status": "discharged" if protected_checked else "open", "scope": "Exact token-mode admission predicate in Kani/Verus, actual generic callback branch in Kani with arbitrary u64 effect/payload clients; denied dispatch preserves client state and yields no callback payload. Sealed registration and positive/compile-fail API clients bind the type boundary; UI adapter source tripwires and product witnesses support this component receipt. The shared kernel and compiler confinement have separate evidence; no complete Rust/egui refinement is claimed."},
  {"id": "session-authority-decisions", "status": "discharged" if session_checked else "open", "scope": "Exact production identity/revision, observation, grant expiry, policy intersection, terminal transitions and typed publisher revision preparation. Kani also checks the actual sequential atomic storage with two permission cells."},
- {"id": "session-terminal-induction", "status": "discharged" if session_checked else "open", "scope": "Unbounded revocation-history induction and SC payload coherence for accepted observations using the exact observation decision. The SC theorem assumes the modeled single-writer steps and payload-store discipline. Structural checks and bounded Loom tests cover the concrete binding."},
- {"id": "authentication-challenge-retirement", "status": "discharged" if session_checked else "open", "scope": "The production response transition transfers the owned request and terminal outcome. Verus shares its contract with the arbitrary-length lifecycle proof. Routed-shell histories and mutations check concrete invalidation and consumption."},
+ {"id": "session-terminal-induction", "status": "discharged" if session_checked else "open", "scope": "Induction over an abstract history of any length in which every step is assumed to satisfy the terminal-step relation, and SC payload coherence for accepted observations using the exact observation decision. Both hold of the model: the single-writer steps and the payload-store discipline are assumed, and that the product changes this state only by those steps is checked by source-text counts and bounded Loom tests, not proved."},
+ {"id": "authentication-challenge-retirement", "status": "discharged" if session_checked else "open", "scope": "The production response transition transfers the owned request and terminal outcome. The arbitrary-length lifecycle lemma is about a hand-written step model that shares that contract and assumes each issued identity is greater than the last; the product's issue is not tied to it by proof. Routed-shell histories and mutations check concrete invalidation and consumption within their bounds."},
  {'id': 'back-dispatch-partition', 'status': 'discharged' if checked else 'open',
   'scope': 'All 256 valuations of eight Back predicates, nine disjoint groups and specified handler selection.'},
  {'id': 'retained-owner-partition', 'status': 'discharged' if interaction_checked else 'open',
@@ -71,28 +75,69 @@ obligations = [
  {'id': 'concrete-retained-partition', 'status': 'discharged' if concrete_checked else 'open',
   'scope': 'Exact product Session<Capture<T>>, Pass and Lifetime types; all stored timestamps and enum variants, seven independent concrete groups, arbitrary payload type T.'},
  {'id': 'concrete-admission-refinement', 'status': 'discharged' if concrete_checked else 'open',
-  'scope': 'Actual lease restoration, HoldPhase decoding and six pointer observations refine protocol admission; fresh unowned presses cannot reuse old capture; completion stays latched under arbitrary progress changes.'},
+  'scope': 'Actual lease restoration and HoldPhase decoding, for every value of the six boolean pointer observations, refine protocol admission; fresh unowned presses cannot reuse old capture; completion stays latched under arbitrary progress changes. The function that makes those observations from an egui response is outside it, and the fresh press of the pass is taken to equal that of the pointer.'},
  {'id': 'retained-owner-product-partition', 'status': 'discharged' if concrete_checked else 'open',
-  'scope': 'Verus: every sequence length and every joint combination of timestamped capture carriers has total unique membership. The upstream egui map-to-sequence relation is not proved.'},
+  'scope': 'Verus, about the specification only: each carrier in a sequence of any length belongs to exactly one group of the specified membership function. No product function occurs in it and it states nothing between two carriers, so no change to the product can break it; it supports concrete-retained-partition and is no evidence of its own about the product.'},
+ {'id': 'shell-joint-state', 'status': 'discharged' if joint_checked else 'open',
+  'scope': 'Kani on production bodies taken from the sources at proof time, set in hand-declared Shell, Prompt, Osk and Workspace structs, with two statements of the Back handler in place of the whole and stubs for what they call (the clearing of the prompt is one): every joint value of the fault, prompt, popover, shade, keyboard, overview and view state has one Back owner, Back starts putting away that owner and changes none of the other fields the harness compares, and gesture regions are in play only with no overlay, prompt or overview up. Geometry, easing and spring values are arbitrary. Assumes the overview invariant; its writers are checked to lie in included bodies, and that each keeps the invariant is proved from some states only.'},
+ {'id': 'split-geometry', 'status': 'discharged' if joint_checked else 'open',
+  'scope': 'Kani on production bodies, for any lengths of up to 1e9 px, both axes and any ratio: at rest the panes and the divider tile the content with no overlap or gap, and while a pane comes or goes the three spans meet and the staying pane is inside the content, with the three layout helpers replaced there by contracts written from their own proofs; a screen smaller than its minimum is laid out from the outer edge of its pane by the stated formula, and on the screen grid (up to 16384 px in 64ths) it is then at least its minimum long, which f32 does not give for every length; the targets of a release and of equalising are inside the bounds, and the divider is kept within two rounding steps of them unless it is dragged or moving; only a finger lifted at an end closes a pane. That a ratio inside the bounds gives both panes their minimums is tested at every whole length up to 4096 px, not proved. Assumes that egui lerps between its two ends and that the enter and leave curves stay in 0..=1.'},
+ {'id': 'closing-state-completion', 'status': 'discharged' if joint_checked else 'open',
+  'scope': 'A closing shade, popover, keyboard, overview, thrown card or split either finishes or is still animating, for any motion tokens, 0 ms included. A running tween of up to an hour, on a step of 1 ms to 1 s, ends or advances by at least half of the step as the motion system clamps it (to 0.05 s). That it therefore ends within 2 * duration / min(dt, 0.05 s) ticks is arithmetic on that step, not a checked statement, and it takes for granted that the elapsed time stays inside the duration, which the step assumes and nothing proves (Kani did not finish on it in twenty minutes).'},
+ {'id': 'gesture-owner-release', 'status': 'discharged' if joint_checked else 'open',
+  'scope': 'From every recognizer state with no press held over from another frame and a current gesture that is a long press or none, a lifted press returns the engine to idle, idle takes every fresh pointer press, and a cancelled gesture is reported by the call that cancels it and owns nothing afterwards.'},
+ {'id': 'retained-map-adapter', 'status': 'discharged' if joint_checked else 'open',
+  'scope': 'The production load, store and take bodies over a typed-map contract (one entry per type and id): a payload returns only for its id and only while its lease is live, a refused or taken entry is gone, and another id is untouched. egui is assumed to implement that contract.'},
  {'id': 'capture-payload-noninterference', 'status': 'discharged' if concrete_checked else 'open',
   'scope': 'Generic in both payload types: equal input ownership yields equal admission regardless of all animation/value data; actual capture application preserves the payload.'},
 ]
 components_complete = all(item['status'] == 'discharged' for item in obligations)
-# These are actual unverified boundaries, not verifier errors or discharged claims.
+# What Fairing does not implement is a trust boundary: the assumption is written down with what
+# Fairing checks on its own side of the call, and the evidence for that check. A trust boundary
+# is not a proof and discharges nothing; it says whose contract the claim rests on.
+trust_boundaries = [
+ {'id': 'application-callback-bodies', 'party': 'The application: screen, painter, backend, action and on_back callback bodies, host hooks and destructors',
+  'assumption': 'A callback body returns, and does only what its own author intends with the egui UI, the app and backend references and the data it was handed. Its effects, information flow and termination are not checked.',
+  'fairing_side': 'A protected callback is entered only through an admission checked against the live session for that call; a denied dispatch runs no body and yields no payload; a panic in a body is contained.',
+  'evidence': ['typed-callback-admission', 'mediation.py --require-proved', 'contract_controls.py']},
+ {'id': 'authenticator-and-credential-admin', 'party': 'Authenticator, CredentialAdmin and session issuer implementations outside Fairing',
+  'assumption': 'An authenticator verifies credentials and grants only what the person is entitled to; an issuer publishes only authorized permissions.',
+  'fairing_side': 'An answer counts only for the request that is current and consumes it; a grant is applied by the level and lock rules; replacement, cancellation, lock, logout and expiry retire the request before anything else is accepted.',
+  'evidence': ['authentication-challenge-retirement', 'session-authority-decisions', 'session-terminal-induction', 'auth_flow.py', 'workspace_states.py access']},
+ {'id': 'platform-atomics-clock-scheduler', 'party': 'The Rust standard library, the operating system clock and scheduler',
+  'assumption': 'SeqCst atomics are sequentially consistent, the monotonic clock does not go back, and a woken host runs a frame.',
+  'fairing_side': 'Deadlines are compared against one session clock; a foreign clock sample is refused; publication follows the single-writer discipline the proof assumes.',
+  'evidence': ['session-authority-decisions', 'session-terminal-induction', 'properties-and-loom']},
+ {'id': 'egui-input-layout-memory', 'party': 'egui',
+  'assumption': 'Hit testing, layout, clipping, z-order, focus and capture deliver a pointer or key to the widget the person acted on; the memory keeps one entry per type and id; lerp stays between its ends.',
+  'fairing_side': 'An interaction is admitted only for the owner whose lease is live and whose press is fresh; a retained payload returns only for its id; raw input reaches a protected field only through the kernel.',
+  'evidence': ['retained-map-adapter', 'concrete-admission-refinement', 'capture-payload-noninterference', 'mediation.py --require-proved']},
+]
+known = {item['id'] for item in obligations}
+for boundary in trust_boundaries:
+ if not all(boundary.get(key) for key in ('party', 'assumption', 'fairing_side', 'evidence')):
+  raise SystemExit('Trust boundary without a party, an assumption, a Fairing-side check or evidence: ' + boundary['id'])
+ for evidence in boundary['evidence']:
+  if not (evidence in known or evidence.split()[0].endswith('.py') or evidence == 'properties-and-loom'):
+   raise SystemExit('Trust boundary cites evidence that is not an obligation, a script or a CI job: ' + evidence)
+# Fairing's own code that is not proved. These are actual unverified obligations, not verifier
+# errors, discharged claims or trust boundaries.
 boundaries = [
- {'id': 'typed-callback-effects', 'scope': 'Admitted callbacks retain raw egui UI, app/backend references and arbitrary Rust effects. Host hooks, destructors, queued outputs, previously disclosed data, and unwrapped operations are trusted; no whole-program information-flow or revocation-cancellation theorem is established.'},
- {'id': 'session-external-trust-and-concurrency', 'scope': 'Authenticators are trusted to verify credentials and publish authorized permissions. Standard SC atomics, clock/scheduler and source bindings are assumptions. Loom exhausts bounded actual-publication scenarios; a universal concrete Rust atomic trace refinement and arbitrary application effects are not proved.'},
- {'id': 'authentication-lifecycle-refinement', 'scope': 'The abstract lifecycle invariant covers arbitrary histories. Native tests exercise the concrete routed-shell transitions under bounded histories. A complete simulation of every prompt, host and shell transition is open.'},
+ {'id': 'typed-callback-effects', 'scope': 'Fairing\'s own deferred work: queued handle commands, work kept behind the lock screen, an authentication continuation, queued outputs and data already handed out. Tests and the compiled-effect certificate check that each is re-admitted or dropped when the session changes; no theorem states that every such queue is cancelled or re-checked on revocation.'},
+ {'id': 'session-external-trust-and-concurrency', 'scope': 'Fairing\'s use of atomics for session publication. Loom exhausts bounded publication scenarios; a universal refinement from the concrete atomic trace to the proved single-writer model is not proved.'},
+ {'id': 'authentication-lifecycle-refinement', 'scope': 'The abstract lifecycle invariant covers arbitrary histories. Native tests exercise the concrete routed-shell transitions under bounded histories, and every history of five asks of the built-in prompt (grants, denials, retired answers, lock, logout, cancel, timeout) is held to a separate statement of the level, the lock screen, the prompt and what ran; that is a bounded check, not a proof. Still open: longer histories, lockout, idle lock, the switch unlock mode, expiry of a temporary unlock, several methods, subject and authenticator replacement in the prompt, and token sessions beyond the sampled routed histories.'},
  {'id': 'complete-concrete-abstraction',
-  'scope': 'Shell/workspace/gesture state, widget geometry/animation, arbitrary caller fields, and upstream egui memory do not yet have a proved joint abstraction into the component protocols.'},
+  'scope': 'The shell-joint-state, split-geometry, closing-state-completion, gesture-owner-release and retained-map-adapter obligations cover the shell owners, their closing states, the gesture recognizer and the egui memory adapter. The workspace-states search exhausts task, stack, split, overview and gesture transitions with up to three screens alive, every placement of up to three desktop icons on grids up to two by two, and desktop paging over sampled fingers, velocities and widths with the position kept to an eighth of a page, and the notification centre with three rows, the toast queue and the heads-up banner on whole frames with sampled fingers, joined to the shade by every shell history of five asks; these are bounded checks, not proofs. Still open: those transitions with more screens, more desktop icons and larger grids, page positions and frame times between the samples, more notification rows, other toast and banner durations, frame times and fingers, per-widget state beyond the retained-owner protocol, caller fields, spring convergence in f32, and the frame order that runs each tick.'},
  {'id': 'input-realization',
-  'scope': 'Headless pointer/keyboard witnesses and production-wiring mutations test the adapter; no formal proof covers upstream hit testing, layout, clipping, z-order or focus/capture implementation.'},
+  'scope': 'Fairing\'s adapter from egui responses and events to kernel admissions. Headless pointer and keyboard witnesses and production-wiring mutations test it; it is not proved for every response.'},
+ {'id': 'kernel-time-and-activity',
+  'scope': 'kernel_frame.py reads the compiled body of each access-kernel method that outside code reaches with only a time, and accepts it when every write is one of: the subject set to the starting subject or to the one kept in the elevation of the session, the token or elevation emptied, quarantine or mediation set, a clock field set from the time the caller gave, or a field no decision function reads. It does not show that the time the shell passes is the present or never goes back, that the activity it reports was real input, or anything about the order in which the shell calls these methods.'},
  {'id': 'callback-progress',
-  'scope': 'The library accepts ordinary Rust screen, painter, backend and on_back callbacks without machine-checked termination/effect contracts.'},
+  'scope': 'Fairing\'s own progress given callbacks that return: that every frame runs each stage in order and every promised interaction is taken within a bounded number of frames is tested and searched within bounds, not proved.'},
 ]
 report = {'target_guarantee': 'Every reachable state is covered, and every specification-permitted interaction is always executable with its promised outcome.',
           'whole_app_status': 'incomplete', 'implemented_components_status': 'proved' if components_complete else 'incomplete',
-          'obligations': obligations, 'backend_inventory': inventory, 'session_bindings': session_bindings, 'protected_bindings': protected_bindings, 'unproved_boundaries': boundaries,
+          'obligations': obligations, 'backend_inventory': inventory, 'session_bindings': session_bindings, 'protected_bindings': protected_bindings, 'trust_boundaries': trust_boundaries, 'unproved_boundaries': boundaries,
           'type_inventory_scope': 'Compiler-derived named product declarations in minimal/all feature Linux builds; declarations outside the concrete-carrier/protocol models remain unproved'}
 out = ROOT / 'target/assurance/proofs/state-obligations.json'
 out.parent.mkdir(parents=True, exist_ok=True)
@@ -101,4 +146,4 @@ print(json.dumps(report, indent=2))
 if a.require_components and not components_complete:
  raise SystemExit('MISSING_COMPONENT_EVIDENCE: rerun both verifiers on current product and specification inputs')
 if a.require_whole_app:
- raise SystemExit('OPEN_PROOF_OBLIGATIONS: concrete abstraction, input realization and callback progress remain unproved')
+ raise SystemExit('OPEN_PROOF_OBLIGATIONS: ' + ', '.join(item['id'] for item in boundaries) + ' remain unproved')

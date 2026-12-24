@@ -388,7 +388,9 @@ impl Trace {
                     self.capacity,
                     self.budget,
                 );
-                self.shell.restart_with(|| Ok(next)).unwrap();
+                self.shell
+                    .restart_with(fairing::once(|()| Ok(next)))
+                    .unwrap();
                 self.model.held = 0;
                 self.model.challenge = None;
                 self.model.queue.clear();

@@ -15,9 +15,9 @@ use serde::Deserialize;
 /// the types that read them are there too. Re-exported so `fairing::config::MotionConfig` still
 /// resolves and a config file needs no change.
 pub use fairing_widgets::config::{
-    DurationConfig, HomeConfig, MotionConfig, OskMotionConfig, OverviewMotionConfig,
-    PageMotionConfig, PanesMotionConfig, PressConfig, PushConfig, ShadeConfig, SpringConfig,
-    ThemeConfig, ToastMotionConfig,
+    BandMotionConfig, DurationConfig, HomeConfig, MotionConfig, OskMotionConfig,
+    OverviewMotionConfig, PageMotionConfig, PanelMotionConfig, PanesMotionConfig, PressConfig,
+    PushConfig, RailMotionConfig, ShadeConfig, SpringConfig, ThemeConfig, ToastMotionConfig,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -27,7 +27,7 @@ use std::path::Path;
 /// Configuration sections are extensible: construct through `Default` and customize fields.
 ///
 /// ```
-/// let config = fairing::ShellConfig::default().configure(|c| c.access.session_tokens = true);
+/// let config = { let mut c = fairing::ShellConfig::default(); c.access.session_tokens = true; c };
 /// assert!(config.access.session_tokens);
 /// ```
 /// ```compile_fail
@@ -61,6 +61,9 @@ pub struct ShellConfig {
     pub gesture: GestureConfig,
     /// `[workspace]` (M5) — the split panes and the overview.
     pub workspace: WorkspaceConfig,
+    /// `[rail_alarm]` — the rail-and-alarm-band structure, read where
+    /// `[shell] structure = "rail_alarm"`.
+    pub rail_alarm: RailAlarmConfig,
 }
 
 impl ShellConfig {
@@ -175,6 +178,7 @@ impl ShellConfig {
         self.validate_finite()?;
         self.validate_motion()?;
         self.validate_chrome()?;
+        self.rail_alarm.validate()?;
         self.workspace.axis().map(|_| ())
     }
 
@@ -209,6 +213,15 @@ impl ShellConfig {
                 self.desktop.dock_band.unwrap_or_default(),
             ),
             ("[desktop] rail_width", self.desktop.rail_width),
+            ("[rail_alarm] rail_width", self.rail_alarm.rail_width),
+            ("[rail_alarm] band_height", self.rail_alarm.band_height),
+            ("[rail_alarm] strip_height", self.rail_alarm.strip_height),
+            ("[rail_alarm] panel_width", self.rail_alarm.panel_width),
+            ("[rail_alarm] column_ratio", self.rail_alarm.column_ratio),
+            ("[motion.rail] swap_offset", m.rail.swap_offset),
+            ("[motion.panel] dim", m.panel.dim),
+            ("[motion.panel] lockout_alpha", m.panel.lockout_alpha),
+            ("[motion.panel] shake_du", m.panel.shake_du),
             ("[desktop.abyss] light_x", a.light_x),
             ("[desktop.abyss] veil_top", a.veil_top),
             ("[desktop.abyss] veil_field", a.veil_field),
@@ -276,6 +289,17 @@ impl ShellConfig {
         if !(0.0..=1.0).contains(&m.shade.snap_ratio) || m.shade.rubber < 0.0 {
             return Err(Error::Config(
                 "[motion.shade] snap_ratio must be within 0..=1 and rubber at least 0".to_owned(),
+            ));
+        }
+        if !(0.0..=1.0).contains(&m.panel.dim) || !(0.0..=1.0).contains(&m.panel.lockout_alpha) {
+            return Err(Error::Config(
+                "[motion.panel] dim and lockout_alpha must be within 0..=1".to_owned(),
+            ));
+        }
+        if m.rail.swap_offset < 0.0 || m.panel.shake_du < 0.0 {
+            return Err(Error::Config(
+                "[motion.rail] swap_offset and [motion.panel] shake_du cannot be negative"
+                    .to_owned(),
             ));
         }
         if m.page.fling_px_s < 0.0 || m.page.rubber < 0.0 || m.page.rubber_max < 0.0 {
@@ -369,6 +393,10 @@ pub struct ShellSection {
     pub repaint: RepaintMode,
     /// The mouse cursor policy: `"auto"` (default), `"hidden"` or `"visible"`.
     pub cursor: CursorPolicy,
+    /// How the shell is arranged: `"desktop"` (default) — the status bar, the nav bar, the
+    /// icon desktop and the shade — or `"rail_alarm"`, a destination rail with a latched alarm
+    /// band, configured in `[rail_alarm]`.
+    pub structure: ShellStructure,
 }
 
 impl Default for ShellSection {
@@ -379,6 +407,171 @@ impl Default for ShellSection {
             idle_lock_secs: 0,
             repaint: RepaintMode::Reactive,
             cursor: CursorPolicy::Auto,
+            structure: ShellStructure::Desktop,
+        }
+    }
+}
+
+/// How the shell is arranged (`[shell] structure`).
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ShellStructure {
+    /// The status bar, the nav bar, the icon desktop and the shade. The default.
+    #[default]
+    Desktop,
+    /// **Rail and alarm band**: a fixed destination rail, a latched alarm band and a main area
+    /// that is the only region to change. The status bar, the nav bar, the icon desktop, the
+    /// shade, the overview and the split panes are off. See `[rail_alarm]`.
+    RailAlarm,
+}
+
+/// The most destinations a rail takes.
+pub const MAX_RAIL_DESTINATIONS: usize = 6;
+/// The most level choices the unlock panel offers.
+pub const MAX_RAIL_LEVELS: usize = 4;
+
+/// `[rail_alarm]` — the rail-and-alarm-band structure (`[shell] structure = "rail_alarm"`).
+///
+/// Lengths are in egui points (du) **at the reference 1024 × 600** and scale with the panel;
+/// a touch target is never drawn smaller than the theme's minimum.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct RailAlarmConfig {
+    /// The rail's destinations, top to bottom: ids of registered screens. Each draws its
+    /// declaration's icon and title. At most [`MAX_RAIL_DESTINATIONS`].
+    pub destinations: Vec<String>,
+    /// The destination shown at start and on Home. Empty means the first of `destinations`.
+    pub home: String,
+    /// The destination a tap on the alarm band's body opens, and the one whose rail button
+    /// carries the unacknowledged count. Empty means neither.
+    pub alarms: String,
+    /// The gate an acknowledgement has to pass, checked at the moment of each acknowledgement.
+    /// Empty means anyone at the panel may acknowledge.
+    pub ack_gate: String,
+    /// Which unacknowledged alarm the band shows: `"recent"` (default) or `"severity"`.
+    pub band_order: crate::alarm::AlarmOrder,
+    /// The most alarms held unacknowledged. One raised past that is refused and reported.
+    pub max_alarms: usize,
+    /// The rail's width.
+    pub rail_width: f32,
+    /// The band's height while an alarm is unacknowledged.
+    pub band_height: f32,
+    /// The band's height as the one-line status strip.
+    pub strip_height: f32,
+    /// The docked unlock panel's width.
+    pub panel_width: f32,
+    /// On a very wide panel the band is a column on the right: its share of the width.
+    pub column_ratio: f32,
+    /// `[[rail_alarm.levels]]` — the level choices the unlock panel offers, lowest first. With
+    /// none, the level button asks for the gate `rail.level`.
+    pub levels: Vec<RailLevelConfig>,
+}
+
+impl Default for RailAlarmConfig {
+    fn default() -> Self {
+        Self {
+            destinations: Vec::new(),
+            home: String::new(),
+            alarms: String::new(),
+            ack_gate: String::new(),
+            band_order: crate::alarm::AlarmOrder::Recent,
+            max_alarms: crate::alarm::DEFAULT_ALARM_CAPACITY,
+            rail_width: 120.0,
+            band_height: 84.0,
+            strip_height: 40.0,
+            panel_width: 300.0,
+            column_ratio: 0.2,
+            levels: Vec::new(),
+        }
+    }
+}
+
+impl RailAlarmConfig {
+    fn validate(&self) -> Result<()> {
+        if self.destinations.len() > MAX_RAIL_DESTINATIONS {
+            return Err(Error::Config(format!(
+                "[rail_alarm] destinations takes at most {MAX_RAIL_DESTINATIONS} screens"
+            )));
+        }
+        if self.levels.len() > MAX_RAIL_LEVELS {
+            return Err(Error::Config(format!(
+                "[[rail_alarm.levels]] takes at most {MAX_RAIL_LEVELS} entries"
+            )));
+        }
+        if self.levels.iter().any(|level| level.gate.trim().is_empty()) {
+            return Err(Error::Config(
+                "[[rail_alarm.levels]] gate cannot be empty".to_owned(),
+            ));
+        }
+        let positive = [
+            ("rail_width", self.rail_width),
+            ("band_height", self.band_height),
+            ("strip_height", self.strip_height),
+            ("panel_width", self.panel_width),
+        ];
+        if let Some((key, _)) = positive.iter().find(|(_, v)| *v <= 0.0) {
+            return Err(Error::Config(format!(
+                "[rail_alarm] {key} must be greater than 0"
+            )));
+        }
+        for (key, id) in [("home", &self.home), ("alarms", &self.alarms)] {
+            let id = id.trim();
+            if !id.is_empty() && !self.destinations.iter().any(|d| d == id) {
+                return Err(Error::Config(format!(
+                    "[rail_alarm] {key} = \"{id}\" is not one of destinations"
+                )));
+            }
+        }
+        if self.strip_height > self.band_height {
+            return Err(Error::Config(
+                "[rail_alarm] strip_height cannot exceed band_height".to_owned(),
+            ));
+        }
+        if !(0.1..=0.4).contains(&self.column_ratio) {
+            return Err(Error::Config(
+                "[rail_alarm] column_ratio must be within 0.1..=0.4".to_owned(),
+            ));
+        }
+        if self.max_alarms == 0 {
+            return Err(Error::Config(
+                "[rail_alarm] max_alarms must be at least 1".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The home destination: `home`, or the first of `destinations`.
+    #[must_use]
+    pub fn home_id(&self) -> Option<&str> {
+        let home = self.home.trim();
+        if home.is_empty() {
+            self.destinations.first().map(String::as_str)
+        } else {
+            Some(home)
+        }
+    }
+}
+
+/// One `[[rail_alarm.levels]]` entry: a level the unlock panel offers.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct RailLevelConfig {
+    /// What the choice says. Looked up in the string table.
+    pub label: String,
+    /// The gate choosing it asks an unlock for. Map it to a level in `[access.gates]`.
+    pub gate: String,
+}
+
+impl RailLevelConfig {
+    /// A level choice.
+    #[must_use]
+    pub fn new(label: impl Into<String>, gate: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            gate: gate.into(),
         }
     }
 }
@@ -1338,11 +1531,11 @@ lock_secs = 60
 macro_rules! configuration_builders {
     ($($ty:ty),* $(,)?) => { $(impl $ty {
         /// Customize a configuration value without constructing an exhaustive literal.
-        /// The callback runs synchronously once during host configuration.
+        /// The callback runs once on live approval. Denial returns None.
         #[must_use]
-        pub fn configure(mut self, customize: impl FnOnce(&mut Self)) -> Self {
-            customize(&mut self);
-            self
+        pub fn configure(mut self, security: fairing_widgets::kernel::SecurityContext<'_>, customize: fairing_widgets::kernel::Callback<impl FnOnce(&mut Self)>) -> Option<Self> {
+            customize.call1(security, &mut self)?;
+            Some(self)
         }
     })* };
 }
@@ -1360,6 +1553,7 @@ configuration_builders!(
     OskConfig,
     GestureConfig,
     WorkspaceConfig,
+    RailAlarmConfig,
     AccessConfig,
     LockScreenConfig,
     PinTableConfig,

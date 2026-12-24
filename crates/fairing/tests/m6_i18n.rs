@@ -59,7 +59,7 @@ fn settings_shell(locale: &str, translations: Option<Translations>) -> fairing::
     let mut config = single_level_access();
     locale.clone_into(&mut config.shell.locale);
     config.motion.reduce = true;
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut builder = Shell::builder(config).services(fairing::services::mock::services());
         if let Some(translations) = translations {
             builder = builder.translations(translations);
@@ -67,7 +67,7 @@ fn settings_shell(locale: &str, translations: Option<Translations>) -> fairing::
         let mut shell = builder.build(ctx)?;
         add_all(&mut shell, &SettingsConfig::default());
         Ok(shell)
-    })?;
+    }))?;
     h.frames(2);
     Ok(h)
 }
@@ -194,7 +194,7 @@ fn the_lock_screen_dates_itself_in_the_language() -> fairing::Result<()> {
         .into_iter()
         .collect();
     config.shell.locale = "ko".to_owned();
-    let mut h = test_shell(config, |_| {})?;
+    let mut h = test_shell(config, fairing::once(|_: &mut fairing::Shell| {}))?;
     h.frames(2);
     h.shell
         .set_setting(keys::UI_CLOCK_12H.into(), SettingValue::Bool(true));
@@ -271,21 +271,23 @@ fn a_slot_painter_draws_its_labels_in_the_language() -> fairing::Result<()> {
     let mut config = single_level_access();
     config.shell.locale = "ko".to_owned();
     config.motion.reduce = true;
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(config)
-            .slot_painter(|ui: &mut egui::Ui, slot: fairing::SlotCx<'_>| {
-                ui.painter().text(
-                    slot.cell.center(),
-                    egui::Align2::CENTER_CENTER,
-                    slot.strings.get(&slot.slot.label),
-                    egui::FontId::proportional(14.0),
-                    egui::Color32::WHITE,
-                );
-            })
+            .slot_painter(fairing::once(Box::new(
+                |ui: &mut egui::Ui, slot: fairing::SlotCx<'_>| {
+                    ui.painter().text(
+                        slot.cell.center(),
+                        egui::Align2::CENTER_CENTER,
+                        slot.strings.get(&slot.slot.label),
+                        egui::FontId::proportional(14.0),
+                        egui::Color32::WHITE,
+                    );
+                },
+            )))
             .build(ctx)?;
         add_all(&mut shell, &SettingsConfig::default());
         Ok(shell)
-    })?;
+    }))?;
     h.frames(2);
     assert!(drawn(&mut h, "설정"), "{:?}", texts(&mut h));
     Ok(())
@@ -298,7 +300,10 @@ fn a_locale_with_no_table_reads_as_english() -> fairing::Result<()> {
     assert!(drawn(&mut h, "Settings"));
     let mut config = ShellConfig::default();
     config.shell.locale = "ko-KR".to_owned();
-    let mut korean = test_shell(config, |sh| add_all(sh, &SettingsConfig::default()))?;
+    let mut korean = test_shell(
+        config,
+        fairing::once(|sh: &mut fairing::Shell| add_all(sh, &SettingsConfig::default())),
+    )?;
     korean.frames(2);
     assert!(drawn(&mut korean, "설정"), "ko-KR finds ko");
     Ok(())

@@ -49,10 +49,13 @@ impl Screen for Recorder {
 
 fn recorder(id: &str, log: &Log, clock: &Clock) -> fairing::screen::ScreenDecl {
     let (log, clock) = (Rc::clone(log), Rc::clone(clock));
-    screen_with(id, move || Recorder {
-        log: Rc::clone(&log),
-        clock: Rc::clone(&clock),
-    })
+    screen_with(
+        id,
+        fairing::once(move |()| Recorder {
+            log: Rc::clone(&log),
+            clock: Rc::clone(&clock),
+        }),
+    )
 }
 
 fn new_log() -> Log {
@@ -429,7 +432,17 @@ fn first_push_frame_already_paints_the_incoming_screen() -> fairing::Result<()> 
 /// used too — pushing a fifth at depth 4 is drawn from the first frame as well.
 #[test]
 fn a_slot_beyond_the_initial_warm_up_is_ready_before_it_is_used() -> fairing::Result<()> {
-    /// The marker colour only the fifth (slot 4) screen draws.
+    slot_is_ready_before_it_is_used(4)
+}
+
+/// The same past the 32 slots warm-up once stopped at (issue #16): slot 34 is drawn from its first frame.
+#[test]
+fn a_deep_slot_is_ready_before_it_is_used() -> fairing::Result<()> {
+    slot_is_ready_before_it_is_used(34)
+}
+
+fn slot_is_ready_before_it_is_used(depth: u64) -> fairing::Result<()> {
+    /// The marker colour only the top screen draws.
     const MARK: egui::Color32 = egui::Color32::from_rgb(4, 5, 6);
 
     fn marks(shapes: &[egui::epaint::ClippedShape]) -> usize {
@@ -442,40 +455,44 @@ fn a_slot_beyond_the_initial_warm_up_is_ready_before_it_is_used() -> fairing::Re
             .count()
     }
 
+    let below: Vec<String> = (0..depth).map(|i| format!("s{i}")).collect();
+    let top = format!("s{depth}");
     let mut h = animated(|sh| {
-        for id in ["s0", "s1", "s2", "s3"] {
+        for id in &below {
+            let label = id.clone();
             sh.add(screen(id, move |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label(id);
+                ui.label(&label);
             }));
         }
-        sh.add(screen("s4", |ui: &mut egui::Ui, _: &mut Cx| {
+        sh.add(screen(&top, |ui: &mut egui::Ui, _: &mut Cx| {
             let rect = ui.max_rect();
             ui.painter().rect_filled(rect, 0.0, MARK);
         }));
     })?;
     h.frames(2);
-    for id in ["s0", "s1", "s2", "s3"] {
+    for id in &below {
         h.shell.launch(LaunchAction::open(id));
         h.run_for(0.5);
         assert!(!h.shell.is_animating(), "{id}'s transition has to be over");
     }
+    let last = require(below.last(), "a screen below")?;
     assert_eq!(
-        require(h.shell.workspace().find("s3"), "s3")?.layer_slot(),
-        3
+        require(h.shell.workspace().find(last), last)?.layer_slot(),
+        depth - 1
     );
 
-    h.shell.launch(LaunchAction::open("s4"));
+    h.shell.launch(LaunchAction::open(&top));
     let shapes = h.frame_shapes();
     let StackTransition::Pushing { .. } = h.shell.workspace().stack_transition() else {
         return Err(Error::Config("it is not Pushing".to_owned()));
     };
     assert_eq!(
-        require(h.shell.workspace().find("s4"), "s4")?.layer_slot(),
-        4
+        require(h.shell.workspace().find(&top), &top)?.layer_slot(),
+        depth
     );
     assert!(
         marks(&shapes) > 0,
-        "slot 4 has to be drawn from the first frame too"
+        "slot {depth} has to be drawn from the first frame too"
     );
     Ok(())
 }
@@ -798,10 +815,13 @@ fn root_pop_animates_home_and_destroys_task() -> fairing::Result<()> {
 fn reduce_motion_transitions_are_immediate() -> fairing::Result<()> {
     let clock: Clock = Rc::new(Cell::new(0));
     let (a_log, b_log) = (new_log(), new_log());
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(recorder("a", &a_log, &clock).icon(icon::GAUGE).desktop());
-        sh.add(recorder("b", &b_log, &clock));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(recorder("a", &a_log, &clock).icon(icon::GAUGE).desktop());
+            sh.add(recorder("b", &b_log, &clock));
+        }),
+    )?;
     step(&mut h, &clock);
     for action in [
         Some(LaunchAction::open("a")),
@@ -916,7 +936,7 @@ fn background_evict_does_not_cut_a_running_home_transition() -> fairing::Result<
     let log = new_log();
     let mut h = animated(|sh| {
         sh.add(
-            screen_with("e", || Blank)
+            screen_with("e", fairing::once(|()| Blank))
                 .icon(icon::ACTIVITY)
                 .desktop()
                 .evict_after(std::time::Duration::from_millis(300)),

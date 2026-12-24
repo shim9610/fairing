@@ -163,14 +163,14 @@ fn main() -> fairing::Result<()> {
 
     // 2) Window options. Ship devices with Options::default() (fullscreen);
     //    only pass a size when you are looking at it on a desktop.
-    let options = Options::default().configure(|options| {
+    let options = { let mut options = Options::default();
         options.fullscreen = false;
         "mydevice".clone_into(&mut options.title);
         options.size = Some((1024.0, 600.0));
-    });
+     options };
 
     // 3) Build the shell once the window exists. The runner hands you ctx.
-    runner::run_shell(options, move |ctx| {
+    runner::run_shell(options, fairing::once(move |ctx: &fairing::egui::Context| {
         // For Korean, add a font with Shell::builder(..).fonts(..) - see 08 §6.
         let services = Services::builder().build(); // real clock, null everything else
         let mut shell = Shell::new(config, services, ctx)?;
@@ -200,7 +200,7 @@ fn main() -> fairing::Result<()> {
         );
 
         Ok(shell)
-    })
+    }))
 }
 ```
 
@@ -399,6 +399,7 @@ None of them needs real hardware: `hello` and `protected` run on the null backen
 | `kiosk` | `cargo run -p fairing --features runner-x11,mock --example kiosk -- --size=1080x2560 --panel-mm=380x900` | A café-ordering example using Fairing layouts, widgets and application-specific drawing. `--layout=portrait\|counter\|compact` selects three example layouts, and a switch on its attract screen changes the language of every screen at run time (`--lang=ko` starts it in Korean) |
 | `custom_chrome` | `cargo run -p fairing --features runner-x11 --example custom_chrome -- --size=1024x600` | Replacing the chrome without touching the crate: a `Theme` built in code, a hand-drawn status bar, circular desktop badges, a procedural wallpaper, no nav bar, a gauges tile the crate draws from a declaration, and a jog-pad tile it knows nothing about |
 | `motion_lab` | `cargo run -p fairing --features runner-x11 --example motion_lab -- --size=1024x600` | Motion controls on sliders, replaying the shade, page swipes, push/pop and icon zoom. A frame-time graph sits top right (p50, p95, a 33 ms rule) and the tuned values export as TOML |
+| `machine_panel` | `cargo run -p fairing --features runner-x11 --example machine_panel -- --size=1024x600` | The rail-and-alarm-band structure ([11](11-rail-alarm.md)): Home, Trends, Recipes, Alarms and Service on a fixed rail, a warning and then a critical alarm arriving on the band, ACK behind the operator's PIN (`1234`; maintainer `9876`). `--size=480x800` gives the tab row, `--size=1920x480` the alarm column |
 | `palette_sheet` | `cargo run -p fairing --release --features runner-x11,mock --example palette_sheet -- --tour out/ --panel-mm=305x381` | A widget gallery frame for comparing palettes (`--preset=base\|abyss\|linen`, `--theme=dark\|light`) |
 
 The gallery examples open fullscreen without `--size`; `hello` sets its window in code
@@ -459,7 +460,7 @@ use fairing::{icon, screen, Cx};
 
 fn dashboard_opens_when_its_icon_is_tapped() -> fairing::Result<()> {
     // test_shell builds a harness on null backends (fixed clock) with motion.reduce = true.
-    let mut h = test_shell(single_level_access(), |shell| {
+    let mut h = test_shell(single_level_access(), fairing::once(|shell: &mut fairing::Shell| {
         shell.add(
             screen("dashboard", |ui: &mut egui::Ui, _cx: &mut Cx| {
                 ui.heading("Dashboard");
@@ -467,7 +468,7 @@ fn dashboard_opens_when_its_icon_is_tapped() -> fairing::Result<()> {
             .icon(icon::GAUGE)
             .desktop(),
         );
-    })?;
+    }))?;
 
     h.frames(2); // the desktop has to be drawn once before an icon has a Rect
     let Some(rect) = h.shell.desktop().icon_rect("dashboard") else {

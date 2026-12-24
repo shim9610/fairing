@@ -2,7 +2,9 @@
 #[macro_use]
 pub(crate) mod contract;
 
-use super::{protected_dispatch, Gate, Permission, PermissionBinding, Visibility};
+use super::{
+    protected_dispatch, Gate, PermissionBinding, PermissionValue as Permission, Visibility,
+};
 use crate::screen::{BackAction, Cx, Lifecycle, Screen, ScreenDecl, ScreenValue};
 
 #[derive(Clone)]
@@ -35,18 +37,37 @@ impl<'a> AuthorityPath<'a> {
         }
     }
     pub(crate) fn allows(&self, cx: &Cx<'_>) -> bool {
-        if !cx.token_mode() || cx.authority_stamp() != Some(self.stamp) {
+        self.allows_access(cx.access_ref())
+    }
+    pub(crate) fn allows_access(&self, cx: &super::Access) -> bool {
+        if !cx.uses_session_tokens() || cx.authority_stamp() != Some(self.stamp) {
             return false;
         }
         let mut next = Some(self);
         while next.is_some() {
             let Some(path) = next else { return false };
-            if path.stamp != self.stamp || !cx.allows_gate(path.gate) {
+            if path.stamp != self.stamp || !cx.allows(path.gate) {
                 return false;
             }
             next = path.parent;
         }
         cx.authority_stamp() == Some(self.stamp)
+    }
+    /// The check of one node, for the kernel scope that encloses this node's
+    /// callback. Every ancestor node was entered through its own scope, which is
+    /// still live below this one, and the kernel asks each live scope on every
+    /// call. Checking the whole chain here as well repeated that work once per
+    /// level. The parent link keeps the chain on one session revision.
+    pub(crate) fn allows_entry(&self, cx: &super::Access) -> bool {
+        let linked = match self.parent {
+            Some(parent) => parent.stamp == self.stamp,
+            None => true,
+        };
+        linked
+            && cx.uses_session_tokens()
+            && cx.authority_stamp() == Some(self.stamp)
+            && cx.allows(self.gate)
+            && cx.authority_stamp() == Some(self.stamp)
     }
 }
 #[derive(Clone, Copy)]
@@ -79,11 +100,12 @@ fn invoke<R>(
     let allowed = admission.allows(cx);
     protected_dispatch::invoke(allowed, || {
         if let Admission::Path(path) = admission {
-            cx.with_protected_resources(path, operation)
+            cx.with_protected_resources(path, fairing_widgets::kernel::Callback::new(operation))
         } else {
-            operation(cx)
+            fairing_widgets::kernel::Callback::new(operation).call1(cx.security(), cx)
         }
     })
+    .flatten()
 }
 // Cx supplies the inherited chain. Callers cannot omit or replace its ancestors.
 fn invoke_bound<R>(
@@ -108,7 +130,7 @@ pub(crate) fn invoke_requirement<R>(
 ) -> Option<R> {
     invoke_bound(gate, Some(stamp), cx, operation)
 }
-pub(super) fn invoke_gate<R>(
+fn invoke_gate<R>(
     gate: &Gate,
     cx: &mut Cx<'_>,
     operation: impl FnOnce(&mut Cx<'_>) -> R,
@@ -207,6 +229,25 @@ mod device_operation_tests {
             .is_err());
         assert_eq!(cx.services.wifi.snapshot().state, WifiState::Idle);
 
+        // Control: with only the parent denied, a path that does not pass through it
+        // still reaches the service, so the denial below comes from the inherited gate.
+        parent_allowed.set(false);
+        let alone = invoke_bound(&Gate::borrowed("test.screen"), None, &mut cx, |cx| {
+            cx.request_settings_service(ServiceRequest::WifiScan)
+                .is_ok()
+        });
+        assert_eq!(
+            alone,
+            Some(true),
+            "a path without the denied parent was refused"
+        );
+        parent_allowed.set(true);
+        cx.services.wifi = Box::new(crate::services::mock::MockWifi::new());
+        cx.services
+            .wifi
+            .set_enabled(true)
+            .map_err(|error| crate::Error::Config(error.to_string()))?;
+
         let checked = invoke_bound(&Gate::borrowed("test.parent"), None, &mut cx, |cx| {
             invoke_bound(&Gate::borrowed("test.screen"), None, cx, |cx| {
                 for request in [
@@ -242,6 +283,77 @@ mod device_operation_tests {
             })
         });
         assert_eq!(checked, Some(Some(())));
+        Ok(())
+    }
+
+    /// Without session tokens each settings operation still needs its own gate.
+    #[test]
+    fn a_level_session_needs_the_gate_of_each_settings_operation() -> crate::Result<()> {
+        struct ScanOnly(Rc<Cell<bool>>);
+        impl AccessPolicy for ScanOnly {
+            fn allows(&self, _: &Subject, gate: &Gate) -> bool {
+                gate.as_str() == keys::WIFI_SCAN && self.0.get()
+            }
+        }
+        let mut fixture = Fixture::new()?;
+        let mut access = Access::from_config(&AccessConfig {
+            levels: vec!["user".into(), "admin".into()],
+            default_gate: Some("top".into()),
+            ..Default::default()
+        })?;
+        let scan = Rc::new(Cell::new(false));
+        access.set_policy(Box::new(ScanOnly(Rc::clone(&scan))));
+        fixture.set_access(access);
+        let mut parts = fixture.parts();
+        parts.services.wifi = Box::new(crate::services::mock::MockWifi::new());
+        parts
+            .services
+            .wifi
+            .set_enabled(true)
+            .map_err(|error| crate::Error::Config(error.to_string()))?;
+        let mut cx = parts.cx(pane(InstanceId(1)), None);
+        // Every operation but the scan, each of which has a gate of its own.
+        let others = || {
+            [
+                ServiceRequest::BluetoothDiscovering(true),
+                ServiceRequest::BluetoothPair("test-device"),
+                ServiceRequest::BluetoothConnect {
+                    addr: "test-device",
+                    connected: true,
+                },
+                ServiceRequest::BluetoothConnect {
+                    addr: "test-device",
+                    connected: false,
+                },
+                ServiceRequest::BluetoothRespondPairing {
+                    accept: true,
+                    passkey: None,
+                },
+                ServiceRequest::NetworkHostname("device-test"),
+            ]
+        };
+        for (shown, request) in others()
+            .into_iter()
+            .chain([ServiceRequest::WifiScan])
+            .enumerate()
+        {
+            assert!(
+                matches!(cx.request_settings_service(request), Err(error) if error.kind == ErrorKind::Denied),
+                "operation {shown} ran without its gate"
+            );
+        }
+        assert_eq!(cx.services.wifi.snapshot().state, WifiState::Idle);
+        scan.set(true);
+        assert!(cx
+            .request_settings_service(ServiceRequest::WifiScan)
+            .is_ok());
+        assert_eq!(cx.services.wifi.snapshot().state, WifiState::Scanning);
+        for (shown, request) in others().into_iter().enumerate() {
+            assert!(
+                matches!(cx.request_settings_service(request), Err(error) if error.kind == ErrorKind::Denied),
+                "operation {shown} ran on the scan gate"
+            );
+        }
         Ok(())
     }
 
@@ -330,6 +442,159 @@ mod device_operation_tests {
             });
             assert_eq!(tested, Some(()));
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod legacy_admission_tests {
+    use super::{ActionCallback, ScreenHandle};
+    use crate::access::Access;
+    use crate::config::AccessConfig;
+    use crate::screen::cx::fixture::{pane, Fixture};
+    use crate::screen::{Cx, Screen};
+    use crate::workspace::InstanceId;
+    use std::{cell::Cell, rc::Rc};
+
+    struct Counting(Rc<Cell<u32>>);
+    impl Screen for Counting {
+        fn ui(&mut self, _: &mut egui::Ui, _: &mut Cx<'_>) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    /// A payload stored without a requirement runs only in a shell that does not
+    /// require mediation. Once mediation is required it is refused, whatever the session.
+    #[test]
+    fn a_legacy_payload_is_refused_once_mediation_is_required() -> crate::Result<()> {
+        for required in [false, true] {
+            let mut fixture = Fixture::new()?;
+            let mut access = Access::from_config(&AccessConfig::default())?;
+            if required {
+                access.require_mediation();
+            }
+            fixture.set_access(access);
+            let mut parts = fixture.parts();
+            let mut cx = parts.cx(pane(InstanceId(1)), None);
+            let painted = Rc::new(Cell::new(0));
+            let mut screen = ScreenHandle::legacy(Box::new(Counting(Rc::clone(&painted))));
+            let ran = Rc::new(Cell::new(0));
+            let seen = Rc::clone(&ran);
+            let mut action =
+                ActionCallback::legacy(Box::new(move |_: &mut Cx<'_>| seen.set(seen.get() + 1)));
+            egui::__run_test_ui(|ui| screen.ui(ui, &mut cx));
+            action.run(&mut cx);
+            let expected = u32::from(!required);
+            assert_eq!(
+                painted.get(),
+                expected,
+                "legacy screen, mediation required: {required}"
+            );
+            assert_eq!(
+                ran.get(),
+                expected,
+                "legacy action, mediation required: {required}"
+            );
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod retained_gate_tests {
+    use super::AuthorityPath;
+    use crate::access::operation_admission::OperationAdmission;
+    use crate::access::{
+        Access, AccessPolicy, Gate, SessionClock, SessionController, SessionGrant, Subject,
+    };
+    use crate::config::AccessConfig;
+    use crate::services::Waker;
+    use std::{cell::Cell, rc::Rc};
+
+    struct Screen(Rc<Cell<bool>>);
+    impl AccessPolicy for Screen {
+        fn allows(&self, _: &Subject, gate: &Gate) -> bool {
+            gate.as_str() != "test.screen" || self.0.get()
+        }
+    }
+
+    /// A queued operation keeps the gates of the path it was requested on. A policy
+    /// that later denies one of them refuses the operation while the session revision
+    /// stays the same.
+    #[test]
+    fn a_retained_gate_denied_without_a_revision_change_refuses_the_operation() -> crate::Result<()>
+    {
+        let now = SessionClock::TEST.sample(std::time::Instant::now());
+        let (_controller, token) = SessionController::issue(
+            Subject::default(),
+            vec![SessionGrant::base("test.screen")],
+            None,
+            now,
+            Waker::new(&egui::Context::default()),
+        )
+        .map_err(|error| crate::Error::Config(error.to_string()))?;
+        let mut access = Access::from_config(&AccessConfig {
+            session_tokens: true,
+            ..Default::default()
+        })?;
+        assert!(access.install_session(token, now));
+        let screen = Rc::new(Cell::new(true));
+        access.set_policy(Box::new(Screen(Rc::clone(&screen))));
+        let stamp = access
+            .authority_stamp()
+            .ok_or_else(|| crate::Error::Config("no session".into()))?;
+        let gate = Gate::borrowed("test.screen");
+        let path = AuthorityPath::new(&gate, stamp, None);
+        let admission = OperationAdmission::new(stamp, Some(&path));
+        assert!(access.still_allows_operation(&admission));
+        screen.set(false);
+        assert_eq!(access.authority_stamp(), Some(stamp));
+        assert!(
+            !access.still_allows_operation(&admission),
+            "a gate the policy now denies still released its operation"
+        );
+        Ok(())
+    }
+
+    /// The same holds for a retained gate whose temporary grant lapses: the token no
+    /// longer issues it, the revision is unchanged and the policy still allows it.
+    #[test]
+    fn a_retained_gate_whose_grant_lapses_refuses_the_operation() -> crate::Result<()> {
+        let start = std::time::Instant::now();
+        let now = SessionClock::TEST.sample(start);
+        let until = now
+            .checked_add(std::time::Duration::from_secs(10))
+            .ok_or_else(|| crate::Error::Config("deadline".into()))?;
+        let (_controller, token) = SessionController::issue(
+            Subject::default(),
+            vec![
+                SessionGrant::base("test.base"),
+                SessionGrant::temporary("test.screen", until),
+            ],
+            None,
+            now,
+            Waker::new(&egui::Context::default()),
+        )
+        .map_err(|error| crate::Error::Config(error.to_string()))?;
+        let mut access = Access::from_config(&AccessConfig {
+            session_tokens: true,
+            ..Default::default()
+        })?;
+        assert!(access.install_session(token, now));
+        access.set_policy(Box::new(Screen(Rc::new(Cell::new(true)))));
+        let stamp = access
+            .authority_stamp()
+            .ok_or_else(|| crate::Error::Config("no session".into()))?;
+        let gate = Gate::borrowed("test.screen");
+        let path = AuthorityPath::new(&gate, stamp, None);
+        let admission = OperationAdmission::new(stamp, Some(&path));
+        assert!(access.still_allows_operation(&admission));
+        let _ = access.sync_token(start + std::time::Duration::from_secs(20));
+        assert_eq!(access.authority_stamp(), Some(stamp), "the revision moved");
+        assert!(
+            !access.still_allows_operation(&admission),
+            "a lapsed grant still released its operation"
+        );
         Ok(())
     }
 }

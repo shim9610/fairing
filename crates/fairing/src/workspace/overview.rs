@@ -253,9 +253,8 @@ impl Overview {
     }
 
     /// Back to what was on show: the cards go and the screen grows out of its card again. `true`
-    /// where it is gone at once (`reduce`).
+    /// where it is gone at once (`reduce`, or an `in_ms` of 0).
     pub(crate) fn go_back(&mut self, tokens: &MotionTokens) -> bool {
-        let reduce = tokens.reduce;
         self.returning = true;
         // Going back, the screen grows out of its card to where it stands at rest.
         self.carry = None;
@@ -268,12 +267,12 @@ impl Overview {
         if matches!(self.scroll.mode(), Motion::Dragging) {
             self.scroll.snap(self.scroll.value());
         }
-        if reduce {
+        if tokens.reduce {
             self.presence.snap(0.0);
-            return true;
+        } else {
+            self.presence.to(0.0, tokens.overview_in);
         }
-        self.presence.to(0.0, tokens.overview_in);
-        false
+        !self.presence.is_animating()
     }
 
     /// The task on show when it opened.
@@ -468,7 +467,7 @@ impl Overview {
                 Sense::hover()
             };
             let surface = ui.interact(content, id.with("surface"), sense);
-            crate::drag::claim_if_held(&surface);
+            crate::drag::claim_if_held(&surface, crate::SHELL_UI);
             let card_at = |at: Pos2, scroll: f32| {
                 (0..cards.len())
                     .find(|&i| deck.card(i, scroll).contains(at))
@@ -585,7 +584,8 @@ impl Overview {
                 let when = ago(card.last_active, now, strings);
                 let level = card.badge.as_deref().map(|level| strings.get(level));
                 if let Some(paint) = painters.card.as_mut() {
-                    paint(
+                    fairing_widgets::kernel::scoped2(
+                        paint.by_mut(),
                         &painter,
                         &mut RecentCardCx {
                             rect,
@@ -600,7 +600,8 @@ impl Overview {
                             theme,
                             icons: &mut *parts.icons,
                         },
-                    );
+                    )
+                    .unwrap_or_default();
                 } else {
                     let when_line = level.map_or_else(|| when.clone(), |l| format!("{when} · {l}"));
                     let text = (title, when_line.as_str());
@@ -614,11 +615,14 @@ impl Overview {
                 if let Some(at) = beside {
                     let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(at));
                     let mut wcx = widget_cx(parts);
-                    let split = crate::widgets::IconButton::new(
-                        crate::icons::builtin::SPLIT,
-                        strings.get(labels::SPLIT),
-                    )
-                    .show(&mut slot, &mut wcx);
+                    let split = crate::widgets::show(
+                        crate::widgets::IconButton::new(
+                            crate::icons::builtin::SPLIT,
+                            strings.get(labels::SPLIT),
+                        ),
+                        &mut slot,
+                        &mut wcx,
+                    );
                     if split.clicked() {
                         picked = Some(Picked::Beside(card.key));
                     }
@@ -659,9 +663,12 @@ impl Overview {
                         .layout(egui::Layout::top_down(egui::Align::Center)),
                 );
                 let mut wcx = widget_cx(parts);
-                let all = crate::widgets::BigButton::new(strings.get(labels::CLOSE_ALL))
-                    .kind(crate::widgets::ButtonKind::Normal)
-                    .show(&mut slot, &mut wcx);
+                let all = crate::widgets::show(
+                    crate::widgets::BigButton::new(strings.get(labels::CLOSE_ALL))
+                        .kind(crate::widgets::ButtonKind::Normal),
+                    &mut slot,
+                    &mut wcx,
+                );
                 self.close_all = Some(all.response.rect);
                 if all.clicked() {
                     picked = Some(Picked::CloseAll);
@@ -702,12 +709,14 @@ impl Overview {
                 let dy = throw.dy.value();
                 if dy < -THROW_DISTANCE || velocity.y < -fling {
                     throw.going = true;
-                    if reduce {
+                    if !reduce {
+                        throw.dy.to(-out, thrown);
+                    }
+                    if !throw.dy.is_animating() {
                         let key = throw.key;
                         self.throw = None;
                         return Some(Picked::Close(key));
                     }
-                    throw.dy.to(-out, thrown);
                 } else if reduce {
                     throw.dy.snap(0.0);
                 } else {
@@ -728,7 +737,7 @@ impl Overview {
 
 /// The widget context the overview's buttons draw with, from the frame's parts.
 fn widget_cx<'p>(parts: &'p mut CxParts<'_>) -> WidgetCx<'p> {
-    WidgetCx {
+    WidgetCx::standalone(fairing_widgets::WidgetResources {
         theme: parts.theme,
         icons: &mut *parts.icons,
         anims: &mut *parts.animations,
@@ -736,7 +745,7 @@ fn widget_cx<'p>(parts: &'p mut CxParts<'_>) -> WidgetCx<'p> {
         frame: parts.frame,
         inset_bottom: 0.0,
         painters: Some(&mut *parts.widget_painters),
-    }
+    })
 }
 
 /// How far the shrinking screen has handed over to its card, `0..=1`.
@@ -855,8 +864,17 @@ fn paint_card(
     let mut p = painter.clone();
     p.set_opacity(alpha);
     let radius = card_radius(theme);
-    paint_elevation(&p, theme, rect, radius, Elevation::Floating);
+    paint_elevation(
+        &p,
+        theme,
+        rect,
+        radius,
+        Elevation::Floating,
+        crate::SHELL_UI,
+    );
     p.rect_filled(rect, radius, theme.color(ColorRole::Surface));
+    // The fill covers an inside rim; a theme that outlines its surfaces draws the outline here.
+    crate::theme::paint_surface_edge(&p, theme, rect, radius, 1.0, crate::SHELL_UI);
     let icon = theme.control.icon;
     let title_font = theme.strong(theme.metrics.type_scale.body);
     let small = egui::FontId::proportional(theme.metrics.type_scale.small);
@@ -868,7 +886,7 @@ fn paint_card(
         );
         let style =
             IconStyle::sized(icon).color(IconColor::Fixed(theme.color(ColorRole::OnSurface)));
-        icons.paint(&p, at, glyph, &style, theme);
+        icons.paint(&p, at, glyph, &style, theme, crate::SHELL_UI);
     }
     let text_x = header.min.x + icon + theme.control.gap;
     let room = (header.max.x - theme.control.icon_button - text_x).max(1.0);
@@ -892,7 +910,7 @@ fn paint_card(
         let body = Rect::from_min_max(egui::pos2(rect.min.x, header.max.y), rect.max);
         let at = Rect::from_center_size(body.center(), Vec2::splat(big));
         let style = IconStyle::sized(big).color(IconColor::Fixed(muted));
-        icons.paint(&p, at, glyph, &style, theme);
+        icons.paint(&p, at, glyph, &style, theme, crate::SHELL_UI);
     }
 }
 

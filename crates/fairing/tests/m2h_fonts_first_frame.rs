@@ -78,7 +78,10 @@ fn a_fresh_context_does_not_have_our_families() {
     let ctx = egui::Context::default();
     let mut live = true;
     ctx.run_ui(egui::RawInput::default(), |ui| {
-        live = fairing::fonts::families_are_live(ui.ctx());
+        live = fairing::fonts::families_are_live(
+            ui.ctx(),
+            fairing_widgets::kernel::SecurityContext::public(),
+        );
     })
     .drop_without_applying_deltas();
     assert!(

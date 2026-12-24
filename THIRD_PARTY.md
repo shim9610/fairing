@@ -13,7 +13,7 @@ here, because they are not in what ships (`-e normal`).
 The licence policy is enforced by `deny.toml` and `deps.allow`; how a dependency is
 approved is in `CONTRIBUTING.md`.
 
-## Crates (154)
+## Crates (155)
 
 | Crate | Version | Licence | Repository |
 |---|---|---|---|
@@ -112,6 +112,7 @@ approved is in `CONTRIBUTING.md`.
 | rustix | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/rustix |
 | rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/rustix |
 | scoped-tls | 1.0.1 | MIT/Apache-2.0 | https://github.com/alexcrichton/scoped-tls |
+| scoped-tls-hkt | 0.1.5 | MIT/Apache-2.0 | https://github.com/Diggsey/scoped-tls-hkt |
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 | https://github.com/bluss/scopeguard |
 | self_cell | 1.3.0 | Apache-2.0 OR GPL-2.0-only | https://github.com/Voultapher/self_cell |
 | serde | 1.0.230 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |

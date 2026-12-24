@@ -11,14 +11,14 @@
 //! # use fairing::{BarKind, ShellConfig, Shell};
 //! # let ctx = egui::Context::default();
 //! let shell = Shell::builder(ShellConfig::default())
-//!     .status_bar_painter(|ui: &mut egui::Ui, bar: &mut fairing::BarCx<'_>| {
+//!     .status_bar_painter(fairing::once(Box::new(|ui: &mut egui::Ui, bar: &mut fairing::BarCx<'_>| {
 //!         let color = bar.cx.theme.color(fairing::ColorRole::OnSurface);
 //!         ui.painter().rect_filled(bar.rect, 0.0, bar.cx.theme.color(fairing::ColorRole::Surface));
 //!         for item in bar.items() {
 //!             let _ = (item.id, item.live());
 //!         }
 //!         let _ = (color, BarKind::Status);
-//!     })
+//!     })))
 //!     .build(&ctx)?;
 //! # let _ = shell;
 //! # Ok::<(), fairing::Error>(())
@@ -192,7 +192,8 @@ impl std::fmt::Debug for BarCx<'_> {
 /// The callback that draws a whole bar. Given through
 /// [`crate::shell::ShellBuilder::status_bar_painter`] and
 /// [`crate::shell::ShellBuilder::nav_bar_painter`].
-pub type BarPainter = Box<dyn FnMut(&mut egui::Ui, &mut BarCx<'_>)>;
+pub type BarPainter =
+    fairing_widgets::kernel::Callback<Box<dyn FnMut(&mut egui::Ui, &mut BarCx<'_>)>>;
 
 #[cfg(test)]
 mod tests {

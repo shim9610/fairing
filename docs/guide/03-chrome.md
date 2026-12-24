@@ -561,7 +561,7 @@ There are nine `Wallpaper` variants.
 | `Wallpaper::Texture { id }` | An `egui::TextureId` — **stretches** | not available (code only) |
 | `Wallpaper::TextureFit { id, source_size, fit }` | Uses the source size and `Fit` (`Cover` / `Contain` preserve aspect; `Stretch` does not); **does not hold the handle** | not available (code only) |
 | **`Wallpaper::owned(texture, fit)`** | **Holds** the handle. Normally the one you want | `wallpaper = "file:…"` (needs a loader) |
-| `Wallpaper::Painter(Box<dyn Fn(&Painter, Rect)>)` | Procedural drawing | not available (code only) |
+| `Wallpaper::Painter(WallpaperPainter)` | Procedural drawing | not available (code only) |
 | `Wallpaper::ThemedPainter(..)` | Procedural drawing that receives the theme | `wallpaper = "abyss"` (the one built-in) |
 | `Wallpaper::themed(dark, light)` | Two wallpapers, one for each palette; the shell picks by `theme.dark` as the theme switches | not available (code only) |
 
@@ -1293,7 +1293,7 @@ it. A `Latin` field on a Hangul device opens on the English side and keeps the `
 | `Number { decimal, sign }` | `NumPad { decimal, sign }` — what a `NumberField` asks for, from its decimals and range |
 | `Latin` | `Qwerty` |
 
-A raw `egui::TextEdit` asks with `Keys::Digits.ask(ui.ctx(), response.id)` each frame it is drawn.
+A raw `egui::TextEdit` asks with `Keys::Digits.ask(ui.ctx(), response.id, cx.security())` each frame it is drawn.
 
 ```rust
 use fairing::osk::{KeyAction, KeyDef, KeyFace, KeyLayout, KeyRow, OskLayout};
@@ -1409,11 +1409,11 @@ fn add_form(shell: &mut Shell) {
     shell.add(
         screen("form", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             // `page` shrinks the scroll area by the covered amount — do not subtract it yourself.
-            layout::page(ui, cx, "form", |ui, cx| {
-                layout::group(ui, cx, |ui, cx| {
-                    TextField::new(&mut name).hint("Machine name").show(ui, &mut cx.widgets());
-                });
-            });
+            layout::page(ui, cx, "form", fairing::layout::content(|ui, cx| {
+                layout::group(ui, cx, fairing::layout::content(|ui, cx| {
+                    fairing::widgets::show(TextField::new(&mut name).hint("Machine name"), ui, &mut cx.widgets());
+                }));
+            }));
         })
         .title("Form"),
     );
@@ -1448,7 +1448,7 @@ is centred vertically. Applications can also configure an egui editor directly.
 # use fairing::widgets::TextField;
 # fn body(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>) {
 # let mut ssid = String::new();
-let r = TextField::new(&mut ssid).hint("SSID").show(ui, &mut cx.widgets());
+let r = fairing::widgets::show(TextField::new(&mut ssid).hint("SSID"), ui, &mut cx.widgets());
 if r.lost_focus() { /* entry finished */ }
 # }
 ```
@@ -1472,7 +1472,7 @@ also offers widgets that can be used directly.
 | `TouchSlider` | `TouchSlider::new(&mut f32, range)` | `egui::Response` | Continuous values like brightness or speed. Tracks the finger 1:1 |
 | `ListRow` | `ListRow::new(title)` | `egui::Response` | One row of a settings screen |
 
-All of them draw with `.show(ui, &mut cx.widgets())`. `cx.widgets()` lends them the part of the
+All of them draw with `fairing::widgets::show(widget, ui, &mut cx.widgets())`. `cx.widgets()` lends them the part of the
 screen's `Cx` a control needs — the theme, and the animation values, which live in the shell's
 store. That is what keeps press feedback alive in a stateless closure screen.
 
@@ -1487,24 +1487,22 @@ fn add_widget_screen(shell: &mut Shell) {
     shell.add(
         screen("panel", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             // A dangerous action: a one-second hold completes it (the ring draws the progress).
-            let purge = BigButton::new("Purge")
+            let purge = fairing::widgets::show(BigButton::new("Purge")
                 .icon(icon::POWER)
                 .kind(ButtonKind::Danger)
-                .long_press(Duration::from_secs(1))
-                .show(ui, &mut cx.widgets());
+                .long_press(Duration::from_secs(1)), ui, &mut cx.widgets());
             if purge.completed {
                 cx.shell.toast("Purge started");
             }
             ui.horizontal(|ui| {
                 ui.label("Heater");
-                let _ = Switch::new(&mut heater).show(ui, &mut cx.widgets());
+                let _ = fairing::widgets::show(Switch::new(&mut heater), ui, &mut cx.widgets());
             });
-            let _ = TouchSlider::new(&mut setpoint, 0.0..=100.0).show(ui, &mut cx.widgets());
-            if ListRow::new("Network")
+            let _ = fairing::widgets::show(TouchSlider::new(&mut setpoint, 0.0..=100.0), ui, &mut cx.widgets());
+            if fairing::widgets::show(ListRow::new("Network")
                 .subtitle("Wi-Fi · Ethernet")
                 .icon(icon::WIFI)
-                .trailing("Connected")
-                .show(ui, &mut cx.widgets())
+                .trailing("Connected"), ui, &mut cx.widgets())
                 .clicked()
             {
                 cx.open("settings.network");
@@ -1571,7 +1569,7 @@ fn draw_badge(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         .color(IconColor::Role(ColorRole::Primary))
         .enabled(true);
     let painter = ui.painter().clone();
-    let _ = cx.icons.paint(&painter, rect, &icon::BELL, &style, cx.theme);
+    let _ = cx.icons.paint(&painter, rect, &icon::BELL, &style, cx.theme, cx.security());
 }
 ```
 
@@ -1589,12 +1587,12 @@ the function.
 
 | Function | Arguments |
 |---|---|
-| `wifi(painter, rect, level: u8, off: bool, style)` | `level` 0..=4 |
-| `battery(painter, rect, percent: u8, charging: bool, style)` | 20 % or below is the danger colour |
-| `volume(painter, rect, level: u8, muted: bool, style)` | `level` 0..=3 |
-| `bluetooth(painter, rect, state: BtIconState, style)` | `Off` · `On` · `Connected` |
-| `signal(painter, rect, bars: u8, style)` | `bars` 0..=4 |
-| `progress_ring(painter, rect, t: f32, style)` | `t` 0..=1, clockwise from 12 o'clock |
+| `wifi(painter, rect, level: u8, off: bool, style, security)` | `level` 0..=4 |
+| `battery(painter, rect, percent: u8, charging: bool, style, security)` | 20 % or below is the danger colour |
+| `volume(painter, rect, level: u8, muted: bool, style, security)` | `level` 0..=3 |
+| `bluetooth(painter, rect, state: BtIconState, style, security)` | `Off` · `On` · `Connected` |
+| `signal(painter, rect, bars: u8, style, security)` | `bars` 0..=4 |
+| `progress_ring(painter, rect, t: f32, style, security)` | `t` 0..=1, clockwise from 12 o'clock |
 
 `style` is a `ParamStyle`, built with `IconStyle::param_style(theme)` — that is what keeps the
 colour and stroke rules the same as the static icons.
@@ -1607,15 +1605,15 @@ use fairing::Cx;
 fn draw_wifi(ui: &mut egui::Ui, cx: &mut Cx<'_>, level: u8) {
     let rect = ui.max_rect();
     let style = IconStyle::sized(18.0).param_style(cx.theme);
-    parametric::wifi(ui.painter(), rect, level, false, &style);
+    parametric::wifi(ui.painter(), rect, level, false, &style, cx.security());
 }
 
 /// The 120 ms crossfade on a state change is the caller's.
 fn draw_wifi_crossfade(ui: &mut egui::Ui, cx: &mut Cx<'_>, prev: u8, next: u8, u: f32) {
     let rect = ui.max_rect();
     let style = IconStyle::sized(18.0).param_style(cx.theme);
-    parametric::wifi(ui.painter(), rect, prev, false, &style.with_alpha(1.0 - u));
-    parametric::wifi(ui.painter(), rect, next, false, &style.with_alpha(u));
+    parametric::wifi(ui.painter(), rect, prev, false, &style.with_alpha(1.0 - u), cx.security());
+    parametric::wifi(ui.painter(), rect, next, false, &style.with_alpha(u), cx.security());
 }
 ```
 
@@ -1646,8 +1644,8 @@ fn register_icons(shell: &mut Shell) -> (IconRef, IconRef) {
     let diamond = IconRef::Custom(shell.register_icon(DIAMOND));
 
     // (2) An arbitrary drawing callback. The shell resolves the colour from the style for you.
-    let ring = IconRef::Custom(shell.register_icon_painter(Box::new(
-        |painter, rect, style, color| {
+    let ring = IconRef::Custom(shell.register_icon_painter(fairing::once(Box::new(
+        |painter, rect, (style, color)| {
             let radius = rect.width() / 2.0 - 2.0;
             painter.circle_stroke(
                 rect.center(),
@@ -1656,7 +1654,7 @@ fn register_icons(shell: &mut Shell) -> (IconRef, IconRef) {
             );
             painter.circle_filled(rect.center(), radius * 0.35, color);
         },
-    )));
+    ))));
 
     (diamond, ring)
 }
@@ -1664,7 +1662,7 @@ fn register_icons(shell: &mut Shell) -> (IconRef, IconRef) {
 
 | | `register_icon` | `register_icon_painter` |
 |---|---|---|
-| Argument | `IconDef { name, segs, fill }` | `Box<dyn Fn(&Painter, Rect, &IconStyle, Color32)>` |
+| Argument | `IconDef { name, segs, fill }` | `IconPainter` |
 | Coordinates | A 24×24 grid, scaled uniformly into the target rect by the painter | The rect the callback receives, as-is |
 | Polyline cache | Used | Not used |
 | Constraint | Subpaths with `fill: true` must be **convex** | None |

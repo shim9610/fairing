@@ -1,26 +1,27 @@
 //! CPU-only, fixed-work protected-dispatch and retained-egui layout benchmark.
 use fairing::access::{
-    AccessEvent, AuthOutcome, Permission, Protected, SessionController, SessionGrant, Subject,
+    AccessEvent, AuthOutcome, Protected, SessionController, SessionGrant, Subject,
 };
 use fairing::elements::{Element, ElementTree};
 use fairing::testing::Harness;
-use fairing::{egui, Cx, Gate, LaunchAction, ProtectedShell, Shell, ShellConfig, ShellEvent};
+use fairing::{egui, Cx, LaunchAction, ProtectedShell, Shell, ShellConfig, ShellEvent};
 use std::{cell::Cell, hint::black_box, rc::Rc, time::Instant};
-#[derive(Clone, Copy)]
-struct Right(u8);
-impl Permission for Right {
-    fn gate(self) -> Gate {
-        Gate::borrowed(["b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7"][usize::from(self.0 % 8)])
-    }
+#[derive(Debug, PartialEq, Eq)]
+struct RightDomain;
+type Right = fairing::access::PermissionKey<RightDomain>;
+fn right(index: u8) -> Right {
+    Right::new(["b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7"][usize::from(index % 8)])
 }
 fn host() -> Harness<ProtectedShell> {
-    Harness::from_builder(|ctx| {
-        Shell::builder(ShellConfig::default().configure(|c| {
+    Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
+        Shell::builder({
+            let mut c = ShellConfig::default();
             c.access.session_tokens = true;
             c.motion.reduce = true;
-        }))
+            c
+        })
         .build_protected(ctx)
-    })
+    }))
     .unwrap()
 }
 fn login(h: &mut Harness<ProtectedShell>, action: LaunchAction, denied: bool) -> SessionController {
@@ -36,13 +37,13 @@ fn login(h: &mut Harness<ProtectedShell>, action: LaunchAction, denied: bool) ->
             _ => None,
         })
         .unwrap();
-    let now = h.now();
+    let now = h.shell.session_time();
     let grants = (0..8)
         .map(|i| {
             if denied && i % 2 == 1 {
-                SessionGrant::inactive_for(Right(i))
+                SessionGrant::inactive_for(right(i))
             } else {
-                SessionGrant::base_for(Right(i))
+                SessionGrant::base_for(right(i))
             }
         })
         .collect();
@@ -104,7 +105,7 @@ fn main() {
     let calls = Rc::new(Cell::new(0));
     let sink = Rc::clone(&calls);
     h.shell.add(Protected::new(
-        Right(0),
+        right(0),
         fairing::action("action", move |_| sink.set(sink.get() + 1)),
     ));
     let _owner = login(&mut h, LaunchAction::run("action"), false);
@@ -127,21 +128,24 @@ fn main() {
         let m = Rc::new(Cell::new(0));
         let p = Rc::new(Cell::new(0));
         let mut tree = ElementTree::row(
-            Right(0),
+            right(0),
             0.,
             (0..count)
                 .map(|i| {
-                    ElementTree::leaf(Leaf {
-                        right: Right((i % 8) as u8),
-                        measure: Rc::clone(&m),
-                        paint: Rc::clone(&p),
-                    })
+                    ElementTree::leaf(
+                        right((i % 8) as u8),
+                        Leaf {
+                            right: right((i % 8) as u8),
+                            measure: Rc::clone(&m),
+                            paint: Rc::clone(&p),
+                        },
+                    )
                 })
                 .collect(),
         )
         .unwrap();
         for _ in 1..depth {
-            tree = ElementTree::column(Right(0), 0., vec![tree]).unwrap();
+            tree = ElementTree::column(right(0), 0., vec![tree]).unwrap();
         }
         h.shell.add_elements("tree", tree);
         let _owner = login(&mut h, LaunchAction::open("tree"), denied);

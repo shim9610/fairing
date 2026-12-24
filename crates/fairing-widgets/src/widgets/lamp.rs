@@ -7,7 +7,7 @@
 
 use super::LampLook;
 use crate::cx::WidgetCx as Cx;
-use crate::theme::{lamp_size, ColorRole};
+use crate::theme::{lamp_size, paint_status_mark, ColorRole, Status};
 use egui::{Color32, Pos2, Rect, Response, Sense, Stroke, Vec2};
 
 /// What a lamp says.
@@ -109,12 +109,15 @@ impl<'a> StatusLamp<'a> {
     /// The size this lamp will take, without drawing it — what a strip needs to lay equal cells out.
     #[must_use]
     pub fn measure(&self, ui: &egui::Ui, cx: &Cx<'_>) -> Vec2 {
-        let d = lamp_size(&cx.theme.metrics, &cx.theme.control);
-        let galley = self.galley(ui, cx, Color32::PLACEHOLDER);
-        Vec2::new(
-            d + cx.theme.control.gap + galley.rect.width(),
-            d.max(galley.rect.height()),
-        )
+        crate::kernel::dispatch(cx.security, self, |widget| {
+            let d = lamp_size(&cx.theme.metrics, &cx.theme.control);
+            let galley = widget.galley(ui, cx, Color32::PLACEHOLDER);
+            Vec2::new(
+                d + cx.theme.control.gap + galley.rect.width(),
+                d.max(galley.rect.height()),
+            )
+        })
+        .unwrap_or(Vec2::ZERO)
     }
 
     /// The label, laid out.
@@ -123,13 +126,19 @@ impl<'a> StatusLamp<'a> {
         ui.painter()
             .layout_no_wrap(self.label.to_owned(), font, color)
     }
+}
 
-    /// Draw it.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        let ink = Ink::of(cx, self.state, self.enabled);
+impl crate::kernel::Control for StatusLamp<'_> {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let ink = Ink::of(cx, widget.state, widget.enabled);
         let d = lamp_size(&cx.theme.metrics, &cx.theme.control);
         let gap = cx.theme.control.gap;
-        let galley = self.galley(ui, cx, ink.label);
+        let galley = widget.galley(ui, cx, ink.label);
         let size = Vec2::new(d + gap + galley.rect.width(), d.max(galley.rect.height()));
         let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
 
@@ -139,22 +148,23 @@ impl<'a> StatusLamp<'a> {
             rect.center().y - galley.rect.height() * 0.5,
         );
         if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.lamp.as_mut()) {
-            custom(
+            custom.invoke(
                 ui.painter(),
                 &mut LampLook {
                     rect,
                     lens: Rect::from_center_size(centre, Vec2::splat(d)),
                     word: Rect::from_min_size(at, galley.rect.size()),
-                    label: self.label,
-                    state: self.state,
-                    enabled: self.enabled,
+                    label: widget.label,
+                    state: widget.state,
+                    enabled: widget.enabled,
                     theme: cx.theme,
                     icons: &mut *cx.icons,
                 },
+                cx.security,
             );
             return response;
         }
-        paint_lens(ui.painter(), cx, centre, d, ink, self.state);
+        paint_lens(ui.painter(), cx, centre, d, ink, widget.state);
         ui.painter().galley(at, galley, ink.label);
         response
     }
@@ -171,6 +181,8 @@ struct Ink {
     mark: Color32,
     /// The word.
     label: Color32,
+    /// The one dimming every colour above already carries — 1 enabled, `disabled_alpha` not.
+    alpha: f32,
 }
 
 impl Ink {
@@ -188,6 +200,7 @@ impl Ink {
             } else {
                 ColorRole::Muted
             }),
+            alpha: 1.0,
         };
         if enabled {
             ink
@@ -198,6 +211,7 @@ impl Ink {
                 bezel: ink.bezel.gamma_multiply(a),
                 mark: ink.mark.gamma_multiply(a),
                 label: ink.label.gamma_multiply(a),
+                alpha: a,
             }
         }
     }
@@ -223,6 +237,27 @@ fn paint_lens(
     // R11: epaint strokes a circle **outside** its path, so the radius is pulled in by the whole
     // stroke and the outer extent lands exactly on `d`.
     let r = (d * 0.5 - w).max(0.0);
+    // A theme with status marks gives a warning and a fault the shared silhouette — a triangle,
+    // a diamond — instead of the round lens, and the bang or the cross rides inside it, smaller.
+    // (Ok is already the mark's check in a disc and an unlit lamp its hollow ring.)
+    let shaped = match state {
+        LampState::Warn => Some((Status::Warning, 0.62, 0.14)),
+        LampState::Fault => Some((Status::Danger, 0.62, 0.0)),
+        _ => None,
+    };
+    if let Some((status, scale, drop)) = shaped {
+        let lens = Rect::from_center_size(centre, Vec2::splat(d));
+        if paint_status_mark(painter, cx.theme, lens, status, ink.alpha, cx.security) {
+            let side = d * cx.theme.control.tick_ratio * scale;
+            let at = Rect::from_center_size(centre + Vec2::new(0.0, d * drop), Vec2::splat(side));
+            let mark_w = cx.theme.control.stroke_mark * scale.max(0.75);
+            match status {
+                Status::Warning => paint_bang(painter, at, mark_w, ink.mark),
+                _ => paint_cross(painter, at, mark_w, ink.mark),
+            }
+            return;
+        }
+    }
     painter.circle(centre, r, ink.fill, Stroke::new(w, ink.bezel));
     if !lit && state == LampState::Off {
         return;

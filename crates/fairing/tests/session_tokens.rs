@@ -28,6 +28,8 @@ struct Authority {
     reasons: Vec<SessionEnd>,
     methods: bool,
     panic_on_end: bool,
+    cancels: usize,
+    begins: usize,
 }
 struct Auth(Rc<RefCell<Authority>>);
 impl Authenticator for Auth {
@@ -41,7 +43,9 @@ impl Authenticator for Auth {
         }
     }
     fn begin(&mut self, request: AuthRequestId, _: &Gate, _: Instant) {
-        self.0.borrow_mut().request = Some(request);
+        let mut state = self.0.borrow_mut();
+        state.request = Some(request);
+        state.begins += 1;
     }
     fn submit(&mut self, request: AuthRequestId, _: Credential, _: Instant) -> AuthOutcome {
         self.0.borrow_mut().request = Some(request);
@@ -49,6 +53,9 @@ impl Authenticator for Auth {
     }
     fn poll(&mut self, _: Instant) -> Option<AuthResponse> {
         self.0.borrow_mut().response.take()
+    }
+    fn cancel(&mut self) {
+        self.0.borrow_mut().cancels += 1;
     }
     fn session_ended(&mut self, session: fairing::access::SessionId, _: Instant) {
         self.0.borrow_mut().ended.push(session);
@@ -64,6 +71,30 @@ impl Authenticator for Auth {
         self.session_ended(session, now);
     }
 }
+/// An authenticator written before the reason existed: it implements only `session_ended`.
+struct OldHook(Auth);
+impl Authenticator for OldHook {
+    fn methods(&self) -> Vec<AuthMethod> {
+        self.0.methods()
+    }
+    fn begin(&mut self, request: AuthRequestId, gate: &Gate, now: Instant) {
+        self.0.begin(request, gate, now);
+    }
+    fn submit(
+        &mut self,
+        request: AuthRequestId,
+        credential: Credential,
+        now: Instant,
+    ) -> AuthOutcome {
+        self.0.submit(request, credential, now)
+    }
+    fn poll(&mut self, now: Instant) -> Option<AuthResponse> {
+        self.0.poll(now)
+    }
+    fn session_ended(&mut self, session: fairing::access::SessionId, now: Instant) {
+        self.0.session_ended(session, now);
+    }
+}
 fn subject(id: &str) -> Subject {
     Subject {
         id: Some(id.into()),
@@ -74,6 +105,19 @@ fn subject(id: &str) -> Subject {
 type SessionHarness = (Harness, Rc<RefCell<Authority>>, Rc<Cell<usize>>);
 
 fn harness() -> fairing::Result<SessionHarness> {
+    harness_with(Auth)
+}
+
+fn harness_with<A: Authenticator + 'static>(
+    make: impl FnOnce(Rc<RefCell<Authority>>) -> A + 'static,
+) -> fairing::Result<SessionHarness> {
+    harness_in(true, make)
+}
+
+fn harness_in<A: Authenticator + 'static>(
+    session_tokens: bool,
+    make: impl FnOnce(Rc<RefCell<Authority>>) -> A + 'static,
+) -> fairing::Result<SessionHarness> {
     let state = Rc::new(RefCell::new(Authority {
         methods: true,
         ..Authority::default()
@@ -81,12 +125,12 @@ fn harness() -> fairing::Result<SessionHarness> {
     let auth = Rc::clone(&state);
     let count = Rc::new(Cell::new(0));
     let work = Rc::clone(&count);
-    let h = Harness::from_builder(move |ctx| {
+    let h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut config = ShellConfig::default();
-        config.access.session_tokens = true;
+        config.access.session_tokens = session_tokens;
         config.motion.reduce = true;
         let mut shell = Shell::builder(config)
-            .authenticator(Auth(auth))
+            .authenticator(make(auth))
             .command_queue_capacity(2)
             .max_commands_per_update(2)
             .build(ctx)?;
@@ -98,7 +142,7 @@ fn harness() -> fairing::Result<SessionHarness> {
             .gate("results.view"),
         );
         Ok(shell)
-    })?;
+    }))?;
     Ok((h, state, count))
 }
 fn issue(
@@ -643,6 +687,207 @@ fn relocking_after_prompt_methods_disappear_retires_the_old_lock_challenge() -> 
 }
 
 #[test]
+fn a_prompt_that_replaces_a_routed_request_cancels_the_routed_wait() -> fairing::Result<()> {
+    let (mut h, state, _) = harness()?;
+    state.borrow_mut().methods = false;
+    h.shell.launch(LaunchAction::run("operate"));
+    let routed = h
+        .shell
+        .poll_events()
+        .into_iter()
+        .find_map(|event| match event {
+            fairing::ShellEvent::Access(fairing::access::AccessEvent::SessionRequested {
+                request,
+                ..
+            }) => Some(request),
+            _ => None,
+        })
+        .expect("routed challenge");
+    assert!(!h.shell.unlock_prompt_visible());
+    let before = state.borrow().cancels;
+
+    // The prompt opens for a different continuation while the routed wait is still pending.
+    state.borrow_mut().methods = true;
+    h.shell.launch(LaunchAction::open("report"));
+    assert!(h.shell.unlock_prompt_visible());
+    assert_ne!(state.borrow().request, Some(routed));
+    // The routed request is retired as well: its answer no longer installs a session.
+    let (_controller, token) = issue(
+        &h,
+        "late",
+        vec![SessionGrant::base("measurement.run")],
+        None,
+    );
+    h.shell
+        .accept_auth_response(routed.respond(AuthOutcome::Session(token)));
+    assert!(h.shell.access().session_token().is_none());
+    assert_eq!(
+        state.borrow().cancels,
+        before + 1,
+        "the authenticator was not told that the routed wait ended"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_new_integrator_subject_retires_a_routed_request() -> fairing::Result<()> {
+    for change in [false, true] {
+        let (mut h, state, count) = harness()?;
+        state.borrow_mut().methods = false;
+        h.shell.launch(LaunchAction::run("operate"));
+        let routed =
+            h.shell
+                .poll_events()
+                .into_iter()
+                .find_map(|event| match event {
+                    fairing::ShellEvent::Access(
+                        fairing::access::AccessEvent::SessionRequested { request, .. },
+                    ) => Some(request),
+                    _ => None,
+                })
+                .expect("routed challenge");
+        let before = state.borrow().cancels;
+        if change {
+            h.shell.handle().set_subject(subject("next"));
+        }
+        h.frame();
+        let (_controller, token) = issue(
+            &h,
+            "previous",
+            vec![SessionGrant::base("measurement.run")],
+            None,
+        );
+        h.shell
+            .accept_auth_response(routed.respond(AuthOutcome::Session(token)));
+        // Without a change the routed answer completes its request: the positive control.
+        assert_eq!(h.shell.access().session_token().is_some(), !change);
+        assert_eq!(count.get(), usize::from(!change));
+        assert_eq!(state.borrow().cancels, before + usize::from(change));
+    }
+    Ok(())
+}
+
+fn routed_request(h: &mut Harness) -> AuthRequestId {
+    h.shell
+        .poll_events()
+        .into_iter()
+        .find_map(|event| match event {
+            fairing::ShellEvent::Access(fairing::access::AccessEvent::SessionRequested {
+                request,
+                ..
+            }) => Some(request),
+            _ => None,
+        })
+        .expect("routed challenge")
+}
+
+#[test]
+fn a_lock_that_replaces_a_routed_request_cancels_the_routed_wait() -> fairing::Result<()> {
+    let (mut h, state, count) = harness()?;
+    state.borrow_mut().methods = false;
+    h.shell.launch(LaunchAction::run("operate"));
+    let routed = routed_request(&mut h);
+    let before = state.borrow().cancels;
+    state.borrow_mut().methods = true;
+    h.shell.launch(LaunchAction::Lock);
+    assert!(h.shell.lock_screen_visible());
+    assert_eq!(state.borrow().cancels, before + 1);
+    let (_controller, token) = issue(
+        &h,
+        "late",
+        vec![SessionGrant::base("measurement.run")],
+        None,
+    );
+    h.shell
+        .accept_auth_response(routed.respond(AuthOutcome::Session(token)));
+    assert!(h.shell.access().session_token().is_none());
+    assert_eq!(count.get(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_new_integrator_subject_keeps_the_lock_screen_up() -> fairing::Result<()> {
+    let (mut h, _state, _) = harness()?;
+    h.shell.launch(LaunchAction::Lock);
+    assert!(h.shell.lock_screen_visible());
+    // In token mode the integrator's subject resets to the starting one: it unlocks nothing.
+    h.shell.handle().set_subject(subject("next"));
+    h.frame();
+    assert!(
+        h.shell.lock_screen_visible(),
+        "a subject at the starting level dismissed the lock screen"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_revoked_session_retires_a_routed_request_and_cancels_nothing_else() -> fairing::Result<()> {
+    for routed in [false, true] {
+        let (mut h, state, count) = harness()?;
+        let (mut controller, token) =
+            issue(&h, "a", vec![SessionGrant::base("measurement.run")], None);
+        login(&mut h, &state, token);
+        let ran = count.get();
+        let request = if routed {
+            state.borrow_mut().methods = false;
+            h.shell.launch(LaunchAction::open("report"));
+            Some(routed_request(&mut h))
+        } else {
+            None
+        };
+        let before = state.borrow().cancels;
+        controller.revoke();
+        h.frame();
+        assert!(h.shell.access().session_token().is_none());
+        // A wait is told that it ended; with none under way the authenticator hears nothing.
+        assert_eq!(state.borrow().cancels, before + usize::from(routed));
+        if let Some(request) = request {
+            let (_controller, token) =
+                issue(&h, "late", vec![SessionGrant::base("results.view")], None);
+            h.shell
+                .accept_auth_response(request.respond(AuthOutcome::Session(token)));
+            assert!(
+                h.shell.access().session_token().is_none(),
+                "a routed answer outlived the session it was asked under"
+            );
+        }
+        assert_eq!(count.get(), ran);
+    }
+    Ok(())
+}
+
+#[test]
+fn an_answer_whose_continuation_asks_again_issues_one_new_challenge() -> fairing::Result<()> {
+    let (mut h, state, count) = harness()?;
+    h.shell.launch(LaunchAction::run("operate"));
+    let first = state.borrow().request.expect("authentication challenge");
+    assert_eq!(state.borrow().begins, 1);
+    // The session installs but does not grant the continuation's gate: the prompt asks again.
+    let (_controller, token) = issue(&h, "a", vec![SessionGrant::base("results.view")], None);
+    state.borrow_mut().response = Some(first.respond(AuthOutcome::Session(token)));
+    h.frame();
+    assert!(h.shell.access().session_token().is_some());
+    assert!(h.shell.unlock_prompt_visible());
+    assert_eq!(count.get(), 0);
+    assert_eq!(
+        state.borrow().begins,
+        2,
+        "the continuation's challenge was replaced by another"
+    );
+    let second = state.borrow().request.expect("second challenge");
+    assert_ne!(first, second);
+    let (_controller, token) = issue(&h, "b", vec![SessionGrant::base("measurement.run")], None);
+    state.borrow_mut().response = Some(second.respond(AuthOutcome::Session(token)));
+    h.frame();
+    assert_eq!(
+        count.get(),
+        1,
+        "the continuation's own challenge did not complete it"
+    );
+    Ok(())
+}
+
+#[test]
 fn one_command_revoking_its_session_prevents_the_next_command_in_the_same_update(
 ) -> fairing::Result<()> {
     let (mut h, state, count) = harness()?;
@@ -833,6 +1078,190 @@ fn the_end_hook_names_why_the_session_was_detached() -> fairing::Result<()> {
             state.borrow().ended.as_slice(),
             &[controller.id()],
             "{name}: the old hook still runs"
+        );
+    }
+    // The trait's default reason hook still reaches an authenticator with only the old hook.
+    let (mut h, state, _) = harness_with(|state| OldHook(Auth(state)))?;
+    let (controller, token) = issue(&h, "operator", grants(), None);
+    login(&mut h, &state, token);
+    h.shell.launch(LaunchAction::Logout);
+    h.frame();
+    assert_eq!(
+        state.borrow().ended.as_slice(),
+        &[controller.id()],
+        "the default reason hook did not forward"
+    );
+    assert_eq!(state.borrow().reasons.as_slice(), &[] as &[SessionEnd]);
+    Ok(())
+}
+
+#[test]
+fn logout_cancels_a_pending_session_request() -> fairing::Result<()> {
+    let (mut h, state, count) = harness()?;
+    h.frame();
+    h.shell.launch(LaunchAction::run("operate"));
+    h.frame();
+    let request = state.borrow().request.expect("authentication challenge");
+    h.shell.handle().logout();
+    h.frame();
+    let (_owner, token) = issue(
+        &h,
+        "late",
+        vec![SessionGrant::base("measurement.run")],
+        None,
+    );
+    state.borrow_mut().response = Some(request.respond(AuthOutcome::Session(token)));
+    h.frames(2);
+    assert!(
+        h.shell.access().session_token().is_none(),
+        "a reply to a request made before logout installed a session"
+    );
+    assert_eq!(count.get(), 0, "the action deferred before logout ran");
+    Ok(())
+}
+
+#[test]
+fn replacing_the_authenticator_ends_the_session_and_its_requests() -> fairing::Result<()> {
+    let grants = || vec![SessionGrant::base("measurement.run")];
+    // An installed token session ends with the authenticator that issued it.
+    let (mut h, state, count) = harness()?;
+    let (controller, token) = issue(&h, "operator", grants(), None);
+    login(&mut h, &state, token);
+    let ran = count.get();
+    let next = Rc::new(RefCell::new(Authority {
+        methods: true,
+        ..Authority::default()
+    }));
+    h.shell.set_authenticator(Auth(Rc::clone(&next)));
+    h.frame();
+    assert!(
+        h.shell.access().session_token().is_none(),
+        "the session survived"
+    );
+    assert_eq!(
+        state.borrow().reasons.as_slice(),
+        &[SessionEnd::AuthenticatorChanged]
+    );
+    assert_eq!(state.borrow().ended.as_slice(), &[controller.id()]);
+    h.shell.launch(LaunchAction::run("operate"));
+    h.frames(2);
+    assert_eq!(count.get(), ran, "the old session's right ran the action");
+
+    // A request the old authenticator was answering is not completed through the new one, even
+    // when the new one offers no prompt and answers from the same backend.
+    let (mut h, state, count) = harness()?;
+    h.frame();
+    h.shell.launch(LaunchAction::run("operate"));
+    h.frame();
+    let request = state.borrow().request.expect("authentication challenge");
+    state.borrow_mut().methods = false;
+    h.shell.set_authenticator(Auth(Rc::clone(&state)));
+    h.frame();
+    let (_owner, token) = issue(&h, "late", grants(), None);
+    state.borrow_mut().response = Some(request.respond(AuthOutcome::Session(token)));
+    h.frames(2);
+    assert!(
+        h.shell.access().session_token().is_none(),
+        "a request made to the old authenticator installed a session"
+    );
+    assert_eq!(
+        count.get(),
+        0,
+        "the action deferred behind the old request ran"
+    );
+
+    // A routed request is answered by the host; one issued under the old authenticator is void.
+    let mut cfg = ShellConfig::default();
+    cfg.access.session_tokens = true;
+    cfg.access.mode = "routing".into();
+    let mut h = Harness::new(cfg, fairing::Services::builder().build())?;
+    let calls = Rc::new(Cell::new(0));
+    let work = Rc::clone(&calls);
+    h.shell
+        .add(action("operate", move |_| work.set(work.get() + 1)).gate("measurement.run"));
+    h.frame();
+    h.shell.launch(LaunchAction::run("operate"));
+    let request = h
+        .shell
+        .poll_events()
+        .into_iter()
+        .find_map(|event| match event {
+            fairing::ShellEvent::Access(fairing::access::AccessEvent::SessionRequested {
+                request,
+                ..
+            }) => Some(request),
+            _ => None,
+        })
+        .expect("routing must issue a request for the operation");
+    h.shell
+        .set_authenticator(Auth(Rc::new(RefCell::new(Authority::default()))));
+    h.frame();
+    let (_owner, token) = issue(&h, "late", grants(), None);
+    h.shell
+        .accept_auth_response(request.respond(AuthOutcome::Session(token)));
+    h.frames(2);
+    assert!(
+        h.shell.access().session_token().is_none(),
+        "a request issued before the replacement installed a session"
+    );
+    assert_eq!(calls.get(), 0, "the action behind the old request ran");
+    Ok(())
+}
+
+/// The repaint delay egui reports after one idle frame run by hand: how long a host
+/// runner would wait before the next update.
+fn idle_delay(h: &mut Harness) -> Duration {
+    let input = fairing::egui::RawInput {
+        screen_rect: Some(h.screen_rect()),
+        time: Some(h.time()),
+        predicted_dt: fairing::testing::FRAME_DT_F32,
+        ..Default::default()
+    };
+    let ctx = h.ctx.clone();
+    let shell = &mut h.shell;
+    let out = ctx.run_ui(input, |ui| shell.frame(ui));
+    h.sleep(fairing::testing::FRAME_DT);
+    let delay = out
+        .viewport_output
+        .get(&fairing::egui::ViewportId::ROOT)
+        .map_or(Duration::MAX, |v| v.repaint_delay);
+    out.drop_without_applying_deltas();
+    delay
+}
+
+/// An idle shell asks its host for an update by the time a session or one of its
+/// grants expires, so a screen nobody touches does not stay open past its permission.
+#[test]
+fn an_idle_shell_wakes_by_the_next_session_or_grant_expiry() -> fairing::Result<()> {
+    for (grant, session, expected) in [(20, 60, 20), (60, 30, 30)] {
+        let (mut h, state, _) = harness()?;
+        let now = h.shell.session_time();
+        let (_controller, token) = issue(
+            &h,
+            "a",
+            vec![
+                SessionGrant::base("measurement.run"),
+                SessionGrant::temporary(
+                    "results.view",
+                    now.checked_add(Duration::from_secs(grant)).unwrap(),
+                ),
+            ],
+            now.checked_add(Duration::from_secs(session)),
+        );
+        login(&mut h, &state, token);
+        h.shell.launch(LaunchAction::open("report"));
+        h.frames(3);
+        let mut delay = Duration::MAX;
+        for _ in 0..4 {
+            delay = idle_delay(&mut h);
+        }
+        assert!(
+            delay <= Duration::from_secs(expected),
+            "an idle shell waits {delay:?} past an expiry {expected}s away"
+        );
+        assert!(
+            delay >= Duration::from_secs(expected - 2),
+            "precondition: nothing else wakes the shell sooner ({delay:?})"
         );
     }
     Ok(())

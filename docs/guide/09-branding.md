@@ -27,7 +27,7 @@ Choose the hook that matches the part of the product you want to change.
 |---|---|---|
 | "Just our company colour" | One line of `[theme.palette] primary` | none |
 | "Our own flat or gradient background" | `[desktop] wallpaper = "#0B2237"`, or `Wallpaper::Gradient` | none |
-| "Pick one of the crate's presets" | `[theme] preset = "base"` \| `"abyss"` \| `"linen"` | none |
+| "Pick one of the crate's presets" | `[theme] preset = "base"` \| `"abyss"` \| `"linen"` \| `"signal"` \| `"contrast"` | none |
 | "Use the Abyss preset" | `.preset(Preset::Abyss)` — palette + background (§8.1) | none |
 | "Settings menus in our colours and layout" | `settings::add_all` + `SettingsConfig` (§8.3) | none |
 | "Our whole colour system" | The `[theme.palette]` roles, or `ShellBuilder::palettes(dark, light)` | none |
@@ -72,7 +72,7 @@ config file takes it from there.
 // Add the chosen decoder to your application's dependencies.
 
 let shell = fairing::Shell::builder(config)
-    .image_loader(|ctx: &egui::Context, path: &std::path::Path| {
+    .image_loader(fairing::once(Box::new(|ctx: &egui::Context, path: &std::path::Path| {
         let bytes = std::fs::read(path).map_err(|e| fairing::Error::Io {
             path: path.display().to_string(),
             message: e.to_string(),
@@ -83,7 +83,7 @@ let shell = fairing::Shell::builder(config)
         let size = [rgba.width() as usize, rgba.height() as usize];
         let img = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
         Ok(ctx.load_texture(path.to_string_lossy(), img, egui::TextureOptions::LINEAR))
-    })
+    })))
     .build(&ctx)?;
 ```
 
@@ -360,13 +360,13 @@ theme values, including `[theme.palette]` overrides.
 use fairing::{ColorRole, Theme};
 use fairing::desktop::Wallpaper;
 
-shell.set_wallpaper(Wallpaper::ThemedPainter(Box::new(
+shell.set_wallpaper(Wallpaper::ThemedPainter(fairing::once(Box::new(
     |painter: &egui::Painter, rect: egui::Rect, theme: &Theme| {
         // Do not capture colours — **read them from `theme` every frame** so they follow.
         painter.rect_filled(rect, 0.0, theme.color(ColorRole::Background));
         my_art(painter, rect, &theme.palette);
     },
-)));
+))));
 # }
 ```
 
@@ -470,14 +470,14 @@ Register a drawing closure and use its returned `CustomIconId`. The crate is unt
 
 ```rust
 # fn f(shell: &mut fairing::Shell, ctx: &egui::Context) -> fairing::Result<()> {
-let id = shell.register_icon_painter(Box::new(
-    |painter: &egui::Painter, rect: egui::Rect, style: &fairing::icons::IconStyle, color: egui::Color32| {
+let id = shell.register_icon_painter(fairing::once(Box::new(
+    |painter, rect, (style, color)| {
         // `color` is **already resolved** — the role tint, the theme crossfade and the
         // disabled alpha are all in it. Using it as-is keeps the icon contract.
         painter.circle_filled(rect.center(), rect.width() * 0.4, color);
         let _ = style;
     },
-));
+)));
 // Use it wherever an IconRef::Custom(id) goes.
 # let _ = id;
 # Ok(()) }
@@ -485,7 +485,7 @@ let id = shell.register_icon_painter(Box::new(
 
 Two constraints:
 
-- **It is `Fn`, not `FnMut`.** `IconPainter = Box<dyn Fn(..)>`; invocation does not provide mutable
+- **It is `Fn`, not `FnMut`.** `IconPainter = Callback<Box<dyn Fn(..)>>`; invocation does not provide mutable
   access to captures through `FnMut`.
   If you need a cache, capture a `RefCell` — that is what `brand::manta_painter` does.
   (`Mutex` / `RwLock` / `OnceLock` are banned in this crate.)
@@ -598,12 +598,12 @@ that is how the instrument-panel look (a caption under each icon) comes out.
 # const MY_BRAND_BAR: egui::Color32 = egui::Color32::BLACK;
 # fn f(config: fairing::config::ShellConfig, ctx: &egui::Context) -> fairing::Result<()> {
 let shell = fairing::Shell::builder(config)
-    .status_bar_painter(|ui, cx| {
+    .status_bar_painter(fairing::once(Box::new(|ui, cx| {
         // `cx` brings the item list, the gate results and the theme. The built-in render is
         // not called.
         ui.painter().rect_filled(cx.rect, 0.0, MY_BRAND_BAR);
         // … draw it our way
-    })
+    })))
     .build(ctx)?;
 # let _ = shell;
 # Ok(()) }

@@ -13,7 +13,7 @@ use fairing::Shell;
 /// *can* produce is the set `ALL` says it can.
 #[test]
 fn add_all_registers_exactly_the_listed_screens() -> fairing::Result<()> {
-    let h = Harness::from_builder(|ctx| {
+    let h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access())
             .services(fairing::services::mock::services())
             .build(ctx)?;
@@ -22,7 +22,7 @@ fn add_all_registers_exactly_the_listed_screens() -> fairing::Result<()> {
             &SettingsConfig::default().ignoring_capabilities(),
         );
         Ok(shell)
-    })?;
+    }))?;
     let registry = h.shell.observe();
     for id in screens::ALL {
         assert!(

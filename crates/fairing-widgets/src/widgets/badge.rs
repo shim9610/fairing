@@ -6,8 +6,7 @@
 //! rectangle; it does not create a separate interactive target.
 
 use super::BadgeLook;
-use crate::cx::WidgetCx as Cx;
-use crate::theme::{ColorRole, Theme};
+use crate::theme::{paint_status_mark, paint_status_plate, ColorRole, Status, Theme};
 use crate::unit::round_u8;
 use egui::{Color32, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Vec2};
 
@@ -162,48 +161,21 @@ impl<'a> CountBadge<'a> {
 
     /// The pill's size, without drawing it.
     #[must_use]
-    pub fn measure(&self, painter: &egui::Painter, theme: &Theme) -> Vec2 {
-        let h = self.height.unwrap_or(theme.control.badge_h);
-        if matches!(self.value, BadgeValue::Dot) {
-            return Vec2::splat(h * theme.control.badge_dot_ratio);
-        }
-        let text = badge_text(self.value, theme.control.badge_max);
-        Vec2::new(pill_width(painter, theme, &text, h), h)
-    }
-
-    /// Draw it in the layout, as a thing of its own.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> Response {
-        let size = self.measure(ui.painter(), cx.theme);
-        let visible = self.visible();
-        let take = if visible || self.reserve {
-            size
-        } else {
-            Vec2::ZERO
-        };
-        let (rect, response) = ui.allocate_exact_size(take, Sense::hover());
-        if !visible {
-            return response;
-        }
-        let at = Rect::from_center_size(rect.center(), size);
-        if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.badge.as_mut()) {
-            let text = badge_text(self.value, cx.theme.control.badge_max);
-            custom(
-                ui.painter(),
-                &mut BadgeLook {
-                    rect: at,
-                    value: self.value,
-                    text: &text,
-                    tone: self.tone,
-                    enabled: self.enabled,
-                    theme: cx.theme,
-                    icons: &mut *cx.icons,
-                },
-            );
-            return response;
-        }
-        let ink = Ink::of(cx.theme, self.tone, false, self.enabled);
-        paint(ui.painter(), cx.theme, at, self.value, ink);
-        response
+    pub fn measure(
+        &self,
+        painter: &egui::Painter,
+        theme: &Theme,
+        security: crate::kernel::SecurityContext<'_>,
+    ) -> Vec2 {
+        crate::kernel::dispatch(security, self, |widget| {
+            let h = widget.height.unwrap_or(theme.control.badge_h);
+            if matches!(widget.value, BadgeValue::Dot) {
+                return Vec2::splat(h * theme.control.badge_dot_ratio);
+            }
+            let text = badge_text(widget.value, theme.control.badge_max);
+            Vec2::new(pill_width(painter, theme, &text, h), h)
+        })
+        .unwrap_or(Vec2::ZERO)
     }
 
     /// Draw over a caller-owned rectangle without allocating a separate UI slot.
@@ -216,15 +188,61 @@ impl<'a> CountBadge<'a> {
         theme: &Theme,
         host: Rect,
         anchor: BadgeAnchor,
+        security: crate::kernel::SecurityContext<'_>,
     ) -> Rect {
-        if !self.visible() {
-            return Rect::NOTHING;
+        crate::kernel::dispatch(security, self, |widget| {
+            if !widget.visible() {
+                return Rect::NOTHING;
+            }
+            let size = widget.measure(painter, theme, security);
+            let at = Rect::from_center_size(anchor.on(host), size);
+            let ink = Ink::of(theme, widget.tone, true, widget.enabled);
+            paint(painter, theme, at, widget.value, ink, security);
+            at.expand(theme.control.stroke_mark)
+        })
+        .unwrap_or(Rect::NOTHING)
+    }
+}
+
+impl crate::kernel::Control for CountBadge<'_> {
+    type Output = Response;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let size = widget.measure(ui.painter(), cx.theme, cx.security);
+        let visible = widget.visible();
+        let take = if visible || widget.reserve {
+            size
+        } else {
+            Vec2::ZERO
+        };
+        let (rect, response) = ui.allocate_exact_size(take, Sense::hover());
+        if !visible {
+            return response;
         }
-        let size = self.measure(painter, theme);
-        let at = Rect::from_center_size(anchor.on(host), size);
-        let ink = Ink::of(theme, self.tone, true, self.enabled);
-        paint(painter, theme, at, self.value, ink);
-        at.expand(theme.control.stroke_mark)
+        let at = Rect::from_center_size(rect.center(), size);
+        if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.badge.as_mut()) {
+            let text = badge_text(widget.value, cx.theme.control.badge_max);
+            custom.invoke(
+                ui.painter(),
+                &mut BadgeLook {
+                    rect: at,
+                    value: widget.value,
+                    text: &text,
+                    tone: widget.tone,
+                    enabled: widget.enabled,
+                    theme: cx.theme,
+                    icons: &mut *cx.icons,
+                },
+                cx.security,
+            );
+            return response;
+        }
+        let ink = Ink::of(cx.theme, widget.tone, false, widget.enabled);
+        paint(ui.painter(), cx.theme, at, widget.value, ink, cx.security);
+        response
     }
 }
 
@@ -263,6 +281,9 @@ struct Ink {
     digits: Color32,
     /// Transparent for an inline badge.
     halo: Color32,
+    /// The status the tone stands for, and the dimming the colours above already carry: an alert
+    /// is a danger, and a theme with status marks gives it danger's shape.
+    status: Option<(Status, f32)>,
 }
 
 impl Ink {
@@ -275,6 +296,7 @@ impl Ink {
             } else {
                 Color32::TRANSPARENT
             },
+            status: Status::of_role(tone.fill()).map(|status| (status, 1.0)),
         };
         if enabled {
             ink
@@ -284,15 +306,30 @@ impl Ink {
                 pill: ink.pill.gamma_multiply(a),
                 digits: ink.digits.gamma_multiply(a),
                 halo: ink.halo.gamma_multiply(a),
+                status: ink.status.map(|(status, _)| (status, a)),
             }
         }
     }
 }
 
 /// The pill, its halo and its digits.
-fn paint(painter: &egui::Painter, theme: &Theme, at: Rect, value: BadgeValue<'_>, ink: Ink) {
+fn paint(
+    painter: &egui::Painter,
+    theme: &Theme,
+    at: Rect,
+    value: BadgeValue<'_>,
+    ink: Ink,
+    security: crate::kernel::SecurityContext<'_>,
+) {
     if matches!(value, BadgeValue::Dot) {
         let r = at.width() * 0.5;
+        // A theme with status marks draws the alert dot as danger's diamond, a little larger than
+        // the dot so the shape survives at this size.
+        if let Some((status, alpha)) = ink.status {
+            if paint_status_mark(painter, theme, at.expand(r * 0.35), status, alpha, security) {
+                return;
+            }
+        }
         if ink.halo.a() > 0 {
             // R11: a circle's stroke sits **outside** its path, so the halo lands on `[r, r + w]`
             // with no radius correction — the dot's own extent is untouched.
@@ -316,7 +353,13 @@ fn paint(painter: &egui::Painter, theme: &Theme, at: Rect, value: BadgeValue<'_>
             StrokeKind::Outside,
         );
     }
-    painter.rect_filled(at, radius, ink.pill);
+    // The plate is the status's shape where the theme asks for one, and the pill otherwise.
+    let shaped = ink.status.is_some_and(|(status, alpha)| {
+        paint_status_plate(painter, theme, at, status, alpha, security)
+    });
+    if !shaped {
+        painter.rect_filled(at, radius, ink.pill);
+    }
     let text = badge_text(value, theme.control.badge_max);
     let font = egui::FontId::proportional(at.height() * theme.control.badge_text_ratio);
     let n = f32::from(cells(&text).max(1));

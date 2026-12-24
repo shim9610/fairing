@@ -143,17 +143,20 @@ impl Route {
 }
 
 // Geometry admission and idle tracking observe even a cancelled physical press.
-pub(crate) fn owned_events<R>(ctx: &Context, read: impl FnOnce(&[Event]) -> R) -> Option<R> {
+pub(crate) fn owned_events<R>(
+    ctx: &Context,
+    read: fairing_widgets::kernel::Callback<impl FnOnce(&[Event]) -> R>,
+) -> Option<R> {
     let plugin = ctx.plugin_opt::<InjectPlugin>()?;
     let plugin = plugin.lock();
     let route = &plugin.route;
     route.owner.filter(|p| p.viewport == ctx.viewport_id())?;
-    Some(read(&route.events))
+    fairing_widgets::kernel::scoped(read, route.events.as_slice())
 }
 
 pub(crate) fn captured<R>(
     ctx: &Context,
-    read: impl FnOnce(&[Event], Option<Pos2>, Rect) -> R,
+    read: fairing_widgets::kernel::Callback<impl FnOnce((&[Event], Option<Pos2>, Rect)) -> R>,
 ) -> Option<R> {
     let plugin = ctx.plugin_opt::<InjectPlugin>()?;
     let plugin = plugin.lock();
@@ -162,5 +165,5 @@ pub(crate) fn captured<R>(
         return None;
     }
     let owner = route.owner.filter(|p| p.viewport == ctx.viewport_id())?;
-    Some(read(&route.events, route.down, owner.rect))
+    fairing_widgets::kernel::scoped(read, (route.events.as_slice(), route.down, owner.rect))
 }

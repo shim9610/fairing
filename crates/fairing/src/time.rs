@@ -162,13 +162,15 @@ impl WallTime {
             ClockFormat::Hm => write!(out, "{:02}:{:02}", c.hour, c.minute),
             ClockFormat::Hms => write!(out, "{:02}:{:02}:{:02}", c.hour, c.minute, c.second),
             ClockFormat::Hm12 => {
-                around(out, half, |out| write!(out, "{h12}:{:02}", c.minute));
+                around(out, half, format_args!("{h12}:{:02}", c.minute));
                 Ok(())
             }
             ClockFormat::Hms12 => {
-                around(out, half, |out| {
-                    write!(out, "{h12}:{:02}:{:02}", c.minute, c.second)
-                });
+                around(
+                    out,
+                    half,
+                    format_args!("{h12}:{:02}:{:02}", c.minute, c.second),
+                );
                 Ok(())
             }
             ClockFormat::DateHm => {
@@ -180,7 +182,7 @@ impl WallTime {
             }
             ClockFormat::DateHm12 => {
                 let _ = write!(out, "{:02}-{:02} ", c.month, c.day);
-                around(out, half, |out| write!(out, "{h12}:{:02}", c.minute));
+                around(out, half, format_args!("{h12}:{:02}", c.minute));
                 Ok(())
             }
         };
@@ -226,13 +228,13 @@ pub(crate) mod labels {
 
 /// Write `half` with the time in place of its `{t}` — the time and the word, where a table left
 /// the `{t}` out.
-fn around(out: &mut String, half: &str, time: impl FnOnce(&mut String) -> std::fmt::Result) {
+fn around(out: &mut String, half: &str, time: std::fmt::Arguments<'_>) {
     if let Some((before, after)) = half.split_once("{t}") {
         out.push_str(before);
-        let _ = time(out);
+        let _ = std::fmt::Write::write_fmt(out, time);
         out.push_str(after);
     } else {
-        let _ = time(out);
+        let _ = std::fmt::Write::write_fmt(out, time);
         out.push(' ');
         out.push_str(half);
     }

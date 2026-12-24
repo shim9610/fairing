@@ -41,6 +41,12 @@ pub enum Command {
     /// Log out as [`LaunchAction::Logout`]: token mode detaches local authority; legacy
     /// prompt mode resets to the starting subject. Dispatch also emits the host request.
     Logout,
+    /// Latch an alarm on the alarm band (the rail-and-alarm-band structure).
+    RaiseAlarm(Box<crate::alarm::Alarm>),
+    /// Acknowledge an alarm. The shell checks `[rail_alarm] ack_gate` when it handles this.
+    AcknowledgeAlarm(crate::alarm::AlarmId),
+    /// The alarm band's status line while nothing is unacknowledged.
+    SetMachineStatus(Box<crate::alarm::MachineStatus>),
     /// An icon badge.
     SetBadge {
         /// The declaration id.
@@ -132,7 +138,10 @@ impl ShellHandle {
     ///
     /// # Errors
     /// Full or disconnected. See `BoundedSender::try_send_with` for concurrent close semantics.
-    pub fn try_send_with(&self, make: impl FnOnce() -> Command) -> Result<(), QueueErrorKind> {
+    pub fn try_send_with(
+        &self,
+        make: fairing_widgets::kernel::Callback<impl FnOnce(()) -> Command>,
+    ) -> Result<(), QueueErrorKind> {
         let result = self.tx.try_send_with(make);
         if result.is_ok() {
             self.waker.wake();
@@ -148,7 +157,7 @@ impl ShellHandle {
     /// the factory; a previously reserved factory may still run after receiver close.
     pub fn try_send_fallible_with<E>(
         &self,
-        make: impl FnOnce() -> Result<Command, E>,
+        make: fairing_widgets::kernel::Callback<impl FnOnce(()) -> Result<Command, E>>,
     ) -> Result<(), TryBuildSendError<E>> {
         let result = self.tx.try_send_fallible_with(make);
         if result.is_ok() {
@@ -168,7 +177,7 @@ impl ShellHandle {
     ) -> Result<(), TryBuildSendError<crate::notify::AdmissionError>> {
         let result = self
             .tx
-            .try_send_fallible_with(|| Toast::try_new(text).map(Command::Toast));
+            .try_send_fallible_with(crate::once(|()| Toast::try_new(text).map(Command::Toast)));
         if result.is_ok() {
             self.waker.wake();
         } else {
@@ -211,7 +220,7 @@ impl ShellHandle {
         let _ = self.try_send(command);
     }
 
-    fn post_with(&self, make: impl FnOnce() -> Command) {
+    fn post_with(&self, make: fairing_widgets::kernel::Callback<impl FnOnce(()) -> Command>) {
         let _ = self.try_send_with(make);
     }
 
@@ -247,33 +256,33 @@ impl ShellHandle {
 
     /// A badge.
     pub fn set_badge(&self, id: impl Into<String>, badge: Option<Badge>) {
-        self.post_with(|| Command::SetBadge {
+        self.post_with(crate::once(|()| Command::SetBadge {
             id: id.into(),
             badge,
-        });
+        }));
     }
 
     /// Write a setting. The shell checks the gate (`Shell::launch(LaunchAction::Set)`).
     pub fn set_setting(&self, key: impl Into<SettingKey>, value: SettingValue) {
-        self.post_with(|| Command::SetSetting {
+        self.post_with(crate::once(|()| Command::SetSetting {
             key: key.into(),
             value,
-        });
+        }));
     }
 
     /// Request an unlock: [`AccessEvent::UnlockRequested`](crate::access::AccessEvent::UnlockRequested)
     /// goes out, and in `prompt` mode with an authenticator the shell's prompt opens; a grant runs
     /// `then` through the gate.
     pub fn request_unlock(&self, gate: impl Into<Gate>, then: Option<LaunchAction>) {
-        self.post_with(|| Command::RequestUnlock {
+        self.post_with(crate::once(|()| Command::RequestUnlock {
             gate: gate.into(),
             then,
-        });
+        }));
     }
 
     /// Queue a notification from any thread. Retention and heads-up display follow shell policy.
     pub fn notify(&self, notification: Notification) {
-        self.post_with(|| Command::Notify(notification));
+        self.post_with(crate::once(|()| Command::Notify(notification)));
     }
 
     /// A toast, from any thread. Either `"text"` or a [`Toast`].
@@ -292,6 +301,32 @@ impl ShellHandle {
         }
     }
 
+    /// Latch an alarm on the alarm band. It stays there until it is acknowledged; raising an id
+    /// that is already latched updates its text and severity in place.
+    ///
+    /// Only the rail-and-alarm-band structure (`[shell] structure = "rail_alarm"`) has a band:
+    /// in the default structure the alarm is dropped with a warning.
+    pub fn raise_alarm(&self, alarm: crate::alarm::Alarm) {
+        self.post_with(crate::once(|()| Command::RaiseAlarm(Box::new(alarm))));
+    }
+
+    /// Ask for an alarm to be acknowledged, as the band's button does.
+    ///
+    /// The shell decides it when it handles the command: `[rail_alarm] ack_gate` is checked
+    /// against the session as it is **then**. A session that does not pass leaves the alarm
+    /// latched and gets [`ShellEvent::AlarmAckDenied`](crate::ShellEvent::AlarmAckDenied);
+    /// one that passes gets [`ShellEvent::AlarmAcknowledged`](crate::ShellEvent::AlarmAcknowledged).
+    pub fn acknowledge_alarm(&self, id: crate::alarm::AlarmId) {
+        self.post(Command::AcknowledgeAlarm(id));
+    }
+
+    /// Set the one-line machine status the alarm band shows while nothing is unacknowledged.
+    pub fn set_machine_status(&self, status: crate::alarm::MachineStatus) {
+        self.post_with(crate::once(|()| {
+            Command::SetMachineStatus(Box::new(status))
+        }));
+    }
+
     /// Dismiss a notification.
     pub fn dismiss_notification(&self, id: NotificationId) {
         self.post(Command::DismissNotification(id));
@@ -304,7 +339,7 @@ impl ShellHandle {
 
     /// Replace the motion tokens (the tuning tool). Animations in flight are left alone.
     pub fn set_motion(&self, tokens: MotionTokens) {
-        self.post_with(|| Command::SetMotion(tokens));
+        self.post_with(crate::once(|()| Command::SetMotion(tokens)));
     }
 
     /// The wake handle (hand it to backend and scenario threads).

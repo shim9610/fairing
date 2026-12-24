@@ -40,6 +40,8 @@ impl std::error::Error for QueueCapacityError {}
 pub enum QueueErrorKind {
     /// All slots, including producers' reservations, are occupied.
     Full,
+    /// The live policy rejected the payload factory.
+    Denied,
     /// The receiver has been dropped.
     Disconnected,
 }
@@ -47,6 +49,7 @@ impl fmt::Display for QueueErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Full => "queue full",
+            Self::Denied => "payload factory denied",
             Self::Disconnected => "queue disconnected",
         })
     }
@@ -281,10 +284,13 @@ impl<T> BoundedSender<T> {
     ///
     /// # Errors
     /// Full or disconnected. A payload rejected after construction is dropped.
-    pub fn try_send_with(&self, make: impl FnOnce() -> T) -> Result<(), QueueErrorKind> {
+    pub fn try_send_with(
+        &self,
+        make: fairing_widgets::kernel::Callback<impl FnOnce(()) -> T>,
+    ) -> Result<(), QueueErrorKind> {
         let permit = self.reserve()?;
         self.publish(Envelope {
-            message: make(),
+            message: fairing_widgets::kernel::scoped(make, ()).ok_or(QueueErrorKind::Denied)?,
             _permit: permit,
         })
         .map_err(|error| error.kind())
@@ -296,10 +302,12 @@ impl<T> BoundedSender<T> {
     /// Queue admission failure or the factory's error; no message is enqueued on either.
     pub fn try_send_fallible_with<E>(
         &self,
-        make: impl FnOnce() -> Result<T, E>,
+        make: fairing_widgets::kernel::Callback<impl FnOnce(()) -> Result<T, E>>,
     ) -> Result<(), TryBuildSendError<E>> {
         let permit = self.reserve().map_err(TryBuildSendError::Queue)?;
-        let message = make().map_err(TryBuildSendError::Build)?;
+        let message = fairing_widgets::kernel::scoped(make, ())
+            .ok_or(TryBuildSendError::Queue(QueueErrorKind::Denied))?
+            .map_err(TryBuildSendError::Build)?;
         self.publish(Envelope {
             message,
             _permit: permit,
@@ -394,15 +402,48 @@ mod tests {
     }
 
     #[test]
+    fn denied_factories_release_capacity_without_entering_the_body() {
+        use fairing_widgets::kernel::{restrict, Callback, Policy};
+        let (tx, inbox) = Inbox::<usize>::bounded(1).unwrap();
+        let live = Cell::new(true);
+        let entries = Cell::new(0);
+        let result = restrict(
+            &Policy::new(&|| live.get()),
+            (),
+            Callback::new(|()| {
+                live.set(false);
+                let build = |()| {
+                    entries.set(entries.get() + 1);
+                    42
+                };
+                assert_eq!(
+                    tx.try_send_with(Callback::new(build)),
+                    Err(QueueErrorKind::Denied)
+                );
+                assert!(matches!(
+                    tx.try_send_fallible_with(Callback::new(|()| Ok::<_, ()>(build(())))),
+                    Err(super::TryBuildSendError::Queue(QueueErrorKind::Denied))
+                ));
+                assert_eq!(tx.stats().outstanding, 0);
+                live.set(true);
+                tx.try_send_with(Callback::new(build)).unwrap();
+            }),
+        );
+        assert_eq!(result, Some(()));
+        assert_eq!(entries.get(), 1);
+        assert_eq!(inbox.try_recv().unwrap(), 42);
+    }
+
+    #[test]
     fn factories_do_not_run_on_full_or_closed_queues_and_close_releases_messages() {
         let (tx, inbox) = Inbox::bounded(1).unwrap();
         let calls = Cell::new(0);
         tx.try_send(7).unwrap();
         assert_eq!(
-            tx.try_send_with(|| {
+            tx.try_send_with(fairing_widgets::kernel::Callback::new(|()| {
                 calls.set(calls.get() + 1);
                 8
-            }),
+            })),
             Err(QueueErrorKind::Full)
         );
         assert_eq!(calls.get(), 0);
@@ -410,10 +451,10 @@ mod tests {
         assert_eq!(tx.stats().outstanding, 0);
         assert!(!tx.stats().receiver_open);
         assert_eq!(
-            tx.try_send_with(|| {
+            tx.try_send_with(fairing_widgets::kernel::Callback::new(|()| {
                 calls.set(calls.get() + 1);
                 9
-            }),
+            })),
             Err(QueueErrorKind::Disconnected)
         );
         assert_eq!(calls.get(), 0);
@@ -427,14 +468,16 @@ mod tests {
     fn an_unwinding_or_reentrant_factory_does_not_leak_its_reservation() {
         let (tx, inbox) = Inbox::<u8>::bounded(1).unwrap();
         let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = tx.try_send_with(|| panic!("synthetic factory failure"));
+            let _ = tx.try_send_with(fairing_widgets::kernel::Callback::new(|()| {
+                panic!("synthetic factory failure")
+            }));
         }));
         assert!(failure.is_err());
         assert_eq!(tx.stats().outstanding, 0);
-        tx.try_send_with(|| {
+        tx.try_send_with(fairing_widgets::kernel::Callback::new(|()| {
             assert_eq!(tx.try_send(2).unwrap_err().kind(), QueueErrorKind::Full);
             1
-        })
+        }))
         .unwrap();
         assert_eq!(inbox.try_recv().unwrap(), 1);
     }
@@ -443,10 +486,10 @@ mod tests {
     fn close_during_factory_returns_a_disconnected_error_and_releases_the_slot() {
         let (tx, inbox) = Inbox::<u8>::bounded(1).unwrap();
         assert_eq!(
-            tx.try_send_with(|| {
+            tx.try_send_with(fairing_widgets::kernel::Callback::new(|()| {
                 drop(inbox);
                 3
-            }),
+            })),
             Err(QueueErrorKind::Disconnected)
         );
         assert_eq!(tx.stats().outstanding, 0);

@@ -10,7 +10,7 @@ mod admission;
 mod center;
 mod heads_up;
 mod hooks;
-mod model;
+pub(crate) mod model;
 mod toast;
 
 pub use admission::{
@@ -29,3 +29,6 @@ pub use model::{Level, Notification, NotificationId, Toast, ToastInput};
 pub(crate) use toast::ToastAction;
 #[doc(hidden)]
 pub use toast::{ActiveToast, ToastPhase, ToastQueue};
+
+#[cfg(test)]
+mod reachable;

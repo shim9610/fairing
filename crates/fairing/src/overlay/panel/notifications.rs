@@ -150,6 +150,7 @@ pub(super) fn swipe_hint(
         icon,
         &icon_style,
         theme,
+        crate::SHELL_UI,
     );
 }
 /// One notification card (the icon disc · the title · the body · the progress · the close).
@@ -179,6 +180,7 @@ pub(super) fn draw_notification_row(
     // **What is about to happen** is laid down in the place the card has moved off first, and the card goes over it.
     swipe_hint(ui, parts, item, home, dx, &style);
     painter.rect_filled(card, style.radius, theme.color(ColorRole::SurfaceVariant));
+    crate::theme::paint_surface_edge(&painter, theme, card, style.radius, 1.0, crate::SHELL_UI);
 
     let heading = if allowed {
         galley(row.texts, TextKey::Title(item.id))
@@ -234,13 +236,27 @@ pub(super) fn draw_notification_row(
         (Some(icon), true) => icon,
         _ => &fallback,
     };
-    parts.icons.paint(
-        &painter,
-        Rect::from_center_size(puck.center(), Vec2::splat(icon_px)),
-        icon,
-        &icon_style,
-        theme,
-    );
+    let icon_rect = Rect::from_center_size(puck.center(), Vec2::splat(icon_px));
+    // A theme with status marks draws the severity's shape here; any other draws the icon.
+    if !(allowed
+        && crate::notify::model::paint_level_mark(
+            &painter,
+            theme,
+            icon_rect,
+            item.level,
+            1.0,
+            crate::SHELL_UI,
+        ))
+    {
+        parts.icons.paint(
+            &painter,
+            icon_rect,
+            icon,
+            &icon_style,
+            theme,
+            crate::SHELL_UI,
+        );
+    }
 
     // With `[notify] dismiss_button = false` the × is not drawn at all — the only ways to dismiss are a
     // left swipe and "clear all". Not drawing it widens the text column by that much.
@@ -279,9 +295,12 @@ pub(super) fn draw_notification_row(
                 egui::pos2(text_x, card.max.y - style.card_pad * 0.6 - h),
                 Vec2::new((text_right - text_x).max(0.0), h),
             );
-            painter.rect_filled(bar, h * 0.5, theme.color(ColorRole::Outline));
+            // The unfilled track is the quiet fill the done part reads on.
+            let done_ink = theme.color(ColorRole::Primary);
+            painter.rect_filled(bar, h * 0.5, theme.quiet_fill(done_ink, 1.5));
+            crate::theme::paint_surface_edge(&painter, theme, bar, h * 0.5, 1.0, crate::SHELL_UI);
             let done = Rect::from_min_size(bar.min, Vec2::new(bar.width() * p.clamp(0.0, 1.0), h));
-            painter.rect_filled(done, h * 0.5, theme.color(ColorRole::Primary));
+            painter.rect_filled(done, h * 0.5, done_ink);
         }
     }
     if !closable {
@@ -331,6 +350,7 @@ pub(super) fn draw_notification_row(
         &builtin::CLOSE,
         &x_style,
         theme,
+        crate::SHELL_UI,
     );
     CardOut {
         closed: close_resp.clicked(),

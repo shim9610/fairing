@@ -550,6 +550,79 @@ mod tests {
         }
     }
 
+    /// A gap of exactly `within` still counts; a longer one starts over, for both triggers.
+    #[test]
+    fn a_knock_keeps_its_gap_to_the_instant() {
+        let t0 = Instant::now();
+        let gap = Duration::from_secs(1);
+        let late = gap + Duration::from_millis(1);
+        for (wait, opens) in [(gap, true), (late, false)] {
+            let mut taps = TapKnock::new(2).within(gap);
+            assert_eq!(taps.feed(&input(t0, &[], &[], 1)), KnockStep::Advanced);
+            let step = taps.feed(&input(t0 + wait, &[], &[], 1));
+            assert_eq!(step == KnockStep::Opened, opens, "taps after {wait:?}");
+
+            let mut zones = ZoneKnock::corners([Corner::TopLeft, Corner::BottomRight]).within(gap);
+            let first = [still(egui::pos2(5.0, 5.0))];
+            let second = [still(egui::pos2(795.0, 475.0))];
+            assert_eq!(zones.feed(&input(t0, &first, &[], 0)), KnockStep::Advanced);
+            let step = zones.feed(&input(t0 + wait, &second, &[], 0));
+            assert_eq!(step == KnockStep::Opened, opens, "zones after {wait:?}");
+        }
+    }
+
+    /// A wrong region in the middle starts the sequence over, and a tap counts only where it
+    /// went down and came up inside the region.
+    #[test]
+    fn a_zone_sequence_needs_every_tap_in_order_inside_its_region() {
+        let t0 = Instant::now();
+        let order = [Corner::TopLeft, Corner::TopRight, Corner::BottomLeft];
+        let (tl, tr, bl) = (
+            egui::pos2(5.0, 5.0),
+            egui::pos2(795.0, 5.0),
+            egui::pos2(5.0, 475.0),
+        );
+        let feed = |knock: &mut ZoneKnock, tap: Tap| knock.feed(&input(t0, &[tap], &[], 0));
+
+        let mut knock = ZoneKnock::corners(order);
+        assert_eq!(feed(&mut knock, still(tl)), KnockStep::Advanced);
+        assert_eq!(
+            feed(&mut knock, still(egui::pos2(400.0, 240.0))),
+            KnockStep::Reset
+        );
+        assert_eq!(feed(&mut knock, still(tr)), KnockStep::Idle);
+        assert_eq!(
+            feed(&mut knock, still(bl)),
+            KnockStep::Idle,
+            "a wrong tap kept the count"
+        );
+
+        // The corner square is 0.12 × 480 = 57.6 pt: down inside, up 4 pt outside (within slop).
+        let mut knock = ZoneKnock::corners(order);
+        let slipped = Tap {
+            press: egui::pos2(55.0, 5.0),
+            release: egui::pos2(59.0, 5.0),
+            travel: 4.0,
+        };
+        assert_eq!(feed(&mut knock, slipped), KnockStep::Idle);
+        assert_eq!(knock.remaining(), Some(3));
+    }
+
+    /// A corner zone's outline on a square screen, as its public fields give it.
+    #[test]
+    fn a_corner_zone_outlines_its_corner() {
+        let s = 0.2;
+        for (corner, min, max) in [
+            (Corner::TopLeft, (0.0, 0.0), (s, s)),
+            (Corner::TopRight, (1.0 - s, 0.0), (1.0, s)),
+            (Corner::BottomLeft, (0.0, 1.0 - s), (s, 1.0)),
+            (Corner::BottomRight, (1.0 - s, 1.0 - s), (1.0, 1.0)),
+        ] {
+            let zone = Zone::corner(corner, s);
+            assert_eq!((zone.min, zone.max), (min, max), "{corner:?}");
+        }
+    }
+
     /// The Android way: `count - 1` of them advance and the last one opens.
     #[test]
     fn tap_knock_opens_on_the_last_poke() {

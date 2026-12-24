@@ -23,40 +23,29 @@ impl DesktopView {
             ui.painter().rect_filled(rect, 0.0, veil(cx.theme));
         }
         let metrics = cx.theme.metrics;
-        // The automatic grid is reckoned on the area with the dock and the indicator taken out. A change
-        // of placement can change the page count, so the area is worked out once more.
-        self.fit_grid(rect, &metrics);
-        // Advance the press animation. No repaint is requested here — the shell's stage 15 decides it
-        // together, through `DesktopView::is_animating`.
-        self.press.tick(cx.now);
-        let grid = self.grid_rect(rect, &metrics);
-        let cell = metrics
-            .icon_cell
-            .min(grid.width() / f32::from(self.columns.max(1)))
-            .min(grid.height() / f32::from(self.rows.max(1)))
-            .max(1.0);
-        self.refresh_label_width(cell, metrics.desktop_label_pad);
-
         // A spent press neither presses an icon nor drives the page.
         let raw_press = if self.spent {
             None
         } else {
             raw_press(ui, Self::layer_id())
         };
+        let vx = ui.input(|i| i.pointer.velocity().x);
+        let (grid, drag_active) = self.page_frame(rect, &metrics, raw_press, vx, &cx.theme.motion);
+        // Advance the press animation. No repaint is requested here — the shell's stage 15 decides it
+        // together, through `DesktopView::is_animating`.
+        self.press.tick(cx.now);
+        let cell = metrics
+            .icon_cell
+            .min(grid.width() / f32::from(self.columns.max(1)))
+            .min(grid.height() / f32::from(self.rows.max(1)))
+            .max(1.0);
+        self.refresh_label_width(cell, metrics.desktop_label_pad);
         // A long press is the desktop's where the desktop is what the finger is on — not under the
         // shade, the prompt or a screen.
         let held = self
             .held
             .filter(|pos| !self.spent && ui.ctx().layer_id_at(*pos) == Some(Self::layer_id()));
         let mut long = None;
-        // A4: a horizontal drag over the grid drives the page. The width `W` is the grid's.
-        self.page_width = grid.width();
-        // The rubber band is taken again from the current theme every frame — holding the value from
-        // construction leaves the pull-back resistance at the end on its default however `[motion]
-        // page.rubber` changes.
-        self.swipe.set_rubber(cx.theme.motion.page.rubber);
-        self.swipe.configure(self.pages.len(), grid.width());
-        let drag_active = self.drive_page_swipe(ui, grid, raw_press, &cx.theme.motion);
         let mut action = None;
         let mut pressed = None;
         let goto_page;
@@ -328,8 +317,13 @@ impl DesktopView {
                 // `texture.id()` is `#[inline]` and takes no lock — the only `TextureHandle` method
                 // that may be called from the paint loop.
             } => paint_fitted(painter, rect, theme, texture.id(), *source_size, *fit),
-            Wallpaper::Painter(cb) => cb(painter, rect),
-            Wallpaper::ThemedPainter(cb) => cb(painter, rect, theme),
+            Wallpaper::Painter(cb) => {
+                fairing_widgets::kernel::scoped2(cb.by_ref(), painter, rect).unwrap_or_default();
+            }
+            Wallpaper::ThemedPainter(cb) => {
+                fairing_widgets::kernel::scoped3(cb.by_ref(), painter, rect, theme)
+                    .unwrap_or_default();
+            }
         }
     }
 }

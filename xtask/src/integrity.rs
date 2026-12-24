@@ -39,9 +39,11 @@ pub(crate) fn check(root: &Path) -> Result<bool> {
     manifests(root, &members, &mut problems)?;
     lockfile(root, &members, &mut problems)?;
     msrv_in_prose(root, &mut problems)?;
+    workflow_actions(root, &mut problems)?;
+    placed_examples_have_icons(root, &mut problems)?;
 
     println!(
-        "integrity: .cargo/config.toml · vendor/ · [patch]/[replace] · the members' lints · Cargo.lock's provenance · the MSRV the docs quote ({} members)",
+        "integrity: .cargo/config.toml · vendor/ · [patch]/[replace] · the members' lints · Cargo.lock's provenance · the MSRV the docs quote · pinned workflow actions · example icons ({} members)",
         members.len()
     );
     if problems.is_empty() {
@@ -52,6 +54,54 @@ pub(crate) fn check(root: &Path) -> Result<bool> {
         println!("integrity violation: {problem}");
     }
     Ok(false)
+}
+
+/// Every external action a workflow runs is named by a full commit SHA, so a moved tag cannot change it.
+fn workflow_actions(root: &Path, problems: &mut Vec<String>) -> Result<()> {
+    let dir = root.join(".github").join("workflows");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Ok(());
+    };
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            matches!(
+                path.extension().and_then(|e| e.to_str()),
+                Some("yml" | "yaml")
+            )
+        })
+        .collect();
+    files.sort();
+    for file in files {
+        let shown = display(root, &file);
+        for (index, line) in util::read_file(&file)?.lines().enumerate() {
+            if let Some(action) = unpinned_action(line) {
+                problems.push(format!(
+                    "workflow action `{action}` in {shown}:{} is not pinned to a commit SHA",
+                    index + 1
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn unpinned_action(line: &str) -> Option<&str> {
+    let line = line.trim_start();
+    let line = line.strip_prefix("- ").unwrap_or(line).trim_start();
+    let value = line.strip_prefix("uses:")?.split(" #").next()?.trim();
+    let value = value.trim_matches(|c| c == '"' || c == '\'');
+    if value.starts_with("./") {
+        return None;
+    }
+    let pinned = value.rsplit_once('@').is_some_and(|(name, sha)| {
+        !name.is_empty()
+            && sha.len() == 40
+            && sha
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    });
+    (!pinned).then_some(value)
 }
 
 /// Inspect `.cargo/config[.toml]` at the workspace root and each listed member root.
@@ -124,6 +174,89 @@ fn msrv_in_prose(root: &Path, problems: &mut Vec<String>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// A documented declaration placed on the desktop or dock names an icon; without one it is not shown.
+fn placed_examples_have_icons(root: &Path, problems: &mut Vec<String>) -> Result<()> {
+    let mut files = vec![root.join("README.md")];
+    for dir in [root.join("crates"), root.join("docs")] {
+        let mut stack = vec![dir];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for path in entries.filter_map(|entry| entry.ok().map(|entry| entry.path())) {
+                if path.is_dir() && !path.ends_with("target") {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == "md") {
+                    files.push(path);
+                }
+            }
+        }
+    }
+    files.sort();
+    for file in files {
+        let shown = display(root, &file);
+        for line in iconless_placements(&util::read_file(&file)?) {
+            problems.push(format!(
+                "{shown}:{line} places a declaration on the desktop or dock without `.icon(..)`"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// One-based lines in Rust code blocks that call `.desktop()` or `.dock()` on a declaration whose
+/// builder chain, back to the statement that starts it, names no icon.
+fn iconless_placements(text: &str) -> Vec<usize> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut found = Vec::new();
+    let mut start = None;
+    for (index, line) in lines.iter().enumerate() {
+        let fence = line.trim_start();
+        if fence.starts_with("```") {
+            start = match start {
+                None if fence.trim_start_matches('`').starts_with("rust") => Some(index + 1),
+                _ => None,
+            };
+            continue;
+        }
+        let Some(first) = start else { continue };
+        let placed = [".desktop()", ".dock()"].iter().any(|call| {
+            line.match_indices(call).any(|(at, _)| {
+                !line
+                    .get(at + call.len()..)
+                    .is_some_and(|rest| rest.trim_start().starts_with('.'))
+            })
+        });
+        if !placed {
+            continue;
+        }
+        let chain = lines
+            .get(first..=index)
+            .unwrap_or_default()
+            .iter()
+            .rev()
+            .take_while(|line| !line.trim().is_empty())
+            .scan(false, |done, line| {
+                if *done {
+                    return None;
+                }
+                *done = line.contains("add(") || line.trim_end().ends_with(';');
+                Some(*line)
+            });
+        let mut named = false;
+        for (step, line) in chain.enumerate() {
+            if step > 0 && line.trim_end().ends_with(';') {
+                break;
+            }
+            named |= line.contains(".icon(");
+        }
+        if !named {
+            found.push(index + 1);
+        }
+    }
+    found
 }
 
 fn vendor_dir(root: &Path, problems: &mut Vec<String>) {
@@ -370,6 +503,46 @@ mod tests {
         );
         assert!(problems.is_empty(), "{problems:?}");
         Ok(())
+    }
+
+    #[test]
+    fn a_placed_example_must_name_an_icon() {
+        let without =
+            "```rust\nshell.add(\n    screen(\"a\", |ui, _| {})\n        .desktop(),\n);\n```\n";
+        assert_eq!(super::iconless_placements(without), vec![4]);
+        let dock = "```rust\nlet x = 1;\nshell.add(action(\"a\", |_| {}).dock());\n```\n";
+        assert_eq!(super::iconless_placements(dock), vec![3]);
+        let previous = "```rust\nshell.add(screen(\"b\", f).icon(I).desktop());\nshell.add(screen(\"a\", f).desktop());\n```\n";
+        assert_eq!(super::iconless_placements(previous), vec![3]);
+        for text in [
+            "```rust\nshell.add(\n    screen(\"a\", f)\n        .icon(I)\n        .desktop(),\n);\n```\n",
+            "```rust\nlet r = h.shell.desktop().icon_rect(\"a\");\n```\n",
+            "```toml\n.desktop()\n```\nSee `.desktop()`.\n",
+        ] {
+            assert!(super::iconless_placements(text).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn workflow_actions_must_name_a_commit() {
+        for line in [
+            "      - uses: actions/checkout@v4",
+            "        uses: actions/checkout@main # v4",
+            "      - uses: 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83d'",
+            "      - uses: actions/checkout",
+            "      - uses: docker://alpine:3",
+            "      - uses: \"actions/checkout@DE0FAC2E4500DABE0009E67214FF5F5447CE83DD\"",
+        ] {
+            assert!(super::unpinned_action(line).is_some(), "{line}");
+        }
+        for line in [
+            "      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6",
+            "        uses: \"github/codeql-action/init@de0fac2e4500dabe0009e67214ff5f5447ce83dd\"",
+            "      - uses: ./.github/actions/setup",
+            "      - run: echo uses: actions/checkout@v4",
+        ] {
+            assert!(super::unpinned_action(line).is_none(), "{line}");
+        }
     }
 
     #[test]

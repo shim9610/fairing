@@ -4,26 +4,17 @@
     reason = "Integration failures retain the violated public contract"
 )]
 use fairing::access::{
-    AccessEvent, AuthOutcome, Permission, PermissionBound, Protected, SessionController,
-    SessionGrant, Subject,
+    AccessEvent, AuthOutcome, PermissionBound, Protected, SessionController, SessionGrant, Subject,
 };
 use fairing::elements::{Element, ElementTree};
-use fairing::{egui, Cx, Gate, LaunchAction, ProtectedShell, Shell, ShellConfig, ShellEvent};
+use fairing::{egui, Cx, LaunchAction, ProtectedShell, Shell, ShellConfig, ShellEvent};
 use std::{cell::Cell, rc::Rc};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AppPermission {
-    View,
-    Edit,
-}
-impl Permission for AppPermission {
-    fn gate(self) -> Gate {
-        Gate::borrowed(match self {
-            Self::View => "customer.results",
-            Self::Edit => "customer.calibrate",
-        })
-    }
-}
+#[derive(Debug, PartialEq, Eq)]
+struct AppPermissionDomain;
+type AppPermission = fairing::access::PermissionKey<AppPermissionDomain>;
+const VIEW: AppPermission = AppPermission::new("customer.results");
+const EDIT: AppPermission = AppPermission::new("customer.calibrate");
 
 fn config() -> ShellConfig {
     let mut config = ShellConfig::default();
@@ -33,7 +24,7 @@ fn config() -> ShellConfig {
 }
 fn authenticate(shell: &mut ProtectedShell, ctx: &egui::Context) -> SessionController {
     shell.add(Protected::new(
-        AppPermission::View,
+        VIEW,
         fairing::action("login-primer", |_| {}),
     ));
     shell.launch(LaunchAction::run("login-primer"));
@@ -48,8 +39,8 @@ fn authenticate(shell: &mut ProtectedShell, ctx: &egui::Context) -> SessionContr
     let (owner, token) = SessionController::issue(
         Subject::default(),
         vec![
-            SessionGrant::base_for(AppPermission::View),
-            SessionGrant::inactive_for(AppPermission::Edit),
+            SessionGrant::base_for(VIEW),
+            SessionGrant::inactive_for(EDIT),
         ],
         None,
         shell.session_time(),
@@ -107,22 +98,22 @@ fn customer_enum_and_trait_elements_are_dispatched_without_manual_child_guards(
     let calls = [Rc::new(Cell::new(0usize)), Rc::new(Cell::new(0usize))];
     let measures = [Rc::new(Cell::new(0usize)), Rc::new(Cell::new(0usize))];
     let rects = [Rc::new(Cell::new(None)), Rc::new(Cell::new(None))];
-    let children = [AppPermission::Edit, AppPermission::View]
+    let children = [EDIT, VIEW]
         .into_iter()
         .enumerate()
         .map(|(index, permission)| {
-            ElementTree::leaf(CustomerLeaf {
+            ElementTree::leaf(
                 permission,
-                calls: Rc::clone(calls.get(index).unwrap()),
-                measurements: Rc::clone(measures.get(index).unwrap()),
-                rect: Rc::clone(rects.get(index).unwrap()),
-            })
+                CustomerLeaf {
+                    permission,
+                    calls: Rc::clone(calls.get(index).unwrap()),
+                    measurements: Rc::clone(measures.get(index).unwrap()),
+                    rect: Rc::clone(rects.get(index).unwrap()),
+                },
+            )
         })
         .collect();
-    shell.add_elements(
-        "results",
-        ElementTree::row(AppPermission::View, 7.0, children)?,
-    );
+    shell.add_elements("results", ElementTree::row(VIEW, 7.0, children)?);
     shell.launch(LaunchAction::open("results"));
     for _ in 0..4 {
         frame(&mut shell, &ctx);
@@ -136,17 +127,14 @@ fn customer_enum_and_trait_elements_are_dispatched_without_manual_child_guards(
     let compact = rects[1].get().unwrap();
     let token = shell.observe().session_token().unwrap();
     let snapshot = token.snapshot(shell.session_time()).unwrap();
-    assert!(snapshot.allows_permission(AppPermission::View));
+    assert!(snapshot.allows_permission(VIEW));
     assert!(
-        !snapshot.allows_permission(AppPermission::Edit),
+        !snapshot.allows_permission(EDIT),
         "enum variants collapsed to one type-wide permission"
     );
     owner
         .replace_grants(
-            vec![
-                SessionGrant::base_for(AppPermission::View),
-                SessionGrant::base_for(AppPermission::Edit),
-            ],
+            vec![SessionGrant::base_for(VIEW), SessionGrant::base_for(EDIT)],
             None,
             shell.session_time(),
         )
@@ -170,7 +158,7 @@ fn denied_custom_nav_values_do_not_reserve_cells_before_layout() -> fairing::Res
     let calls = Rc::new(Cell::new(0));
     let painted = Rc::clone(&calls);
     shell.add(Protected::new(
-        AppPermission::Edit,
+        EDIT,
         fairing::nav_item("private", move |_, _| painted.set(painted.get() + 1)),
     ));
     let mut owner = authenticate(&mut shell, &ctx);
@@ -193,10 +181,7 @@ fn denied_custom_nav_values_do_not_reserve_cells_before_layout() -> fairing::Res
     );
     owner
         .replace_grants(
-            vec![
-                SessionGrant::base_for(AppPermission::View),
-                SessionGrant::base_for(AppPermission::Edit),
-            ],
+            vec![SessionGrant::base_for(VIEW), SessionGrant::base_for(EDIT)],
             None,
             shell.session_time(),
         )
@@ -211,7 +196,7 @@ fn denied_custom_nav_values_do_not_reserve_cells_before_layout() -> fairing::Res
     );
     owner
         .replace_grants(
-            vec![SessionGrant::base_for(AppPermission::View)],
+            vec![SessionGrant::base_for(VIEW)],
             None,
             shell.session_time(),
         )
@@ -254,10 +239,11 @@ fn external_screens_need_no_manual_guard_and_requirement_drift_fails_closed() ->
     let ctx = egui::Context::default();
     let mut shell = Shell::builder(config()).build_protected(&ctx)?;
     let _owner = authenticate(&mut shell, &ctx);
-    let requirement = Rc::new(Cell::new(AppPermission::View));
+    let requirement = Rc::new(Cell::new(VIEW));
     let calls = Rc::new(Cell::new(0));
-    shell.add_screen(
+    shell.add_tracked_screen(
         "customer",
+        Rc::clone(&requirement),
         CustomerScreen {
             requirement: Rc::clone(&requirement),
             calls: Rc::clone(&calls),
@@ -268,13 +254,159 @@ fn external_screens_need_no_manual_guard_and_requirement_drift_fails_closed() ->
         frame(&mut shell, &ctx);
     }
     assert!(calls.get() > 0);
-    requirement.set(AppPermission::Edit);
+    requirement.set(EDIT);
     let before = calls.get();
     frame(&mut shell, &ctx);
     assert_eq!(
         calls.get(),
         before,
         "changed screen declaration retained an earlier permission"
+    );
+    Ok(())
+}
+
+struct DriftingScreen {
+    requirement: Rc<Cell<AppPermission>>,
+    /// What an operation in the screen's policy scope returned before and after the
+    /// requirement changed during the same call.
+    seen: Rc<Cell<Option<(bool, bool)>>>,
+}
+impl PermissionBound for DriftingScreen {
+    type Required = AppPermission;
+    fn required_permission(&self) -> AppPermission {
+        self.requirement.get()
+    }
+}
+impl fairing::Screen for DriftingScreen {
+    fn ui(&mut self, _: &mut egui::Ui, _: &mut Cx<'_>) {
+        if self.seen.get().is_some() {
+            return;
+        }
+        let probe =
+            || fairing::fairing_widgets::kernel::scoped(fairing::once(|()| ()), ()).is_some();
+        let before = probe();
+        self.requirement.set(EDIT);
+        let after = probe();
+        self.requirement.set(VIEW);
+        self.seen.set(Some((before, after)));
+    }
+}
+
+/// The entry check reads the declared requirement once. A requirement changed
+/// inside the call is caught by every later policy observation in that call.
+#[test]
+fn a_requirement_changed_inside_a_screen_call_denies_its_later_operations() -> fairing::Result<()> {
+    let ctx = egui::Context::default();
+    let mut shell = Shell::builder(config()).build_protected(&ctx)?;
+    let _owner = authenticate(&mut shell, &ctx);
+    let requirement = Rc::new(Cell::new(VIEW));
+    let seen = Rc::new(Cell::new(None));
+    shell.add_tracked_screen(
+        "drifting",
+        Rc::clone(&requirement),
+        DriftingScreen {
+            requirement: Rc::clone(&requirement),
+            seen: Rc::clone(&seen),
+        },
+    );
+    shell.launch(LaunchAction::open("drifting"));
+    for _ in 0..4 {
+        frame(&mut shell, &ctx);
+    }
+    assert_eq!(
+        seen.get(),
+        Some((true, false)),
+        "an operation after the requirement changed ran under the earlier one"
+    );
+
+    // A finished call leaves nothing behind: once the first key has changed for good,
+    // another screen's operations still answer to their own requirement alone.
+    requirement.set(EDIT);
+    let next = Rc::new(Cell::new(None));
+    shell.add_tracked_screen(
+        "next",
+        Rc::new(Cell::new(VIEW)),
+        DriftingScreen {
+            requirement: Rc::new(Cell::new(VIEW)),
+            seen: Rc::clone(&next),
+        },
+    );
+    shell.launch(LaunchAction::open("next"));
+    for _ in 0..4 {
+        frame(&mut shell, &ctx);
+    }
+    assert_eq!(
+        next.get().map(|(before, _)| before),
+        Some(true),
+        "a finished call's requirement still governed a later screen"
+    );
+    Ok(())
+}
+
+/// A tracked screen that writes down the lifecycle events and results it is handed.
+struct Listening {
+    requirement: Rc<Cell<AppPermission>>,
+    events: Rc<std::cell::RefCell<Vec<String>>>,
+    opened: bool,
+}
+impl PermissionBound for Listening {
+    type Required = AppPermission;
+    fn required_permission(&self) -> AppPermission {
+        self.requirement.get()
+    }
+}
+impl fairing::Screen for Listening {
+    fn ui(&mut self, _: &mut egui::Ui, cx: &mut Cx<'_>) {
+        if !std::mem::replace(&mut self.opened, true) {
+            cx.open("pick");
+        }
+    }
+    fn on_lifecycle(&mut self, event: fairing::screen::Lifecycle, _: &mut Cx<'_>) {
+        self.events.borrow_mut().push(format!("{event:?}"));
+    }
+    fn on_result(&mut self, from: &str, value: fairing::screen::ScreenValue, _: &mut Cx<'_>) {
+        self.events
+            .borrow_mut()
+            .push(format!("result {from} {value:?}"));
+    }
+}
+
+/// A tracked declaration forwards lifecycle events and results to its screen
+/// under the same entry check as its `ui`.
+#[test]
+fn a_tracked_screen_receives_its_lifecycle_and_results() -> fairing::Result<()> {
+    let ctx = egui::Context::default();
+    let mut shell = Shell::builder(config()).build_protected(&ctx)?;
+    let _owner = authenticate(&mut shell, &ctx);
+    let events = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let requirement = Rc::new(Cell::new(VIEW));
+    shell.add_tracked_screen(
+        "listening",
+        Rc::clone(&requirement),
+        Listening {
+            requirement: Rc::clone(&requirement),
+            events: Rc::clone(&events),
+            opened: false,
+        },
+    );
+    shell.add(Protected::new(
+        VIEW,
+        fairing::screen("pick", |_: &mut egui::Ui, cx: &mut Cx<'_>| {
+            cx.finish_with(fairing::screen::ScreenValue::Int(7));
+        }),
+    ));
+    shell.launch(LaunchAction::open("listening"));
+    for _ in 0..8 {
+        frame(&mut shell, &ctx);
+    }
+    let events = events.borrow();
+    assert!(
+        events.iter().any(|event| event == "Created"),
+        "no lifecycle event reached the screen: {events:?}"
+    );
+    assert!(
+        events.iter().any(|event| event == "result pick Int(7)"),
+        "the result did not reach the screen: {events:?}"
     );
     Ok(())
 }

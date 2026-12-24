@@ -136,7 +136,7 @@ limits input length nor prevents copies in egui, the allocator or the backend:
 
 ```rust,ignore
 let mut psk = zeroize::Zeroizing::new(String::with_capacity(64)); // room for a 63-character WPA2 passphrase
-TextField::new(&mut psk).password(true).hint("Password").show(ui, &mut cx.widgets());
+fairing::widgets::show(TextField::new(&mut psk).password(true).hint("Password"), ui, &mut cx.widgets());
 ```
 
 `fairing` does not depend on `zeroize`. `TextField::password(true)` clears the
@@ -620,7 +620,8 @@ Built-in keys are constants in `fairing::settings::keys`. Put your own under
 | `keys::BLUETOOTH_ENABLED` | `"bluetooth.enabled"` | `BluetoothBackend::set_enabled` |
 | `keys::DISPLAY_BRIGHTNESS` | `"display.brightness"` | `DisplayBackend::set_brightness` (0..=100) |
 | `keys::RADIO_AIRPLANE` | `"radio.airplane"` | Inverts Wi-Fi and Bluetooth together |
-| `keys::THEME_DARK` | `"theme.dark"` | The theme crossfade — no backend, internal to the shell |
+| `keys::THEME_DARK` | `"theme.dark"` | The theme crossfade — no backend, internal to the shell. Fixed, and a write ignored, under a one-mode preset (`signal`, `contrast`) |
+| `keys::THEME_MODE_FIXED` | `"theme.mode_fixed"` | Read-only, written by the shell: `true` while the active preset is drawn in one mode only; absent otherwise |
 | `keys::AUDIO_VOLUME` | `"audio.volume"` | `AudioBackend::set_volume` (0..=100) |
 | `keys::AUDIO_MUTED` | `"audio.muted"` | `AudioBackend::set_muted` |
 | `keys::UI_SILENT` | `"ui.silent"` | None; a new notification asks for no `Cue::Notify` while it is on |
@@ -811,7 +812,7 @@ by sending `ClockMsg::Set(WallTime)` to the `MockControl<ClockMsg>` from
 
 ## Bounded service channels
 
-Choose storage and work limits per connection with `Inbox::configured((InboxConfig::default()).configure(|config| { config.capacity = InboxCapacity::Bounded(1024); config.batch_limit = 256; }))`. Both worker examples
+Choose storage and work limits per connection with `Inbox::configured({ let mut config = InboxConfig::default(); config.capacity = InboxCapacity::Bounded(1024); config.batch_limit = 256;  config })`. Both worker examples
 above use configured update channels and finite polling. `InboxCapacity::Unbounded`
 selects unlimited storage for a trusted, rate-controlled producer; `drain()` still
 respects the finite `batch_limit`. A zero batch limit pauses consumption. After a
@@ -826,7 +827,7 @@ poll). Existing constructors keep their signatures. To choose limits explicitly:
 ```rust
 use fairing::inbox::{InboxCapacity, InboxConfig};
 use fairing::services::mock::MockWifi;
-let mut wifi = MockWifi::with_inbox((InboxConfig::default()).configure(|config| { config.capacity = InboxCapacity::Bounded(32); config.batch_limit = 8; }))?;
+let mut wifi = MockWifi::with_inbox({ let mut config = InboxConfig::default(); config.capacity = InboxCapacity::Bounded(32); config.batch_limit = 8;  config })?;
 wifi.set_inbox_batch_limit(0); // pause; accepted messages and controls remain valid
 wifi.set_inbox_batch_limit(8); // resume; poll again after changing the budget
 # Ok::<(), fairing::inbox::QueueCapacityError>(())

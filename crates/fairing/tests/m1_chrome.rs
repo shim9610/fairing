@@ -45,11 +45,14 @@ fn text_spec(id: &str, text: &str, priority: i8) -> StatusItemSpec {
 /// With no place given, it fills row-first in declaration order.
 #[test]
 fn desktop_places_declarations_in_order() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        for id in ["a", "b", "c"] {
-            sh.add(stub(id).icon(icon::GAUGE).desktop());
-        }
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            for id in ["a", "b", "c"] {
+                sh.add(stub(id).icon(icon::GAUGE).desktop());
+            }
+        }),
+    )?;
     h.frames(2);
     let page = h
         .shell
@@ -70,10 +73,13 @@ fn config_page_override_places_icon() -> fairing::Result<()> {
     let cfg = ShellConfig::from_toml(
         "[desktop]\ncolumns = 4\nrows = 3\n\n[[desktop.pages]]\nicons = [{ id = \"b\", col = 2, row = 1 }]\n",
     )?;
-    let mut h = test_shell(cfg, |sh| {
-        sh.add(stub("a").icon(icon::GAUGE).desktop());
-        sh.add(stub("b").icon(icon::BELL).desktop());
-    })?;
+    let mut h = test_shell(
+        cfg,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("a").icon(icon::GAUGE).desktop());
+            sh.add(stub("b").icon(icon::BELL).desktop());
+        }),
+    )?;
     h.frames(2);
     let page = h
         .shell
@@ -94,27 +100,27 @@ fn config_page_override_places_icon() -> fairing::Result<()> {
 #[test]
 fn config_override_relabels_and_hides_locked_icon() -> fairing::Result<()> {
     let mut cfg = access_config(&["viewer", "admin"], Some("top"));
-    cfg.desktop.pages = vec![(PageConfig::default()).configure(|api_config_value| {
-        api_config_value.icons = vec![
-            (IconOverride::default()).configure(|api_config_value| {
-                api_config_value.id = "secret".to_owned();
-                api_config_value.label = Some("Secret".to_owned());
-                api_config_value.icon = Some("lock".to_owned());
-                api_config_value.locked = Some("hide".to_owned());
-            }),
-            (IconOverride::default()).configure(|api_config_value| {
-                api_config_value.id = "nope".to_owned();
-            }),
-        ];
-    })];
-    let mut h = test_shell(cfg, |sh| {
-        sh.add(
-            stub("secret")
-                .title("The original label")
-                .icon(icon::GAUGE)
-                .desktop(),
-        );
-    })?;
+    let mut page = PageConfig::default();
+    let mut secret = IconOverride::default();
+    secret.id = "secret".to_owned();
+    secret.label = Some("Secret".to_owned());
+    secret.icon = Some("lock".to_owned());
+    secret.locked = Some("hide".to_owned());
+    let mut unknown = IconOverride::default();
+    unknown.id = "nope".to_owned();
+    page.icons = vec![secret, unknown];
+    cfg.desktop.pages = vec![page];
+    let mut h = test_shell(
+        cfg,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                stub("secret")
+                    .title("The original label")
+                    .icon(icon::GAUGE)
+                    .desktop(),
+            );
+        }),
+    )?;
     h.frames(2);
     let page = h
         .shell
@@ -138,20 +144,23 @@ fn config_override_relabels_and_hides_locked_icon() -> fairing::Result<()> {
 /// `Hidden` does not draw, and a `Locked` tap does not open but asks to be unlocked.
 #[test]
 fn hidden_icon_not_rendered_and_locked_tap_requests_unlock() -> fairing::Result<()> {
-    let mut h = test_shell(access_config(&["viewer", "admin"], Some("top")), |sh| {
-        sh.add(
-            stub("hidden")
-                .icon(icon::GAUGE)
-                .desktop()
-                .visibility(Visibility::Hidden),
-        );
-        sh.add(
-            stub("locked")
-                .icon(icon::BELL)
-                .desktop()
-                .visibility(Visibility::Locked),
-        );
-    })?;
+    let mut h = test_shell(
+        access_config(&["viewer", "admin"], Some("top")),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                stub("hidden")
+                    .icon(icon::GAUGE)
+                    .desktop()
+                    .visibility(Visibility::Hidden),
+            );
+            sh.add(
+                stub("locked")
+                    .icon(icon::BELL)
+                    .desktop()
+                    .visibility(Visibility::Locked),
+            );
+        }),
+    )?;
     h.frames(2);
     assert!(h.shell.desktop().icon_rect("hidden").is_none());
     let rect = h
@@ -180,16 +189,19 @@ fn hidden_icon_not_rendered_and_locked_tap_requests_unlock() -> fairing::Result<
 fn desktop_action_icon_tap_runs_action() -> fairing::Result<()> {
     let runs = Rc::new(Cell::new(0_u32));
     let counter = Rc::clone(&runs);
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(
-            action("beep", move |_: &mut Cx| {
-                counter.set(counter.get() + 1);
-            })
-            .title("beep")
-            .icon(icon::BELL)
-            .desktop(),
-        );
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(
+                action("beep", move |_: &mut Cx| {
+                    counter.set(counter.get() + 1);
+                })
+                .title("beep")
+                .icon(icon::BELL)
+                .desktop(),
+            );
+        }),
+    )?;
     h.frames(2);
     let rect = h
         .shell
@@ -210,10 +222,13 @@ fn desktop_action_icon_tap_runs_action() -> fairing::Result<()> {
 /// `.dock()  // in the dock too` comment would suggest, so it is pinned down here.
 #[test]
 fn desktop_and_dock_together_place_only_in_the_dock() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("both").icon(icon::GAUGE).desktop().dock());
-        sh.add(stub("grid").icon(icon::GAUGE).desktop());
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("both").icon(icon::GAUGE).desktop().dock());
+            sh.add(stub("grid").icon(icon::GAUGE).desktop());
+        }),
+    )?;
     h.frames(2);
     let dock: Vec<&str> = h
         .shell
@@ -255,12 +270,14 @@ fn every_dock_placement_keeps_the_grid_clear() -> fairing::Result<()> {
         let seen_in = Rc::clone(&seen);
         let mut config = single_level_access();
         config.motion.reduce = true;
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             let mut shell = fairing::Shell::builder(config)
                 .services(fairing::Services::null())
-                .slot_painter(move |_ui: &mut egui::Ui, slot: SlotCx<'_>| {
-                    seen_in.borrow_mut().push((slot.in_dock, slot.cell));
-                })
+                .slot_painter(fairing::once(Box::new(
+                    move |_ui: &mut egui::Ui, slot: SlotCx<'_>| {
+                        seen_in.borrow_mut().push((slot.in_dock, slot.cell));
+                    },
+                )))
                 .build(ctx)?;
             for id in ["d1", "d2"] {
                 shell.add(stub(id).icon(icon::GAUGE).dock());
@@ -270,7 +287,7 @@ fn every_dock_placement_keeps_the_grid_clear() -> fairing::Result<()> {
             }
             shell.set_dock_placement(placement);
             Ok(shell)
-        })?;
+        }))?;
         // The first frame settles the layout and the second draws with it.
         h.frames(2);
         seen.borrow_mut().clear();
@@ -319,12 +336,15 @@ fn dock_follows_config_order_then_declarations() -> fairing::Result<()> {
         .iter()
         .map(|s| (*s).to_owned())
         .collect();
-    let mut h = test_shell(cfg, |sh| {
-        sh.add(stub("a").icon(icon::GAUGE).dock());
-        for id in ["b", "c", "d", "e", "f"] {
-            sh.add(stub(id).icon(icon::GAUGE));
-        }
-    })?;
+    let mut h = test_shell(
+        cfg,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("a").icon(icon::GAUGE).dock());
+            for id in ["b", "c", "d", "e", "f"] {
+                sh.add(stub(id).icon(icon::GAUGE));
+            }
+        }),
+    )?;
     h.frames(2);
     let ids: Vec<&str> = h
         .shell
@@ -356,9 +376,12 @@ fn dock_follows_config_order_then_declarations() -> fairing::Result<()> {
 /// The badge: `set_badge` is `false` for an id that is not there and `true` for one that is, and it survives a rebuild.
 #[test]
 fn badge_survives_rebuild_and_unknown_id_is_false() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("a").icon(icon::GAUGE).desktop());
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("a").icon(icon::GAUGE).desktop());
+        }),
+    )?;
     h.frames(2);
     assert!(!h.shell.set_badge("zzz", Some(&Badge::Count(1))));
     assert!(h.shell.set_badge("a", Some(&Badge::Count(3))));
@@ -397,11 +420,14 @@ fn page_indicator_tap_switches_page() -> fairing::Result<()> {
     let mut cfg = single_level_access();
     cfg.desktop.columns = 2;
     cfg.desktop.rows = 1;
-    let mut h = test_shell(cfg, |sh| {
-        for id in ["a", "b", "c", "d"] {
-            sh.add(stub(id).icon(icon::GAUGE).desktop());
-        }
-    })?;
+    let mut h = test_shell(
+        cfg,
+        fairing::once(|sh: &mut fairing::Shell| {
+            for id in ["a", "b", "c", "d"] {
+                sh.add(stub(id).icon(icon::GAUGE).desktop());
+            }
+        }),
+    )?;
     h.frames(2);
     assert_eq!(h.shell.desktop().pages().len(), 2);
     assert_eq!(h.shell.desktop().page(), 0);
@@ -474,16 +500,19 @@ fn desktop_press_feedback_starts_on_first_frame_and_settles() -> fairing::Result
 fn status_bar_custom_item_and_builtin_remove() -> fairing::Result<()> {
     let calls = Rc::new(Cell::new(0_u32));
     let counter = Rc::clone(&calls);
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(status_item(
-            "temp",
-            Slot::Right,
-            move |ui: &mut egui::Ui, _: &mut Cx| {
-                counter.set(counter.get() + 1);
-                ui.label("42C");
-            },
-        ));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(status_item(
+                "temp",
+                Slot::Right,
+                move |ui: &mut egui::Ui, _: &mut Cx| {
+                    counter.set(counter.get() + 1);
+                    ui.label("42C");
+                },
+            ));
+        }),
+    )?;
     h.frames(3);
     assert!(calls.get() >= 3, "it draws every frame");
     assert!(h.shell.status_bar().item_rect("temp").is_some());
@@ -505,7 +534,10 @@ fn status_bar_custom_item_and_builtin_remove() -> fairing::Result<()> {
 /// The left, centre and right slot order. The left starts from the left, the right from the right edge, and the centre is centred.
 #[test]
 fn status_bar_slots_are_laid_out_left_center_right() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     {
         h.shell
             .set_status_items(Slot::Left, vec![text_spec("t.left", "LEFT", 0)]);
@@ -544,7 +576,10 @@ fn status_bar_slots_are_laid_out_left_center_right() -> fairing::Result<()> {
 /// Where the width is short it folds the lower-`priority` items first.
 #[test]
 fn status_bar_collapses_low_priority_first() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |_| {})?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|_: &mut fairing::Shell| {}),
+    )?;
     {
         h.shell.set_status_items(Slot::Left, vec![]);
         h.shell.set_status_items(Slot::Center, vec![]);
@@ -598,22 +633,25 @@ fn status_bar_gate_filters_items() -> fairing::Result<()> {
     cfg.access
         .gates
         .insert("open".to_owned(), "viewer".to_owned());
-    let mut h = test_shell(cfg, |sh| {
-        sh.add(status_item(
-            "open",
-            Slot::Left,
-            |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("open");
-            },
-        ));
-        sh.add(status_item(
-            "secret",
-            Slot::Left,
-            |ui: &mut egui::Ui, _: &mut Cx| {
-                ui.label("secret");
-            },
-        ));
-    })?;
+    let mut h = test_shell(
+        cfg,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(status_item(
+                "open",
+                Slot::Left,
+                |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("open");
+                },
+            ));
+            sh.add(status_item(
+                "secret",
+                Slot::Left,
+                |ui: &mut egui::Ui, _: &mut Cx| {
+                    ui.label("secret");
+                },
+            ));
+        }),
+    )?;
     h.frames(2);
     assert!(
         h.shell.status_bar().item_rect("open").is_some(),
@@ -629,9 +667,12 @@ fn status_bar_gate_filters_items() -> fairing::Result<()> {
 /// An item tap → `ItemTapped(id)` → the shell runs the `tap_action`.
 #[test]
 fn status_bar_item_tap_runs_tap_action() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("wifi-settings"));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("wifi-settings"));
+        }),
+    )?;
     {
         let mut spec = text_spec("t.net", "NET", 0);
         spec.tap_action = Some(LaunchAction::open("wifi-settings"));
@@ -659,10 +700,13 @@ fn status_bar_item_tap_runs_tap_action() -> fairing::Result<()> {
 /// Back → pop, home → the desktop. The touch target is 48 px or more.
 #[test]
 fn nav_back_pops_and_home_returns_to_desktop() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("a").icon(icon::GAUGE).desktop());
-        sh.add(stub("b"));
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("a").icon(icon::GAUGE).desktop());
+            sh.add(stub("b"));
+        }),
+    )?;
     h.frames(2);
     h.shell.handle().launch(LaunchAction::open("a"));
     h.frames(2);
@@ -706,9 +750,12 @@ fn nav_back_pops_and_home_returns_to_desktop() -> fairing::Result<()> {
 fn nav_items_follow_config_and_recents_reports() -> fairing::Result<()> {
     let mut cfg = single_level_access();
     cfg.nav_bar.items = vec!["back".to_owned(), "home".to_owned()];
-    let mut h = test_shell(cfg, |sh| {
-        sh.add(stub("a").icon(icon::GAUGE).desktop());
-    })?;
+    let mut h = test_shell(
+        cfg,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("a").icon(icon::GAUGE).desktop());
+        }),
+    )?;
     h.frames(2);
     assert!(h.shell.nav_bar().item_rect(&NavItem::Back).is_some());
     assert!(h.shell.nav_bar().item_rect(&NavItem::Home).is_some());
@@ -719,9 +766,12 @@ fn nav_items_follow_config_and_recents_reports() -> fairing::Result<()> {
 
     let mut cfg = single_level_access();
     cfg.nav_bar.items = vec!["recents".to_owned()];
-    let mut h = test_shell(cfg, |sh| {
-        sh.add(stub("a").icon(icon::GAUGE).desktop());
-    })?;
+    let mut h = test_shell(
+        cfg,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("a").icon(icon::GAUGE).desktop());
+        }),
+    )?;
     h.frames(2);
     h.shell.handle().launch(LaunchAction::open("a"));
     h.frames(2);
@@ -755,9 +805,12 @@ fn recents_and_split_are_live_and_report() -> fairing::Result<()> {
         .iter()
         .map(|s| (*s).to_owned())
         .collect();
-    let mut h = test_shell(cfg, |sh| {
-        sh.add(stub("a").icon(icon::GAUGE).desktop());
-    })?;
+    let mut h = test_shell(
+        cfg,
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("a").icon(icon::GAUGE).desktop());
+        }),
+    )?;
     h.frames(2);
     let nav = h.shell.nav_bar();
     assert!(
@@ -801,9 +854,12 @@ fn recents_and_split_are_live_and_report() -> fairing::Result<()> {
 /// The handle logout path is checked alongside direct launch calls.
 #[test]
 fn lock_logout_and_overview_leave_as_events() -> fairing::Result<()> {
-    let mut h = test_shell(single_level_access(), |sh| {
-        sh.add(stub("a").icon(icon::GAUGE).desktop());
-    })?;
+    let mut h = test_shell(
+        single_level_access(),
+        fairing::once(|sh: &mut fairing::Shell| {
+            sh.add(stub("a").icon(icon::GAUGE).desktop());
+        }),
+    )?;
     h.frames(2);
     let _ = h.shell.poll_events();
 
@@ -866,14 +922,14 @@ fn clock_shell_with(at: fairing::time::WallTime, format: &str) -> fairing::Resul
     config.status_bar.left = Vec::new();
     config.status_bar.center = Vec::new();
     format.clone_into(&mut config.status_bar.clock_format);
-    Harness::from_builder(move |ctx| {
+    Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let services = fairing::services::Services::builder()
             .clock(fairing::services::mock::MockClock::fixed(at))
             .build();
         fairing::Shell::builder(config)
             .services(services)
             .build(ctx)
-    })
+    }))
 }
 
 /// **The 24-hour setting reaches the status bar clock**.

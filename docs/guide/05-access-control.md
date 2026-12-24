@@ -599,7 +599,7 @@ supply; your code decides when to submit that value:
 use fairing::widgets::PinPad;
 # fn body(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>, pin: &mut String) {
 
-let pad = PinPad::new(pin).len(4).keyboard(true).show(ui, &mut cx.widgets());
+let pad = fairing::widgets::show(PinPad::new(pin).len(4).keyboard(true), ui, &mut cx.widgets());
 if pad.submitted {
     let entered = std::mem::take(pin);
     // Check it however you like, then cx.shell.set_subject(..).
@@ -619,7 +619,7 @@ presses it the way a finger would.
 use fairing::widgets::PatternPad;
 # fn body(ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>, path: &mut Vec<u8>) {
 
-let pad = PatternPad::new(path).grid(3).min_points(4).show(ui, &mut cx.widgets());
+let pad = fairing::widgets::show(PatternPad::new(path).grid(3).min_points(4), ui, &mut cx.widgets());
 if pad.too_short {
     // Say "Connect at least 4 dots" — nothing was submitted.
 }

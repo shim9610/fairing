@@ -770,7 +770,7 @@ impl Osk {
         // frame pressed the panel, not the page.
         let outside = ctx.input(|i| {
             i.pointer.primary_pressed()
-                && crate::drag::press_point(i)
+                && crate::drag::press_point(i, crate::SHELL_UI)
                     .or(i.pointer.interact_pos())
                     .is_none_or(|p| !osk_rect.contains(p))
         });
@@ -933,7 +933,8 @@ impl Osk {
                                 theme,
                                 icons: set,
                             };
-                            paint(ui.painter(), &mut cx);
+                            fairing_widgets::kernel::scoped2(paint.by_mut(), ui.painter(), &mut cx)
+                                .unwrap_or_default();
                         } else {
                             let glyph = match special_icon(def.label.as_ref()) {
                                 Some(icon) => Glyph::Icon(icon),
@@ -1004,7 +1005,21 @@ impl Osk {
         }
     }
 
+    /// Whether keys tapped earlier have still to reach their field.
+    pub(crate) fn typing(&self) -> bool {
+        self.pending.is_waiting()
+    }
+
     /// While out of sight, the press counts as released.
+    pub(crate) fn revoke_edits(&mut self) {
+        self.release_press();
+        self.flush_composer();
+        self.last_focus = None;
+        if let Some(ctx) = &self.ctx {
+            inject::revoke(ctx);
+        }
+    }
+
     fn release_press(&mut self) {
         self.pending.clear();
         if let Some(ctx) = &self.ctx {
@@ -1194,7 +1209,12 @@ fn place_keys(
         }
     }
     if let Some(layout) = layout {
-        layout(&OskKeyLayoutCx::new(panel, face_index, face, theme), places);
+        fairing_widgets::kernel::scoped2(
+            layout.by_mut(),
+            &OskKeyLayoutCx::new(panel, face_index, face, theme),
+            places,
+        )
+        .unwrap_or_default();
     }
 }
 
@@ -1220,6 +1240,24 @@ fn paint_key(
     }
     let painter = ui.painter();
     painter.rect_filled(draw_rect, theme.metrics.corner_radius, fill);
+    crate::theme::paint_surface_edge(
+        painter,
+        theme,
+        draw_rect,
+        theme.metrics.corner_radius,
+        1.0,
+        crate::SHELL_UI,
+    );
+    // A key is told from the keyboard by its face: where the theme holds a control's boundary
+    // to a floor and the face does not stand off by that much, it is rimmed.
+    crate::theme::paint_control_edge(
+        painter,
+        theme,
+        draw_rect,
+        theme.metrics.corner_radius,
+        (fill, theme.color(ColorRole::Surface)),
+        crate::SHELL_UI,
+    );
     let color = if look.locked_shift {
         theme.color(ColorRole::OnPrimary)
     } else {
@@ -1239,7 +1277,15 @@ fn paint_key(
             let size = (theme.metrics.icon_size * 0.5).min(draw_rect.height() * 0.6);
             let icon_rect = Rect::from_center_size(draw_rect.center(), egui::vec2(size, size));
             let style = IconStyle::sized(size);
-            crate::icons::paint(painter, icon_rect, def, color, style.stroke_px(), icons);
+            crate::icons::paint(
+                painter,
+                icon_rect,
+                def,
+                color,
+                style.stroke_px(),
+                icons,
+                crate::SHELL_UI,
+            );
         }
     }
 }
@@ -1289,14 +1335,77 @@ mod tests {
         output.drop_without_applying_deltas();
     }
 
+    /// The previous/next keys are drawn with their vector icons, not only mapped to them: besides
+    /// its face, each key paints a shape inside its own rect. The mapping test above cannot see a
+    /// key whose icon is looked up and then never painted.
+    #[test]
+    fn previous_and_next_keys_paint_their_vector_icons() -> Result<(), String> {
+        fn flatten<'s>(shape: &'s egui::Shape, out: &mut Vec<&'s egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(v) => v.iter().for_each(|s| flatten(s, out)),
+                other => out.push(other),
+            }
+        }
+        let tokens = MotionTokens::from_config(&{
+            let mut config = MotionConfig::default();
+            config.reduce = true;
+            config
+        });
+        let mut osk = qwerty();
+        osk.update(true, OskMode::Auto, 600.0, Instant::now(), 0.016, &tokens);
+        let theme = crate::theme::Theme::light();
+        let mut icons = crate::icons::IconSet::new();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let ctx = egui::Context::default();
+        // The panel's area is new on the first frame, and egui lays a new area out invisibly.
+        let mut shapes = Vec::new();
+        for _ in 0..2 {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    let _ = osk.ui(ui.ctx(), screen, &theme, &mut icons);
+                },
+            );
+            shapes = std::mem::take(&mut output.shapes);
+            output.drop_without_applying_deltas();
+        }
+        let mut flat = Vec::new();
+        for clipped in &shapes {
+            flatten(&clipped.shape, &mut flat);
+        }
+        for label in ["⏮", "⏭"] {
+            assert!(super::special_icon(label).is_some(), "{label} has no icon");
+            let key = osk
+                .key_rect(label)
+                .ok_or_else(|| format!("the qwerty face has no {label} key"))?;
+            let strokes = flat
+                .iter()
+                .filter(|shape| !matches!(shape, egui::Shape::Rect(_)))
+                .filter(|shape| {
+                    let bounds = shape.visual_bounding_rect();
+                    bounds.is_positive() && key.contains_rect(bounds)
+                })
+                .count();
+            assert!(
+                strokes > 0,
+                "the {label} key at {key:?} painted its face but no icon"
+            );
+        }
+        Ok(())
+    }
+
     /// `hide()` does not reopen even with the focus unchanged, and releases only on the
     /// frame `wants` turns false → true. `Manual` closes on `hide()` too.
     #[test]
     fn hide_sticks_until_focus_is_regained() {
-        let tokens =
-            MotionTokens::from_config(&(MotionConfig::default()).configure(|api_config_value| {
-                api_config_value.reduce = true;
-            }));
+        let tokens = MotionTokens::from_config(&{
+            let mut api_config_value = MotionConfig::default();
+            api_config_value.reduce = true;
+            api_config_value
+        });
         let mut osk = qwerty();
         let t0 = Instant::now();
         let step = Duration::from_millis(16);
@@ -1381,10 +1490,11 @@ mod tests {
     /// The height target follows a growing screen (A5, "the interruption rule").
     #[test]
     fn height_follows_the_screen() {
-        let tokens =
-            MotionTokens::from_config(&(MotionConfig::default()).configure(|api_config_value| {
-                api_config_value.reduce = true;
-            }));
+        let tokens = MotionTokens::from_config(&{
+            let mut api_config_value = MotionConfig::default();
+            api_config_value.reduce = true;
+            api_config_value
+        });
         let mut osk = qwerty();
         let t0 = Instant::now();
         osk.update(true, OskMode::Auto, 600.0, t0, 0.016, &tokens);

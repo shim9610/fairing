@@ -11,7 +11,7 @@ p.add_argument('--source', type=Path, default=ROOT / 'crates/fairing/src/shell/i
 p.add_argument('--output', type=Path, default=ROOT / 'target/assurance/verus-input.rs')
 a = p.parse_args()
 s = a.source.read_text()
-if s.count('fn ') != 2:
+if s.count('fn ') != 3:
     raise SystemExit('Review input proof scope')
 
 def body(name):
@@ -40,6 +40,13 @@ pub fn regions_can_capture(overlay_closed: bool, prompt_open: bool, overview_ope
     -> (result: bool)
     ensures result == (overlay_closed && !prompt_open && !overview_open),
 '''
+delivery = '''
+pub fn admits_edit(target: u64, focus: u64, issued: u64, current: u64, active: bool, redirect: bool)
+    -> (result: bool)
+    ensures
+        result ==> target == focus && issued == current && active && !redirect,
+        active && !redirect && issued == current && target == focus ==> result,
+'''
 progress = '''
 pub fn quiet_pass_after_any_history(changed: bool, fresh: bool, claimed: bool,
                                   next_changed: bool, next_claimed: bool) -> (deferred: bool)
@@ -51,5 +58,5 @@ pub fn quiet_pass_after_any_history(changed: bool, fresh: bool, claimed: bool,
 }
 '''
 a.output.parent.mkdir(parents=True, exist_ok=True)
-a.output.write_text(header + body('defer_ordinary_ui') + '\n' + modal + body('regions_can_capture') + '\n' + progress)
+a.output.write_text(header + body('defer_ordinary_ui') + '\n' + modal + body('regions_can_capture') + '\n' + delivery + body('admits_edit') + '\n' + progress)
 subprocess.run([os.environ['VERUS'], '--crate-type=lib', str(a.output)], check=True)

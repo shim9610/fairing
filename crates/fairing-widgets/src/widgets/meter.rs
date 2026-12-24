@@ -11,7 +11,7 @@
 
 use super::MeterLook;
 use crate::cx::WidgetCx as Cx;
-use crate::theme::ColorRole;
+use crate::theme::{paint_status_mark, ColorRole, Status};
 use crate::unit::round_u8;
 use crate::widgets::progress::{beat_of, stalled};
 use crate::widgets::LampState;
@@ -30,6 +30,8 @@ const POINTER_RISE: f32 = 0.6;
 const POINTER_BASE: f32 = 0.9;
 /// How far a limit's tick reaches past the track's edges, in du.
 const TICK_REACH: f32 = 2.0;
+/// The verdict's status mark beside the read-out, as a fraction of the body line's height.
+const VERDICT_MARK: f32 = 0.72;
 
 /// A threshold on the scale, and the verdict a reading past it gets.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -234,117 +236,19 @@ impl<'a> Meter<'a> {
         verdict(self.value, self.normal.as_ref(), self.limits)
     }
 
-    /// Draw it.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> MeterReading {
-        let c = &cx.theme.control;
-        let thickness = self.thickness.unwrap_or(c.slider_track).max(1.0);
-        let gap = c.gap;
-        let rise = thickness * POINTER_RISE;
-        let state = self.verdict();
-
-        // The row: the pointer's rise, the track, and a line of captions if any limit has one.
-        let font = egui::TextStyle::Body.resolve(ui.style());
-        let small = egui::FontId::proportional(cx.theme.metrics.type_scale.small);
-        let caption_h = if self.limits.iter().any(|l| l.label.is_some()) {
-            ui.fonts_mut(|f| f.row_height(&small))
-        } else {
-            0.0
-        };
-        let body_h = self
-            .readout
-            .map_or(0.0, |_| ui.text_style_height(&egui::TextStyle::Body));
-        let height = (rise + thickness + TICK_REACH + caption_h).max(body_h);
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
-        let id = response.id.with(self.salt);
-
-        let aged = self.stale_after.is_some_and(|after| {
-            stalled(
-                ui,
-                id.with("beat"),
-                beat_of(Some(self.value), self.heartbeat),
-                after,
-            )
-            .is_some()
-        });
-        let ink = Ink::of(cx, state, self.enabled, aged);
-
-        // The read-out first, so the track knows how much width is left to it.
-        let readout = self.readout.map(|text| {
-            ui.painter()
-                .layout_no_wrap(text.to_owned(), font, ink.readout)
-        });
-        let cap = rect.width() * c.trailing_text_max;
-        let readout_w = readout.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
-        let track_w = (rect.width() - readout_w - if readout_w > 0.0 { gap } else { 0.0 }).max(0.0);
-        let track = Rect::from_min_size(
-            Pos2::new(rect.min.x, rect.min.y + rise),
-            Vec2::new(track_w, thickness),
-        );
-        // The pointer eases; everything else is where the numbers put it.
-        let shown = if self.value.is_finite() {
-            Some(cx.animate(id.with("v"), self.value, cx.theme.motion.switch))
-        } else {
-            None
-        };
-        let readout_at = readout.as_ref().map(|galley| {
-            Rect::from_min_size(
-                Pos2::new(
-                    rect.max.x - galley.rect.width(),
-                    track.center().y - galley.rect.height() * 0.5,
-                ),
-                galley.rect.size(),
-            )
-        });
-        if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.meter.as_mut()) {
-            custom(
-                ui.painter(),
-                &mut MeterLook {
-                    rect,
-                    track,
-                    scale: self.scale.clone(),
-                    value: self.value,
-                    pointer: shown,
-                    normal: self.normal.clone(),
-                    setpoint: self.setpoint,
-                    limits: self.limits,
-                    readout: self.readout.zip(readout_at),
-                    verdict: state,
-                    stale: aged,
-                    enabled: self.enabled,
-                    theme: cx.theme,
-                    icons: &mut *cx.icons,
-                },
-            );
-        } else {
-            let at = |v: f32| track.min.x + fraction(v, &self.scale) * track.width();
-            let painter = ui.painter();
-            self.paint_track(painter, cx, track, ink, &at);
-            self.paint_marks(painter, cx, track, ink, &small, &at, shown);
-            if let (Some(galley), Some(pos)) = (readout, readout_at) {
-                painter.galley(pos.min, galley, ink.readout);
-            }
-        }
-        MeterReading {
-            response,
-            state,
-            stale: aged,
-        }
+    fn position(&self, track: Rect, value: f32) -> f32 {
+        track.min.x + fraction(value, &self.scale) * track.width()
     }
 
     /// The track, the band on it, and the edge that says how far the scale goes.
-    fn paint_track(
-        &self,
-        painter: &egui::Painter,
-        cx: &Cx<'_>,
-        track: Rect,
-        ink: Ink,
-        at: &dyn Fn(f32) -> f32,
-    ) {
+    fn paint_track(&self, painter: &egui::Painter, cx: &Cx<'_>, track: Rect, ink: Ink) {
         let radius = CornerRadius::same(round_u8(track.height() * 0.25));
         painter.rect_filled(track, radius, ink.track);
         if let Some(band) = &self.normal {
-            let (a, b) = (at(*band.start()), at(*band.end()));
+            let (a, b) = (
+                self.position(track, *band.start()),
+                self.position(track, *band.end()),
+            );
             if b > a {
                 painter.rect_filled(
                     Rect::from_x_y_ranges(a..=b, track.y_range()),
@@ -362,10 +266,6 @@ impl<'a> Meter<'a> {
     }
 
     /// The setpoint and its deviation, the limits' ticks and captions, and the pointer.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one frame's geometry, handed over rather than recomputed"
-    )]
     fn paint_marks(
         &self,
         painter: &egui::Painter,
@@ -373,15 +273,17 @@ impl<'a> Meter<'a> {
         track: Rect,
         ink: Ink,
         small: &egui::FontId,
-        at: &dyn Fn(f32) -> f32,
         shown: Option<f32>,
     ) {
         let thickness = track.height();
         let mark = Stroke::new(cx.theme.control.stroke_mark, ink.tick);
         if let Some(sp) = self.setpoint.filter(|s| s.is_finite()) {
-            let x = at(sp);
+            let x = self.position(track, sp);
             if let Some(v) = shown {
-                let (a, b) = (x.min(at(v)), x.max(at(v)));
+                let (a, b) = (
+                    x.min(self.position(track, v)),
+                    x.max(self.position(track, v)),
+                );
                 if b > a {
                     painter.rect_filled(
                         Rect::from_x_y_ranges(a..=b, track.y_range()),
@@ -409,7 +311,7 @@ impl<'a> Meter<'a> {
             limit.label.map(|text| {
                 let galley = painter.layout_no_wrap(text.to_owned(), small.clone(), ink.tick);
                 let w = galley.rect.width();
-                let x = at(limit.at);
+                let x = self.position(track, limit.at);
                 let left = (x - w * 0.5).clamp(track.min.x, (track.max.x - w).max(track.min.x));
                 (
                     Caption {
@@ -423,7 +325,7 @@ impl<'a> Meter<'a> {
             })
         };
         for (i, limit) in self.limits.iter().enumerate() {
-            let x = at(limit.at);
+            let x = self.position(track, limit.at);
             painter.line_segment(
                 [
                     Pos2::new(x, track.min.y - TICK_REACH),
@@ -450,7 +352,7 @@ impl<'a> Meter<'a> {
             }
         }
         if let Some(v) = shown {
-            let x = at(v);
+            let x = self.position(track, v);
             let half = thickness * POINTER_BASE * 0.5;
             let rise = thickness * POINTER_RISE;
             painter.add(egui::Shape::convex_polygon(
@@ -468,6 +370,166 @@ impl<'a> Meter<'a> {
             );
         }
     }
+}
+
+impl crate::kernel::Control for Meter<'_> {
+    type Output = MeterReading;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let c = &cx.theme.control;
+        let thickness = widget.thickness.unwrap_or(c.slider_track).max(1.0);
+        let gap = c.gap;
+        let rise = thickness * POINTER_RISE;
+        let state = widget.verdict();
+
+        // The row: the pointer's rise, the track, and a line of captions if any limit has one.
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let small = egui::FontId::proportional(cx.theme.metrics.type_scale.small);
+        let caption_h = if widget.limits.iter().any(|l| l.label.is_some()) {
+            ui.fonts_mut(|f| f.row_height(&small))
+        } else {
+            0.0
+        };
+        let body_h = widget
+            .readout
+            .map_or(0.0, |_| ui.text_style_height(&egui::TextStyle::Body));
+        let height = (rise + thickness + TICK_REACH + caption_h).max(body_h);
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+        let id = response.id.with(widget.salt);
+
+        let aged = widget.stale_after.is_some_and(|after| {
+            stalled(
+                ui,
+                id.with("beat"),
+                beat_of(Some(widget.value), widget.heartbeat),
+                after,
+            )
+            .is_some()
+        });
+        let ink = Ink::of(cx, state, widget.enabled, aged);
+
+        // The read-out first, so the track knows how much width is left to it.
+        let readout = widget.readout.map(|text| {
+            ui.painter()
+                .layout_no_wrap(text.to_owned(), font, ink.readout)
+        });
+        let cap = rect.width() * c.trailing_text_max;
+        let text_w = readout.as_ref().map_or(0.0, |g| g.rect.width().min(cap));
+        let (mark_side, mark_w) = verdict_mark_room(ui, cx, text_w > 0.0);
+        let readout_w = text_w + mark_w;
+        let track_w = (rect.width() - readout_w - if readout_w > 0.0 { gap } else { 0.0 }).max(0.0);
+        let track = Rect::from_min_size(
+            Pos2::new(rect.min.x, rect.min.y + rise),
+            Vec2::new(track_w, thickness),
+        );
+        // The pointer eases; everything else is where the numbers put it.
+        let shown = if widget.value.is_finite() {
+            Some(cx.animate(id.with("v"), widget.value, cx.theme.motion.switch))
+        } else {
+            None
+        };
+        let readout_at = readout.as_ref().map(|galley| {
+            Rect::from_min_size(
+                Pos2::new(
+                    rect.max.x - galley.rect.width(),
+                    track.center().y - galley.rect.height() * 0.5,
+                ),
+                galley.rect.size(),
+            )
+        });
+        if let Some(custom) = cx.painters.as_deref_mut().and_then(|p| p.meter.as_mut()) {
+            custom.invoke(
+                ui.painter(),
+                &mut MeterLook {
+                    rect,
+                    track,
+                    scale: widget.scale.clone(),
+                    value: widget.value,
+                    pointer: shown,
+                    normal: widget.normal.clone(),
+                    setpoint: widget.setpoint,
+                    limits: widget.limits,
+                    readout: widget.readout.zip(readout_at),
+                    verdict: state,
+                    stale: aged,
+                    enabled: widget.enabled,
+                    theme: cx.theme,
+                    icons: &mut *cx.icons,
+                },
+                cx.security,
+            );
+        } else {
+            let painter = ui.painter();
+            widget.paint_track(painter, cx, track, ink);
+            widget.paint_marks(painter, cx, track, ink, &small, shown);
+            if let (Some(galley), Some(pos)) = (readout, readout_at) {
+                painter.galley(pos.min, galley, ink.readout);
+            }
+            if mark_side > 0.0 {
+                let at = Rect::from_min_size(
+                    Pos2::new(rect.max.x - readout_w, track.center().y - mark_side * 0.5),
+                    Vec2::splat(mark_side),
+                );
+                paint_verdict_mark(painter, cx, at, state, widget.enabled && !aged);
+            }
+        }
+        MeterReading {
+            response,
+            state,
+            stale: aged,
+        }
+    }
+}
+impl crate::kernel::ControlOutput for MeterReading {
+    fn denied(response: egui::Response) -> Self {
+        MeterReading {
+            response,
+            state: LampState::Unknown,
+            stale: true,
+        }
+    }
+}
+
+/// The square kept beside the read-out for the verdict's status mark, and the width it takes with
+/// its gap. Both are 0 unless the theme draws status marks — and where it does the room is kept
+/// whatever the verdict, so the track does not change length when the verdict does.
+fn verdict_mark_room(ui: &egui::Ui, cx: &Cx<'_>, has_text: bool) -> (f32, f32) {
+    if !cx.theme.status_marks() {
+        return (0.0, 0.0);
+    }
+    let side = ui.text_style_height(&egui::TextStyle::Body) * VERDICT_MARK;
+    let gap = if has_text {
+        cx.theme.control.gap * 0.5
+    } else {
+        0.0
+    };
+    (side, side + gap)
+}
+
+/// The verdict's status mark in `at`: a triangle for a warning, a diamond for a fault, nothing
+/// for a reading that is in range or unknown. `live` is false for a disabled or stale reading.
+fn paint_verdict_mark(
+    painter: &egui::Painter,
+    cx: &Cx<'_>,
+    at: Rect,
+    state: LampState,
+    live: bool,
+) {
+    let status = match state {
+        LampState::Warn => Status::Warning,
+        LampState::Fault => Status::Danger,
+        _ => return,
+    };
+    let fade = if live {
+        1.0
+    } else {
+        cx.theme.control.disabled_alpha
+    };
+    paint_status_mark(painter, cx.theme, at, status, fade, cx.security);
 }
 
 /// A limit's caption under the track: where it would sit, and what it says.
@@ -551,14 +613,15 @@ impl Ink {
         let on_surface = cx.theme.color(ColorRole::OnSurface);
         let muted = cx.theme.color(ColorRole::Muted);
         let (pointer, readout) = match state {
-            LampState::Warn => {
-                let c = cx.theme.color(ColorRole::Warning);
-                (c, c)
-            }
-            LampState::Fault => {
-                let c = cx.theme.color(ColorRole::Danger);
-                (c, c)
-            }
+            // The pointer is a graphic and keeps the verdict's hue; the read-out is words.
+            LampState::Warn => (
+                cx.theme.color(ColorRole::Warning),
+                cx.theme.status_text(ColorRole::Warning),
+            ),
+            LampState::Fault => (
+                cx.theme.color(ColorRole::Danger),
+                cx.theme.status_text(ColorRole::Danger),
+            ),
             LampState::Unknown => (muted, muted),
             _ => (on_surface, muted),
         };

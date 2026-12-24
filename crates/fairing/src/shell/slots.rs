@@ -280,6 +280,9 @@ mod with_osk {
         pub(crate) fn raise(&mut self, above: bool) {
             self.0.raise(above);
         }
+        pub(crate) fn typing(&self) -> bool {
+            self.0.typing()
+        }
         pub(crate) fn set_bounds(&mut self, max_key: f32, key_gap: f32, room: f32) {
             self.0.set_bounds(max_key, key_gap, room);
         }
@@ -351,6 +354,10 @@ mod without_osk {
         pub(crate) fn hide(&mut self) {}
         pub(crate) fn toggle(&mut self) {}
         pub(crate) fn raise(&mut self, _above: bool) {}
+        #[allow(clippy::unused_self)]
+        pub(crate) fn typing(&self) -> bool {
+            false
+        }
         pub(crate) fn set_bounds(&mut self, _max_key: f32, _key_gap: f32, _room: f32) {}
         pub(crate) fn follow(&mut self, _keys: crate::widgets::Keys) {}
         #[allow(clippy::unused_self)]

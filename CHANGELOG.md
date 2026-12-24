@@ -4,6 +4,120 @@ Notable changes to the fairing crates are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). From 0.1.0 the crates follow
 [Semantic Versioning](https://semver.org/). APIs may change between beta releases.
 
+## 0.3.0-beta.1 (unreleased)
+
+### Breaking changes
+
+- Use `PermissionKey<Domain>` for protected registration and typed grants. Supply the key
+  explicitly to `add_screen(id, key, screen)` and `ElementTree::leaf(key, element)`.
+  Use `add_tracked_screen` or `tracked_leaf` with `Rc<Cell<_>>` for changing requirements.
+  The shell reads the value without running application metadata callbacks.
+- Settings registration takes a default key and a slice of screen ID overrides.
+  See the [migration guide](docs/guide/10-migration.md#issuer-controlled-sessions).
+- Draw built-in controls with `widgets::show(widget, ui, cx)` in place of
+  `widget.show(ui, cx)`. Only the sealed built-in controls are accepted.
+- Helpers without a widget context take a `SecurityContext` as their last argument,
+  for example `cx.security()`. Build a standalone context with
+  `WidgetCx::standalone(..)`; there is no default context.
+- Application callbacks are opaque carriers: wrap shell painters, layout hooks,
+  wallpaper, image loaders, runner events, recovery, the raw runner UI, screen
+  factories, `test_shell`, `Cx::with_app` and queue factories with `fairing::once`
+  (boxed where the guide says so). A bare closure no longer implements `Screen`.
+  A zero-argument factory takes unit, and a denied queue factory returns
+  `QueueErrorKind::Denied`.
+- Replace `binding.run(cx, body)` and `binding.render(ui, cx, body)` with
+  `binding.bind_once(..).execute(cx)`, or `bind_action` for an `OnceAction`.
+  Execution consumes the action even when it is denied.
+- Layout callbacks take an opaque wrapper such as `layout::content`, and
+  result-bearing layout operations return `None` when the policy denies them.
+  See [Updating to 0.3.0-beta.1](docs/guide/10-migration.md#updating-to-030-beta1).
+
+### Security
+
+- A screen the session may no longer see is taken off the display at once even when it was
+  already closing through a back swipe or a relaunch fade. It was drawn until the animation ended.
+- Every built-in control call checks the live authority path and renders only from a
+  single-use approval. Revoking the session between two controls denies the second.
+- Each call of a registered callback checks the current policy again, and the carrier
+  keeps the callback body private. An admission is not stored for later calls.
+- Delayed on-screen keyboard edits are revoked when the session changes, the screen
+  locks, an authentication prompt opens or is cancelled, or the authenticator is
+  replaced.
+- Confine backend command dispatch to private execution with separate consumable
+  commands for trusted hosts, settings, notification sounds and power operations.
+  Recheck pending setting authority before issuing a command.
+- Queued protected requests are released only by a check of the live session. Their
+  payload cannot be read before that check, and a request is released at most once.
+- Credential administration runs in a dedicated kernel that reads the session again for
+  every operation. Under a level ceiling an ID that is not in the current list is refused
+  before the authenticator is called, a new ID cannot shadow an entry above the ceiling,
+  and the list is read again after each accepted change. Token mode refuses a batch
+  that has no retained admission.
+- Without session tokens, a Wi-Fi scan and Bluetooth discovery, connection, pairing and
+  pairing replies now require the gate of that operation at the current level. They
+  were previously issued without a check of that gate.
+- A quarantined shell commits no power request and plays no notification cue.
+- Without session tokens, the credential entries are no longer listed from the
+  authenticator while the session is below the gate of `settings.credentials`. They are
+  listed again once the session passes that gate.
+- A built-in setting write is built from its key after the live session is read again.
+  Without session tokens, a radio or mute target that waited behind an unacknowledged
+  command is no longer sent after the session drops below the setting's gate, and
+  airplane mode is refused when the session may not switch both radios.
+
+### Fixed
+
+- `Shell::cancel_authentication` no longer takes the lock screen down. It cancels the check under way, drops what waited behind the lock and asks again; only an answer, or the screen's own Continue, leaves it.
+- The overview, a thrown card and a split finish when their `[motion]` duration is 0 with
+  `reduce` off. Back no longer stays on the overview, and split panes get their lifecycle events.
+- A split in a window squeezed smaller than its divider no longer panics under a very thin
+  status bar.
+- A desktop with an automatic grid no longer goes blank when its window grows until the icons
+  take fewer pages while a later page is on show. It shows the last page.
+- What is asked during a workspace transition now reaches its target:
+  - Launching a screen whose split pane is closing, or while a task slide lands, shows that screen.
+  - Back or `cx.finish` during a task slide or on the way home ends that one screen, not
+    screens of another task, and is no longer dropped.
+  - Pressing the split control on the way home no longer leaves later launches hidden.
+  - A split called back on its way home resumes both screens.
+  - A screen that opens another from its own pane does so while a pane is still coming in.
+  - Evicting a background screen no longer cuts a closing pane's animation short.
+- A screen that comes up under the shade or the unlock prompt is `Paused` until they go. A screen
+  sent to the background before it heard `Resumed` is `Stopped`, so `evict_after` applies to it.
+- `dismiss_notification` takes the notification's heads-up banner down with it. The banner
+  used to stay up, and offer a tap, for a notification the centre no longer held.
+- A toast comes back down on the frame the one above it goes. It used to stay lifted until
+  some other frame came.
+- With `motion.reduce`, a tapped toast asks for the frame that removes it. It used to keep its
+  place, and the next toast waiting, until some other frame came.
+- A heads-up banner that a layout takes off the screen while a finger rests on it still times
+  out.
+
+### Added
+
+- Two theme presets, `signal` (achromatic dark chrome, colour kept for status; dark only) and `contrast` (black on white for sunlight; light only), chosen with `[theme] preset` or `ShellBuilder::preset`. Under either the dark/light switch is inert and the `theme.mode_fixed` setting reads `true`.
+- A preset now carries control and elevation tokens (`Preset::control_spec`, `Preset::elevation_spec`, `Preset::fixed_mode`). Contrast draws outlines, control edges and rules 2 du wide, outlines every surface in place of shadows (`ElevationStyle::Outline`, `ControlMetrics::surface_edge`) and gives every status a shape: a filled diamond for danger, a triangle for a warning, a check in a circle for success, a hollow ring for inactive (`theme::paint_status_mark`, `theme::paint_status_plate`).
+- Theme tokens `ControlMetrics::{stroke_rule, status_marks, surface_edge, fade_floor, text_floor, edge_floor}` with the former constants as defaults, and `Theme::{status_marks, status_text, text_on, quiet_fill, boundary}`.
+- `ControlMetrics::edge_floor` holds a resting control's boundary to a contrast against its ground (3:1 in Signal and Contrast, none elsewhere): a field's frame is drawn in `ControlEdge` where `Outline` is under it, and `theme::paint_control_edge` rims a keyboard key whose face does not stand off the keyboard.
+- Where a theme draws status marks (Contrast), a danger button's edge is doubled, a refused pattern's taken dots are danger's diamond on a solid path, and the status bar writes a named subject's level beside the name.
+- An opt-in shell structure for machine panels, `[shell] structure = "rail_alarm"`
+  (`ShellBuilder::structure`, `ShellBuilder::rail_alarm`): a fixed destination rail with a level
+  button, a latched alarm band with an ACK button behind `[rail_alarm] ack_gate`, and a main
+  area that is the only region to change. The unlock prompt docks beside the rail in it. The
+  default structure is unchanged. See guide 11 and the `machine_panel` example.
+- `ShellHandle::raise_alarm`, `acknowledge_alarm` and `set_machine_status`;
+  `ShellEvent::AlarmRaised`, `AlarmAcknowledged`, `AlarmAckDenied` and `AlarmRefused`;
+  `Shell::rail_alarm` for the structure's geometry and unacknowledged alarms.
+- Motion tokens `[motion.rail]`, `[motion.band]` and `[motion.panel]`.
+- `PinPad::dots_nudge`, `dots_mark` and `dots_pop` for a keypad whose dot row answers by itself;
+  `PinPad::roomy` and `PinPad::measure_roomy` for one whose keys grow into a panel of their own.
+
+### Changed
+
+- A `SelectMark::Tint` row sets its selected title in the strong face: a tint alone was hue alone.
+- The shade footer's level dot is a hollow ring below the top level and a filled dot at it.
+- `Preset` has two new variants; an exhaustive `match` on it needs arms for them.
+
 ## 0.2.0-beta.4 — 2026-12-14
 
 ### Fixed

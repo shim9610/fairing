@@ -30,7 +30,7 @@ impl Overlay {
             pressed: i.pointer.primary_pressed(),
             down: i.pointer.primary_down(),
             pos: i.pointer.interact_pos(),
-            origin: crate::drag::press_point(i),
+            origin: crate::drag::press_point(i, crate::SHELL_UI),
             velocity: i.pointer.velocity(),
             delta: i.pointer.delta(),
         });

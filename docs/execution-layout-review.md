@@ -75,7 +75,9 @@ medians; raw round medians and sample ranges are in the linked record.
 The layout implementation validates the complete plan once, then each visited
 node's layout token, rather than recursively revalidating each subtree at
 every paint node. Executable callbacks still recheck live authority, including
-ancestor requirements.
+ancestor requirements. Each nested kernel scope checks its own path node and
+the kernel asks every live scope, so a call at depth d costs O(d) rather than
+re-walking the ancestor chain at every level.
 The execution wrapper adds no heap allocation; each layout plan stores additional
 frame/time/revision metadata. This benchmark measures CPU dispatch and headless
 egui layout/shape generation, with the default access policy.

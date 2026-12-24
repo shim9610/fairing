@@ -110,6 +110,13 @@ impl Shared {
         self.revoked.store(next.revoked, Ordering::SeqCst);
     }
 
+    /// No publication or revocation since `revision` was observed live. Every grant
+    /// and expiry write happens under a newer revision, revisions never repeat, and
+    /// revocation never clears, so the state is still the one observed at `revision`.
+    pub(crate) fn unchanged_since(&self, revision: u64) -> bool {
+        self.revision.load(Ordering::SeqCst) == revision && !self.revoked.load(Ordering::SeqCst)
+    }
+
     pub(crate) fn observe(&self, now: u64) -> Observation {
         let before = self.revision.load(Ordering::SeqCst);
         let until = self.until.load(Ordering::SeqCst);
@@ -162,6 +169,32 @@ impl Shared {
 #[cfg(all(test, not(fairing_loom)))]
 mod tests {
     use super::*;
+
+    /// The next deadline is the earliest future session or grant expiry, so the host
+    /// is woken when a permission lapses. A deadline already passed, or none at all,
+    /// asks for nothing; a revoked or half-written session asks for an update now.
+    #[test]
+    fn the_next_deadline_is_the_earliest_future_expiry() {
+        const NEVER: u64 = u64::MAX;
+        assert_eq!(Shared::new(100, &[(50, 0)]).next_deadline(10), Some(50));
+        assert_eq!(Shared::new(100, &[(NEVER, 70)]).next_deadline(10), Some(70));
+        assert_eq!(Shared::new(100, &[(NEVER, 0)]).next_deadline(10), Some(100));
+        assert_eq!(Shared::new(NEVER, &[(NEVER, 0)]).next_deadline(10), None);
+        assert_eq!(Shared::new(NEVER, &[(5, 0)]).next_deadline(10), None);
+        assert_eq!(Shared::new(10, &[(NEVER, 0)]).next_deadline(10), None);
+        assert_eq!(Shared::new(NEVER, &[(10, 0)]).next_deadline(10), None);
+        let revoked = Shared::new(NEVER, &[(NEVER, 0)]);
+        revoked.revoke();
+        assert_eq!(revoked.next_deadline(10), Some(10));
+        let shared = Shared::new(NEVER, &[(NEVER, 0)]);
+        let writing = WritingPublication::begin(&shared, 1, &[(NEVER, 0)]);
+        assert!(writing.is_some());
+        assert_eq!(
+            shared.next_deadline(10),
+            Some(10),
+            "a write in progress hid its deadline"
+        );
+    }
 
     #[test]
     fn a_written_payload_is_hidden_until_its_stage_commits() -> Result<(), &'static str> {

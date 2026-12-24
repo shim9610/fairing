@@ -3,6 +3,13 @@
 use super::Shell;
 use crate::chrome::{NavStyle, Slot, StatusItemSpec};
 
+// Only this module can bind a command to its admission. No Clone or Copy.
+pub(crate) struct HostCommand<'a>(crate::services::ServiceRequest<'a>);
+impl<'a> HostCommand<'a> {
+    pub(crate) fn take(self) -> crate::services::ServiceRequest<'a> {
+        self.0
+    }
+}
 impl Shell {
     /// Send one synchronous trusted-host backend command without lending the store.
     /// This preserves the authority of the former `services_mut` host API; user
@@ -24,10 +31,10 @@ impl Shell {
     ) -> crate::services::ServiceResult {
         use crate::services::{ErrorKind, ServiceError};
         let mut result = Err(ServiceError::new(ErrorKind::Other, "shell unavailable"));
-        self.contain_fault(|shell| {
-            result = shell.services.execute(request);
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
+            result = shell.services.submit_host(HostCommand(request));
             shell.handle.waker().wake();
-        });
+        }));
         result
     }
 
@@ -208,27 +215,27 @@ impl Shell {
     /// Replace all trusted host backends. Attach their waker before publication and
     /// discard acknowledgements belonging to the old backend instances.
     pub fn set_services(&mut self, mut services: crate::Services) {
-        self.contain_fault(|shell| {
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
             services.attach(shell.handle.waker());
             shell.pending_bools.clear();
             shell.services = services;
             shell.handle.waker().wake();
-        });
+        }));
     }
 
     /// Replace the trusted power backend, attaching its waker before publication.
     pub fn set_power_backend(&mut self, backend: impl crate::services::PowerBackend + 'static) {
-        self.contain_fault(|shell| {
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
             let mut backend = Box::new(backend);
             backend.attach(shell.handle.waker().clone());
             shell.services.power = backend;
             shell.handle.waker().wake();
-        });
+        }));
     }
 
     /// Replace the trusted wifi backend, attaching its waker before publication.
     pub fn set_wifi_backend(&mut self, backend: impl crate::services::WifiBackend + 'static) {
-        self.contain_fault(|shell| {
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
             let mut backend = Box::new(backend);
             backend.attach(shell.handle.waker().clone());
             shell
@@ -238,7 +245,7 @@ impl Shell {
                 ));
             shell.services.wifi = backend;
             shell.handle.waker().wake();
-        });
+        }));
     }
 
     /// Replace the trusted bluetooth backend, attaching its waker before publication.
@@ -246,7 +253,7 @@ impl Shell {
         &mut self,
         backend: impl crate::services::BluetoothBackend + 'static,
     ) {
-        self.contain_fault(|shell| {
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
             let mut backend = Box::new(backend);
             backend.attach(shell.handle.waker().clone());
             shell
@@ -256,22 +263,22 @@ impl Shell {
                 ));
             shell.services.bluetooth = backend;
             shell.handle.waker().wake();
-        });
+        }));
     }
 
     /// Replace the trusted display backend, attaching its waker before publication.
     pub fn set_display_backend(&mut self, backend: impl crate::services::DisplayBackend + 'static) {
-        self.contain_fault(|shell| {
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
             let mut backend = Box::new(backend);
             backend.attach(shell.handle.waker().clone());
             shell.services.display = backend;
             shell.handle.waker().wake();
-        });
+        }));
     }
 
     /// Replace the trusted audio backend, attaching its waker before publication.
     pub fn set_audio_backend(&mut self, backend: impl crate::services::AudioBackend + 'static) {
-        self.contain_fault(|shell| {
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
             let mut backend = Box::new(backend);
             backend.attach(shell.handle.waker().clone());
             shell
@@ -281,27 +288,27 @@ impl Shell {
                 ));
             shell.services.audio = backend;
             shell.handle.waker().wake();
-        });
+        }));
     }
 
     /// Replace the trusted network backend, attaching its waker before publication.
     pub fn set_network_backend(&mut self, backend: impl crate::services::NetworkBackend + 'static) {
-        self.contain_fault(|shell| {
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
             let mut backend = Box::new(backend);
             backend.attach(shell.handle.waker().clone());
             shell.services.network = backend;
             shell.handle.waker().wake();
-        });
+        }));
     }
 
     /// Replace the trusted info backend, attaching its waker before publication.
     pub fn set_info_backend(&mut self, backend: impl crate::services::InfoBackend + 'static) {
-        self.contain_fault(|shell| {
+        self.contain_fault(crate::once(|shell: &mut crate::Shell| {
             let mut backend = Box::new(backend);
             backend.attach(shell.handle.waker().clone());
             shell.services.info = backend;
             shell.handle.waker().wake();
-        });
+        }));
     }
 
     /// Change the keyboard layout while preserving its composition-reset rules.

@@ -43,10 +43,12 @@ pub trait Screen {
     fn on_result(&mut self, _from: &str, _v: ScreenValue, _cx: &mut Cx<'_>) {}
 }
 
-/// A closure is automatically a [`Screen`].
-impl<F: FnMut(&mut egui::Ui, &mut Cx<'_>)> Screen for F {
+/// Only a bound callback implements the closure screen adapter.
+impl<F: FnMut(&mut egui::Ui, &mut Cx<'_>)> Screen for fairing_widgets::kernel::Callback<F> {
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
-        self(ui, cx);
+        self.by_mut()
+            .call2(cx.security(), ui, cx)
+            .unwrap_or_default();
     }
 }
 
@@ -248,7 +250,13 @@ impl std::fmt::Debug for ScreenDecl {
     }
 }
 
-/// A resident screen declaration backed by a closure.
+/// A resident screen declaration. This constructor binds the raw closure
+/// immediately. Only the bound callback implements [`Screen`].
+///
+/// ```compile_fail
+/// fn needs_screen(_: impl fairing::Screen) {}
+/// needs_screen(|_: &mut fairing::egui::Ui, _: &mut fairing::Cx<'_>| {});
+/// ```
 pub fn screen(
     id: impl Into<String>,
     ui: impl FnMut(&mut egui::Ui, &mut Cx<'_>) + 'static,
@@ -256,7 +264,7 @@ pub fn screen(
     let id = id.into();
     ScreenDecl::new(
         id,
-        ScreenSource::Resident(Some(ScreenHandle::legacy(Box::new(ui)))),
+        ScreenSource::Resident(Some(ScreenHandle::legacy(Box::new(crate::once(ui))))),
     )
 }
 
@@ -315,13 +323,16 @@ pub fn screen_of(id: impl Into<String>, screen: impl Screen + 'static) -> Screen
 /// before its first dispatch may never construct its body.
 pub fn screen_with<S: Screen + 'static>(
     id: impl Into<String>,
-    mut factory: impl FnMut() -> S + 'static,
+    mut factory: fairing_widgets::kernel::Callback<impl FnMut(()) -> S + 'static>,
 ) -> ScreenDecl {
     let id = id.into();
     ScreenDecl::new(
         id,
         ScreenSource::Factory(crate::access::mediation::FactoryCallback::legacy(Box::new(
-            move || Box::new(factory()),
+            move || {
+                fairing_widgets::kernel::scoped(factory.by_mut(), ())
+                    .map(|screen| Box::new(screen) as Box<dyn Screen>)
+            },
         ))),
     )
 }
@@ -746,7 +757,7 @@ mod tests {
     }
 
     fn generated(id: &str) -> super::ScreenDecl {
-        screen_with(id, Counter::default)
+        screen_with(id, crate::once(|()| Counter::default()))
     }
 
     /// `Multi` is factory-only. A resident screen warns and stays `Single`.

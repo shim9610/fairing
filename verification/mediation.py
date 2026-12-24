@@ -23,7 +23,7 @@ def digest(path):
 
 def source_hashes():
     paths = list((ROOT / 'crates').rglob('*.rs')) + list((ROOT / 'crates').rglob('Cargo.toml'))
-    paths += [ROOT / p for p in ['Cargo.toml', 'Cargo.lock', 'verification/mediation_driver.rs', 'verification/mediation_schema.rs', 'verification/central_mediation.py', 'verification/dispatch_effects.py', 'verification/layout_proofs.py', 'verification/layout_bindings.py', 'verification/contract_types.py', 'verification/contract_controls.py', 'verification/protected_contracts.py', 'verification/central_proofs.py', 'verification/verus/mediation_path.py', 'verification/metadata_driver.rs', 'verification/check_extension.py', 'verification/metadata_controls.py', 'verification/mediation.py', 'verification/mediation_controls.py', 'verification/fixtures/mediation.rs', 'verification/examples/mediation_probe.rs', 'verification/tools.json', 'verification/validation.py']]
+    paths += [ROOT / p for p in ['Cargo.toml', 'Cargo.lock', 'verification/mediation_driver.rs', 'verification/mediation_schema.rs', 'verification/central_mediation.py', 'verification/responsibility.py', 'verification/host_contracts.py', 'verification/credential_writes.py', 'verification/credential_model.rs', 'verification/setting_writes.py', 'verification/setting_write_model.rs', 'verification/responsibility.json', 'verification/widget_gate.py', 'verification/widget-signatures.json', 'verification/widget_proof.py', 'verification/effect_gate.py', 'verification/service_proof.py', 'verification/auth_flow.py', 'verification/kernel_frame.py', 'verification/builder_proof.py', 'verification/state_schema.py', 'verification/state-schema.json', 'verification/effect-sites.json', 'verification/dispatch_effects.py', 'verification/layout_proofs.py', 'verification/layout_bindings.py', 'verification/contract_types.py', 'verification/contract_controls.py', 'verification/protected_contracts.py', 'verification/central_proofs.py', 'verification/policy_boundary.py', 'verification/policy_model.rs', 'verification/verus/mediation_path.py', 'verification/verus/scope_chain.py', 'verification/metadata_driver.rs', 'verification/check_extension.py', 'verification/metadata_controls.py', 'verification/mediation.py', 'verification/mediation_controls.py', 'verification/fixtures/mediation.rs', 'verification/examples/mediation_probe.rs', 'verification/tools.json', 'verification/validation.py']]
     return {str(p.relative_to(ROOT)): digest(p) for p in sorted(paths)}
 
 def build(profile):
@@ -37,6 +37,8 @@ def build(profile):
                FAIRING_MEDIATION_OUTPUT=str(dest), RUSTC_WORKSPACE_WRAPPER=str(OUT / 'driver'),
                LD_LIBRARY_PATH=os.pathsep.join([str(sysroot/'lib'),str(sysroot/'lib/rustlib/x86_64-unknown-linux-gnu/lib')]))
     env.pop('RUSTFLAGS', None)
+    # Include dependency MIR for transitive calculation proofs. Opaque calls stay open.
+    env['CARGO_ENCODED_RUSTFLAGS'] = '-Zalways-encode-mir'
     with (dest/'compiler.log').open('w') as log:
         def run(command): subprocess.run(command,cwd=ROOT,env=env,stdout=log,stderr=subprocess.STDOUT,check=True)
         run(['rustup','run',channel,'rustc',str(ROOT/'verification/mediation_driver.rs'),'-o',str(OUT/'driver'),'-C','prefer-dynamic','-C','rpath','-L',f'native={sysroot / "lib"}'])

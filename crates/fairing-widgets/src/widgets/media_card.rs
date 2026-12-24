@@ -157,102 +157,13 @@ impl<'a> MediaCard<'a> {
     /// ```
     #[must_use]
     pub fn height_for(&self, width: f32, ui: &egui::Ui, cx: &Cx<'_>) -> f32 {
-        match self.shape {
-            MediaShape::Tile => width / self.aspect + self.text_height(ui, cx),
-            MediaShape::Row => self.text_height(ui, cx).max(cx.theme.metrics.touch_target),
-        }
-    }
-
-    /// Draw it, filling the width available.
-    pub fn show(self, ui: &mut egui::Ui, cx: &mut Cx<'_>) -> MediaPick {
-        let m = &cx.theme.metrics;
-        let pad = m.card_pad;
-        let gap = cx.theme.control.gap;
-        let width = ui.available_width().max(m.touch_target);
-        let text_h = self.text_height(ui, cx);
-        // Cap picture width by the available height and aspect ratio before placing
-        // the tile; this preserves the requested aspect in a short cell.
-        let room = (ui.available_height() - text_h).max(m.touch_target);
-        let picture = Vec2::new(width, width / self.aspect);
-        let picture = if picture.y > room {
-            Vec2::new((room * self.aspect).min(width), room)
-        } else {
-            picture
-        };
-
-        let size = match self.shape {
-            MediaShape::Tile => Vec2::new(width, picture.y + text_h),
-            // A row's picture is as tall as the text block beside it, never taller.
-            MediaShape::Row => Vec2::new(width, text_h.max(m.touch_target)),
-        };
-        let (rect, response) = ui.allocate_exact_size(
-            size,
-            if self.enabled {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
-        );
-        let radius = card_radius(m, &cx.theme.control);
-        let ink = Ink::of(cx, self.enabled);
-        let (image_rect, text_rect) = self.split(rect, picture, gap);
-        let action_at = self.action.as_ref().map(|_| {
-            let button = IconButton::measure(cx);
-            Rect::from_min_size(
-                egui::pos2(rect.max.x - pad - button, rect.max.y - pad - button),
-                Vec2::splat(button),
-            )
-        });
-        let custom = cx
-            .painters
-            .as_deref_mut()
-            .and_then(|p| p.media_card.as_mut());
-        let painted = custom.is_some();
-        if let Some(custom) = custom {
-            custom(
-                ui.painter(),
-                &mut MediaCardLook {
-                    rect,
-                    picture: image_rect,
-                    text: text_rect.shrink(pad),
-                    image: self.image,
-                    shape: self.shape,
-                    title: self.title,
-                    subtitle: self.subtitle,
-                    value: self.value,
-                    veil: self.veil,
-                    action: action_at,
-                    selected: self.selected,
-                    pressed: self.enabled && response.is_pointer_button_down_on(),
-                    enabled: self.enabled,
-                    theme: cx.theme,
-                    icons: &mut *cx.icons,
-                },
-            );
-        } else {
-            self.paint_card(ui, cx, rect, (image_rect, text_rect.shrink(pad)), ink);
-        }
-
-        let mut action = false;
-        if let (Some((icon, name)), Some(at)) = (self.action.clone(), action_at) {
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at));
-            action = IconButton::new(icon, name)
-                .kind(ButtonKind::Primary)
-                .enabled(self.enabled)
-                .show(&mut child, cx)
-                .clicked();
-        }
-        if self.selected && !painted {
-            // A ring **inside** the edge, so a chosen card is exactly as wide as an unchosen one
-            // and a grid does not shuffle. Never a fill — see the module doc.
-            ui.painter().rect_stroke(
-                rect,
-                CornerRadius::same(round_u8(radius)),
-                egui::Stroke::new(cx.theme.control.stroke_mark, ink.ring),
-                egui::StrokeKind::Inside,
-            );
-        }
-        MediaPick { response, action }
+        crate::kernel::dispatch(cx.security, self, |widget| match widget.shape {
+            MediaShape::Tile => width / widget.aspect + widget.text_height(ui, cx),
+            MediaShape::Row => widget
+                .text_height(ui, cx)
+                .max(cx.theme.metrics.touch_target),
+        })
+        .unwrap_or(0.)
     }
 
     /// The built-in card under its action: the shadow and the ground, the picture in `picture`
@@ -272,6 +183,7 @@ impl<'a> MediaCard<'a> {
             rect,
             CornerRadius::same(round_u8(radius)),
             cx.theme.card_elevation(),
+            cx.security,
         );
         ui.painter()
             .rect_filled(rect, CornerRadius::same(round_u8(radius)), ink.card);
@@ -409,6 +321,116 @@ impl<'a> MediaCard<'a> {
                 cx.theme.strong(m.type_scale.body),
                 ink.title,
             );
+        }
+    }
+}
+
+impl crate::kernel::Control for MediaCard<'_> {
+    type Output = MediaPick;
+
+    fn render(
+        approval: crate::kernel::Approved<Self, crate::kernel::Frame<'_, '_, '_>>,
+    ) -> Self::Output {
+        let (widget, ui, cx) = approval.into_frame();
+        let m = &cx.theme.metrics;
+        let pad = m.card_pad;
+        let gap = cx.theme.control.gap;
+        let width = ui.available_width().max(m.touch_target);
+        let text_h = widget.text_height(ui, cx);
+        // Cap picture width by the available height and aspect ratio before placing
+        // the tile; this preserves the requested aspect in a short cell.
+        let room = (ui.available_height() - text_h).max(m.touch_target);
+        let picture = Vec2::new(width, width / widget.aspect);
+        let picture = if picture.y > room {
+            Vec2::new((room * widget.aspect).min(width), room)
+        } else {
+            picture
+        };
+
+        let size = match widget.shape {
+            MediaShape::Tile => Vec2::new(width, picture.y + text_h),
+            // A row's picture is as tall as the text block beside it, never taller.
+            MediaShape::Row => Vec2::new(width, text_h.max(m.touch_target)),
+        };
+        let (rect, response) = ui.allocate_exact_size(
+            size,
+            if widget.enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        let radius = card_radius(m, &cx.theme.control);
+        let ink = Ink::of(cx, widget.enabled);
+        let (image_rect, text_rect) = widget.split(rect, picture, gap);
+        let action_at = widget.action.as_ref().map(|_| {
+            let button = IconButton::measure(cx);
+            Rect::from_min_size(
+                egui::pos2(rect.max.x - pad - button, rect.max.y - pad - button),
+                Vec2::splat(button),
+            )
+        });
+        let custom = cx
+            .painters
+            .as_deref_mut()
+            .and_then(|p| p.media_card.as_mut());
+        let painted = custom.is_some();
+        if let Some(custom) = custom {
+            custom.invoke(
+                ui.painter(),
+                &mut MediaCardLook {
+                    rect,
+                    picture: image_rect,
+                    text: text_rect.shrink(pad),
+                    image: widget.image,
+                    shape: widget.shape,
+                    title: widget.title,
+                    subtitle: widget.subtitle,
+                    value: widget.value,
+                    veil: widget.veil,
+                    action: action_at,
+                    selected: widget.selected,
+                    pressed: widget.enabled && response.is_pointer_button_down_on(),
+                    enabled: widget.enabled,
+                    theme: cx.theme,
+                    icons: &mut *cx.icons,
+                },
+                cx.security,
+            );
+        } else {
+            widget.paint_card(ui, cx, rect, (image_rect, text_rect.shrink(pad)), ink);
+        }
+
+        let mut action = false;
+        if let (Some((icon, name)), Some(at)) = (widget.action.clone(), action_at) {
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at));
+            action = crate::widgets::show(
+                IconButton::new(icon, name)
+                    .kind(ButtonKind::Primary)
+                    .enabled(widget.enabled),
+                &mut child,
+                cx,
+            )
+            .clicked();
+        }
+        if widget.selected && !painted {
+            // A ring **inside** the edge, so a chosen card is exactly as wide as an unchosen one
+            // and a grid does not shuffle. Never a fill — see the module doc.
+            ui.painter().rect_stroke(
+                rect,
+                CornerRadius::same(round_u8(radius)),
+                egui::Stroke::new(cx.theme.control.stroke_mark, ink.ring),
+                egui::StrokeKind::Inside,
+            );
+        }
+        MediaPick { response, action }
+    }
+}
+impl crate::kernel::ControlOutput for MediaPick {
+    fn denied(response: egui::Response) -> Self {
+        MediaPick {
+            response,
+            action: false,
         }
     }
 }

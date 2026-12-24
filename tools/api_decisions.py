@@ -72,7 +72,7 @@ def contracts(report):
 def category(key, traits):
     path, kind = key.rsplit('#', 1)
     if path in traits or path.rsplit('::', 1)[0] in traits:
-        return 'external-traits' if 'ProtectedDeclaration' not in path and 'HostedShell' not in path else 'sealed-registration'
+        return 'external-traits' if 'ProtectedDeclaration' not in path and 'HostedShell' not in path and 'PermissionValue' not in path else 'sealed-registration'
     if '::config::' in path or any(name in path for name in ('::Options', '::InboxConfig', '::SettingsConfig')):
         return 'configuration'
     if '::access::' in path:
@@ -116,7 +116,19 @@ def component_replacement(path):
     return None
 
 
+MIGRATED_CONTROLS = frozenset("BigButton Checkbox Chip ChipRow CountBadge Dropdown FeatureCard IconButton ListRow MediaCard Meter NumberField PatternPad PinPad ProgressBar ProgressRing Radio RadioGroup SegmentedControl StatusLamp Stepper Switch TextField TouchSlider WheelPicker".split())
+
+
+def migrated_show(key):
+    return (key.startswith('fairing_widgets::widgets::') and key.endswith('::show#function')
+            and key.split('::')[-2] in MIGRATED_CONTROLS)
+
+
 def replacement(key):
+    if key in {"fairing::access::mediation::protected::PermissionBinding::" + name + "#function" for name in ("run", "render")}:
+        return "fairing::access::mediation::protected::PermissionBinding::bind_once"
+    if migrated_show(key):
+        return 'fairing_widgets::widgets::show(widget, ui, cx)'
     path, kind = key.rsplit('#', 1)
     member = path.rsplit('::', 1)[-1]
     component = component_replacement(path)
@@ -143,9 +155,162 @@ def replacement(key):
     raise ValueError('Removal has no reviewed migration: ' + key)
 
 
+# Reviewed public primitives which now require a final security argument.
+SECURITY_ARGUMENT = {
+    'drag::claim',
+    'drag::claim_if_held',
+    'drag::claimed',
+    'drag::keep',
+    'drag::kept',
+    'drag::press_point',
+    'fonts::FontSet::install',
+    'fonts::families_are_live',
+    'icons::IconSet::paint',
+    'icons::crossfade::ParamFade::paint',
+    'icons::painter::paint',
+    'icons::parametric::battery',
+    'icons::parametric::bluetooth',
+    'icons::parametric::progress_ring',
+    'icons::parametric::signal',
+    'icons::parametric::volume',
+    'icons::parametric::wifi',
+    'memory::display::paint_display_warning',
+    'memory::display::paint_image_preview',
+    'theme::Theme::apply',
+    'theme::elevation::paint_elevation',
+    'widgets::badge::CountBadge::measure',
+    'widgets::badge::CountBadge::paint_over',
+    'widgets::progress::paint_bar',
+    'widgets::slider::paint_track',
+    'widgets::text_field::Keys::ask',
+    'widgets::text_field::Keys::of',
+    'widgets::unroll::Unroll::show',
+}
+
+
 def change_details(key, decision):
     """Concrete decisions for every intentional removal/signature change."""
+    path = key.split('#')[0]
+    if path.endswith(('::screen_with','::ClosePredicate','::close_where','::manta_painter','::IconPainter')):
+        usage = 'Bind a boxed close predicate with fairing::once. On denial no user predicate is run.'
+        if path.endswith('::screen_with'):
+            usage = 'Bind the lazy factory with fairing::once(|()| build_screen()). Return a Screen or a bound UI closure.'
+        if path.endswith(('::manta_painter', '::IconPainter')):
+            usage = 'Use manta_painter directly or wrap the boxed icon renderer accepting painter, rect and a (style, color) tuple.'
+        details = dict(reason='Use an opaque carrier at each reusable entry and recheck its live scope.', current_usage=usage)
+        if decision == 'change':
+            details.update(compatibility='Breaking change to reusable callback types and signatures.', replacement=path)
+        return details
+    if (path in {'fairing_widgets::kernel::scoped2', 'fairing_widgets::kernel::scoped3',
+                 'fairing::elements::element', 'fairing_widgets::icons::crossfade::ParamFade::paint',
+                 'fairing::runner::run'} or path.startswith(('fairing::runner::run_app_with',
+                 'fairing::runner::run_shell_with')) or (key.endswith('#type_alias') and path.endswith(
+                 ('Painter', 'Layout', 'ImageLoader'))) or (path.startswith('fairing::shell::builder::ShellBuilder::')
+                 and path.endswith(('_painter', '_layout', '::image_loader')))):
+        usage = 'Wrap the boxed callback with fairing::once(Box::new(...)). Borrow the carrier for each invocation.'
+        if path.endswith(('::element', '::paint')):
+            usage = 'Pass kernel::Callback::new(closure) with explicit parameter types. Each draw rechecks the current policy.'
+        if path.endswith(('::scoped2', '::scoped3')):
+            usage = 'Pass the callback and its arguments together. Handle None on denial by any active policy.'
+        details = dict(reason='Keep reusable operations opaque until live dispatch. A previous call does not authorize the next call.',
+                       current_usage=usage)
+        if decision == 'change':
+            details.update(compatibility='Breaking reusable callback signature. Migrate the registration and consumer together.', replacement=path)
+        return details
+    if path in {'fairing::once', 'fairing_widgets::kernel::scoped', 'fairing_widgets::kernel::restrict',
+                'fairing_widgets::widgets::unroll::Unroll::show', 'fairing::screen::cx::Cx::with_app',
+                'fairing::testing::test_shell', 'fairing::testing::Harness::from_builder',
+                'fairing::inbox::bounded::QueueErrorKind::Denied'} or (
+            path.startswith('fairing::runner::run_') or path.endswith(('::restart_with', '::try_send_with',
+            '::try_send_fallible_with', '::configure')) and '::services::' not in path):
+        usage = 'Wrap the operation with fairing::once or kernel::Callback::new. Handle policy denial before using the result.'
+        if path.endswith('::configure'):
+            usage = 'Pass a SecurityContext and a wrapped mutation to configure and handle None. Host startup can assign public fields on a default value.'
+        if path.endswith(('::try_send_with', '::try_send_fallible_with', '::Denied', '::restart_with')):
+            usage = 'Wrap a unit-argument factory with fairing::once(|()| build()). Handle denial as a queue or restart error.'
+        if path.endswith(('::restrict', '::scoped')):
+            usage = 'Pass a Callback and handle None on denial. An active ancestor policy remains mandatory.'
+        details = dict(reason='Bind each operation to consuming dispatch and recheck live policy. Denial cannot invoke the body.', current_usage=usage)
+        if decision == 'change':
+            details.update(compatibility='Breaking callback signature. Update callers before upgrading.', replacement=path)
+        return details
+    if path.startswith(('fairing::access::mediation::protected::AuthorizedFnOnce',
+                        'fairing::access::once::', 'fairing::access::mediation::protected::PermissionBinding::bind_')) or path in {
+            'fairing::access::mediation::protected::PermissionBinding::run',
+            'fairing::access::mediation::protected::PermissionBinding::render'}:
+        details = {'reason': 'Bind a single action to its permission. Only the consuming execution method checks live authority and enters the body.',
+                   'current_usage': 'Use binding.bind_once(body).execute(cx) or binding.bind_action(action).execute(cx). Capture ui in the body for rendering.',
+                   'compatibility': 'New one-shot authorization API.'}
+        if decision == 'remove':
+            details.update(replacement='fairing::access::mediation::protected::PermissionBinding::bind_once',
+                           compatibility='Breaking change. Bind the callback before execution and handle None on denial.')
+        return details
+    if path.startswith(('fairing::layout::', 'fairing_widgets::kernel::Callback',
+                        'fairing_widgets::kernel::BorrowCallback', 'fairing_widgets::kernel::ValueCallback')):
+        details = {'reason': 'Bind the layout operation to kernel dispatch and recheck authority on every invocation.',
+                   'current_usage': 'Use layout::content, banner, screen_body, tile, transition or Callback::new. Supply cx.security() to accordion and handle denied results.',
+                   'compatibility': 'New callback binding API.'}
+        if decision == 'change':
+            details.update(replacement=path, compatibility='Raw callbacks require wrapping. Result-bearing layouts can return None on denial.')
+        return details
+    if decision == 'change' and path.removeprefix('fairing_widgets::') in SECURITY_ARGUMENT:
+        return {'reason': 'Require an explicit policy binding at every primitive execution.',
+                'current_usage': 'Pass cx.security() as the last argument in shell callbacks. Standalone public UI supplies SecurityContext::public().',
+                'compatibility': 'Source migration required. The final argument is mandatory.',
+                'replacement': path}
+    if key.startswith(('fairing_widgets::cx::WidgetResources', 'fairing_widgets::cx::WidgetCx::protected#',
+                       'fairing_widgets::cx::WidgetCx::security#', 'fairing_widgets::cx::WidgetCx::standalone#')):
+        return {'reason': 'Keep resource construction separate from the private policy binding.',
+                'current_usage': 'Borrow cx.widgets() and read cx.security(). For independent UI use WidgetCx::standalone(resources). WidgetCx::protected requires policy.context().',
+                'compatibility': 'Replace WidgetCx literals with WidgetResources and an explicit constructor.'}
+    if key == 'fairing::screen::cx::Cx::security#function':
+        return {'reason': 'Provide the current callback authority to drawing and input primitives.',
+                'current_usage': 'Pass the value from cx.security() directly to the helper.'}
+    if key.startswith(('fairing_widgets::kernel::Policy', 'fairing_widgets::kernel::SecurityContext',
+                       'fairing_widgets::kernel::ProtectedContext', 'fairing_widgets::kernel::restrict#')):
+        return {'reason': 'Bind protected operations to one live callback policy. Public access must be explicit.',
+                'current_usage': 'Use WidgetCx::protected(policy.context(), resources) inside restrict(&policy, context, run). An absent or different scope denies a protected call.'}
+    if decision == 'remove' and migrated_show(key):
+        return {'reason': 'Only the shared kernel can bind the receiver to its exact UI and resource arguments.',
+                'current_usage': 'Replace widget.show(ui, cx) with fairing_widgets::widgets::show(widget, ui, cx).',
+                'compatibility': 'Source migration required. Keep the same builder, UI, context and result handling.',
+                'replacement': replacement(key)}
+    if decision == "add" and key.startswith("fairing_widgets::kernel"):
+        return {"reason": "Bind a built-in widget operation to a single live admission for its exact receiver.",
+                "current_usage": "Use fairing_widgets::widgets::show(widget, ui, cx). Fairing owns the sealed implementation and approval constructor. Nested restrictions cannot replace an enclosing policy."}
     path, kind = key.rsplit('#', 1)
+    if decision == 'change' and key == 'fairing::shell::Shell::accept_auth_response_with#function':
+        return {
+            'reason': 'Rustdoc records the imported AuthResponse spelling. Both spellings resolve to fairing::access::auth::AuthResponse.',
+            'replacement': 'fairing::shell::Shell::accept_auth_response_with',
+            'compatibility': 'Existing callers use the same method and argument types in both feature profiles.',
+            'current_usage': 'Deliver the correlated AuthResponse with mutable application state through Shell::accept_auth_response_with.',
+        }
+    if decision == 'change' and key in {
+        'fairing::access::mediation::protected::PermissionBinding#struct',
+        'fairing::access::mediation::protected::Protected#struct',
+        'fairing::access::session::SessionGrant::base_for#function',
+        'fairing::access::session::SessionGrant::inactive_for#function',
+        'fairing::access::session::SessionGrant::temporary_for#function',
+        'fairing::access::session::SessionSnapshot::allows_permission#function',
+        'fairing::elements::Element#trait', 'fairing::elements::ElementTree#struct',
+        'fairing::elements::ElementTree::leaf#function', 'fairing::elements::element#function',
+        'fairing::shell::protected::ProtectedShell::add#function',
+        'fairing::shell::protected::ProtectedShell::add_screen#function',
+        'fairing::shell::protected::ProtectedShell::add_elements#function',
+    }:
+        usage = {
+            'add_screen': 'Call add_screen(id, key, screen) or add_tracked_screen(id, shared_key, screen).',
+            'leaf': 'Call ElementTree::leaf(key, element) or tracked_leaf(shared_key, element).',
+            'Element': 'Implement measure and paint. Pass the required key during registration.',
+            'temporary_for': 'Supply a PermissionKey and a SessionDeadline obtained from SessionTime::checked_add.',
+        }
+        return {
+            'current_usage': usage.get(path.rsplit('::', 1)[1], 'Supply a PermissionKey<Domain> for the declared grant.'),
+            'reason': 'Prevent client metadata callbacks during protected admission by binding a sealed grant key.',
+            'replacement': path,
+            'compatibility': 'Migrate the permission type to PermissionKey<Domain> and pass keys explicitly. See the 0.3 migration guide.',
+        }
     if decision == 'change' and path == 'fairing::VERSION' and kind == 'constant':
         return {
             'current_usage': 'Read fairing::VERSION for the compiled package version.',
@@ -173,7 +338,6 @@ def change_details(key, decision):
     if decision == 'change' and kind == 'function' and path in {
         'fairing::access::session::SessionGrant::new',
         'fairing::access::session::SessionGrant::temporary',
-        'fairing::access::session::SessionGrant::temporary_for',
         'fairing::access::session::SessionGrant::temporary_until',
     }:
         return {
@@ -220,7 +384,7 @@ def change_details(key, decision):
         return {}
     if kind == 'struct' and ('::config::' in path or path.endswith(('::Options', '::InboxConfig'))):
         return {
-            'current_usage': path + '::default().configure(|value| { /* assign supported fields */ })',
+            'current_usage': path + '::default() followed by assignment to supported fields',
             'reason': 'This configuration is extensible: non_exhaustive blocks downstream exhaustive literals while Default and synchronous configure preserve field customization when optional fields are added.',
             'replacement': path + '::default()/configure; public field reads and assignment remain supported.',
             'compatibility': 'External complete struct literals, including update syntax, migrate to default/constructors; destructuring needs .. . Existing field meanings remain contracts.',
@@ -320,7 +484,17 @@ def compact(ledger):
     result['decisions'] = {}
     for key, record in ledger['decisions'].items():
         stored = dict(record)
-        specific = record['decision'] in {'change', 'remove'}
+        specific = record['decision'] in {'change', 'remove'} or key.startswith((
+            'fairing::workspace::lifecycle::ClosePredicate#', 'fairing::once#', 'fairing::inbox::bounded::QueueErrorKind::Denied#',
+            'fairing::inbox::bounded::BoundedSender::try_send', 'fairing::shell::handle::ShellHandle::try_send',
+            'fairing::runner::run_', 'fairing::testing::test_shell#', 'fairing::testing::Harness::from_builder#',
+            'fairing::shell::protected::ProtectedShell::restart_with#', 'fairing::shell::Shell::restart_with#',
+            'fairing::screen::cx::Cx::with_app#', 'fairing_widgets::widgets::unroll::Unroll::show#',
+            'fairing::access::mediation::protected::AuthorizedFnOnce', 'fairing::access::once::',
+            'fairing::access::mediation::protected::PermissionBinding::bind_',
+            'fairing::layout::', 'fairing_widgets::kernel', 'fairing_widgets::cx::WidgetResources',
+            'fairing_widgets::cx::WidgetCx::protected#', 'fairing_widgets::cx::WidgetCx::standalone#',
+            'fairing_widgets::cx::WidgetCx::security#')) or key.endswith('::configure#function') or key == 'fairing::screen::cx::Cx::security#function'
         for field, reference in [('reason', key if specific else record['category']),
                                  ('current_usage', key if specific else key.rsplit('#', 1)[1]),
                                  ('compatibility', key if specific else record['decision'])]:

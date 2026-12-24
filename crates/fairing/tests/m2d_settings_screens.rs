@@ -16,25 +16,25 @@ use std::rc::Rc;
 
 /// A shell built from `services::mock::services()`.
 fn mock_shell(config: SettingsConfig) -> fairing::Result<Harness> {
-    Harness::from_builder(move |ctx| {
+    Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let services = fairing::services::mock::services();
         let mut shell = Shell::builder(single_level_access())
             .services(services)
             .build(ctx)?;
         add_all(&mut shell, &config);
         Ok(shell)
-    })
+    }))
 }
 
 /// A shell built with Null backends through `Services::null()`.
 fn bare_shell(config: SettingsConfig) -> fairing::Result<Harness> {
-    Harness::from_builder(move |ctx| {
+    Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let mut shell = Shell::builder(single_level_access())
             .services(Services::null())
             .build(ctx)?;
         add_all(&mut shell, &config);
         Ok(shell)
-    })
+    }))
 }
 
 /// The registered declaration ids.
@@ -116,7 +116,7 @@ fn only_keeps_just_the_named_screens() -> fairing::Result<()> {
 fn a_manufacturer_screen_replaces_the_built_in_one() -> fairing::Result<()> {
     let drawn = Rc::new(Cell::new(false));
     let drawn_in = Rc::clone(&drawn);
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let services = fairing::services::mock::services();
         let mut shell = Shell::builder(single_level_access())
             .services(services)
@@ -132,7 +132,7 @@ fn a_manufacturer_screen_replaces_the_built_in_one() -> fairing::Result<()> {
         );
         shell.launch(fairing::LaunchAction::open("settings.wifi"));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(3);
     assert!(drawn.get(), "the manufacturer's screen has to be drawn");
     // There is still only the one registration — it is a replacement, not an addition.
@@ -173,7 +173,7 @@ fn changing_a_setting_reaches_the_integrator() -> fairing::Result<()> {
 fn a_power_request_is_only_an_event() -> fairing::Result<()> {
     let requested = Rc::new(Cell::new(false));
     let requested_in = Rc::clone(&requested);
-    let mut h = Harness::from_builder(move |ctx| {
+    let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
         let services = fairing::services::mock::services();
         let mut shell = Shell::builder(single_level_access())
             .services(services)
@@ -189,7 +189,7 @@ fn a_power_request_is_only_an_event() -> fairing::Result<()> {
         );
         shell.launch(fairing::LaunchAction::open("ask"));
         Ok(shell)
-    })?;
+    }))?;
     h.frames(3);
     let events: Vec<_> = h
         .shell
@@ -240,7 +240,7 @@ fn every_screen_draws() -> fairing::Result<()> {
         "settings.power",
         "settings.about",
     ] {
-        let mut h = Harness::from_builder(move |ctx| {
+        let mut h = Harness::from_builder(fairing::once(move |ctx: &fairing::egui::Context| {
             let services = fairing::services::mock::services();
             let mut shell = Shell::builder(single_level_access())
                 .services(services)
@@ -248,7 +248,7 @@ fn every_screen_draws() -> fairing::Result<()> {
             add_all(&mut shell, &SettingsConfig::default());
             shell.launch(fairing::LaunchAction::open(id));
             Ok(shell)
-        })?;
+        }))?;
         h.frames(3);
         assert_eq!(
             h.shell
@@ -392,9 +392,16 @@ fn the_grid_picks_columns_from_the_width() {
                 "grid",
                 move |ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>| {
                     let items = [0u8; 8];
-                    layout::grid(ui, cx, 2.0, 2.0, &items, |_, _, cell| {
-                        sink.borrow_mut().push(cell.rect.top());
-                    });
+                    layout::grid(
+                        ui,
+                        cx,
+                        2.0,
+                        2.0,
+                        &items,
+                        fairing::layout::tile(|_, _, cell| {
+                            sink.borrow_mut().push(cell.rect.top());
+                        }),
+                    );
                 },
             )
             .title("grid"),
@@ -438,12 +445,12 @@ fn the_action_bar_stays_at_the_bottom() {
                     ui,
                     cx,
                     1.5,
-                    |ui, cx| {
+                    fairing::layout::content(|ui, cx| {
                         for i in 0..rows {
                             layout::info_row(ui, cx, "row", &i.to_string());
                         }
-                    },
-                    |ui, _| sink.set(ui.max_rect().top()),
+                    }),
+                    fairing::layout::content(|ui, _| sink.set(ui.max_rect().top())),
                 );
             })
             .title("bar"),
@@ -481,9 +488,14 @@ fn visual_inset_shrinks_the_paint_not_the_hit() -> fairing::Result<()> {
             fairing::screen("g", move |ui: &mut egui::Ui, cx: &mut fairing::Cx<'_>| {
                 layout::Grid::new(2.0, 2.0)
                     .deco(Deco::new().visual_inset(inset))
-                    .show(ui, cx, &[0u8], |_, _, cell| {
-                        sink.set(Some((cell.rect, cell.visual)));
-                    });
+                    .show(
+                        ui,
+                        cx,
+                        &[0u8],
+                        fairing::layout::tile(|_, _, cell| {
+                            sink.set(Some((cell.rect, cell.visual)));
+                        }),
+                    );
             })
             .title("g"),
         );
@@ -537,9 +549,13 @@ fn a_wide_slider_row_folds_onto_one_line() {
         h.shell.add(
             screen("s", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
                 let top = ui.cursor().top();
-                layout::group(ui, cx, |ui, cx| {
-                    layout::slider_row(ui, cx, "Volume", &mut value, 0.0..=100.0, "%", true);
-                });
+                layout::group(
+                    ui,
+                    cx,
+                    fairing::layout::content(|ui, cx| {
+                        layout::slider_row(ui, cx, "Volume", &mut value, 0.0..=100.0, "%", true);
+                    }),
+                );
                 sink.set(ui.cursor().top() - top);
             })
             .title("s"),
@@ -577,9 +593,14 @@ fn visual_inset_floats_the_card_and_the_bar() -> fairing::Result<()> {
         let sink = Rc::clone(&seen);
         h.shell.add(
             screen("c", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-                layout::group_with(ui, cx, Deco::new().visual_inset(inset), |ui, _| {
-                    sink.set(ui.max_rect().width());
-                });
+                layout::group_with(
+                    ui,
+                    cx,
+                    Deco::new().visual_inset(inset),
+                    fairing::layout::content(|ui, _| {
+                        sink.set(ui.max_rect().width());
+                    }),
+                );
             })
             .title("c"),
         );
@@ -608,8 +629,8 @@ fn visual_inset_floats_the_card_and_the_bar() -> fairing::Result<()> {
                     cx,
                     1.5,
                     Deco::new().visual_inset(inset),
-                    |ui, _| body_sink.set(ui.max_rect().bottom()),
-                    move |ui, _| bar_top.set(Some(ui.max_rect().top())),
+                    fairing::layout::content(|ui, _| body_sink.set(ui.max_rect().bottom())),
+                    fairing::layout::content(move |ui, _| bar_top.set(Some(ui.max_rect().top()))),
                 );
             })
             .title("b"),
@@ -668,7 +689,7 @@ fn a_row_can_grow_but_never_below_the_touch_target() -> fairing::Result<()> {
                 if let Some(du) = request {
                     row = row.height(du);
                 }
-                let rect = row.show(ui, &mut cx.widgets()).rect;
+                let rect = fairing::widgets::show(row, ui, &mut cx.widgets()).rect;
                 sink.set(Some((rect.height(), cx.theme.metrics.touch_target)));
             })
             .title("r"),
@@ -732,9 +753,14 @@ fn the_grid_never_overflows_its_width() -> fairing::Result<()> {
             screen("g", move |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
                 aw.set(ui.available_width());
                 sink.borrow_mut().clear();
-                layout::Grid::new(2.0, 2.0).show(ui, cx, &list, |_, _, cell| {
-                    sink.borrow_mut().push(cell.rect);
-                });
+                layout::Grid::new(2.0, 2.0).show(
+                    ui,
+                    cx,
+                    &list,
+                    fairing::layout::tile(|_, _, cell| {
+                        sink.borrow_mut().push(cell.rect);
+                    }),
+                );
             })
             .title("g"),
         );
@@ -1060,7 +1086,7 @@ fn the_list_shows_only_screens_that_are_really_registered() -> fairing::Result<(
 #[test]
 fn the_right_column_draws_the_screen_the_integrator_registered() -> fairing::Result<()> {
     const MARK: &str = "our own Wi-Fi screen";
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let services = fairing::services::mock::services();
         let mut shell = Shell::builder(single_level_access())
             .services(services)
@@ -1074,7 +1100,7 @@ fn the_right_column_draws_the_screen_the_integrator_registered() -> fairing::Res
             },
         ));
         Ok(shell)
-    })?
+    }))?
     // Landscape and wide enough for the two-pane split.
     .with_size(1400.0, 800.0);
     h.shell.launch(fairing::LaunchAction::open("settings.home"));
@@ -1110,7 +1136,7 @@ fn the_settings_list_takes_rows_out_and_puts_rows_in() -> fairing::Result<()> {
     use fairing::settings::add_all_with;
     use fairing::settings::screens::{entries, SettingsEntry};
 
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let services = fairing::services::mock::services();
         let mut shell = Shell::builder(single_level_access())
             .services(services)
@@ -1128,7 +1154,7 @@ fn the_settings_list_takes_rows_out_and_puts_rows_in() -> fairing::Result<()> {
         }));
         add_all_with(&mut shell, &SettingsConfig::default(), list);
         Ok(shell)
-    })?
+    }))?
     .with_size(1024.0, 1400.0);
     h.shell.launch(fairing::LaunchAction::open("settings.home"));
     for _ in 0..120 {
@@ -1158,7 +1184,7 @@ fn a_row_without_a_screen_behind_it_is_not_listed() -> fairing::Result<()> {
     use fairing::settings::add_all_with;
     use fairing::settings::screens::{entries, SettingsEntry};
 
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let services = fairing::services::mock::services();
         let mut shell = Shell::builder(single_level_access())
             .services(services)
@@ -1171,7 +1197,7 @@ fn a_row_without_a_screen_behind_it_is_not_listed() -> fairing::Result<()> {
         ));
         add_all_with(&mut shell, &SettingsConfig::default(), list);
         Ok(shell)
-    })?
+    }))?
     .with_size(1024.0, 1400.0);
     h.shell.launch(fairing::LaunchAction::open("settings.home"));
     for _ in 0..120 {
@@ -1221,7 +1247,7 @@ fn a_settings_screen_behind_its_own_gate_is_neither_listed_nor_drawn() -> fairin
     };
 
     // Wide: the row would be the first one, so the right column would draw it unprompted.
-    let mut wide = Harness::from_builder(build.clone())?.with_size(1400.0, 800.0);
+    let mut wide = Harness::from_builder(fairing::once(build.clone()))?.with_size(1400.0, 800.0);
     wide.shell
         .launch(fairing::LaunchAction::open("settings.home"));
     for _ in 0..120 {
@@ -1247,7 +1273,7 @@ fn a_settings_screen_behind_its_own_gate_is_neither_listed_nor_drawn() -> fairin
 
     // Narrow: the row was listed and a tap did nothing, which is the listed-but-unregistered
     // defect all over again.
-    let mut narrow = Harness::from_builder(build)?.with_size(1024.0, 1400.0);
+    let mut narrow = Harness::from_builder(fairing::once(build))?.with_size(1024.0, 1400.0);
     narrow
         .shell
         .launch(fairing::LaunchAction::open("settings.home"));
@@ -1271,14 +1297,14 @@ fn a_settings_screen_behind_its_own_gate_is_neither_listed_nor_drawn() -> fairin
 fn a_settings_list_with_nothing_in_it_says_so() -> fairing::Result<()> {
     use fairing::settings::add_all_with;
 
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let services = fairing::services::mock::services();
         let mut shell = Shell::builder(single_level_access())
             .services(services)
             .build(ctx)?;
         add_all_with(&mut shell, &SettingsConfig::default(), Vec::new());
         Ok(shell)
-    })?
+    }))?
     .with_size(1400.0, 800.0);
     h.shell.launch(fairing::LaunchAction::open("settings.home"));
     for _ in 0..120 {
@@ -1307,7 +1333,7 @@ fn a_repeated_row_is_dropped() -> fairing::Result<()> {
     use fairing::settings::add_all_with;
     use fairing::settings::screens::{entries, SettingsEntry};
 
-    let mut h = Harness::from_builder(|ctx| {
+    let mut h = Harness::from_builder(fairing::once(|ctx: &fairing::egui::Context| {
         let services = fairing::services::mock::services();
         let mut shell = Shell::builder(single_level_access())
             .services(services)
@@ -1320,7 +1346,7 @@ fn a_repeated_row_is_dropped() -> fairing::Result<()> {
         ));
         add_all_with(&mut shell, &SettingsConfig::default(), list);
         Ok(shell)
-    })?
+    }))?
     .with_size(1024.0, 1400.0);
     h.shell.launch(fairing::LaunchAction::open("settings.home"));
     for _ in 0..120 {

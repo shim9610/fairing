@@ -256,6 +256,22 @@ impl NotificationCenter {
         Some((start, end))
     }
 
+    /// A copy, for the state search.
+    #[cfg(test)]
+    pub(super) fn fork(&self) -> Self {
+        Self {
+            items: self.items.clone(),
+            unread: self.unread.clone(),
+            max_items: self.max_items,
+        }
+    }
+
+    /// The ids counted as unread.
+    #[cfg(test)]
+    pub(super) fn unread_ids(&self) -> &[NotificationId] {
+        &self.unread
+    }
+
     /// Defensive cleanup; normal admission never exceeds the hard cap.
     fn enforce_cap(&mut self) {
         while self.items.len() > self.max_items {
