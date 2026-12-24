@@ -38,7 +38,7 @@ def proved(name, paths):
  receipt_path = ROOT / ('target/assurance/proofs/' + name + '-receipt.json')
  receipt = json.loads(receipt_path.read_text()) if receipt_path.exists() else {}
  expected = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
- driver = {'verification/' + n: hashlib.sha256((ROOT / 'verification' / n).read_bytes()).hexdigest() for n in ('proofs.py', 'tools.json', 'install.py')}
+ driver = {'verification/' + n: hashlib.sha256((ROOT / 'verification' / n).read_bytes()).hexdigest() for n in ('proofs.py', 'tools.json', 'install.py', 'control-bindings.json')}
  # A receipt stands for one whole run of this driver: its proofs ran and its controls were refused.
  return receipt.get('inputs') == expected and receipt.get('driver') == driver and bool(receipt.get('ran')) and bool(receipt.get('refused'))
 
