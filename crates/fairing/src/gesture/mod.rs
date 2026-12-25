@@ -190,7 +190,7 @@ impl GestureEngine {
             press: crate::drag::press_point(i, crate::SHELL_UI),
             pos: i.pointer.interact_pos(),
             velocity: i.pointer.velocity(),
-            dt: Duration::from_secs_f32(i.stable_dt.clamp(0.0, crate::motion::MAX_DT)),
+            dt: Duration::from_secs_f32(frame_dt(i.stable_dt)),
         });
         // Keep the shell's emergency hold path alive without feeding a key
         // to egui's click detector or starting a navigation gesture.
@@ -748,6 +748,16 @@ fn is_along(delta: Vec2, edge: Edge, slop: f32) -> bool {
     along > slop && along > inward
 }
 
+/// The host's frame interval as the shell uses it: within `[0, MAX_DT]`, and zero for a
+/// value that is not a number, which a host can report and a `Duration` cannot hold.
+pub(crate) fn frame_dt(raw: f32) -> f32 {
+    if raw > 0.0 {
+        raw.min(crate::motion::MAX_DT)
+    } else {
+        0.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -758,6 +768,18 @@ mod tests {
     use std::time::{Duration, Instant};
 
     const DT: f64 = 1.0 / 60.0;
+
+    /// A host can report an interval that is not a number; the shell reads it as no time
+    /// passed and does not panic building a `Duration` from it.
+    #[test]
+    fn frame_dt_is_finite_and_bounded() {
+        for raw in [f32::NAN, -1.0, 0.0, f32::NEG_INFINITY] {
+            assert_eq!(super::frame_dt(raw), 0.0);
+        }
+        assert_eq!(super::frame_dt(f32::INFINITY), crate::motion::MAX_DT);
+        assert_eq!(super::frame_dt(0.01), 0.01);
+        let _ = Duration::from_secs_f32(super::frame_dt(f32::NAN));
+    }
 
     /// Drives the engine frame by frame on a headless context.
     struct Rig {

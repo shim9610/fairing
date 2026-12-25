@@ -8,8 +8,8 @@ use super::{
     LayoutInput, Lifecycle, NavAction, NavStyle, NotificationId, OverlaySlot, OverlaySlotAction,
     OverviewMode, Phase, PolicyDriver, PromptAction, ReleaseRule, RepaintMode, Shell, ShellEvent,
     StatusBarAction, Task, ToastAction, EMERGENCY_GATE, LIFT_HOLD_MIN, LIFT_TRAVEL_MAX_MM,
-    LIFT_TRAVEL_MIN_MM, LIFT_TRAVEL_RATIO, LIFT_TRAVEL_SHORT_SIDE, MAX_DT, MIN_WAKE,
-    OVERLAY_OPEN_GATE, RECENTS_GATE, SLOW_FRAME, STALE_WAKE_FRAMES, STATUS_BAR_OVERLAY_AREA_ID,
+    LIFT_TRAVEL_MIN_MM, LIFT_TRAVEL_RATIO, LIFT_TRAVEL_SHORT_SIDE, MIN_WAKE, OVERLAY_OPEN_GATE,
+    RECENTS_GATE, SLOW_FRAME, STALE_WAKE_FRAMES, STATUS_BAR_OVERLAY_AREA_ID,
 };
 
 impl Shell {
@@ -53,7 +53,7 @@ impl Shell {
         // Frame-only harnesses can supply deterministic RawInput::time.
         self.frame_no += 1;
         self.check_script(&ctx);
-        let dt = ui.input(|i| i.stable_dt).clamp(0.0, MAX_DT);
+        let dt = crate::gesture::frame_dt(ui.input(|i| i.stable_dt));
         self.last_dt = dt;
         let elapsed = ui.input(|i| i.unstable_dt);
         let elapsed = Duration::try_from_secs_f32(elapsed.max(0.0))

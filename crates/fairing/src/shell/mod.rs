@@ -133,7 +133,7 @@ use crate::error::Result;
 use crate::gesture::{Edge, EdgeMask, Gesture, GestureEngine, GestureFrame, Phase};
 use crate::i18n::Strings;
 use crate::icons::{CustomIconId, IconDef, IconPainter, IconSet};
-use crate::motion::{AnimationStore, ReleaseRule, MAX_DT};
+use crate::motion::{AnimationStore, ReleaseRule};
 use crate::notify::{
     HeadsUp, HeadsUpAction, Notification, NotificationCenter, NotificationId, ToastAction,
     ToastInput, ToastQueue,
