@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Review tripwires on the text of what the session proofs do not reach; not a proof.
-
-What the proved functions are handed, who calls them and what is stored from them is checked
-on compiled bodies by compiled_bindings.
-"""
+"""The files the session receipts depend on. The wiring itself is checked on compiled bodies in compiled_bindings.py."""
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,25 +21,8 @@ def inputs():
     ]]
 
 def audit():
-    texts = {str(path.relative_to(ROOT)): path.read_text() for path in inputs()}
-    reader = texts['crates/fairing/src/access/session.rs']
-    navigation = texts['crates/fairing/src/shell/navigation.rs']
-    settings = texts['crates/fairing/src/shell/settings_dispatch.rs']
-    checks = {
-        'deferred-operation-keeps-original-authority': (
-            'self.set_setting_from_callback(change.key, change.value, admission);' in navigation
-            and 'pending.origin = origin.clone();' in settings
-            and 'self.send_bool_target(&key, desired, &request.origin)' in settings
-        ),
-        # The controller's own comparisons; a reader's is checked on the compiled body.
-        'controller-clock-binding': (
-            'now.clock != self.inner.origin.clock' in reader
-            and 'at.clock != origin.clock' in reader
-        ),
-    }
-    failed = [name for name, passed in checks.items() if not passed]
-    if failed: raise SystemExit('Review session security wiring: ' + ', '.join(failed))
-    return checks
+    """No text is matched here any more; the receipt records that."""
+    return {}
 
 if __name__ == '__main__':
     print(audit())

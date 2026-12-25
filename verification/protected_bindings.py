@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Source wiring tripwires supporting component receipts; compiler confinement is checked separately."""
+"""The files the protected-callback receipts depend on. The wiring itself is checked on compiled bodies in compiled_bindings.py."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,23 +27,8 @@ def inputs():
     ]]
 
 def audit():
-    p = (ROOT / 'crates/fairing/src/access/protected.rs').read_text()
-    mediation = (ROOT / 'crates/fairing/src/access/mediation.rs').read_text()
-    execution = (ROOT / 'crates/fairing/src/access/mediation/execution.rs').read_text()
-    shell = (ROOT / 'crates/fairing/src/shell/protected.rs').read_text()
-    cx = (ROOT / 'crates/fairing/src/screen/cx.rs').read_text()
-    checks = {
-        'factory-recheck': 'body.as_mut()' in ''.join(execution.split()) and execution[execution.index('impl ScreenStorage {'):].count('invoke(requirement.admission(), cx, |cx|') == 2,
-        'application-owned-value': 'fn gate(self) -> Gate;' in p and 'fn required_permission(&self) -> Self::Required;' in p and 'const GATE:' not in p,
-        'automatic-element-registration': 'pub fn add_elements<P: Permission>' in shell and 'self.add_screen(id, tree.root_key(), tree);' in shell,
-        'mandatory-registration': 'element: Protected<P, D>' in shell and 'self.inner.add(element.into_decl());' in shell,
-        'callback-local-extension-stores': all(s in cx for s in ['fn with_protected_resources', 'let mut icons = IconSet::new();', 'icons: &mut icons,', 'widget_painters: &mut painters,']),
-        'tile-panel-guard': 'body.into_inner().required(binding)' in (ROOT / 'crates/fairing/src/overlay/tiles.rs').read_text(),
-    }
-    failed = [name for name, passed in checks.items() if not passed]
-    if failed:
-        raise SystemExit('Review typed callback wiring: ' + ', '.join(failed))
-    return checks
+    """No text is matched here any more; the receipt records that."""
+    return {}
 
 if __name__ == '__main__':
     print(audit())

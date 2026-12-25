@@ -139,6 +139,43 @@ CASES = {
         'crates/fairing/src/access/protected.rs', '        cx.token_mode() && cx.allows_gate(&self.gate)\n',
         '        cx.allows_gate(&self.gate) ||\n        cx.token_mode() && cx.allows_gate(&self.gate)\n',
         'A protected value answers without asking the calling context'),
+    'a binding whose gate is not the one its value names': (
+        'crates/fairing/src/access/protected.rs', '            gate: required.grant(),\n            required,\n',
+        '            gate: Gate::borrowed("open"),\n            required,\n',
+        'A binding does not take its gate from the value it is given'),
+    'a protected shell that registers an unprotected declaration': (
+        GUARDED, '    /// Set optional fault guidance and clear any pending restart request.\n',
+        '    pub fn add_plain(&mut self, decl: impl Into<crate::screen::Decl>) {\n        self.inner.add(decl);\n    }\n\n'
+        '    /// Set optional fault guidance and clear any pending restart request.\n',
+        'registers past the protected entry'),
+    'a protected tile panel that keeps a bare body': (
+        'crates/fairing/src/overlay/tiles.rs',
+        '            self.body = Some(RefCell::new(body.into_inner().required(binding)));\n',
+        '            if self.tile.gate.as_str().is_empty() {\n                self.body = Some(body);\n'
+        '                return self;\n            }\n'
+        '            self.body = Some(RefCell::new(body.into_inner().required(binding)));\n',
+        'A protected tile panel keeps a body without its requirement'),
+    'a factory screen run without asking again': (
+        'crates/fairing/src/access/mediation/execution.rs',
+        '                invoke(requirement.admission(), cx, |cx| {\n'
+        '                    operation.call2(cx.security(), &mut **body, cx)\n                })\n                .flatten()\n',
+        '                let _ = requirement;\n                operation.call2(cx.security(), &mut **body, cx)\n',
+        'A screen made by a factory runs without its requirement asked again'),
+    'a protected callback lent the painters of the shell': (
+        'crates/fairing/src/screen/cx.rs', '            widget_painters: &mut painters,\n            requests,\n            hidden,\n            frame: *frame,\n        };\n        fairing_widgets::kernel::restrict(',
+        '            widget_painters: {\n                let _ = &mut painters;\n                &mut *self.widget_painters\n            },\n            requests,\n            hidden,\n            frame: *frame,\n        };\n        fairing_widgets::kernel::restrict(',
+        'A protected callback is lent the stores of the shell'),
+    'a deferred setting that keeps an older origin': (
+        'crates/fairing/src/shell/settings_dispatch.rs', '            pending.origin = origin.clone();\n',
+        '            if pending.was_failed {\n            pending.origin = origin.clone();\n            }\n',
+        'A deferred setting is sent under another origin'),
+    'a controller that takes grants on another clock': (
+        SESSION, '        if now.clock != self.inner.origin.clock {\n',
+        '        if now.clock != self.inner.origin.clock && expires_at.is_some() {\n',
+        'The controller takes a time from another clock'),
+    'a deadline taken from another clock': (
+        SESSION, '        if at.clock != origin.clock {\n', '        if at.clock != origin.clock && at.now < origin.now {\n',
+        'The controller takes a time from another clock'),
 }
 
 

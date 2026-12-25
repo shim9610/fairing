@@ -15,8 +15,8 @@ contracts.
 
 The [issuer-controlled session component](session-tokens.md#security-evidence-and-assumptions)
 also has exact decision proofs, terminal-history induction and a conditional sequentially consistent (SC) trace
-lemma. Bounded Loom scenarios exercise its concrete atomics, and source tripwires
-check the production bindings.
+lemma. Bounded Loom scenarios exercise its concrete atomics, and the production
+bindings are checked on compiled bodies.
 
 The [compiler-derived callback mediation verifier](callback-mediation.md) checks
 for paths outside the local dispatcher. Protected-builder validation rejects the
@@ -60,8 +60,8 @@ The production admission predicate satisfies `entry = token_mode && A`.
 The actual generic dispatch branch returns `None` without invoking its body when
 entry is false. Kani checks that branch with arbitrary u64 effect/payload clients,
 and Verus checks the exact admission predicate. Compiler clients establish the
-registration/type boundary, including mandatory external element metadata; source
-tripwires and product witnesses cover erased screen/action/chrome/tile adapters and the post-factory recheck. The common mediation gate also consumes source-bound
+registration/type boundary, including mandatory external element metadata; checks on
+compiled bodies and product witnesses cover erased screen/action/chrome/tile adapters and the post-factory recheck. The common mediation gate also consumes source-bound
 kernel proofs and compiler-discovered carrier, declaration and routing contracts.
 
 The resulting component contract is absence of a new callback invocation through
@@ -505,12 +505,20 @@ value back to the arguments, fields and calls it is made of:
   `session_tokens` first and builds only past the review. A protected shell is made in
   one function, wrapped only by the builder, and nothing returns the shell inside it.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles twenty-eight
-defects into the product, each of which leaves the old text in place, and requires the
-refusal that names it. What is still text is in `session_bindings.py` (the controller's own
-clock comparisons and the origin a deferred setting keeps) and `protected_bindings.py` (six
-checks of how protected elements are registered and invoked), which call themselves
-tripwires.
+- **Registration and deferred work.** A binding takes its gate from the value the
+  application hands it and is made in one function. A protected shell passes a
+  declaration to the shell inside only through its own `add`, which takes a protected
+  value; the screen and element entries end there. A tile panel put behind a binding
+  keeps only the wrapped body. A screen made by a factory is asked for under its
+  requirement and run under it again. A protected callback is lent an icon set and
+  painters made for that call, never the shell's. A queued setting is applied with the
+  admission it was redeemed under, and a deferred one is sent under the origin of its
+  latest request. The controller refuses a time from another clock before anything else.
+
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles thirty-six
+defects into the product and requires the refusal that names each. `session_bindings.py`
+and `protected_bindings.py` no longer match text; they only list the files the receipts
+depend on.
 
 ### Changes to the access kernel's state
 

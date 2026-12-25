@@ -832,7 +832,125 @@ def builder(p):
                 'The shell inside a protected shell is lent out by ' + name)
 
 
-CHECKS = (session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared, builder)
+def registration(p):
+    """What a protected shell is given is registered behind its requirement, a factory body
+    is asked for and run under the same requirement, a protected callback gets stores of its
+    own, and a deferred setting is sent with the authority it was asked under."""
+    guard, shell = 'fairing::access::mediation::protected::', 'fairing::shell::protected::'
+    # The requirement comes from the value the application hands over.
+    bind = p.body(guard + 'PermissionBinding::<P>::new')
+    require(bind.returned() == f'access::mediation::protected::PermissionBinding::<P>{{required: a1, gate: {guard}'
+            'PermissionValue::grant(a1)}', 'A binding does not take its gate from the value it is given')
+    for name, body in p.bodies.items():
+        require(name == bind.name or not any(re.search(r'PermissionBinding::<\w+> \{', s)
+                for b in body.blocks.values() for s in b['statements']), 'A binding is made in ' + name)
+    # Registration.
+    add = p.body(shell + 'ProtectedShell::add')
+    require(add.call(add.one('fairing::shell::Impl::add')) == f'fairing::shell::Impl::add(&*a1.0, {guard}Impl::into_decl(a2))'
+            and add.body['locals'][2]['type'].startswith('access::mediation::protected::Protected<'),
+            'A protected shell registers what is not protected')
+    for name, body in p.within('fairing::shell::protected').items():
+        for block in body.blocks.values():
+            if block['kind'] == 'call' and body.callee(block).startswith('fairing::shell::Impl::') and name != add.name:
+                require(not any(re.search(r'Decl\b|dyn screen::Screen|ElementTree', a['type']) for a in block['arguments']),
+                        name + ' registers past the protected entry')
+    declared = 'fairing::access::mediation::declared::declared'
+    none = 'std::option::Option::<std::rc::Rc<std::cell::Cell<P>>>::None'
+    for name, term in (
+            ('add_elements', f'{shell}Impl::add_screen(a1, a2, fairing::elements::Impl::root_key(&a3), a3)'),
+            ('add_screen', f'{shell}Impl::add(a1, {guard}Impl::new(a3, {declared}(a2, a4, a3, {none})))'),
+            ('add_tracked_screen', f'{shell}Impl::add(a1, {guard}Impl::new(std::cell::Cell::<T>::get(std::ops::Deref::deref(&a3)), '
+             f'{declared}(a2, a4, std::cell::Cell::<T>::get(std::ops::Deref::deref(&a3)), '
+             'std::option::Option::<std::rc::Rc<std::cell::Cell<P>>>::Some(a3))))')):
+        body = p.body(shell + 'ProtectedShell::' + name)
+        last = [b for b in body.blocks.values() if b['kind'] == 'call' and body.callee(b).startswith(shell)]
+        require(len(last) == 1 and body.call(last[0]) == term, name + ' registers otherwise: ' + body.call(last[0]))
+    # A tile panel put behind a binding.
+    panel = p.bodies.get('fairing::overlay::tiles::TileDecl::protect_panel')
+    if panel:
+        run = 'fairing::access::mediation::execution::Impl::required'
+        kept = panel.one('std::cell::RefCell::<T>::new')
+        require(panel.call(kept) == f'std::cell::RefCell::<T>::new({run}(std::cell::RefCell::<T>::into_inner('
+                'std::option::Option::<T>::take(&a1.1) as Some.0), a2))'
+                and any(s.startswith('(_1.1: std::option::Option<std::cell::RefCell<') and s.endswith('= move _10')
+                        for b in panel.blocks.values() for s in b['statements'])
+                and len([s for b in panel.blocks.values() for s in b['statements'] if s.startswith('(_1.1:')]) == 1,
+                'A protected tile panel keeps a body without its requirement')
+    # A factory: asked for under the requirement, then run under it again.
+    run = 'fairing::access::mediation::execution::ScreenStorage::invoke'
+    gate = 'fairing::access::mediation::invoke'
+    admit = 'fairing::access::mediation::Impl::admission'
+    tails = ('', '::{closure#0}', '::{closure#0}::{closure#1}', '::{closure#0}::{closure#1}::{closure#0}')
+    require(all(run + tail in p.bodies for tail in tails), 'A screen made by a factory runs without its requirement asked again')
+    outer, made, inner, body = (p.body(run + tail) for tail in tails)
+    first, second = outer.call(outer.one(gate)), inner.call(inner.one(gate))
+    family = {n: b for n, b in p.bodies.items() if n.startswith(run)}
+    require(first.startswith(f'{gate}({admit}(a2), a3, {{closure@') and 'requirement: copy _2,' in first
+            and '_15 = no_retag copy (_1.2: &access::mediation::Requirement)' in made.blocks[8]['statements']
+            and 'requirement: copy _15,' in made.call(made.blocks[8])
+            and second.startswith(f'{gate}({admit}(a1.0), a1.1, {{closure@')
+            and [n for n, b in family.items() if b.calls('fairing_widgets::kernel::Callback::<F>::call2')] == [body.name]
+            and [n for n, b in family.items() if b.calls('std::ops::FnMut::call_mut')] == [run + '::{closure#0}::{closure#0}']
+            and all(len(b.calls(gate)) == (n in (outer.name, inner.name)) for n, b in family.items()),
+            'A screen made by a factory runs without its requirement asked again')
+    # Stores of its own.
+    lend = p.body("fairing::screen::cx::Cx::<'a>::with_protected_resources")
+    at = {f['id'].rsplit('::', 1)[1]: i for i, f in enumerate(p.types['fairing::screen::cx::Cx']['fields'])}
+    text = [s for b in lend.blocks.values() for s in b['statements']]
+    scoped = [s for s in text if re.match(r"_\d+ = screen::cx::Cx::<'_> \{", s)]
+    fresh = {}
+    for callee, name in (('fairing_widgets::icons::IconSet::new', 'icons'),
+                         ('fairing_widgets::widgets::WidgetPainters::new', 'widget_painters')):
+        local = lend.one(callee)['destination_value']['local']
+        lent = re.search(rf'\b{name}: copy _(\d+)', scoped[0]) if len(scoped) == 1 else None
+        fresh[name] = lent and f'_{lent.group(1)} = &mut _{local}' in text
+    require(all(fresh.values()) and len(scoped) == 1 and re.search(r'\{ binding: move _(\d+),', scoped[0])
+            and any(re.fullmatch(r"_\d+ = screen::cx::ProtectedBinding::<'_> \{ security: move _\d+, path: copy _2 \}", s)
+                    for s in text)
+            and not re.search(rf'\(\*_1\)\.({at["icons"]}|{at["widget_painters"]}|{at["binding"]}):', ' '.join(text)),
+            'A protected callback is lent the stores of the shell')
+    # A deferred setting.
+    settings = 'fairing::shell::settings_dispatch::'
+    queue = p.body('fairing::shell::navigation::<impl shell::Shell>::process_requests')
+    parts = re.escape('fairing::access::operation_admission::Impl::into_parts(fairing::access::operation_admission::Impl::redeem(')
+    sent = queue.call(queue.one(settings + 'Impl::set_setting_from_callback'))
+    require(re.fullmatch(rf'{re.escape(settings)}Impl::set_setting_from_callback\(a1, ({parts}.*\) as Some\.0\))\.0\.0, '
+                         r'\1\.0\.1, \1\.1\)', sent) is not None, 'A queued setting is applied with another admission: ' + sent)
+    accept = p.body(settings + '<impl shell::Shell>::accept_bool_target')
+    origin = p.field('fairing::shell::PendingBool', 'origin')
+    again = p.body(settings + '<impl shell::Shell>::reconcile_bool')
+    require(all(accept.call(b) == f'{settings}Impl::send_bool_target(a1, a2, a3, a4)' for b in accept.calls(settings + 'Impl::send_bool_target'))
+            and [s for b in accept.blocks.values() for s in b['statements'] if re.match(rf'\(_\d+\.{origin}: ', s)]
+            == [f'(_15.{origin}: shell::setting_write::WriteOrigin) = move _16']
+            and accept.local(16, ()) == 'std::clone::Clone::clone(a4)'
+            and all(again.call(b).endswith(f', &a3.{origin})') for b in again.calls(settings + 'Impl::send_bool_target'))
+            and set(p.callers(settings + 'Impl::send_bool_target')) == {accept.name, again.name},
+            'A deferred setting is sent under another origin')
+    # The controller refuses another clock before anything else.
+    session = 'fairing::access::session::'
+    clock = p.field(session + 'SessionTime', 'clock')
+    replace = p.body(session + 'SessionController::replace_grants')
+    test = replace.blocks[1]
+    wrong = replace.blocks[test['otherwise']] if test['kind'] == 'switch' else None
+    late = p.body(session + 'deadline::{closure#0}')
+    start = late.blocks[0]
+    require(wrong is not None and replace.blocks[0]['kind'] == 'call' and replace.blocks[0]['successors'][0] == 1
+            and replace.blocks[0]['statements'][-2] == f'_6 = copy (_4.{clock}: u64)'
+            and test['statements'] == [f'_7 = copy (((*_8).{p.field(session + "SessionInner", "origin")}: '
+                                       f'access::session::SessionTime).{clock}: u64)', '_5 = Ne(move _6, move _7)']
+            and wrong['statements'][0] == '_10 = access::session::SessionError::ClockMismatch'
+            and not any(b['kind'] == 'call' and not b['cleanup'] for b in replace.blocks.values()
+                        if b is wrong or replace.reaches(wrong, b))
+            and start['kind'] == 'switch' and start['statements'][-1] == '_4 = Ne(move _5, move _6)'
+            and start['statements'][:4] == ['_3 = copy (_2.0: access::session::SessionTime)', f'_5 = copy (_3.{clock}: u64)',
+                                            '_17 = no_retag copy (_1.0: &u64)', '_6 = copy (*_17)']
+            and late.blocks[start['otherwise']]['statements'][0] == '_7 = access::session::SessionError::ClockMismatch'
+            and late.blocks[start['otherwise']]['kind'] == 'goto',
+            'The controller takes a time from another clock')
+
+
+CHECKS = (session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared, builder,
+          registration)
 
 
 def check(profile, crates):
