@@ -163,6 +163,7 @@ class Product:
     def __init__(self, crates):
         self.bodies = {d['crate'] + '::' + b['id']: Body(d['crate'] + '::' + b['id'], b)
                        for d in crates for b in d['bodies']}
+        self.crates = crates
         self.types = {t['id']: t for d in crates for t in d['storage_schema']}
         self.owners = {}
         for name, body in self.bodies.items():
@@ -420,11 +421,68 @@ def challenge(p):
                                'std::option::Option::<T>::take(a1), ')
             and p.callers(auth + 'Impl::transition') == {receive.name: 1},
             'An answer is not decided by the proved step: ' + decided[:200])
-    back_in = [(block['block'], receive.value(s.split(' = ', 1)[1])) for block in receive.blocks.values()
-               for s in block['statements'] if s.startswith('(*_1) = ')]
+    back_in = {block['block']: receive.value(s.split(' = ', 1)[1]) for block in receive.blocks.values()
+               for s in block['statements'] if s.startswith('(*_1) = ')}
     require(len(back_in) == 2 and all(receive.before(step, receive.blocks[b]) and decided in value
-                                      for b, value in back_in),
+                                      for b, value in back_in.items()),
             'An answer leaves something the proved step did not hand back')
+    # Which write is which event of the lifecycle model (`challenge_step` in verus/access.py).
+    #   Issue       new_auth_request, when the counter gives an identity
+    #   Invalidate  new_auth_request when it does not, and the four writers of nothing above
+    #   Answer      receive, with request = the identity in the answer, current and terminal as it computes them
+    #   Other       every other body: none writes or borrows the slot (`writes` above)
+    # Issue: `last_issued` grows. The counter is a static no other function can name, and the
+    # identity is the value it held before one checked increment.
+    require([item for crate in p.crates for item in crate['skipped_non_functions']
+             if item.startswith('access::auth::') and ':Static' in item]
+            == ['access::auth::AuthRequestId::issue::NEXT:Static { safety: Safe, mutability: Not, nested: false }']
+            and len([s for b in issue.blocks.values() for s in b['statements'] if 'Atomic<usize>' in s]) == 1
+            and not any('Atomic<usize>' in s for name, body in p.within('fairing::access::auth').items()
+                        if name != issue.name for b in body.blocks.values() for s in b['statements']),
+            'The identity counter can be reached outside the issuing function')
+    # Answer: the model compares the first field of an identity, and so does the product.
+    request = p.field('fairing::shell::authentication::PendingAuthorization', 'request')
+    held = receive.call(receive.blocks[step['block'] - 1]) if receive.blocks[step['block'] - 1]['kind'] == 'call' else ''
+    pairs = [n for n in p.bodies if n.startswith(receive.name + '::{closure#') and p.body(n).returned()
+             == '(fairing::shell::authentication::Impl::request(&a2), a2)']
+    require(p.body(respond.name + '::{closure#0}').returned() == '(a2.0.0, a2.1)'
+            and respond.returned() == 'fairing::access::rules::transition_response(std::option::Option::<T>::map(a2, '
+            + respond.returned().split('map(a2, ', 1)[1].split(')', 1)[0] + '), a1.0, a3, a4)'
+            and p.body('fairing::shell::authentication::PendingAuthorization::request').returned() == f'*a1.{request}'
+            and held.startswith('std::option::Option::<T>::map(std::option::Option::<T>::take(a1), ZeroSized: {closure@')
+            and len(pairs) == 1 and decided.startswith(f'{auth}Impl::transition(a3.0, {held}, '),
+            'An answer is judged on another identity')
+    # Answer: `active` afterwards is what the step retains: the pending request on Ignored,
+    # the same request on Waiting, nothing on Completed.
+    chosen = receive.blocks[step['successors'][0]]
+    arm = {}
+    for branch in chosen.get('branches', []):
+        block = receive.blocks[branch['target']]
+        kind = re.match(r'_\d+ = move \(\(_\d+ as (\w+)\)\.0: ', block['statements'][0])
+        if kind:
+            arm[kind.group(1)] = block
+    kept = {kind: {b: value for b, value in back_in.items() if b == block['block'] or receive.reaches(block, receive.blocks[b])}
+            for kind, block in arm.items()}
+
+    def past(start, write):
+        """Whether the function can return from `start` without passing the block `write`."""
+        seen, todo = set(), [start]
+        while todo:
+            at = todo.pop()
+            if at in seen or at == write or at not in receive.blocks or receive.blocks[at]['cleanup']:
+                continue
+            seen.add(at)
+            if receive.blocks[at]['kind'] == 'return':
+                return True
+            todo += receive.blocks[at]['successors']
+        return False
+    some = 'std::option::Option::<shell::authentication::PendingAuthorization>::Some('
+    require(chosen['kind'] == 'switch' and set(arm) == {'Ignored', 'Waiting', 'Completed'}
+            and list(kept['Ignored'].values()) == [decided + ' as Ignored.0']
+            and list(kept['Waiting'].values()) == [some + decided + ' as Waiting.0)']
+            and kept['Completed'] == {}
+            and not any(past(arm[kind]['block'], next(iter(kept[kind]))) for kind in ('Ignored', 'Waiting')),
+            'An answer does not leave what the proved step retains: ' + str({k: list(v.values()) for k, v in kept.items()})[:300])
 
 
 def authority(p):

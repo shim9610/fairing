@@ -515,7 +515,16 @@ value back to the arguments, fields and calls it is made of:
   admission it was redeemed under, and a deferred one is sent under the origin of its
   latest request. The controller refuses a time from another clock before anything else.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles thirty-six
+- **The events of the challenge model.** Each write of the pending request is named as an
+  event of `challenge_step`: an issue is `Issue`, and its counter is a static inside the
+  issuing function, which no other function can name; a write of nothing is `Invalidate`;
+  an answer is `Answer`, matched on the first field of the identity as the model is, and
+  it leaves the pending request on `Ignored`, the same request on `Waiting` and nothing
+  on `Completed`; no other body writes or borrows the slot, which is `Other`. The model
+  is still hand-written: that `active` is the first field of the pending identity is a
+  definition, not a theorem.
+
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles forty
 defects into the product and requires the refusal that names each. `session_bindings.py`
 and `protected_bindings.py` no longer match text; they only list the files the receipts
 depend on.

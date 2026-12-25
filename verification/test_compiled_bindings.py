@@ -176,6 +176,23 @@ CASES = {
     'a deadline taken from another clock': (
         SESSION, '        if at.clock != origin.clock {\n', '        if at.clock != origin.clock && at.now < origin.now {\n',
         'The controller takes a time from another clock'),
+    'a waiting answer that drops the request it was for': (
+        'crates/fairing/src/shell/authentication.rs', '                *slot = Some(pending);\n',
+        '                *slot = Some(pending).filter(|_| prompt);\n',
+        'An answer does not leave what the proved step retains'),
+    'an ignored answer that retires the pending request': (
+        'crates/fairing/src/shell/authentication.rs', '                *slot = pending;\n                Answer::Ignored\n',
+        '                if current {\n                    *slot = pending;\n                }\n                Answer::Ignored\n',
+        'An answer does not leave what the proved step retains'),
+    'an answer matched on something other than its identity': (
+        AUTH, '            active.map(|(id, request)| (id.0, request)),\n',
+        '            active.map(|(id, request)| (id.0 | 1, request)),\n',
+        'An answer is judged on another identity'),
+    'an identity counter another function can wind back': (
+        AUTH, 'impl AuthRequestId {\n    #[allow(deprecated, reason = "fetch_update supports the declared MSRV")]\n    pub(crate) fn issue(now: super::SessionTime) -> Option<Self> {\n        use std::sync::atomic::{AtomicUsize, Ordering};\n        static NEXT: AtomicUsize = AtomicUsize::new(1);\n',
+        'static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);\n'
+        'pub(crate) fn rewind() {\n    NEXT.store(1, std::sync::atomic::Ordering::Relaxed);\n}\n\nimpl AuthRequestId {\n    #[allow(deprecated, reason = "fetch_update supports the declared MSRV")]\n    pub(crate) fn issue(now: super::SessionTime) -> Option<Self> {\n        use std::sync::atomic::{AtomicUsize, Ordering};\n',
+        'The identity counter can be reached outside the issuing function'),
 }
 
 
