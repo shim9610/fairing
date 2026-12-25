@@ -450,6 +450,44 @@ lifted after the one above it had gone; with `reduce` a tapped toast kept its pl
 next one waiting, until some other frame came; and a banner a layout took off the screen
 under a resting finger never timed out.
 
+### What the proved functions are handed
+
+A proof of `session_rules::transition` or `back_route::classify` says nothing about the
+product until the product is shown to call it with its own state and to use what comes
+back. That used to be checked by looking for text in the sources, which a comment or a
+shadowed name satisfies. [`compiled_bindings.py`](../verification/compiled_bindings.py)
+reads the compiled bodies of both profiles in the mediation run instead, following each
+value back to the arguments, fields and calls it is made of:
+
+- **Session.** Every atomic store in `session_shared` is listed with its field and value:
+  `revoked` takes the proved revocation step's result, `revision` the two revisions
+  `prepare_publication` returns, and the grant cells the pairs of the publication. The
+  fields are private to the module, so nothing else writes them. A reader takes the
+  revision, the grant, the deadline, the revocation and the revision again, each read
+  after the one before on every path, and gives exactly those to `observe` and
+  `permission_allows`; it is live only on `observe`'s `Ok`.
+- **Authority.** `session_rules::authorize` has its three callers. Each reads the token
+  again after the host's policy can have run, and with a token session there is no way to
+  an answer around it. A queued operation is released only by `redeem`, on the live check.
+  A controller cannot be cloned and ends its session when dropped.
+- **Challenge.** An identity is the old value of one checked increment and is made nowhere
+  else. The pending request is written from an issue, as nothing, or as what the proved
+  response step hands back.
+- **Back.** The eight predicates are the shell's own fields, read on each call; nothing
+  else runs before the verdict; each verdict runs its one action.
+- **No latch.** The deferral of ordinary input is written once a frame from that frame's
+  readings, and a protected call is admitted on the context of that call.
+
+- **Cleared prompt.** The joint-state proof stands `Open::clear` in as "nothing typed is
+  left". The compiled body empties every `String` and `Vec<u8>` field of the prompt on its
+  one path, and those fields are the five that take input.
+
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles thirteen
+defects into the product, each of which leaves the old text in place, and requires the
+refusal that names it. What is still text is in `session_bindings.py` and
+`protected_bindings.py`, which call themselves tripwires: declarations, the clock
+comparison, the one-level shortcut and the builder's refusals.
+
 ### Changes to the access kernel's state
 
 The protected-contract check finds every call from outside `fairing::access` to a kernel

@@ -36,7 +36,6 @@ def audit():
     checks = {
         'private-binding-and-body': 'binding: PermissionBinding<P>,' in p and 'body: T,' in p,
         'fresh-calling-context': 'cx.token_mode() && cx.allows_gate(&self.gate)' in p,
-        'actual-dispatch': 'protected_dispatch::admitted(cx.token_mode(), permission)' in mediation and 'let allowed = admission.allows(cx);' in mediation and 'protected_dispatch::invoke(allowed, || {' in mediation,
         'no-stored-admission': 'required: P,' in p and 'gate: Gate,' in p and 'allowed: bool,' not in p,
         'factory-recheck': 'body.as_mut()' in ''.join(execution.split()) and execution[execution.index('impl ScreenStorage {'):].count('invoke(requirement.admission(), cx, |cx|') == 2,
         'application-owned-value': 'fn gate(self) -> Gate;' in p and 'fn required_permission(&self) -> Self::Required;' in p and 'const GATE:' not in p,

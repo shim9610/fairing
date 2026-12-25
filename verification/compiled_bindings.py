@@ -1,0 +1,573 @@
+#!/usr/bin/env python3
+"""What the compiled product does with the functions the proofs are about.
+
+The proofs cover leaf functions. Whether the product reaches its state only through them, and
+hands them the fields they are specified on, used to be checked by looking for text in the
+sources, which a comment or dead code satisfies. This reads the MIR of the same build the
+mediation analysis uses: where a value comes from, who calls what, and what runs before what.
+"""
+import re
+
+from validation import require
+
+ATOMIC = 'core::sync::atomic::Impl::'
+SEQ = 'std::sync::atomic::Ordering::SeqCst'
+
+
+def split(text, at=','):
+    """Split at top-level commas: brackets and angle brackets nest."""
+    parts, depth, start = [], 0, 0
+    for i, c in enumerate(text):
+        if c in '([{<':
+            depth += 1
+        elif c in ')]}' or (c == '>' and text[i - 1] != '-'):
+            depth -= 1
+        elif c == at and depth == 0:
+            parts.append(text[start:i].strip())
+            start = i + 1
+    tail = text[start:].strip()
+    return parts + [tail] if tail else parts
+
+
+def closing(text, start):
+    depth = 0
+    for i in range(start, len(text)):
+        depth += text[i] == '('
+        depth -= text[i] == ')'
+        if depth == 0:
+            return i
+    raise AssertionError('Unbalanced MIR place: ' + text)
+
+
+class Body:
+    """One compiled function: where each local comes from, and what its blocks dominate."""
+
+    def __init__(self, name, body):
+        self.name, self.body = name, body
+        self.blocks = {b['block']: b for b in body['blocks'] if not b['cleanup']}
+        self.defs = {}
+        for block in self.blocks.values():
+            for statement in block['statements']:
+                found = re.match(r'_(\d+) = (.*)$', statement, re.S)
+                if found:
+                    self.defs.setdefault(int(found.group(1)), []).append(found.group(2))
+            if block['kind'] == 'call':
+                target = block['destination_value']
+                if target['kind'] == 'place' and not target['projections']:
+                    self.defs.setdefault(target['local'], []).append(block)
+        self.dominators = self.dominance()
+
+    def dominance(self):
+        blocks = sorted(self.blocks)
+        before = {b: set() for b in blocks}
+        for b in blocks:
+            for s in self.blocks[b]['successors']:
+                if s in before:
+                    before[s].add(b)
+        dom = {b: set(blocks) for b in blocks}
+        dom[0] = {0}
+        changed = True
+        while changed:
+            changed = False
+            for b in blocks[1:]:
+                new = {b} | (set.intersection(*(dom[p] for p in before[b])) if before[b] else set())
+                if new != dom[b]:
+                    dom[b], changed = new, True
+        return dom
+
+    def callee(self, block):
+        return block['canonical_callee'] if block['local_callee'] or block['canonical_callee'].startswith(
+            'core::sync::atomic') else block['callee']
+
+    def call(self, block, seen=()):
+        return self.callee(block) + '(' + ', '.join(self.operand(a['value'], seen) for a in block['arguments']) + ')'
+
+    def local(self, index, seen):
+        if 1 <= index <= self.body['argument_count']:
+            return f'a{index}'
+        if index in seen:
+            return 'loop'
+        seen = seen + (index,)
+        found = sorted({self.call(d, seen) if isinstance(d, dict) else self.value(d, seen)
+                        for d in self.defs.get(index, [])})
+        return found[0] if len(found) == 1 else 'phi(' + ' | '.join(found) + ')' if found else f'_{index}'
+
+    def place(self, text, seen):
+        text = text.strip()
+        if re.fullmatch(r'_\d+', text):
+            return self.local(int(text[1:]), seen)
+        require(text.startswith('('), 'Unread MIR place: ' + text)
+        end = closing(text, 0)
+        inner, rest = text[1:end], text[end + 1:]
+        if inner.startswith('*'):
+            term = '*' + self.place(inner[1:], seen)
+        else:
+            stop = closing(inner, 0) + 1 if inner.startswith('(') else re.match(r'_\d+', inner).end()
+            base, tail = self.place(inner[:stop], seen), inner[stop:]
+            field = re.match(r'\.(\d+): ', tail)
+            term = base + '.' + field.group(1) if field else base + tail
+        return term + rest
+
+    def value(self, text, seen=()):
+        text = text.strip().removeprefix('no_retag ')
+        for prefix, mark in (('copy ', ''), ('move ', ''), ('&mut ', '&'), ('&raw const ', '&'), ('&', '&')):
+            if text.startswith(prefix):
+                return mark + self.place(text[len(prefix):], seen)
+        if text.startswith('const '):
+            return text[len('const '):]
+        if text.startswith('(') and text.endswith(')') and closing(text, 0) == len(text) - 1 and len(
+                split(text[1:-1])) > 1 and ': ' not in split(text[1:-1])[0]:
+            return '(' + ', '.join(self.operand(part, seen) for part in split(text[1:-1])) + ')'
+
+        whole = re.fullmatch(r'([\w:<>\', ]+?) \{ (.*) \}', text, re.S)
+        if whole:
+            fields = (f.split(': ', 1) for f in split(whole.group(2)))
+            return whole.group(1) + '{' + ', '.join(f'{name}: {self.operand(v, seen)}' for name, v in fields) + '}'
+        called = re.fullmatch(r'([\w:<>\', ]+)\((.*)\)', text, re.S)
+        if called:
+            return called.group(1) + '(' + ', '.join(self.operand(a, seen) for a in split(called.group(2))) + ')'
+        return text
+
+    def operand(self, text, seen=()):
+        text = text.strip()
+        return self.value(text, seen) if re.match(r'(copy|move|const|no_retag|&)', text) else self.place(
+            text, seen) if re.fullmatch(r'_\d+', text) else self.value(text, seen)
+
+    def calls(self, callee):
+        return [b for b in self.blocks.values() if b['kind'] == 'call' and self.callee(b) == callee]
+
+    def one(self, callee):
+        found = self.calls(callee)
+        require(len(found) == 1, f'{self.name} calls {callee} {len(found)} times, not once')
+        return found[0]
+
+    def before(self, first, second):
+        """Every way to `second` has run `first`."""
+        return first['block'] in self.dominators[second['block']] and first is not second
+
+    def reaches(self, first, second):
+        """Some way from `first` runs `second` afterwards."""
+        seen, todo = set(), list(first['successors'])
+        while todo:
+            block = todo.pop()
+            if block not in seen and block in self.blocks:
+                seen.add(block)
+                todo += self.blocks[block]['successors']
+        return second['block'] in seen
+
+    def returned(self):
+        return self.local(0, ())
+
+
+class Product:
+    def __init__(self, crates):
+        self.bodies = {d['crate'] + '::' + b['id']: Body(d['crate'] + '::' + b['id'], b)
+                       for d in crates for b in d['bodies']}
+        self.types = {t['id']: t for d in crates for t in d['storage_schema']}
+        self.owners = {}
+        for name, body in self.bodies.items():
+            self.owners.setdefault(body.body['canonical_id'], []).append(name)
+
+    def body(self, name):
+        require(name in self.bodies, 'No compiled body: ' + name)
+        return self.bodies[name]
+
+    def field(self, owner, name):
+        """A field's index, and that nothing outside `owner`'s module can name it."""
+        require(owner in self.types, 'No compiled type: ' + owner)
+        fields = self.types[owner]['fields']
+        index = [f['id'].rsplit('::', 1)[1] for f in fields].index(name)
+        require(fields[index]['visibility'] == owner.rsplit('::', 1)[0],
+                f'{owner}::{name} is visible outside its module')
+        return index
+
+    def callers(self, callee):
+        """Each compiled body that calls `callee`, with how often."""
+        found = {}
+        for name, body in self.bodies.items():
+            count = len(body.calls(callee))
+            if count:
+                found[name] = count
+        return found
+
+    def within(self, module):
+        return {n: b for n, b in self.bodies.items() if n.startswith(module + '::')}
+
+
+def session(p):
+    """The published session changes only by the proved transitions, on its own fields, and a
+    reader decides by the proved functions on one reading of those fields."""
+    module = 'fairing::access::session_shared'
+    rules = 'fairing::access::session_rules::'
+    shared = module + '::Shared'
+    revision, revoked, until, grants = (p.field(shared, n) for n in ('revision', 'revoked', 'until', 'grants'))
+    base, temporary = (p.field(module + '::GrantCell', n) for n in ('base', 'temporary'))
+
+    def load(place):
+        return f'{ATOMIC}load(&{place}, {SEQ})'
+
+    state = (f'access::session_rules::ControlState{{revision: {load(f"*a1.{revision}")}, '
+             f'revoked: {load(f"*a1.{revoked}")}}}')
+    revoke = f'{rules}transition({state}, access::session_rules::ControlEvent::Revoke)'
+    prepared = f'{rules}prepare_publication({state}, a2, {load(f"*a1.{until}")}) as Some.0'
+    pair = ('*std::iter::Iterator::next(&std::iter::IntoIterator::into_iter(std::iter::Iterator::zip('
+            f'core::slice::<impl [T]>::iter(std::ops::Deref::deref(&*a1.0.{grants})), a1.2))) as Some.0')
+    begin, write = (module + "::WritingPublication::<'a>::" + n for n in ('begin', 'write'))
+    # Every atomic write in the module: the body that makes it, the field, and the value.
+    expected = {
+        shared + '::revoke': [(f'&*a1.{revoked}', revoke + '.1')],
+        begin: [(f'&*a1.{revision}', prepared + '.0')],
+        write: [(f'&*a1.0.{until}', 'a2'), (f'&{pair}.0.{base}', f'{pair}.1.0'),
+                (f'&{pair}.0.{temporary}', f'{pair}.1.1')],
+        module + "::WrittenPublication::<'_>::commit": [(f'&*a1.0.{revision}', 'a1.1')],
+    }
+    stores = {}
+    for name, body in p.within(module).items():
+        for block in sorted(body.blocks.values(), key=lambda b: b['block']):
+            if block['kind'] != 'call' or not body.callee(block).startswith('core::sync::atomic'):
+                continue
+            values = [body.operand(a['value']) for a in block['arguments']]
+            if body.callee(block) == ATOMIC + 'new':
+                continue
+            require(body.callee(block) in (ATOMIC + 'store', ATOMIC + 'load') and values[-1] == SEQ,
+                    'A session field is reached another way: ' + name)
+            if body.callee(block) == ATOMIC + 'store':
+                stores.setdefault(name, []).append(tuple(values[:2]))
+    require(stores == expected, 'Session fields are written otherwise: ' + str(
+        {n: v for n, v in stores.items() if expected.get(n) != v} or sorted(set(expected) - set(stores))))
+    # The revision a publication commits is the one the proved step handed out, and no other
+    # body makes a publication up.
+    require(f'commit_revision: {prepared}.1,' in p.body(begin).returned()
+            and p.body(write).returned().endswith('commit_revision: a1.1}'),
+            'The committed revision is not the prepared one')
+    made = {name for name, body in p.bodies.items() for block in body.blocks.values()
+            for statement in block['statements']
+            if re.search(r'session_shared::Writ(ing|ten)Publication(::<[^>]*>)? \{', statement)}
+    require(made == {begin, write}, 'A publication is made up in ' + str(sorted(made)))
+    require(p.callers(rules + 'transition') == {shared + '::revoke': 1, rules + 'prepare_publication': 1}
+            and p.callers(rules + 'prepare_publication') == {begin: 1},
+            'The control transitions are called from elsewhere')
+    # A reader: the revision, the grant, the deadline, the revocation, the revision again.
+    allows = p.body(shared + '::allows')
+    loads = sorted(allows.calls(ATOMIC + 'load'), key=lambda b: b['block'])
+    cell = f'*core::slice::<impl [T]>::get(std::ops::Deref::deref(&*a1.{grants}), a2) as Some.0'
+    places = [f'*a1.{revision}', f'{cell}.{base}', f'{cell}.{temporary}', f'*a1.{until}', f'*a1.{revoked}',
+              f'*a1.{revision}']
+    require([allows.call(b) for b in loads] == [load(place) for place in places]
+            and all(allows.before(a, b) for a, b in zip(loads, loads[1:])),
+            'A session read does not take its fields in the proved order')
+    read = [load(place) for place in places]
+    observe = allows.one(rules + 'observe')
+    require(allows.call(observe) == f'{rules}observe({read[4]}, {read[0]}, {read[5]}, a3, {read[3]})'
+            and allows.before(loads[-1], observe), 'A session read is judged on other values')
+    decide = allows.one(rules + 'permission_allows')
+    live = decide['arguments'][0]['value'].split('_')[1]
+    require(allows.call(decide) == f'{rules}permission_allows(phi(false | true), a3, {read[1]}, {read[2]})'
+            and allows.returned() == f'phi({allows.call(decide)} | false)',
+            'A session permission is decided otherwise')
+    # Live only past the proved observation, on its `Ok`, with the revision the caller expects.
+    source = allows.defs[int(live)]
+    require(len(source) == 1, 'The live reading has more than one source')
+    held = int(re.fullmatch(r'copy _(\d+)', source[0]).group(1))
+    yes = [b for b in allows.blocks.values() if f'_{held} = const true' in b['statements']]
+    require(len(yes) == 1, 'A session read is live in more than one way')
+    judged = allows.blocks[observe['successors'][0]]
+    require(judged['kind'] == 'switch' and {'value': '0', 'target': yes[0]['block']} in judged['branches']
+            and allows.value(judged['statements'][-1].split(' = ', 1)[1]) == f'discriminant({allows.call(observe)})',
+            'A session read is live without the proved observation')
+    gate = [b for b in allows.blocks.values() if b['kind'] == 'switch' and observe['block'] in b['successors']]
+    require(len(gate) == 1 and allows.value(gate[0]['discriminant']) == f'Eq({read[0]}, a4)'
+            and gate[0]['otherwise'] == observe['block'], 'A session read ignores the revision it was issued for')
+
+
+def variants(p, enum):
+    """An enum's variants by discriminant, from its compiled `Debug`."""
+    body = p.body(f'fairing::<{enum} as std::fmt::Debug>::fmt')
+    switch = body.blocks[0]
+    require(switch['kind'] == 'switch' and switch['statements'] == ['_4 = discriminant((*_1))'],
+            'Unread Debug of ' + enum)
+    names = {}
+    for branch in switch['branches']:
+        named = re.fullmatch(r'_3 = const "(\w+)"', body.blocks[branch['target']]['statements'][0])
+        names[named.group(1)] = branch['value']
+    return names
+
+
+def back(p):
+    """Back classifies the shell's own fields, dispatches on that, and each verdict runs its one
+    action: the proofs of `classify` and `dispatch` are about what the shell does."""
+    shell = 'fairing::shell::Shell'
+    at = {name: i for i, name in enumerate(f['id'].rsplit('::', 1)[1] for f in p.types[shell]['fields'])}
+    body = p.body('fairing::shell::navigation::<impl shell::Shell>::back_in')
+    route = 'fairing::shell::back_route::'
+    # A feature that is off has a slot of its own, with the same readings.
+    overlay, osk = (next(m for m in ('with_' + n, 'without_' + n)
+                         if f'fairing::shell::slots::{m}::Impl::{f}' in p.owners)
+                    for n, f in (('overlay', 'is_closed'), ('osk', 'is_shown')))
+    state = ('shell::back_route::BackState{' + ', '.join((
+        f'faulted: *a1.{at["faulted"]}',
+        f'prompt: fairing::access::prompt::Impl::is_open(&*a1.{at["prompt"]})',
+        f'lock: fairing::access::prompt::Impl::is_lock_screen(&*a1.{at["prompt"]})',
+        f'info: fairing::desktop::render::Impl::info_open(&*a1.{at["desktop"]})',
+        f'overlay: Not(fairing::shell::slots::{overlay}::Impl::is_closed(&*a1.{at["overlay"]}))',
+        f'keyboard: fairing::shell::slots::{osk}::Impl::is_shown(&*a1.{at["osk"]})',
+        f'overview: fairing::workspace::overview_flow::Impl::is_overview_open(&*a1.{at["workspace"]})',
+        f'home: fairing::workspace::Impl::is_home(&*a1.{at["workspace"]})')) + '}')
+    dispatch = body.one(route + 'dispatch')
+    require(body.call(dispatch) == f'{route}dispatch({route}classify({state}))'
+            and p.callers(route + 'classify') == {body.name: 1} and p.callers(route + 'dispatch') == {body.name: 1},
+            'Back does not dispatch on the specified projection')
+    # Nothing but the eight readings runs before the verdict.
+    early = [body.callee(b) for b in body.blocks.values()
+             if b['kind'] == 'call' and body.before(b, dispatch)]
+    require(len(early) == 8, 'Back acts before it has a verdict: ' + str(early))
+    switch = body.blocks[dispatch['successors'][0]]
+    require(switch['kind'] == 'switch'
+            and body.value(switch['statements'][-1].split(' = ', 1)[1]) == f'discriminant({body.call(dispatch)})',
+            'Back does not branch on the verdict')
+    arm = {b['value']: b['target'] for b in switch['branches']}
+
+    def runs(start):
+        seen, todo = set(), [start]
+        while todo:
+            block = todo.pop()
+            if block not in seen and block in body.blocks:
+                seen.add(block)
+                todo += body.blocks[block]['successors']
+        return sorted(body.callee(body.blocks[b]) for b in seen if body.blocks[b]['kind'] == 'call')
+
+    one = {
+        'Ignore': [],
+        'CancelPrompt': ['fairing::shell::authentication::Impl::cancel_prompt'],
+        'CloseInfo': ['fairing::desktop::render::Impl::close_info'],
+        'CloseOverlay': [f'fairing::shell::slots::{overlay}::Impl::close'],
+        'HideKeyboard': [f'fairing::shell::slots::{osk}::Impl::hide'],
+        'CloseOverview': ['fairing::workspace::overview_flow::Impl::close_overview'],
+    }
+    names = variants(p, 'shell::back_route::BackTarget')
+    require(set(names) == set(one) | {'Workspace'} and set(names.values()) == set(arm)
+            and body.blocks[switch['otherwise']]['kind'] == 'unreachable', 'Back has another verdict')
+    for name, calls in one.items():
+        require(runs(arm[names[name]]) == calls, f'Back on {name} runs {runs(arm[names[name]])}')
+    # Only the last verdict reaches a screen.
+    screens = runs(arm[names['Workspace']])
+    require(any(c.endswith('::with_parts') for c in screens), 'Back never reaches a screen')
+
+
+def writes(p, owner, name):
+    """Every compiled write of one private field: the body, the value, and each `&mut` of it."""
+    index = p.field(owner, name)
+    place = re.compile(r'\(\(\*_1\)\.%d: ' % index)
+    stored, lent = {}, {}
+    for where, body in p.bodies.items():
+        if body.body['impl_owner'] != owner:
+            continue
+        for block in body.blocks.values():
+            for statement in block['statements']:
+                target, _, value = statement.partition(' = ')
+                if place.match(target):
+                    stored.setdefault(where, []).append(body.value(value))
+                elif re.match(r'&mut \(\(\*_1\)\.%d: ' % index, value):
+                    lent[where] = lent.get(where, 0) + 1
+    return stored, lent
+
+
+def challenge(p):
+    """The pending request changes as the proved lifecycle says: a fresh identity when one is
+    issued, none when it is dropped, and what the proved response step leaves on an answer."""
+    here = 'fairing::shell::authentication::<impl shell::Shell>::'
+    auth = 'fairing::access::auth::'
+    pending = 'shell::authentication::PendingAuthorization'
+    stored, lent = writes(p, 'fairing::shell::Shell', 'pending_auth')
+    none = [f'std::option::Option::<{pending}>::None']
+    issued = stored.pop(here + 'new_auth_request', None)
+    require(stored == {name: none for name in (
+        'fairing::shell::Shell::quarantine', here + 'cancel_prompt', here + 'end_session',
+        here + 'set_authenticator_in')} and lent == {here + 'receive_auth_response': 1},
+        'The pending request is written otherwise: ' + str(stored) + str(lent))
+    require(issued is not None and len(issued) == 1 and re.fullmatch(
+        r'std::option::Option::<T>::map\(' + re.escape(auth) + r'Impl::issue\(fairing::shell::Impl::session_time'
+        r'\(&\*a1\)\), \{closure@[^}]*\} \{ target: move _2 \}\)', issued[0]),
+        'A request is issued otherwise: ' + str(issued))
+    require(p.body(here + 'new_auth_request::{closure#0}').returned() == pending + '{request: a2, target: a1.0}',
+            'The pending request is not the issued one')
+    # An identity is the old counter value of one checked increment, and nothing else makes one.
+    issue = p.body(auth + 'AuthRequestId::issue')
+    made = {name for name, body in p.bodies.items() for block in body.blocks.values()
+            for statement in block['statements'] if 'access::auth::AuthRequestId(' in statement}
+    p.field(auth + 'AuthRequestId', '0')
+    counter = issue.blocks[0]
+    require(made == {issue.name + '::{closure#1}'}
+            and p.body(issue.name + '::{closure#1}').returned() == 'access::auth::AuthRequestId(a2, *a1.0)'
+            and p.body(issue.name + '::{closure#0}').returned() == 'core::num::<impl usize>::checked_add(a2, 1_usize)'
+            and counter['kind'] == 'call' and counter['callee'].endswith('::fetch_update')
+            and re.fullmatch(r'std::option::Option::<T>::map\(std::result::Result::<T, E>::ok\(.*fetch_update.*\), '
+                             r'\{closure@[^}]*\} \{ now: move _\d+ \}\)', issue.returned()),
+            'A request identity is not a fresh count: ' + issue.returned())
+    require(p.callers(auth + 'Impl::issue') == {here + 'new_auth_request': 1}, 'An identity is issued elsewhere')
+    respond = p.body(auth + 'AuthRequestId::transition')
+    require(respond.returned().startswith('fairing::access::rules::transition_response(') and respond.returned().endswith(
+        ', a1.0, a3, a4)') and p.callers('fairing::access::rules::transition_response') == {respond.name: 1},
+        'A response is not judged by the proved step')
+    # An answer: the slot is emptied, the proved step decides, and only what it hands back returns.
+    receive = p.body('fairing::shell::authentication::authorization::receive')
+    answer = p.body(here + 'receive_auth_response')
+    require(p.callers(receive.name) == {answer.name: 1} and answer.call(answer.one(receive.name)).startswith(
+        f'{receive.name}(&*a1.{p.field("fairing::shell::Shell", "pending_auth")}, '), 'An answer reaches another slot')
+    step = receive.one(auth + 'Impl::transition')
+    decided = receive.call(step)
+    require(decided.startswith(f'{auth}Impl::transition(a3.0, std::option::Option::<T>::map('
+                               'std::option::Option::<T>::take(a1), ')
+            and p.callers(auth + 'Impl::transition') == {receive.name: 1},
+            'An answer is not decided by the proved step: ' + decided[:200])
+    back_in = [(block['block'], receive.value(s.split(' = ', 1)[1])) for block in receive.blocks.values()
+               for s in block['statements'] if s.startswith('(*_1) = ')]
+    require(len(back_in) == 2 and all(receive.before(step, receive.blocks[b]) and decided in value
+                                      for b, value in back_in),
+            'An answer leaves something the proved step did not hand back')
+
+
+def authority(p):
+    """A token session answers by the proved rule, on a reading taken after the host's policy
+    ran; a queued operation leaves its queue only through the live check; one controller ends
+    its session when it goes."""
+    access, rules = 'fairing::access::', 'fairing::access::session_rules::'
+    at = {f['id'].rsplit('::', 1)[1]: i for i, f in enumerate(p.types[access + 'Access']['fields'])}
+    for name in ('quarantined', 'token', 'token_now', 'policy'):
+        p.field(access + 'Access', name)
+    readers = (access + 'Access::allows', access + 'Access::allows_name',
+               access + "credential_kernel::CredentialGuard::<'_>::allows")
+    # The credential guard is compiled only with its feature.
+    readers = tuple(name for name in readers if name in p.bodies)
+    require(len(readers) >= 2 and p.callers(rules + 'authorize') == dict.fromkeys(readers, 1),
+            'The session rule is called from elsewhere: ' + str(p.callers(rules + 'authorize')))
+    for name in readers[:2]:
+        body = p.body(name)
+        decide = body.one(rules + 'authorize')
+        gate = 'fairing::access::Impl::as_str(a2)' if name == readers[0] else 'a2'
+        issued = f'{access}token_permission(std::option::Option::<T>::as_ref(&*a1.{at["token"]}), ' \
+                 f'*a1.{at["token_now"]}, {gate})'
+        policies = body.calls(access + 'AccessPolicy::allows')
+        permission = body.defs[int(decide['arguments'][1]['value'].split('_')[1])]
+        require(body.call(decide).startswith(f'{rules}authorize(*a1.{at["quarantined"]}, {issued}, phi(')
+                and len(permission) == 1 and isinstance(permission[0], dict)
+                and body.before(permission[0], decide)
+                and not any(body.reaches(permission[0], policy) for policy in policies)
+                and any(body.reaches(policy, permission[0]) for policy in policies),
+                name + ' does not read the token again after the policy')
+        # With a token session there is no other answer but refusal.
+        sessions = body.blocks[2]
+        require(body.blocks[0]['statements'] == [f'_3 = copy ((*_1).{at["quarantined"]}: bool)']
+                and sessions['statements'] == [f'_4 = copy ((*_1).{at["token_sessions"]}: bool)']
+                and sessions['kind'] == 'switch' and all(
+                    body.before(body.blocks[sessions['otherwise']], body.blocks[b]) or b == sessions['otherwise']
+                    for b in body.blocks if body.reaches(body.blocks[sessions['otherwise']], body.blocks[b])
+                    and body.blocks[b]['kind'] != 'return')
+                and not body.reaches(body.blocks[sessions['branches'][0]['target']], decide),
+                name + ' has a way past the session rule')
+    # A queued operation.
+    queue = access + 'operation_admission::Queued::<T>::redeem'
+    redeem, live = p.body(queue), p.body(queue + '::{closure#0}')
+    made = {name for name, body in p.bodies.items() for block in body.blocks.values()
+            for statement in block['statements'] if re.search(r'operation_admission::Admitted::<\w+> \{', statement)}
+    p.field(access + 'operation_admission::Admitted', 'payload')
+    out = redeem.returned()
+    tokens = redeem.blocks[redeem.one(access + 'Impl::uses_session_tokens')['successors'][0]]
+    checked = redeem.one('std::option::Option::<T>::is_some_and')
+    require(made == {queue} and re.fullmatch(
+        r'core::bool::<impl bool>::then_some\(phi\(std::option::Option::<T>::is_some_and\(std::option::Option::<T>::'
+        r'as_ref\(&a1\.1\), \{closure@[^}]*\} \{ access: copy _2 \}\) \| true\), access::operation_admission::'
+        r'Admitted::<T>\{payload: a1\.0, admission: a1\.1\}\)', out)
+            and tokens['kind'] == 'switch' and redeem.reaches(redeem.blocks[tokens['otherwise']], checked)
+            and not redeem.reaches(redeem.blocks[tokens['branches'][0]['target']], checked),
+            'A queued operation leaves its queue otherwise: ' + out)
+    # How many kinds of request there are goes by the features.
+    require(set(p.callers(access + 'operation_admission::Impl::redeem')) == {
+        'fairing::shell::navigation::<impl shell::Shell>::process_requests'},
+        'A queued operation is released elsewhere')
+    require(live.returned() == f'phi({access}Impl::still_allows_operation(a1.0, a2) | false)'
+            and p.body(queue + '::{closure#0}::{closure#0}').returned() == f'{access}Impl::allows_name(a1.0, a2)'
+            and live.blocks[1]['kind'] == 'switch' and live.blocks[live.blocks[1]['branches'][0]['target']][
+                'statements'] == ['_0 = const false'],
+            'A queued operation is not checked against the live session')
+    # One controller, and its end.
+    controller = 'access::session::SessionController'
+    require(not any(f'<{controller} as std::clone::Clone>' in name for name in p.bodies)
+            and p.callers(access + 'session_shared::Impl::revoke').get(
+                f'fairing::<{controller} as std::ops::Drop>::drop') == 1, 'A controller does not end its session')
+    issue = p.body(access + 'session::SessionController::issue')
+    require(any(issue.callee(b).endswith('::fetch_update') and issue.call(b).endswith(
+        f', {SEQ}, {SEQ}, access::session_rules::next_identity)') for b in issue.blocks.values()
+        if b['kind'] == 'call'), 'A session identity is not the proved successor')
+    require(p.callers(access + 'rules::grant_allowed') == {
+        'fairing::shell::authentication::<impl shell::Shell>::apply_auth_completion': 1},
+        'A legacy grant is judged elsewhere')
+
+
+def latches(p):
+    """Nothing is carried from one decision to the next: the proofs about one call of a pure
+    function are about each decision the product makes."""
+    # A frame defers ordinary input on this frame's readings, and that is the only writer.
+    shell = 'fairing::shell::Shell'
+    stored, lent = writes(p, shell, 'region_frame_deferred')
+    reader = 'fairing::shell::render::<impl shell::Shell>::read_gestures'
+    body = p.body(reader)
+    decide = body.one('fairing::shell::input_route::defer_ordinary_ui')
+    require(stored == {reader: [body.call(decide)]} and not lent
+            and f'a1.{p.field(shell, "region_frame_deferred")}' not in body.call(decide)
+            and p.callers('fairing::shell::input_route::defer_ordinary_ui') == {reader: 1},
+            'Deferred input is carried between frames: ' + str(stored))
+    # A protected call is admitted on the context of that call. An element holds no answer.
+    dispatch, mediation = 'fairing::access::protected_dispatch::', 'fairing::access::mediation::'
+    allows = p.body(mediation + "Admission::<'_>::allows")
+    require(p.callers(dispatch + 'admitted') == {allows.name: 1} and allows.call(allows.one(dispatch + 'admitted')) ==
+            f'{dispatch}admitted(fairing::screen::cx::Impl::token_mode(a2), '
+            'phi(fairing::screen::cx::Impl::allows_gate(a2, *&*a1 as Gate.0) | false))',
+            'A protected call is admitted on something other than its own context')
+    invoke = p.body(mediation + 'invoke')
+    require(p.callers(dispatch + 'invoke') == {invoke.name: 1} and invoke.call(invoke.one(dispatch + 'invoke')).startswith(
+        f'{dispatch}invoke({mediation}Impl::allows(&a1, &*a2), '), 'A protected call runs on a kept admission')
+    held = [f['type'] for f in p.types[mediation + 'Admission']['fields']]
+    require(all(kind.startswith("&'a access::") for kind in held), 'An admission holds ' + str(held))
+
+
+def cleared_prompt(p):
+    """The joint-state proof stands `Open::clear` in as "nothing typed is left". The product's
+    body empties every field of the prompt that holds what was typed, on its one path."""
+    owner = 'fairing::access::prompt::Open'
+    fields = [(f['id'].rsplit('::', 1)[1], f['type']) for f in p.types[owner]['fields']]
+    typed = {i for i, (_, kind) in enumerate(fields) if kind in ('std::string::String', 'std::vec::Vec<u8>')}
+    require({fields[i][0] for i in typed} == {'pin', 'pattern', 'user', 'secret', 'wedge'},
+            'The prompt holds typed input in other fields: ' + str(sorted(fields[i][0] for i in typed)))
+    clear, wedge = p.body(owner + '::clear'), p.body(owner + '::reset_wedge')
+    emptied = set()
+    for body in (clear, wedge):
+        require(all(b['kind'] in ('call', 'return') for b in body.blocks.values()), body.name + ' has more than one path')
+        for block in body.blocks.values():
+            done = re.fullmatch(r'std::(string::String|vec::Vec::<T, A>|vec::Vec::<u8>)::clear\(&\*a1\.(\d+)\)',
+                                body.call(block)) if block['kind'] == 'call' else None
+            if done:
+                emptied.add(int(done.group(2)))
+    require(emptied == typed and clear.call(clear.one('fairing::access::prompt::Impl::reset_wedge')).endswith('(a1)'),
+            'A cleared prompt keeps what was typed: ' + str(sorted(fields[i][0] for i in typed - emptied)))
+
+
+CHECKS = (session, back, challenge, authority, latches, cleared_prompt)
+
+
+def check(profile, crates):
+    """Both profiles compile every function the bindings name, but for the credential guard."""
+    product = Product(crates)
+    for binding in CHECKS:
+        binding(product)
+    return len(CHECKS)
+
+
+if __name__ == '__main__':
+    import json
+    import sys
+    from pathlib import Path
+    out = Path(__file__).resolve().parents[1] / 'target/mediation'
+    for profile in sys.argv[1:] or ('all', 'minimal'):
+        print(profile, check(profile, [json.loads((out / profile / (c + '.json')).read_text())
+                                       for c in ('fairing', 'fairing_widgets')]))

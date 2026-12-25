@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Review tripwires for production session proof inputs; not a Rust refinement proof."""
+"""Review tripwires on the text of what the session proofs do not reach; not a proof.
+
+What the proved functions are handed, who calls them and what is stored from them is checked
+on compiled bodies by compiled_bindings.
+"""
 from pathlib import Path
 import re
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,105 +25,23 @@ def inputs():
         'crates/fairing/tests/timing_access_regressions.rs', 'verification/controls.py',
     ]]
 
-def ordered(body, fragments):
-    return all(body.count(fragment) == 1 for fragment in fragments) and all(
-        body.index(first) < body.index(second) for first, second in zip(fragments, fragments[1:])
-    )
-
 def audit():
     texts = {str(path.relative_to(ROOT)): path.read_text() for path in inputs()}
     reader = texts['crates/fairing/src/access/session.rs']
-    shared = texts['crates/fairing/src/access/session_shared.rs']
-    rules = texts['crates/fairing/src/access/session_rules.rs']
     access = texts['crates/fairing/src/access/mod.rs']
     auth = texts['crates/fairing/src/shell/authentication.rs']
     shell = texts['crates/fairing/src/shell/mod.rs']
-    publisher = shared.split('pub(crate) fn publish(', 1)[1].split('pub(crate) fn revoke(', 1)[0]
-    writing = shared.split("impl<'a> WritingPublication<'a>", 1)[1].split("impl WrittenPublication<'_>", 1)[0]
-    commit = shared.split("impl WrittenPublication<'_>", 1)[1].split('impl Shared', 1)[0]
-    permission_reader = shared.split('pub(crate) fn allows(', 1)[1].split('pub(crate) fn next_deadline(', 1)[0]
-    token_policy = access.split('pub fn allows(&self, gate: &Gate)', 1)[1].split('pub(crate) fn require_mediation(', 1)[0]
     token_sync = access.split('pub(crate) fn sync_token(', 1)[1].split('pub fn session(', 1)[0]
-    admission = texts['crates/fairing/src/access/operation_admission.rs']
-    kernel = texts['crates/fairing/src/access/credential_kernel.rs']
-    redeem = admission.split('pub(crate) fn redeem(', 1)[1].split('pub(crate) struct Admitted<T>', 1)[0]
     navigation = texts['crates/fairing/src/shell/navigation.rs']
     settings = texts['crates/fairing/src/shell/settings_dispatch.rs']
     checks = {
         'opaque-reader': 'pub struct SessionToken(Arc<SessionInner>);' in reader,
         'private-writer-storage': 'pub struct SessionController {\n    inner: Arc<SessionInner>,\n    waker: Waker,\n}' in reader,
-        'single-writer-capability': not re.search(r'#\[derive\([^\]]*Clone[^\]]*\)\]\s*pub struct SessionController', reader),
-        'controller-disposal': 'impl Drop for SessionController' in reader and reader.count('self.inner.shared.revoke();') == 2,
-        'source-bound-identity': 'super::session_rules::next_identity' in reader,
-        'source-bound-transition': (
-            shared.count('session_rules::transition(') == 1
-            and shared.count('session_rules::prepare_publication(') == 1
-            and 'let next = transition(state, ControlEvent::Publish { now, until });' in rules
-        ),
-        'revoke-event-binding': 'session_rules::transition(state, session_rules::ControlEvent::Revoke)' in shared,
-        'actual-control-fields': (
-            'revision: before,' in writing
-            and 'revoked: shared.revoked.load(Ordering::SeqCst)' in writing
-            and 'prepare_publication(state, now, shared.until.load(Ordering::SeqCst))' in writing
-        ),
-        'publication-epoch-stores': ordered(publisher, [
-            'WritingPublication::begin(self, now, grants)',
-            'publication.write(until).commit();',
-        ]) and ordered(writing, [
-            'session_rules::prepare_publication(state, now, shared.until.load(Ordering::SeqCst))',
-            'shared.revision.store(revision.writing, Ordering::SeqCst);',
-            'commit_revision: revision.committed,',
-            "fn write(self, until: u64) -> WrittenPublication<'a>",
-            'self.shared.until.store(until, Ordering::SeqCst);',
-            'cell.base.store(base, Ordering::SeqCst);',
-            'cell.temporary.store(temporary, Ordering::SeqCst);',
-            'commit_revision: self.commit_revision,',
-        ]) and ordered(commit, [
-            'fn commit(self)',
-            '.store(self.commit_revision, Ordering::SeqCst);',
-        ]) and len(re.findall(r'\brevision\s*\.store\(', shared)) == 2,
-        'monotone-revocation-storage': shared.count('self.revoked.store(') == 1 and 'self.revoked.store(next.revoked, Ordering::SeqCst)' in shared,
-        'sequential-consistency': set(re.findall(r'Ordering::(\w+)', shared)) == {'SeqCst'},
-        'stable-reader-binding': ordered(permission_reader, [
-            'let before = self.revision.load(Ordering::SeqCst);',
-            'let base = cell.base.load(Ordering::SeqCst);',
-            'let temporary = cell.temporary.load(Ordering::SeqCst);',
-            'let until = self.until.load(Ordering::SeqCst);',
-            'let revoked = self.revoked.load(Ordering::SeqCst);',
-            'let after = self.revision.load(Ordering::SeqCst);',
-            'before == expected',
-            'session_rules::observe(revoked, before, after, now, until)',
-            'session_rules::permission_allows(live, now, base, temporary)',
-        ]),
-        'actual-permission-cells': 'cell.base.load(Ordering::SeqCst)' in shared and 'cell.temporary.load(Ordering::SeqCst)' in shared and 'session_rules::permission_allows(live, now, base, temporary)' in shared,
-        'authority-recheck-after-policy': access.count('token_permission(') == 5 and kernel.count('token_permission(') == 2 and ordered(token_policy, [
-            'let first = token_permission(self.token.as_ref(), self.token_now, gate.as_str());',
-            'self.policy.allows(&self.session.subject, gate));',
-            'let issued = token_permission(self.token.as_ref(), self.token_now, gate.as_str());',
-            'return session_rules::authorize(self.quarantined, issued, policy);',
-        ]),
         'deferred-operation-keeps-original-authority': (
             'self.set_setting_from_callback(change.key, change.value, admission);' in navigation
             and 'pending.origin = origin.clone();' in settings
             and 'self.send_bool_target(&key, desired, &request.origin)' in settings
         ),
-        # A queued payload leaves storage only through the live check, and the
-        # dispatcher holds no other test for it.
-        'queued-release-binding': (
-            ordered(redeem, [
-                'let Self { payload, admission } = self;',
-                '!access.uses_session_tokens()',
-                'admission.as_ref().is_some_and(|admission| {',
-                'T::GRANT.is_none_or(|name| access.allows_name(name))',
-                '&& access.still_allows_operation(admission)',
-                'live.then_some(Admitted { payload, admission })',
-            ])
-            and admission.count('Admitted {') == 1
-            and navigation.count('.redeem(&self.access)') == 5
-            and 'allows_queued_operation' not in navigation
-            and len(re.findall(r'CxRequest::\w+\(Queued::new\(', texts['crates/fairing/src/screen/cx.rs'])) == 5
-        ),
-        'local-policy-intersection': access.count('session_rules::authorize(') == 2 and kernel.count('session_rules::authorize(') == 1,
         'no-one-level-bypass': '!self.token_sessions && (self.table.len() <= 1 || self.mode == AccessMode::Off)' in access,
         'token-terminal-detach': (
             re.search(r'SessionReadError::Revoked\s*\| SessionReadError::Expired\s*\| SessionReadError::ClockMismatch,\s*\) => \{\s*let from = self.reset\(now, SessionEnd::Expired\);', token_sync) is not None

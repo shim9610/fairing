@@ -173,6 +173,9 @@ jobs:
           python3 -O verification/test_policy_read.py
           python3 -O verification/test_settled.py
           python3 -O verification/test_foreign_effects.py
+      - name: Reject compiled changes to what the proved functions are handed
+        if: always()
+        run: python3 -O verification/test_compiled_bindings.py
 
   permission-metadata:
     needs: inputs
