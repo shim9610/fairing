@@ -696,6 +696,24 @@ def declared(p):
                 owner + ' is declared otherwise')
         for name in fields:
             p.field(owner, name)
+    # A protected value holds its requirement and its body, and no answer.
+    guard = 'fairing::access::mediation::protected::'
+    for owner, fields in ((guard + 'Protected', {'binding': 'access::mediation::protected::PermissionBinding<P>', 'body': 'T'}),
+                          (guard + 'PermissionBinding', {'required': 'P', 'gate': 'access::Gate'})):
+        require({f['id'].rsplit('::', 1)[1]: f['type'] for f in p.types[owner]['fields']} == fields,
+                owner + ' is declared otherwise')
+        for name in fields:
+            p.field(owner, name)
+    # Its answer is asked of the calling context each time: token mode, then the gate it holds.
+    allows = p.body(guard + 'PermissionBinding::<P>::allows')
+    mode = allows.one('fairing::screen::cx::Impl::token_mode')
+    asked = allows.blocks[mode['successors'][0]]
+    require(allows.returned() == 'phi(fairing::screen::cx::Impl::allows_gate(a2, '
+            f'&*a1.{p.field(guard + "PermissionBinding", "gate")}) | false)'
+            and allows.call(mode) == 'fairing::screen::cx::Impl::token_mode(a2)' and asked['kind'] == 'switch'
+            and allows.blocks[asked['branches'][0]['target']]['statements'] == ['_0 = const false']
+            and allows.blocks[asked['otherwise']] is allows.one('fairing::screen::cx::Impl::allows_gate'),
+            'A protected value answers without asking the calling context')
     kinds = [f['type'] for f in p.types['fairing::shell::authentication::PendingAuthorization']['fields']]
     require(kinds == ['access::auth::AuthRequestId', 'shell::authentication::AuthorizationTarget'],
             'A pending request does not hold its identity and its target: ' + str(kinds))
@@ -706,7 +724,115 @@ def declared(p):
             'A replaced or removed declaration keeps its pending request')
 
 
-CHECKS = (session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared)
+CALLBACK = re.compile(r'kernel::Callback|dyn (for<[^>]*> )?std::ops::Fn')
+
+
+def carries(p, kind, seen=()):
+    """Whether a value of this type can hold a host callback, by the fields the compiler lists."""
+    if CALLBACK.search(kind):
+        return True
+    short = {name.split('::', 1)[1]: name for name in p.types}
+    return any(carries(p, field['type'], seen + (owner,))
+               for owner in {short.get(word) for word in re.findall(r'[A-Za-z_][\w:]*', kind)} - {None, *seen}
+               for field in p.types[owner]['fields'])
+
+
+def builder(p):
+    """A protected shell is built only with token sessions and only from a builder none of
+    whose fields holds a host callback; nothing lends the shell inside it out."""
+    make = 'fairing::shell::builder::'
+    short = {name.split('::', 1)[1]: name for name in p.types}
+    hooks = p.body(make + 'ShellBuilder::validate_protected_hooks')
+    fine = [b for b in hooks.blocks.values() if any('::Ok(const ())' in s for s in b['statements'])]
+    require(len(fine) == 1, 'The hook review passes in more than one place')
+    tests = set()
+    for index, field in enumerate(p.types[make + 'ShellBuilder']['fields']):
+        kind, name = field['type'], field['id'].rsplit('::', 1)[1]
+        inner = short.get(kind)
+        if 'kernel::Callback' in kind:
+            tests.add(f'std::option::Option::<T>::is_some(&*a1.{index})')
+        elif inner and all(k['type'].startswith('std::option::Option<fairing_widgets::kernel::Callback<')
+                           for k in p.types[inner]['fields']):
+            tests |= {f'std::option::Option::<T>::is_some(&*&*a1.{index}.{at})'
+                      for at in range(len(p.types[inner]['fields']))}
+        elif kind == 'std::option::Option<desktop::Wallpaper>':
+            tests.add(f'std::option::Option::<T>::is_some_and(std::option::Option::<T>::as_ref(&*a1.{index}), '
+                      'shell::builder::wallpaper_has_callback)')
+        elif kind == 'std::option::Option<fairing_widgets::widgets::WidgetPainters>':
+            tests.add(f'std::option::Option::<T>::is_some(&*a1.{index})')
+        else:
+            require(not carries(p, kind), 'A builder field can hold a callback the hook review does not know: ' + name)
+    asked = {hooks.call(b): b for b in hooks.blocks.values() if b['kind'] == 'call' and 'is_some' in hooks.callee(b)}
+    require(set(asked) == tests, 'The hook review does not ask about ' + ', '.join(sorted(tests ^ set(asked))))
+    for term, block in asked.items():
+        gate = hooks.blocks[block['successors'][0]]
+        set_ = hooks.blocks[gate['otherwise']] if gate['kind'] == 'switch' else None
+        require(set_ is not None and block['block'] in hooks.dominators[fine[0]['block']]
+                and set_ is not fine[0] and not hooks.reaches(set_, fine[0])
+                and gate['branches'][0]['value'] == '0', 'A set hook passes the review: ' + term)
+    # A wallpaper holds a callback when its variant does, or when either half of a themed pair does.
+    paper = p.body(make + 'wallpaper_has_callback')
+    kinds = {}
+    for field in p.types['fairing::desktop::Wallpaper']['fields']:
+        kinds.setdefault(field['id'].rsplit('::', 2)[1], []).append(field['type'])
+    first = paper.blocks[0]
+    require(first['kind'] == 'switch' and first['statements'] == ['_2 = discriminant((*_1))']
+            and len(first['branches']) == len(kinds), 'A wallpaper is not judged by its variant')
+    again = paper.calls(make + 'wallpaper_has_callback')
+    for (name, held), branch in zip(kinds.items(), first['branches']):
+        arm = paper.blocks[branch['target']]
+        if any(CALLBACK.search(kind) for kind in held):
+            require(arm['statements'] == ['_0 = const true'] and arm['kind'] == 'goto',
+                    'A wallpaper that paints passes the review: ' + name)
+        elif any('desktop::Wallpaper' in kind for kind in held):
+            halves = [b for b in again if paper.reaches(arm, b)]
+            left = paper.blocks[halves[0]['successors'][0]] if len(halves) == 2 else None
+            require(left is not None and len(again) == 2 and len(held) == 2
+                    and [re.search(r'as \w+\.(\d)', paper.call(b)).group(1) for b in halves] == ['0', '1']
+                    and left['kind'] == 'switch'
+                    and paper.blocks[left['otherwise']]['statements'] == ['_0 = const true']
+                    and paper.reaches(paper.blocks[left['branches'][0]['target']], halves[1])
+                    and (halves[1]['destination_value']['local'], halves[1]['destination_value']['projections']) == (0, []),
+                    'A themed wallpaper is not reviewed on both halves')
+        else:
+            require(not any(carries(p, kind) for kind in held), 'A wallpaper can hold an unreviewed callback: ' + name)
+    # Token sessions first, then the review, then the shell.
+    build = p.body(make + 'ShellBuilder::build_protected')
+    config = p.field(make + 'ShellBuilder', 'config')
+    access = [f['id'].rsplit('::', 1)[1] for f in p.types['fairing::config::ShellConfig']['fields']].index('access')
+    tokens = [f['id'].rsplit('::', 1)[1] for f in p.types['fairing::config::AccessConfig']['fields']].index('session_tokens')
+    first, review, made = build.blocks[0], build.one(make + 'Impl::validate_protected_hooks'), build.one(make + 'Impl::build')
+    tried = build.blocks[build.blocks[review['successors'][0]]['successors'][0]]
+    wrapped = build.one('std::result::Result::<T, E>::map')
+    require(first['kind'] == 'switch' and first['statements'][-1] ==
+            f'_3 = copy (((_1.{config}: config::ShellConfig).{access}: config::AccessConfig).{tokens}: bool)'
+            and build.blocks[first['otherwise']] is review and not build.reaches(build.blocks[first['branches'][0]['target']], made)
+            and build.call(review) == make + 'Impl::validate_protected_hooks(&a1)'
+            and tried['kind'] == 'switch' and tried['statements'] == ['_10 = discriminant(_7)']
+            and build.blocks[tried['branches'][0]['target']] is made
+            and not build.reaches(build.blocks[tried['branches'][1]['target']], made)
+            and len([b for b in build.blocks.values() if made['block'] in b['successors']]) == 1
+            and build.call(wrapped) == f'std::result::Result::<T, E>::map({make}Impl::build(a1, a2), '
+            'shell::protected::ProtectedShell::new)',
+            'A protected shell is built without token sessions or past the hook review')
+    # The shell inside.
+    guarded = 'shell::protected::ProtectedShell'
+    p.field('fairing::' + guarded, 'inner')
+    for name, body in p.bodies.items():
+        made_here = any(re.search(guarded + r' \{', s) for b in body.blocks.values() for s in b['statements'])
+        named = any(guarded + '::new' in a['value'] for b in body.blocks.values() for a in b.get('arguments') or [])
+        called = any(body.callee(b).endswith('shell::protected::Impl::new') or body.callee(b).endswith(guarded + '::new')
+                     for b in body.blocks.values() if b['kind'] == 'call')
+        require(not made_here or name == 'fairing::' + guarded + '::new', 'A protected shell is made in ' + name)
+        require(not (named or called) or name == build.name,
+                'A protected shell is wrapped in ' + name)
+        lent = re.fullmatch(r'&(mut )?shell::Shell', body.body['locals'][0]['type'])
+        require(not (lent and guarded in body.body['locals'][1]['type'])
+                and not re.search(r'<' + guarded + r' as std::(ops::Deref|convert::As|borrow::Borrow)', name),
+                'The shell inside a protected shell is lent out by ' + name)
+
+
+CHECKS = (session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared, builder)
 
 
 def check(profile, crates):

@@ -495,13 +495,22 @@ value back to the arguments, fields and calls it is made of:
   the levels are never open, and the legacy grant is refused before the level rule is asked.
 - **Declarations.** The token, the controller, the deadline, the session time and the
   pending request hold the fields the bindings rely on, and nothing outside their module
-  can name them. Adding or removing a declaration cancels the request made for it.
+  can name them. Adding or removing a declaration cancels the request made for it. A
+  protected value holds its requirement and its body, and no stored answer; it answers
+  from the calling context each time, in token mode only.
+- **The protected builder.** The fields of the builder that can hold a host callback are
+  taken from the types the compiler lists, not from a list kept here; each is asked about,
+  and a set one never reaches the passing return. A wallpaper is refused when its variant
+  holds a callback or either half of a themed pair does. `build_protected` reads
+  `session_tokens` first and builds only past the review. A protected shell is made in
+  one function, wrapped only by the builder, and nothing returns the shell inside it.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles twenty-one
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles twenty-eight
 defects into the product, each of which leaves the old text in place, and requires the
 refusal that names it. What is still text is in `session_bindings.py` (the controller's own
-clock comparisons and the origin a deferred setting keeps) and `protected_bindings.py` (the
-typed-callback wiring and the builder's refusals), which call themselves tripwires.
+clock comparisons and the origin a deferred setting keeps) and `protected_bindings.py` (six
+checks of how protected elements are registered and invoked), which call themselves
+tripwires.
 
 ### Changes to the access kernel's state
 

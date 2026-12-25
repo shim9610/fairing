@@ -18,6 +18,8 @@ FLOW = 'crates/fairing/src/workspace/overview_flow.rs'
 PROMPT = 'crates/fairing/src/access/prompt.rs'
 RENDER = 'crates/fairing/src/shell/render.rs'
 MEDIATION = 'crates/fairing/src/access/mediation.rs'
+BUILDER = 'crates/fairing/src/shell/builder.rs'
+GUARDED = 'crates/fairing/src/shell/protected.rs'
 REVOKE = '        self.revoked.store(next.revoked, Ordering::SeqCst);\n'
 READ = '        let after = self.revision.load(Ordering::SeqCst);\n        let live = before == expected\n'
 ISSUED = '            let issued = token_permission(self.token.as_ref(), self.token_now, gate.as_str());\n'
@@ -102,6 +104,41 @@ CASES = {
         SHELL, '                if self.access.uses_session_tokens()\n',
         '                if !self.faulted && self.access.uses_session_tokens()\n',
         'A legacy grant is given with token sessions'),
+    'a set hook the protected builder lets through': (
+        BUILDER, '        reject!(slot_painter, "slot_painter");\n',
+        '        if slot_painter.is_some() && !self.config.access.session_tokens {\n'
+        '            return Err(rejected("slot_painter"));\n        }\n',
+        'A set hook passes the review'),
+    'a painting wallpaper the review passes': (
+        BUILDER, '        Wallpaper::Painter(_) | Wallpaper::ThemedPainter(_) => true,\n',
+        '        Wallpaper::Painter(_) => true,\n        Wallpaper::ThemedPainter(_) => false,\n',
+        'A wallpaper that paints passes the review: ThemedPainter'),
+    'a themed wallpaper reviewed on one half': (
+        BUILDER, '            wallpaper_has_callback(dark) || wallpaper_has_callback(light)\n',
+        '            (wallpaper_has_callback(dark) || wallpaper_has_callback(light))\n'
+        '                && !matches!(**light, Wallpaper::ThemedPainter(_))\n',
+        'A themed wallpaper is not reviewed on both halves'),
+    'a protected shell built without token sessions': (
+        BUILDER, '        if !self.config.access.session_tokens {\n            return Err(crate::Error::Config(\n'
+        '                "build_protected requires',
+        '        if self.authenticator.is_some() {\n        } else\n'
+        '        if !self.config.access.session_tokens {\n            return Err(crate::Error::Config(\n'
+        '                "build_protected requires',
+        'A protected shell is built without token sessions or past the hook review'),
+    'a protected shell wrapped outside the builder': (
+        GUARDED, '    /// Set optional fault guidance and clear any pending restart request.\n',
+        '    pub fn adopt(inner: crate::shell::Shell) -> Self {\n        Self::new(inner)\n    }\n\n'
+        '    /// Set optional fault guidance and clear any pending restart request.\n',
+        'A protected shell is wrapped in'),
+    'the shell inside a protected shell lent out': (
+        GUARDED, '    /// Set optional fault guidance and clear any pending restart request.\n',
+        '    pub fn raw(&mut self) -> &mut crate::shell::Shell {\n        &mut self.inner\n    }\n\n'
+        '    /// Set optional fault guidance and clear any pending restart request.\n',
+        'The shell inside a protected shell is lent out by'),
+    'a protected value that answers outside token mode': (
+        'crates/fairing/src/access/protected.rs', '        cx.token_mode() && cx.allows_gate(&self.gate)\n',
+        '        cx.allows_gate(&self.gate) ||\n        cx.token_mode() && cx.allows_gate(&self.gate)\n',
+        'A protected value answers without asking the calling context'),
 }
 
 
