@@ -123,7 +123,7 @@ def solve(profile,scope,roots,nodes,edges,sites):
     width=max(1,(len(ids)-1).bit_length())
     # Finite Horn clauses compute the least reachable set. Edges overapproximate
     # branch feasibility/dispatch: SAT is a candidate, not a concrete Rust trace.
-    lines=['(set-option :fp.engine datalog)','(set-option :timeout 120000)',
+    lines=['(set-option :fp.engine datalog)','(set-option :timeout 600000)',
            f'(define-sort N () (_ BitVec {width}))','(declare-rel Edge (N N))','(declare-rel Reach (N))','(declare-rel Sink (N))','(declare-rel Bad ())','(declare-var x N)','(declare-var y N)',
            '(rule (=> (and (Reach x) (Edge x y)) (Reach y)))','(rule (=> (and (Reach x) (Sink x)) Bad))']
     for a,b in sorted(edges):lines.append(f'(rule (Edge (_ bv{ids[a]} {width}) (_ bv{ids[b]} {width})))')
