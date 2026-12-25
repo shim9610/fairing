@@ -149,6 +149,15 @@ for name, generated, before, after, marker in [
      "                ResponseTransition::Waiting(request)", "failed this postcondition"),
     ("session-even-writing-stage", "verus-session.rs",
      "writing: state.revision + 1,", "writing: state.revision,", "failed this postcondition"),
+    # The writer machine must need its conditions: without them the protocol does not follow.
+    ("writer-begins-while-open", "verus-session.rs",
+     "a.committing is None && a.revision % 2 == 0\n    && writing as int", "writing as int", "assertion failed"),
+    ("writer-store-moves-revision", "verus-session.rs",
+     " && b.revision == a.revision && b.payload == payload", " && b.payload == payload", "assertion failed"),
+    ("writer-begins-on-a-stale-revision", "verus-session.rs",
+     " requires a.revision == state.revision, a.committing is None,", " requires a.committing is None,", "failed this postcondition"),
+    ("writer-commits-another-revision", "verus-session.rs",
+     "a.committing is Some && b.revision == a.committing->0", "a.committing is Some", "assertion failed"),
 ]:
     source = (OUT.parent / generated).read_text()
     if source.count(before) != 1:

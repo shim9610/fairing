@@ -292,6 +292,21 @@
   ],
   "verus-unknown-grant": [
    "grant_allowed"
+  ],
+  "verus-writer-begins-on-a-stale-revision": [
+   "begin_is_a_writer_step"
+  ],
+  "verus-writer-begins-while-open": [
+   "writer_inv_holds",
+   "writer_machine_follows_protocol"
+  ],
+  "verus-writer-commits-another-revision": [
+   "writer_inv_holds",
+   "writer_machine_follows_protocol"
+  ],
+  "verus-writer-store-moves-revision": [
+   "writer_inv_holds",
+   "writer_machine_follows_protocol"
   ]
  },
  "joint_state": {

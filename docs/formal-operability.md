@@ -524,7 +524,27 @@ value back to the arguments, fields and calls it is made of:
   is still hand-written: that `active` is the first field of the pending identity is a
   definition, not a theorem.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles forty
+- **The writer machine.** [`verus/session.py`](../verification/verus/session.py) proves,
+  for histories of any length and any number of readers, that a writer which only
+  begins, stores a payload and commits, in that order, produces a history of the
+  publication protocol, that the production revision step is its begin, and that an
+  accepted observation whose loads fall anywhere in such a history read one payload with
+  no publication open. Its premises are checked here: every function that stores to a
+  session is entered with the controller held exclusively, a publication runs begin,
+  write and commit in that order and does nothing after a refusal, and a controller is
+  made in one place around a session made there, so no two hold one session. Four
+  mutations of the machine (begin while a publication is open, a store that moves the
+  revision, a commit of another revision, a begin on a stale revision) each break the
+  lemma they are bound to.
+
+  Two things are assumed, not proved. Atomic accesses with the sequentially consistent
+  ordering have one total order in which a load returns the latest store: that is the
+  memory model of the language, and it is what the bounded Loom scenarios exercise. And
+  a reader's loads take their places in that order in program order. `unchanged_since`
+  and `next_deadline` have no theorem of their own; the first follows from the same
+  interval lemma, the second is not an authorization decision.
+
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles forty-two
 defects into the product and requires the refusal that names each. `session_bindings.py`
 and `protected_bindings.py` no longer match text; they only list the files the receipts
 depend on.
@@ -581,8 +601,10 @@ Fairing's own code still to prove:
 
 - Its deferred work: that every queue of commands, continuations and outputs is cancelled or
   re-admitted on revocation. Tests and the compiled-effect certificate cover the known sites.
-- The refinement from its concrete atomic publication to the proved single-writer model. Loom
-  covers bounded scenarios.
+- For its atomic publication, only what the memory model is assumed to give: one total order
+  of sequentially consistent accesses, with a reader's loads in program order. Given that,
+  the writer machine above is proved for histories of any length; Loom covers bounded scenarios
+  of the assumption itself.
 - The authentication lifecycle beyond the histories above.
 - The rest of the joint abstraction: task and stack transitions with more than three live
   instances, desktop placement and paging beyond the bounds above, notifications beyond the

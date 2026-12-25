@@ -192,8 +192,13 @@ grant or deadline stores between two matching even observations. A further
 contract uses the production observation decision to prove that an accepted
 read sees one payload across arbitrary trace lengths and grant counts.
 
-The SC trace lemma assumes that concrete executions follow the modeled protocol.
-Source checks guard the order of the production stores and permission reads.
+The SC trace lemma is about histories of the modeled protocol. A further lemma proves
+that every history of a writer machine (begin, payload stores, commit) is one, for any
+length and any number of readers, and checks on the compiled product establish that the
+publisher is that machine: stores happen only with the controller held exclusively, in
+that order, on a session no other controller holds. What remains assumed is the memory
+model: sequentially consistent accesses have one total order, and a reader's loads take
+their places in it in program order.
 Loom exhausts three bounded scenarios using the actual publication atomics:
 mixed-version permission reads, a retained revision across two publications, and
 revocation racing publication. Native public-API histories,

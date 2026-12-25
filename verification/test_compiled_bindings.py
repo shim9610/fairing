@@ -193,6 +193,17 @@ CASES = {
         'static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);\n'
         'pub(crate) fn rewind() {\n    NEXT.store(1, std::sync::atomic::Ordering::Relaxed);\n}\n\nimpl AuthRequestId {\n    #[allow(deprecated, reason = "fetch_update supports the declared MSRV")]\n    pub(crate) fn issue(now: super::SessionTime) -> Option<Self> {\n        use std::sync::atomic::{AtomicUsize, Ordering};\n',
         'The identity counter can be reached outside the issuing function'),
+    'a reader that can end the session it reads': (
+        SESSION, '    /// Read on the already-bound clock during internal shell updates.\n',
+        '    pub fn end(&self) {\n        self.0.shared.revoke();\n    }\n\n'
+        '    /// Read on the already-bound clock during internal shell updates.\n',
+        'The session is stored to without the controller held exclusively'),
+    'a second controller of one session': (
+        SESSION, '    pub fn revoke(&mut self) {\n        self.inner.shared.revoke();\n',
+        '    pub fn twin(&self) -> Self {\n        Self {\n            inner: self.inner.clone(),\n'
+        '            waker: self.waker.clone(),\n        }\n    }\n\n'
+        '    pub fn revoke(&mut self) {\n        self.inner.shared.revoke();\n',
+        'A controller can hold a session another controller holds'),
 }
 
 

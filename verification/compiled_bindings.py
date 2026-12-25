@@ -683,6 +683,52 @@ def stubs(p):
                 require(inside, f'A stubbed helper replaces the overview: {helper} in {name}: {statement}')
 
 
+def writer(p):
+    """The premises of the writer machine (verus/session.py): one writer, which runs begin,
+    the payload stores and commit in that order, on a session no other controller holds."""
+    shared, session = 'fairing::access::session_shared::', 'fairing::access::session::'
+    held = '&mut access::session::SessionController'
+    publish = p.body(shared + 'Shared::publish')
+    # Every function that stores is entered with the controller held exclusively.
+    entries = {**p.callers(shared + 'Impl::publish'), **p.callers(shared + 'Impl::revoke')}
+    begin = shared + "WritingPublication::<'a>::begin"
+    require(set(entries) == {session + 'SessionController::replace_grants', session + 'SessionController::revoke',
+                             'fairing::<access::session::SessionController as std::ops::Drop>::drop', begin}
+            and all(p.body(name).body['locals'][1]['type'] == held for name in entries if name != begin)
+            and all(p.callers(shared + 'Impl::' + stage) == {publish.name: 1} for stage in ('begin', 'write', 'commit')),
+            'The session is stored to without the controller held exclusively: ' + str(sorted(entries)))
+    # One publication: begin, then the payload, then commit, and nothing after a refusal.
+    first, second, third = (publish.one(shared + 'Impl::' + stage) for stage in ('begin', 'write', 'commit'))
+    began = publish.blocks[first['successors'][0]]
+    opened = f'{shared}Impl::begin(a1, a2, a4) as Some.0'
+    refused = publish.blocks[began['branches'][1]['target']] if began['kind'] == 'switch' else None
+    require(refused is not None and publish.blocks[began['branches'][0]['target']] is second
+            and publish.call(second) == f'{shared}Impl::write({opened}, a3)'
+            and publish.call(third) == f'{shared}Impl::commit({shared}Impl::write({opened}, a3))'
+            and second['successors'][0] == third['block']
+            and refused['statements'] == ['_0 = const false'] and not publish.reaches(refused, second)
+            and not publish.reaches(refused, third), 'A publication does not run begin, write and commit in that order')
+    # No two controllers hold one session: the controller is made in one place, around a session made there.
+    issue = p.body(session + 'SessionController::issue')
+    text = [s for b in issue.blocks.values() for s in b['statements']]
+    made = {kind: [(name, s) for name, body in p.bodies.items() for b in body.blocks.values() for s in b['statements']
+                   if re.match(rf'_\d+ = access::{kind} \{{', s)]
+            for kind in ('session::SessionController', 'session::SessionInner', 'session_shared::Shared')}
+    fresh = issue.one('std::sync::Arc::<T>::new')
+    cell = issue.one(shared + 'Impl::new')['destination_value']['local']
+    copy = [b for b in issue.calls('std::clone::Clone::clone')
+            if f"inner: move _{b['destination_value']['local']}," in made['session::SessionController'][0][1]]
+    require([name for name, _ in made['session::SessionController']] == [issue.name]
+            and [name for name, _ in made['session::SessionInner']] == [issue.name]
+            and [name for name, _ in made['session_shared::Shared']] == [shared + 'Shared::new']
+            and p.callers(shared + 'Impl::new') == {issue.name: 1}
+            and made['session::SessionInner'][0][1].endswith(f'shared: move _{cell} }}')
+            and fresh['arguments'][0]['value'] == 'move _' + made['session::SessionInner'][0][1].split(' = ')[0][1:]
+            and len(copy) == 1 and f"{copy[0]['arguments'][0]['value'].split()[-1]} = &_{fresh['destination_value']['local']}" in text
+            and writes(p, session + 'SessionController', 'inner') == ({}, {}),
+            'A controller can hold a session another controller holds')
+
+
 def session_ends(p):
     """A token that says it is over is taken out of the shell, a reading on another clock is
     refused before the session is looked at, and a shell with token sessions never treats its
@@ -1008,7 +1054,7 @@ def registration(p):
 
 
 CHECKS = (session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared, builder,
-          registration)
+          registration, writer)
 
 
 def check(profile, crates):
