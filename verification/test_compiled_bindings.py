@@ -78,6 +78,30 @@ CASES = {
         OSK, '        self.pressed_key = None;\n        self.press.snap(0.0);\n',
         '        self.pressed_key = None;\n        if self.ctx.is_some() {\n            self.press.snap(0.0);\n        }\n',
         'A released press does not let the key go'),
+    'an expired token the shell keeps': (
+        ACCESS, '            Err(SessionReadError::Updating) => None,\n',
+        '            Err(SessionReadError::Updating) => None,\n'
+        '            Err(SessionReadError::Expired) if !self.mediation_required => None,\n',
+        'A token that is Expired is kept'),
+    'a reset that leaves the token where it was': (
+        ACCESS, '        if let Some(token) = self.token.take() {\n            if let Some(auth) = self.authenticator.as_deref_mut() {\n'
+        '                auth.session_ended_because(token.id(), reason, now);',
+        '        if let Some(token) = self.token.as_ref() {\n'
+        '            if let Some(auth) = self.authenticator.as_deref_mut() {\n'
+        '                auth.session_ended_because(token.id(), reason, now);',
+        'A reset leaves the token in place'),
+    'a reading on another clock that reaches the session': (
+        SESSION, '        if !self.matches_clock(time) {\n', '        if !self.matches_clock(time) && self.0.catalog.is_empty() {\n',
+        'A reading on another clock reaches the session'),
+    'open levels in a shell with token sessions': (
+        ACCESS, '        !self.token_sessions && (self.table.len() <= 1 || self.mode == AccessMode::Off)\n',
+        '        self.mode == AccessMode::Off\n            ||\n'
+        '        !self.token_sessions && (self.table.len() <= 1 || self.mode == AccessMode::Off)\n',
+        'Token sessions can have open levels'),
+    'a legacy grant in a shell with token sessions': (
+        SHELL, '                if self.access.uses_session_tokens()\n',
+        '                if !self.faulted && self.access.uses_session_tokens()\n',
+        'A legacy grant is given with token sessions'),
 }
 
 

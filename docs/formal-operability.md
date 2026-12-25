@@ -489,11 +489,19 @@ value back to the arguments, fields and calls it is made of:
   press lets the key go on every path. The stand-in structs of that harness are still
   declared by hand.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles sixteen
+- **The end of a session.** A token the shell reads as revoked, expired or on another clock
+  is reset, and a reset takes the token out on every path; a busy reading keeps it. A
+  reading on another clock is refused before the session is looked at. With token sessions
+  the levels are never open, and the legacy grant is refused before the level rule is asked.
+- **Declarations.** The token, the controller, the deadline, the session time and the
+  pending request hold the fields the bindings rely on, and nothing outside their module
+  can name them. Adding or removing a declaration cancels the request made for it.
+
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles twenty-one
 defects into the product, each of which leaves the old text in place, and requires the
-refusal that names it. What is still text is in `session_bindings.py` and
-`protected_bindings.py`, which call themselves tripwires: declarations, the clock
-comparison, the one-level shortcut and the builder's refusals.
+refusal that names it. What is still text is in `session_bindings.py` (the controller's own
+clock comparisons and the origin a deferred setting keeps) and `protected_bindings.py` (the
+typed-callback wiring and the builder's refusals), which call themselves tripwires.
 
 ### Changes to the access kernel's state
 

@@ -625,7 +625,88 @@ def stubs(p):
                 require(inside, f'A stubbed helper replaces the overview: {helper} in {name}: {statement}')
 
 
-CHECKS = (session, back, challenge, authority, latches, cleared_prompt, stubs)
+def session_ends(p):
+    """A token that says it is over is taken out of the shell, a reading on another clock is
+    refused before the session is looked at, and a shell with token sessions never treats its
+    levels as open or grants by the legacy rule."""
+    access, session = 'fairing::access::', 'fairing::access::session::'
+    at = {f['id'].rsplit('::', 1)[1]: i for i, f in enumerate(p.types[access + 'Access']['fields'])}
+    # The shell's own reading of its token.
+    sync = p.body(access + 'Access::sync_token')
+    read = sync.one(session + 'Impl::snapshot_at')
+    require(sync.call(read) == f'{session}Impl::snapshot_at(std::ops::Try::branch(std::option::Option::<T>::as_ref('
+            f'&*a1.{at["token"]})) as Continue.0, a2)', 'The shell reads another token: ' + sync.call(read))
+    judged = sync.blocks[sync.blocks[read['successors'][0]]['branches'][1]['target']]
+    require(judged['kind'] == 'switch' and judged['statements'] == [
+        '_10 = discriminant(((_9 as Err).0: access::session::SessionReadError))'], 'The shell does not judge the error')
+    arm = {b['value']: sync.blocks[b['target']] for b in judged['branches']}
+    kinds = variants(p, 'access::session::SessionReadError')
+    require(set(kinds) == {'ClockMismatch', 'Revoked', 'Expired', 'Updating'}, 'A session read fails otherwise')
+    for name, value in kinds.items():
+        ends = arm[value]['kind'] == 'call' and sync.call(arm[value]) == \
+            f'{access}Impl::reset(a1, a2, access::auth::SessionEnd::Expired)'
+        require(ends == (name != 'Updating'), 'A token that is ' + name + ' is ' + ('kept' if not ends else 'dropped'))
+    reset = p.body(access + 'Access::reset')
+    taken = [b for b in reset.calls('std::option::Option::<T>::take')
+             if reset.call(b) == f'std::option::Option::<T>::take(&*a1.{at["token"]})']
+    require(len(taken) == 1 and all(
+        taken[0]['block'] in reset.dominators[b] for b, block in reset.blocks.items() if block['kind'] == 'return'),
+        'A reset leaves the token in place')
+    # A reading on another clock.
+    token = p.body(session + 'SessionToken::snapshot')
+    same = token.one(session + 'Impl::matches_clock')
+    gate, inner = token.blocks[same['successors'][0]], token.one(session + 'Impl::snapshot_at')
+    origin = p.field(session + 'SessionInner', 'origin')
+    require(p.body(session + 'SessionToken::matches_clock').returned() ==
+            f'Eq(*std::ops::Deref::deref(&*a1.0).{origin}.{p.field(session + "SessionTime", "clock")}, '
+            f'a2.{p.field(session + "SessionTime", "clock")})'
+            and token.call(same) == f'{session}Impl::matches_clock(a1, a2)' and gate['kind'] == 'switch'
+            and token.reaches(token.blocks[gate['otherwise']], inner) | (gate['otherwise'] == inner['block'])
+            and not token.reaches(token.blocks[gate['branches'][0]['target']], inner)
+            and token.blocks[gate['branches'][0]['target']]['statements'][0] ==
+            '_4 = access::session::SessionReadError::ClockMismatch',
+            'A reading on another clock reaches the session')
+    # Token sessions: no open levels, no legacy grant.
+    levels = p.body(access + 'Access::levels_open')
+    first = levels.blocks[0]
+    require(first['statements'] == [f'_2 = copy ((*_1).{at["token_sessions"]}: bool)'] and first['kind'] == 'switch'
+            and levels.blocks[first['otherwise']]['statements'] == ['_0 = const false']
+            and levels.blocks[first['otherwise']]['kind'] == 'goto', 'Token sessions can have open levels')
+    done = p.body('fairing::shell::authentication::<impl shell::Shell>::apply_auth_completion')
+    grant, unlock = done.one(access + 'rules::grant_allowed'), done.one(access + 'Impl::unlock')
+    tokens = [done.blocks[b['successors'][0]] for b in done.calls(access + 'Impl::uses_session_tokens')
+              if grant['block'] in done.blocks[b['successors'][0]]['successors']]
+    allowed = done.blocks[grant['successors'][0]]
+    require(len(tokens) == 1 and tokens[0]['kind'] == 'switch'
+            and tokens[0]['branches'] == [{'value': '0', 'target': grant['block']}]
+            and len([b for b in done.blocks.values() if grant['block'] in b['successors']]) == 1
+            and allowed['kind'] == 'switch' and allowed['otherwise'] in done.dominators[unlock['block']]
+            and allowed['branches'][0]['target'] == tokens[0]['otherwise']
+            and p.callers(access + 'Impl::unlock') == {done.name: 1},
+            'A legacy grant is given with token sessions, or without the level rule')
+
+
+def declared(p):
+    """What the bindings above take from the types: who can name a field."""
+    session = 'fairing::access::session::'
+    for owner, fields in ((session + 'SessionToken', ['0']), (session + 'SessionController', ['inner', 'waker']),
+                          (session + 'SessionDeadline', ['0']), (session + 'SessionTime', ['clock', 'now']),
+                          ('fairing::shell::authentication::PendingAuthorization', ['request', 'target'])):
+        require([f['id'].rsplit('::', 1)[1] for f in p.types[owner]['fields']] == fields,
+                owner + ' is declared otherwise')
+        for name in fields:
+            p.field(owner, name)
+    kinds = [f['type'] for f in p.types['fairing::shell::authentication::PendingAuthorization']['fields']]
+    require(kinds == ['access::auth::AuthRequestId', 'shell::authentication::AuthorizationTarget'],
+            'A pending request does not hold its identity and its target: ' + str(kinds))
+    # A declaration that goes takes the request made for it.
+    cancel = 'fairing::shell::authentication::Impl::cancel_authorization_for_decl'
+    require(p.callers(cancel) == {'fairing::shell::Shell::add': 1, 'fairing::shell::Shell::remove': 1}
+            and len(p.callers('fairing::shell::authentication::Impl::references_declaration')) == 1,
+            'A replaced or removed declaration keeps its pending request')
+
+
+CHECKS = (session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared)
 
 
 def check(profile, crates):
