@@ -76,8 +76,9 @@ class Body:
         return dom
 
     def callee(self, block):
-        return block['canonical_callee'] if block['local_callee'] or block['canonical_callee'].startswith(
-            'core::sync::atomic') else block['callee']
+        # A call through a pointer names no callee.
+        name = block.get('canonical_callee') or ''
+        return name if block.get('local_callee') or name.startswith('core::sync::atomic') else block.get('callee') or ''
 
     def call(self, block, seen=()):
         return self.callee(block) + '(' + ', '.join(self.operand(a['value'], seen) for a in block['arguments']) + ')'
@@ -729,6 +730,128 @@ def writer(p):
             'A controller can hold a session another controller holds')
 
 
+def closure(p, kind, seen=None):
+    """Every product type a value of this type can hold, with the types of its fields."""
+    seen = {} if seen is None else seen
+    short = {name.split('::', 1)[1]: name for name in p.types}
+    for owner in {short.get(word) for word in re.findall(r'[A-Za-z_][\w:]*', kind)} - {None}:
+        if owner not in seen and owner.startswith(('fairing::', 'fairing_widgets::')):
+            seen[owner] = [field['type'] for field in p.types[owner]['fields']]
+            for held in seen[owner]:
+                closure(p, held, seen)
+    return seen
+
+
+def drained(body, source, sync, got):
+    """The switch on a received item, reached only from the session read that follows `source`."""
+    received = body.blocks[body.one(source)['successors'][0]]
+    read = body.blocks[next(b['target'] for b in received['branches'] if b['value'] == got)]
+    if read['kind'] != 'call' or body.callee(read) != sync or body.call(read) != sync + '(a1, a2)':
+        return None
+    arms = body.blocks[read['successors'][0]]
+    before = [b['block'] for b in body.blocks.values() if arms['block'] in b['successors']]
+    return arms if arms['kind'] == 'switch' and len(arms['branches']) > 1 and before == [read['block']] else None
+
+
+def deferred(p):
+    """Work that waits: where it is held, that it holds neither an executable nor a verdict,
+    and that each drain reads the session before it looks at an item. Stamped work is
+    released only by redeeming it (challenge and registration check that); the rest is
+    handed to the operation that decides, and to nothing else."""
+    shell, nav = 'fairing::shell::', 'fairing::shell::navigation::<impl shell::Shell>::'
+    request, command = 'screen::cx::CxRequest', 'shell::handle::Command'
+    admission = 'access::operation_admission::'
+    held = {}
+    for owner, kind in p.types.items():
+        if owner.startswith(('fairing::', 'fairing_widgets::')):
+            for field in kind['fields']:
+                for work in (request, command, admission + 'Queued', admission + 'OperationAdmission',
+                             admission + 'Admitted'):
+                    if work in field['type']:
+                        held.setdefault(work.rsplit('::', 1)[1], set()).add(field['id'].removeprefix('fairing::'))
+    queued = {f for f in held.get('Queued', ()) if not f.startswith(request + '::')}
+    stamps = held.get('OperationAdmission', set()) - {'access::credential_kernel::CredentialGuard::admission'}
+    require(held.get('CxRequest') == {'screen::cx::Cx::requests', 'screen::cx::CxParts::requests', 'shell::Shell::requests'}
+            and held.get('Command') == {'shell::Shell::rx', 'shell::handle::ShellHandle::tx'}
+            and not queued and 'Admitted' not in held
+            and stamps == {admission + 'Admitted::admission', admission + 'Queued::admission',
+                           'shell::setting_write::Source::User::admission'},
+            'Waiting work is held somewhere unreviewed: ' + str(sorted(set().union(*held.values()))))
+    bad = sorted((owner, kind) for work in (request, command) for owner, kinds in closure(p, work).items()
+                 for kind in kinds if re.search(r'dyn |fn\(|Callback|Admitted|Approved|Authorized|Protected', kind))
+    require(not bad, 'Waiting work can hold an executable or a verdict: ' + str(bad[:3]))
+    sync = shell + 'authentication::Impl::sync_session'
+    requests, commands = p.body(nav + 'process_requests'), p.body(nav + 'drain_commands')
+    taken = {(name, body.callee(block)) for name, body in p.bodies.items() for block in body.blocks.values()
+             if block['kind'] == 'call' and any('Vec<screen::cx::CxRequest>' in a['type'] for a in block['arguments'])
+             and not body.callee(block).endswith(('::push', '::is_empty'))}
+    require(taken == {(requests.name, 'std::mem::take'), (requests.name, 'std::iter::IntoIterator::into_iter')}
+            and set(p.callers('fairing::inbox::bounded::Impl::try_recv')) == {
+                commands.name, 'fairing::inbox::bounded::BoundedInbox::<T>::drain_up_to::{closure#0}',
+                'fairing::inbox::configured::ConfiguredInbox::<T>::try_recv'},
+            'Waiting work is taken out somewhere else: ' + str(sorted(taken)))
+    require(drained(requests, 'std::iter::Iterator::next', sync, '1') is not None,
+            'A request is looked at before the session is read')
+    require(drained(commands, 'fairing::inbox::bounded::Impl::try_recv', sync, '0') is not None,
+            'A command is looked at before the session is read')
+
+    def hands(body):
+        return {body.callee(b).removeprefix('fairing::') for b in body.blocks.values()
+                if b['kind'] == 'call' and not b.get('cleanup') and body.callee(b).startswith('fairing')}
+    flow = 'workspace::split_flow::Impl::'
+    core = {admission + 'Impl::into_parts', admission + 'Impl::redeem', 'shell::Impl::knock',
+            'shell::authentication::Impl::sync_session', 'shell::navigation::Impl::close_instance',
+            'shell::navigation::Impl::launch_in', 'shell::settings_dispatch::Impl::set_setting_from_callback',
+            'workspace::Impl::instance_mut', 'workspace::instance::Impl::set_chrome'} | {
+        flow + name for name in ('focus_pane_of', 'focused_pane', 'hold_back_gesture', 'pane_holding',
+                                 'resume_back_gesture', 'return_focus')}
+    settings = {'access::Impl::apply_admin', 'access::Impl::mark_credentials_dirty', 'screen::registry::Impl::screen'}
+    require(core <= hands(requests) <= core | settings,
+            'A request is handed to an operation outside the reviewed set: ' + str(sorted(hands(requests) - core - settings)))
+    rail = 'shell::rail_alarm::Impl::'
+    operations = {'access::Impl::set_subject_at', 'desktop::page_state::Impl::set_badge', 'inbox::bounded::Impl::stats',
+                  'inbox::bounded::Impl::try_recv', 'notify::toast::Impl::push', 'shell::Impl::dismiss_notification',
+                  'shell::Impl::notify', 'shell::Impl::set_motion', 'shell::authentication::Impl::end_session',
+                  'shell::authentication::Impl::observe_subject_change', 'shell::authentication::Impl::request_unlock',
+                  'shell::authentication::Impl::sync_session', 'shell::navigation::Impl::back_in',
+                  'shell::navigation::Impl::close_instance', 'shell::navigation::Impl::home',
+                  'shell::navigation::Impl::launch_in', 'shell::render::Impl::toggle_overlay',
+                  'shell::settings_dispatch::Impl::set_setting'} | {
+        rail + name for name in ('acknowledge_alarm_in', 'rail_set_badge', 'set_machine_status', 'raise_alarm')}
+    require(hands(commands) == operations,
+            'A command is handed to an operation outside the reviewed set: ' + str(sorted(hands(commands) ^ operations)))
+    # What follows a lock: stored by the request for it, dropped wherever a session or a prompt
+    # ends, and taken once, by the body that then asks the access rule and launches or asks again.
+    auth = shell + 'authentication::<impl shell::Shell>::'
+    stored, lent = writes(p, shell + 'Shell', 'after_lock')
+    kept = {name for name, values in stored.items() if any(not value.endswith('::None') for value in values)}
+    after = p.body(auth + 'ask_after_lock')
+    slot = f"std::option::Option::<T>::take(&*a1.{p.field(shell + 'Shell', 'after_lock')})"
+    asked = [after.call(b) for b in sorted(after.blocks.values(), key=lambda b: b['block'])
+             if b['kind'] == 'call' and not b.get('cleanup') and after.callee(b).startswith('fairing')]
+    place = re.compile(r'\(\(\*_1\)\.%d: ' % p.field(shell + 'Shell', 'after_lock'))
+
+    def dropped_first(name, callee):
+        # No way from the entry to that call goes round every block that drops it.
+        body = p.body(auth + name)
+        drops = {b['block'] for b in body.blocks.values() if any(place.match(s) for s in b['statements'])}
+        seen, todo = set(), [0]
+        while todo:
+            at = todo.pop()
+            if at in seen or at in drops or at not in body.blocks:
+                continue
+            seen.add(at)
+            todo.extend(body.blocks[at]['successors'])
+        return bool(drops) and not any(b['block'] in seen for b in body.calls(callee))
+    require(kept == {auth + 'request_unlock'} and lent == {after.name: 1}
+            and dropped_first('end_session', 'fairing::access::Impl::reset')
+            and {auth + name for name in ('lock_now', 'show_lock', 'cancel_authorization_for_decl')} <= set(stored)
+            and asked[:2] == [f'fairing::access::Impl::allows(&*a1.{p.field(shell + "Shell", "access")}, &{slot} as Some.0.0)',
+                              f'fairing::shell::navigation::Impl::launch_in(a1, {slot} as Some.0.1 as Some.0, a2)']
+            and len(asked) == 3 and asked[2].startswith(f'fairing::shell::authentication::Impl::request_unlock(a1, {slot} as Some.0.0, '),
+            'What follows a lock is kept past the session or run without the access rule')
+
+
 def session_ends(p):
     """A token that says it is over is taken out of the shell, a reading on another clock is
     refused before the session is looked at, and a shell with token sessions never treats its
@@ -1054,7 +1177,7 @@ def registration(p):
 
 
 CHECKS = (session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared, builder,
-          registration, writer)
+          registration, writer, deferred)
 
 
 def check(profile, crates):

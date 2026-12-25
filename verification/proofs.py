@@ -149,6 +149,16 @@ for name, generated, before, after, marker in [
      "                ResponseTransition::Waiting(request)", "failed this postcondition"),
     ("session-even-writing-stage", "verus-session.rs",
      "writing: state.revision + 1,", "writing: state.revision,", "failed this postcondition"),
+    # The pending slot must need its steps: without them it is not the lifecycle model.
+    ("slot-issue-reuses-identity", "verus-access.rs",
+     "b.next == a.next + 1 && b.pending == Some(a.next)", "b.next == a.next && b.pending == Some(a.next)", "failed this postcondition"),
+    ("slot-clear-keeps-request", "verus-access.rs",
+     "SlotOp::Clear => b.next == a.next && b.pending.is_none(),", "SlotOp::Clear => b.next == a.next,", "failed this postcondition"),
+    ("slot-completed-answer-keeps-request", "verus-access.rs",
+     "ResponseTransition::Completed(_, _) => None,\n            }\n        },\n        SlotOp::Quiet",
+     "ResponseTransition::Completed(_, _) => a.pending,\n            }\n        },\n        SlotOp::Quiet", "failed this postcondition"),
+    ("slot-product-keeps-completed-request", "verus-access.rs",
+     "        ResponseTransition::Completed(_, _) => None,\n    }\n}", "        ResponseTransition::Completed(_, _) => pending,\n    }\n}", "failed this postcondition"),
     # The writer machine must need its conditions: without them the protocol does not follow.
     ("writer-begins-while-open", "verus-session.rs",
      "a.committing is None && a.revision % 2 == 0\n    && writing as int", "writing as int", "assertion failed"),

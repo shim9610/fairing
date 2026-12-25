@@ -20,6 +20,7 @@ RENDER = 'crates/fairing/src/shell/render.rs'
 MEDIATION = 'crates/fairing/src/access/mediation.rs'
 BUILDER = 'crates/fairing/src/shell/builder.rs'
 GUARDED = 'crates/fairing/src/shell/protected.rs'
+CX = 'crates/fairing/src/screen/cx.rs'
 REVOKE = '        self.revoked.store(next.revoked, Ordering::SeqCst);\n'
 READ = '        let after = self.revision.load(Ordering::SeqCst);\n        let live = before == expected\n'
 ISSUED = '            let issued = token_permission(self.token.as_ref(), self.token_now, gate.as_str());\n'
@@ -204,6 +205,42 @@ CASES = {
         '            waker: self.waker.clone(),\n        }\n    }\n\n'
         '    pub fn revoke(&mut self) {\n        self.inner.shared.revoke();\n',
         'A controller can hold a session another controller holds'),
+    'a request that carries something to run': (
+        CX, '/// A request `Cx` leaves for the shell. Handled in stage 14 of the frame.\n',
+        'pub(crate) struct Hook(pub(crate) fn());\nimpl std::fmt::Debug for Hook {\n'
+        '    fn fmt(&self, f: &mut std::fmt::Formatter<\'_>) -> std::fmt::Result {\n        f.write_str("Hook")\n    }\n}\n'
+        'impl PartialEq for Hook {\n    fn eq(&self, _: &Self) -> bool {\n        false\n    }\n}\n'
+        '/// A request `Cx` leaves for the shell. Handled in stage 14 of the frame.\n',
+        'Waiting work can hold an executable or a verdict',
+        (CX, '    /// An arbitrary launch action.\n    Launch(LaunchAction),\n',
+         '    /// An arbitrary launch action.\n    Launch(LaunchAction),\n    Hook(Hook),\n'),
+        (NAVIGATION, '                CxRequest::Knock { id } => self.knock(&id),\n',
+         '                CxRequest::Knock { id } => self.knock(&id),\n                CxRequest::Hook(hook) => (hook.0)(),\n')),
+    'a second place that keeps requests': (
+        NAVIGATION, '    pub(super) fn process_requests(&mut self, app: &mut AppRef<\'_>) {\n',
+        '    pub(super) fn backlog(&mut self) -> Backlog {\n        Backlog {\n            later: std::mem::take(&mut self.requests),\n        }\n    }\n'
+        '    pub(super) fn process_requests(&mut self, app: &mut AppRef<\'_>) {\n',
+        'Waiting work is held somewhere unreviewed',
+        (NAVIGATION, 'impl Shell {\n', 'pub(crate) struct Backlog {\n    pub(crate) later: Vec<CxRequest>,\n}\nimpl Shell {\n')),
+    'a request looked at before the session is read': (
+        NAVIGATION, '        for request in requests {\n            self.sync_session(app);\n',
+        '        for request in requests {\n', 'A request is looked at before the session is read'),
+    'a command looked at before the session is read': (
+        NAVIGATION, '                return false;\n            };\n            self.sync_session(app);\n',
+        '                return false;\n            };\n', 'A command is looked at before the session is read'),
+    'a request handed to another operation': (
+        NAVIGATION, '                CxRequest::Knock { id } => self.knock(&id),\n',
+        '                CxRequest::Knock { id } => {\n                    self.knock(&id);\n'
+        '                    self.toggle_overlay(app);\n                }\n',
+        'A request is handed to an operation outside the reviewed set'),
+    'what follows a lock run without the access rule': (
+        SHELL, '        if self.access.allows(&gate) {\n            if let Some(action) = then {\n',
+        '        if self.access.uses_session_tokens() {\n            if let Some(action) = then {\n',
+        'What follows a lock is kept past the session or run without the access rule'),
+    'what follows a lock kept past the session': (
+        SHELL, '            self.pending_auth = None;\n            self.after_lock = None;\n            let from = self.access.reset(self.mono, SessionEnd::Logout);\n',
+        '            self.pending_auth = None;\n            let from = self.access.reset(self.mono, SessionEnd::Logout);\n',
+        'What follows a lock is kept past the session or run without the access rule'),
 }
 
 

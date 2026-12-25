@@ -544,7 +544,27 @@ value back to the arguments, fields and calls it is made of:
   and `next_deadline` have no theorem of their own; the first follows from the same
   interval lemma, the second is not an authorization decision.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles forty-two
+- **The pending slot.** [`verus/access.py`](../verification/verus/access.py) proves that
+  every history of a machine holding what the product holds (the identity counter and the
+  first field of the pending identity), stepped by the writes checked above, is a history
+  of the lifecycle model, for any length; that the production response transition applied
+  as the product applies it is its answer step; and that an identity the slot has let go
+  is never held again. The lifecycle state is a stated function of the slot, no longer a
+  definition beside it. Four mutations of the machine each break the lemma they are bound
+  to. Assumed: the counter is read and stepped as one atomic operation.
+
+- **Work that waits.** The places that hold a request, a command, stamped work or a
+  stamp are read from the type inventory and must be the reviewed ones; a new holder is
+  refused. Nothing a request or a command can hold, through any product type, is an
+  executable or a verdict. Requests are taken out in one body and commands in one, and
+  each reads the session immediately before it looks at an item. Stamped work has no
+  reader but its redemption, so an arm that skips it only drops the work. Unstamped
+  work is handed to the reviewed operations and to nothing else; that each of those
+  decides for itself is the compiled-effect certificate's claim, not this one's. What
+  follows a lock is stored only by the request for it, dropped before a session is
+  reset on logout, and run only after the access rule is asked again.
+
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles forty-nine
 defects into the product and requires the refusal that names each. `session_bindings.py`
 and `protected_bindings.py` no longer match text; they only list the files the receipts
 depend on.
@@ -599,13 +619,16 @@ nothing. `unproved_boundaries` is Fairing's own code that is not proved yet.
 
 Fairing's own code still to prove:
 
-- Its deferred work: that every queue of commands, continuations and outputs is cancelled or
-  re-admitted on revocation. Tests and the compiled-effect certificate cover the known sites.
+- Of its deferred work, only the outputs: an event already handed to the host is not recalled
+  when the session ends. The queues themselves are checked on the compiled product (see
+  "Work that waits" above).
+- The authentication lifecycle of the routed shell beyond the bounded histories above:
+  lockout, idle lock, the switch unlock mode and several methods. The pending slot itself is
+  proved for histories of any length.
 - For its atomic publication, only what the memory model is assumed to give: one total order
   of sequentially consistent accesses, with a reader's loads in program order. Given that,
   the writer machine above is proved for histories of any length; Loom covers bounded scenarios
   of the assumption itself.
-- The authentication lifecycle beyond the histories above.
 - The rest of the joint abstraction: task and stack transitions with more than three live
   instances, desktop placement and paging beyond the bounds above, notifications beyond the
   bounds above, per-widget state beyond the retained-owner protocol, caller fields, spring

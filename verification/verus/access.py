@@ -132,6 +132,113 @@ pub fn retired_challenge_cannot_complete(
     let owned = match active { Some(id) => Some((id, id)), None => None };
     transition_response(owned, request, current, Some(()))
 }
+
+// The pending slot and the identity counter as the product holds them: `next` is the value
+// the counter hands out next, `pending` the first field of the identity in the slot. The
+// compiled bodies are checked to change them only by these steps (challenge in
+// compiled_bindings.py); the lifecycle state is then a function of this one, not a definition.
+pub struct Slot { pub next: usize, pub pending: Option<usize> }
+
+pub enum SlotOp {
+    Issue,
+    Clear,
+    Answer { request: usize, current: bool, terminal: bool },
+    Quiet,
+}
+
+pub open spec fn slot_inv(s: Slot) -> bool {
+    s.next >= 1 && match s.pending { Some(id) => id < s.next, None => true }
+}
+
+pub open spec fn slot_step(a: Slot, op: SlotOp, b: Slot) -> bool {
+    match op {
+        SlotOp::Issue => a.next < usize::MAX && b.next == a.next + 1 && b.pending == Some(a.next),
+        SlotOp::Clear => b.next == a.next && b.pending.is_none(),
+        SlotOp::Answer { request, current, terminal } => {
+            let active = match a.pending { Some(id) => Some((id, id)), None => None };
+            let outcome = if terminal { Some(()) } else { None };
+            b.next == a.next && b.pending == match expected_response(active, request, current, outcome) {
+                ResponseTransition::Ignored(pending) => pending,
+                ResponseTransition::Waiting(id) => Some(id),
+                ResponseTransition::Completed(_, _) => None,
+            }
+        },
+        SlotOp::Quiet => b == a,
+    }
+}
+
+pub open spec fn seen(s: Slot) -> ChallengeState {
+    ChallengeState { last_issued: (s.next - 1) as usize, active: s.pending }
+}
+
+pub open spec fn event_of(op: SlotOp) -> ChallengeEvent {
+    match op {
+        SlotOp::Issue => ChallengeEvent::Issue,
+        SlotOp::Clear => ChallengeEvent::Invalidate,
+        SlotOp::Answer { request, current, terminal } => ChallengeEvent::Answer { request, current, terminal },
+        SlotOp::Quiet => ChallengeEvent::Other,
+    }
+}
+
+pub open spec fn slot_history(slots: Seq<Slot>, ops: Seq<SlotOp>) -> bool {
+    slots.len() == ops.len() + 1 && slot_inv(slots[0])
+    && forall|i: int| 0 <= i < ops.len() ==> #[trigger] slot_step(slots[i], ops[i], slots[i+1])
+}
+
+proof fn slot_inv_holds(slots: Seq<Slot>, ops: Seq<SlotOp>, n: int)
+    requires slot_history(slots, ops), 0 <= n < slots.len(),
+    ensures slot_inv(slots[n]),
+    decreases n,
+{
+    if n > 0 {
+        slot_inv_holds(slots, ops, n - 1);
+        let i = n - 1;
+        assert(slot_step(slots[i], ops[i], slots[i+1]));
+    }
+}
+
+// Every history of the slot, of any length, is a history of the lifecycle model.
+pub proof fn slot_follows_lifecycle(slots: Seq<Slot>, ops: Seq<SlotOp>)
+    requires slot_history(slots, ops),
+    ensures follows_challenge_lifecycle(
+        Seq::new(slots.len(), |i: int| seen(slots[i])), Seq::new(ops.len(), |i: int| event_of(ops[i]))),
+{
+    let states = Seq::new(slots.len(), |i: int| seen(slots[i]));
+    let events = Seq::new(ops.len(), |i: int| event_of(ops[i]));
+    assert forall|i: int| 0 <= i < events.len() implies challenge_step(states[i], #[trigger] events[i], states[i+1]) by {
+        slot_inv_holds(slots, ops, i);
+        slot_inv_holds(slots, ops, i + 1);
+        assert(slot_step(slots[i], ops[i], slots[i+1]));
+    }
+}
+
+// An identity the slot no longer holds is never held again, whatever follows.
+pub proof fn retired_identity_stays_out_of_the_slot(slots: Seq<Slot>, ops: Seq<SlotOp>, id: usize, lo: int, hi: int)
+    requires slot_history(slots, ops), 0 <= lo <= hi < slots.len(),
+             id < slots[lo].next, slots[lo].pending != Some(id),
+    ensures slots[hi].pending != Some(id),
+{
+    slot_follows_lifecycle(slots, ops);
+    slot_inv_holds(slots, ops, lo);
+    let states = Seq::new(slots.len(), |i: int| seen(slots[i]));
+    let events = Seq::new(ops.len(), |i: int| event_of(ops[i]));
+    retired_challenge_never_reactivates(states, events, id, lo, hi);
+}
+
+// The production response transition, applied as the product applies it, is the Answer step.
+pub fn answer_is_a_slot_step(pending: Option<usize>, request: usize, current: bool, terminal: bool, Ghost(a): Ghost<Slot>)
+    -> (kept: Option<usize>)
+    requires pending == a.pending,
+    ensures slot_step(a, SlotOp::Answer { request, current, terminal }, Slot { next: a.next, pending: kept }),
+{
+    let owned = match pending { Some(id) => Some((id, id)), None => None };
+    let outcome = if terminal { Some(()) } else { None };
+    match transition_response(owned, request, current, outcome) {
+        ResponseTransition::Ignored(left) => left,
+        ResponseTransition::Waiting(id) => Some(id),
+        ResponseTransition::Completed(_, _) => None,
+    }
+}
 """
 args.output.parent.mkdir(parents=True, exist_ok=True)
 args.output.write_text(header + "\nuse vstd::prelude::*;\nverus! {\n" +

@@ -50,9 +50,9 @@ WANT = {}
 class Cases(dict):
     """Hand run() its three fields and remember the reason the next refusal must give."""
     def items(self):
-        for label, (file, old, new, reason) in super().items():
+        for label, (file, old, new, reason, *more) in super().items():
             WANT['reason'] = reason
-            yield label, (file, old, new)
+            yield label, [(file, old, new), *more] if more else (file, old, new)
 
 
 if __name__ == '__main__':

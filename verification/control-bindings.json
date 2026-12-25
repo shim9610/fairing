@@ -307,6 +307,20 @@
   "verus-writer-store-moves-revision": [
    "writer_inv_holds",
    "writer_machine_follows_protocol"
+  ],
+  "verus-slot-issue-reuses-identity": [
+   "slot_inv_holds"
+  ],
+  "verus-slot-clear-keeps-request": [
+   "slot_follows_lifecycle",
+   "slot_inv_holds"
+  ],
+  "verus-slot-completed-answer-keeps-request": [
+   "answer_is_a_slot_step",
+   "slot_follows_lifecycle"
+  ],
+  "verus-slot-product-keeps-completed-request": [
+   "answer_is_a_slot_step"
   ]
  },
  "joint_state": {
