@@ -482,7 +482,14 @@ value back to the arguments, fields and calls it is made of:
   left". The compiled body empties every `String` and `Vec<u8>` field of the prompt on its
   one path, and those fields are the five that take input.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles thirteen
+- **Stubbed helpers.** The joint-state proof puts stubs in for six keyboard helpers and
+  three workspace helpers and assumes each leaves the modelled state alone. Of every body
+  each can run in the compiled product, none writes or lends for writing a visibility field
+  of the keyboard, none replaces the overview or reaches a body that ends it, and a released
+  press lets the key go on every path. The stand-in structs of that harness are still
+  declared by hand.
+
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles sixteen
 defects into the product, each of which leaves the old text in place, and requires the
 refusal that names it. What is still text is in `session_bindings.py` and
 `protected_bindings.py`, which call themselves tripwires: declarations, the clock

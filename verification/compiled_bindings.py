@@ -552,7 +552,80 @@ def cleared_prompt(p):
             'A cleared prompt keeps what was typed: ' + str(sorted(fields[i][0] for i in typed - emptied)))
 
 
-CHECKS = (session, back, challenge, authority, latches, cleared_prompt)
+def reached(p, start):
+    """Every compiled body of the product that `start` can run: what it calls, and their closures."""
+    seen, todo = set(), [start]
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        body = p.body(name)
+        todo += [other for other in p.bodies if other.startswith(name + '::{closure')]
+        for block in body.blocks.values():
+            if block['kind'] == 'call':
+                todo += p.owners.get(block['canonical_callee'], [])
+    return seen
+
+
+def touched(p, name, owner, fields):
+    """Where a body writes, or lends for writing, one of `fields` of a value of type `owner`."""
+    body = p.body(name)
+    short = owner.removeprefix('fairing::')
+    held = {str(local['local']) for local in body.body['locals']
+            if local['type'] in (short, '&mut ' + short, '&' + short)}
+    found = []
+    for block in body.blocks.values():
+        for statement in block['statements']:
+            target, _, value = statement.partition(' = ')
+            for text, lends in ((target, False), (value, True)):
+                place = re.match(r'(&mut |&raw mut )?\(*\*?_(\d+)\)?\.(\d+): ', text)
+                if place and place.group(2) in held and int(place.group(3)) in fields and (
+                        not lends or place.group(1)):
+                    whole = text.count('(') == text.count(')') and re.fullmatch(
+                        r'(&mut |&raw mut )?\(\(?\*?_\d+\)?\.\d+: [^()]*(\([^()]*\))?[^()]*\)', text) is not None
+                    found.append((block['block'], bool(lends), whole, statement))
+    return found
+
+
+def stubs(p):
+    """The joint-state harness puts stubs in for these helpers and assumes each leaves the
+    modelled state alone. Here that is checked of all each can run in the compiled product."""
+    osk, workspace = 'fairing::osk::Osk', 'fairing::workspace::Workspace'
+    if osk + '::release_press' in p.bodies:
+        keyboard = {p.field(osk, name) for name in (
+            'shown', 'manual', 'dismissed', 'lost_focus_at', 'press_held_while_dismissed',
+            'press_while_dismissed', 'height', 'y')}
+        for helper in ('release_press', 'flush_composer', 'invalidate_labels', 'revoke_edits', 'pointer_edges',
+                       'height_for'):
+            for name in reached(p, f'{osk}::{helper}'):
+                wrote = touched(p, name, osk, keyboard)
+                require(not wrote, f'A stubbed helper writes modelled state: {helper} in {name}: {wrote[:1]}')
+        # The one thing the stub of `release_press` does: the key comes up, on every path.
+        release = p.body(osk + '::release_press')
+        up = release.one('fairing_widgets::motion::Animated::<T>::snap')
+        require(release.call(up) == f'fairing_widgets::motion::Animated::<T>::snap(&*a1.{p.field(osk, "press")}, 0f32)'
+                and all(up['block'] in release.dominators[b] for b, block in release.blocks.items()
+                        if block['kind'] == 'return'), 'A released press does not let the key go')
+    overview = p.field(workspace, 'overview')
+    ends = {name for name in p.bodies if re.search(
+        r'::(go_back|drop_overview|close_overview|finish_overview_return)$|workspace::overview::Overview::open$', name)}
+    require(len(ends) == 5, 'The bodies that end an overview changed: ' + str(sorted(ends)))
+    for helper in ('fairing::workspace::overview_flow::<impl workspace::Workspace>::close_card',
+                   workspace + '::queue_focused', workspace + '::resume_focused'):
+        can = reached(p, helper)
+        require(not can & ends, f'A stubbed helper ends the overview: {helper}: {sorted(can & ends)}')
+        for name in can:
+            body = p.body(name)
+            for block, lends, whole, statement in touched(p, name, workspace, {overview}):
+                # Changing what is inside the overview is the business of the overview's own proofs.
+                inside = not whole or lends and any(
+                    b['kind'] == 'call' and b['callee'].endswith('::as_mut') and b['arguments'][0]['value'] ==
+                    'move ' + statement.split(' = ')[0] for b in [body.blocks[block]])
+                require(inside, f'A stubbed helper replaces the overview: {helper} in {name}: {statement}')
+
+
+CHECKS = (session, back, challenge, authority, latches, cleared_prompt, stubs)
 
 
 def check(profile, crates):

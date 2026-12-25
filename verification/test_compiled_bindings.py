@@ -13,6 +13,8 @@ ADMISSION = 'crates/fairing/src/access/operation_admission.rs'
 AUTH = 'crates/fairing/src/access/auth.rs'
 SHELL = 'crates/fairing/src/shell/authentication.rs'
 NAVIGATION = 'crates/fairing/src/shell/navigation.rs'
+OSK = 'crates/fairing/src/osk/mod.rs'
+FLOW = 'crates/fairing/src/workspace/overview_flow.rs'
 PROMPT = 'crates/fairing/src/access/prompt.rs'
 RENDER = 'crates/fairing/src/shell/render.rs'
 MEDIATION = 'crates/fairing/src/access/mediation.rs'
@@ -66,6 +68,16 @@ CASES = {
         'A protected call is admitted on something other than its own context'),
     'a closed prompt keeps the secret typed into it': (
         PROMPT, '        self.secret.clear();\n', '', 'A cleared prompt keeps what was typed'),
+    'a stubbed keyboard helper that puts the keyboard away': (
+        OSK, '    fn flush_composer(&mut self) {\n', '    fn flush_composer(&mut self) {\n'
+        '        *(&mut self.shown) = false;\n', 'A stubbed helper writes modelled state'),
+    'a closed card that takes the overview with it': (
+        FLOW, '        let left = self.tasks.len();\n', '        drop(std::mem::take(&mut self.overview));\n'
+        '        let left = self.tasks.len();\n', 'A stubbed helper replaces the overview'),
+    'a released press that leaves the key down': (
+        OSK, '        self.pressed_key = None;\n        self.press.snap(0.0);\n',
+        '        self.pressed_key = None;\n        if self.ctx.is_some() {\n            self.press.snap(0.0);\n        }\n',
+        'A released press does not let the key go'),
 }
 
 

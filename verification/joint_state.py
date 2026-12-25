@@ -43,20 +43,8 @@ KEPT = {
     'self.drag = Some(Drag::Throw': HOLD,
     'self.throw = key.map(': HOLD,
 }
-# Helpers the template stubs, and the modelled fields they must leave alone.
-KEYBOARD = r'self\.(?:shown|manual|dismissed|press_held_while_dismissed|press_while_dismissed) = |self\.(?:hide|toggle|raise|update)\('
-REPLACES = r'self\.overview = |\.go_back\(|drop_overview|close_overview|finish_overview_return|Overview::open'
 SLOTS = 'crates/fairing/src/shell/slots.rs'
 INERT = [('mod without_overlay {', 'fn is_closed(', 'true'), ('mod without_osk {', 'fn is_shown(', 'false')]
-FRAME = [
-    (OSK, 'fn release_press(', KEYBOARD),
-    (OSK, 'fn flush_composer(', KEYBOARD),
-    (OSK, 'fn invalidate_labels(', KEYBOARD),
-    (OSK, 'pub(crate) fn revoke_edits(', KEYBOARD),
-    ('crates/fairing/src/workspace/overview_flow.rs', 'pub(super) fn close_card(', REPLACES),
-    ('crates/fairing/src/workspace/mod.rs', 'pub(crate) fn queue_focused(', REPLACES),
-    ('crates/fairing/src/workspace/mod.rs', 'fn resume_focused(', REPLACES),
-]
 
 
 def production(text):
@@ -121,12 +109,6 @@ def check_sources(sources, ranges, kept=None, proofs=None):
                 for body in bodies:
                     if (KEPT if kept is None else kept).get(body) not in proofs:
                         raise SystemExit(f'No proof that this body keeps the overview valid: {body} ({write.group()})')
-    for path, name, forbidden in FRAME:
-        text = sources(path)
-        start, end = locate(text, name, path)
-        if re.search(forbidden, text[start:end]):
-            raise SystemExit(f'A stubbed helper writes modelled state: {path}: {name}')
-
 
     # Without their features the slots are constants, so those shells are among the proved states.
     for module, name, value in INERT:
@@ -139,7 +121,7 @@ def check_sources(sources, ranges, kept=None, proofs=None):
 
 def inputs():
     template = TEMPLATE.read_text()
-    paths = {match.group(1) for match in MARKER.finditer(template)} | {p for p, _, _ in FRAME}
+    paths = {match.group(1) for match in MARKER.finditer(template)}
     return [TEMPLATE, Path(__file__).resolve(), *(ROOT / path for path in sorted(paths))]
 
 
@@ -289,8 +271,9 @@ def bound(name, code, log):
 
 
 def check_source_controls(originals, ranges, proofs):
-    """The source checks refuse a write outside the proved bodies, a helper that writes, and a
-    writing body with no harness that keeps the invariant."""
+    """The source checks refuse a write outside the proved bodies and a writing body with no
+    harness that keeps the invariant. That a stubbed helper writes none of the modelled state is
+    checked on the compiled product (`stubs` in compiled_bindings.py)."""
     for name, kept in [('writer-without-a-proof', {k: v for k, v in KEPT.items() if k != 'pub(crate) fn tick('}),
                        ('writer-with-a-missing-proof', dict(KEPT, **{'fn end_drag(': 'no_such_harness'}))]:
         try:
@@ -300,8 +283,7 @@ def check_source_controls(originals, ranges, proofs):
         else:
             raise SystemExit('Joint-state source control was not rejected: ' + name)
     stray = originals[OVERVIEW] + '\nfn stray(o: &mut Overview) { o.returning = true; }\n'
-    moved = originals[OSK].replace('fn release_press(&mut self) {', 'fn release_press(&mut self) { self.shown = true;', 1)
-    for name, path, text in [('stray-write', OVERVIEW, stray), ('helper-write', OSK, moved)]:
+    for name, path, text in [('stray-write', OVERVIEW, stray)]:
         try:
             check_sources(dict(originals, **{path: text}).__getitem__, ranges)
         except SystemExit:

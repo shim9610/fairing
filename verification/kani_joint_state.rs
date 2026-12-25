@@ -565,7 +565,7 @@ pub mod osk {
         Manual,
         Off,
     }
-    /// The visibility fields; the called helpers write none of them (`FRAME` in joint_state.py).
+    /// The visibility fields; the called helpers write none of them (`stubs` in compiled_bindings.py).
     pub struct Osk {
         pub shown: bool,
         pub manual: bool,
@@ -703,7 +703,7 @@ pub mod overview {
         Home,
         Tasks,
     }
-    /// The overview's share of the workspace; the called helpers never replace it (`FRAME`).
+    /// The overview's share of the workspace; the called helpers never replace it (`stubs` in compiled_bindings.py).
     pub struct Workspace {
         pub view: WorkspaceView,
         pub overview: Option<Overview>,
