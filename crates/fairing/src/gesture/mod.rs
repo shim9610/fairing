@@ -190,7 +190,12 @@ impl GestureEngine {
             press: crate::drag::press_point(i, crate::SHELL_UI),
             pos: i.pointer.interact_pos(),
             velocity: i.pointer.velocity(),
-            dt: Duration::from_secs_f32(frame_dt(i.stable_dt)),
+            // A value that is not a number is not above zero; `clamp` would keep it.
+            dt: Duration::from_secs_f32(if i.stable_dt > 0.0 {
+                i.stable_dt.min(crate::motion::MAX_DT)
+            } else {
+                0.0
+            }),
         });
         // Keep the shell's emergency hold path alive without feeding a key
         // to egui's click detector or starting a navigation gesture.
