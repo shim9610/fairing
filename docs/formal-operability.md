@@ -633,7 +633,10 @@ Fairing's own code still to prove:
   instances, desktop placement and paging beyond the bounds above, notifications beyond the
   bounds above, per-widget state beyond the retained-owner protocol, caller fields, spring
   convergence in `f32`, and the frame order that runs each tick.
-- Its adapter from egui responses and events to kernel admissions, for every response.
+- Its adapter from egui responses and events to kernel admissions, as operability: that a
+  promised input reaches its operation, for every response. This needs a model of egui's hit
+  testing. The safety direction (no response reaches a protected effect unadmitted) is the
+  sealed dispatch shape and the compiled-effect certificate, checked in the mediation run.
 - Its own progress given callbacks that return: every stage each frame, and every promised
   interaction taken within a bounded number of frames.
 
