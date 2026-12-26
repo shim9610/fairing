@@ -427,6 +427,7 @@
    "Impl::new": "value",
    "Impl::replace": "value",
    "Impl::set": "value",
+   "Impl::try_borrow": "value",
    "Impl::try_borrow_mut": "value"
   },
   "core::any": {

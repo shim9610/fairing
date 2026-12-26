@@ -606,7 +606,7 @@
     ["fairing::chrome::status_bar::measure_builtin", 44, "fairing::services::NetworkBackend", "fairing::services::NetworkBackend::ethernet_up"],
     ["fairing::chrome::status_bar::measure_builtin", 50, "fairing::services::DisplayBackend", "fairing::services::DisplayBackend::brightness"],
     ["fairing::chrome::status_bar::text_galley", 8, "fairing::services::ClockSource", "fairing::services::ClockSource::now"],
-    ["fairing::osk::Osk::backspace", 5, "fairing::osk::compose::Composer", "fairing::osk::compose::Composer::backspace"],
+    ["fairing::osk::Osk::backspace", 8, "fairing::osk::compose::Composer", "fairing::osk::compose::Composer::backspace"],
     ["fairing::osk::Osk::feed_composer", 3, "fairing::osk::compose::Composer", "fairing::osk::compose::Composer::feed"],
     ["fairing::osk::Osk::flush_composer", 2, "fairing::osk::compose::Composer", "fairing::osk::compose::Composer::is_composing"],
     ["fairing::osk::Osk::flush_composer", 4, "fairing::osk::compose::Composer", "fairing::osk::compose::Composer::flush"],
@@ -730,7 +730,7 @@
   ],
   "obligations": [
     ["require:external-call-argument-binding", "unresolved-dispatch", "fairing::<osk::Osk as std::fmt::Debug>::fmt::{closure#0}", 0, "fairing::osk::compose::Composer::name", null],
-    ["require:external-call-argument-binding", "unresolved-dispatch", "fairing::osk::Osk::backspace", 5, "fairing::osk::compose::Composer::backspace", null],
+    ["require:external-call-argument-binding", "unresolved-dispatch", "fairing::osk::Osk::backspace", 8, "fairing::osk::compose::Composer::backspace", null],
     ["require:external-call-argument-binding", "unresolved-dispatch", "fairing::osk::Osk::feed_composer", 3, "fairing::osk::compose::Composer::feed", null],
     ["require:external-call-argument-binding", "unresolved-dispatch", "fairing::osk::Osk::flush_composer", 2, "fairing::osk::compose::Composer::is_composing", null],
     ["require:external-call-argument-binding", "unresolved-dispatch", "fairing::osk::Osk::flush_composer", 4, "fairing::osk::compose::Composer::flush", null],
