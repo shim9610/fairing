@@ -329,6 +329,26 @@
   "verus-lockout-grant-keeps-count-twice": [
    "attempts_inv_holds"
   ],
+  "verus-quiet-tick-believes-the-future": [
+   "a_quiet_session_ends",
+   "quiet_only_ages"
+  ],
+  "verus-quiet-timeout-one-tick-late": [
+   "a_quiet_session_ends"
+  ],
+  "verus-held-restore-follows-last-unlock": [
+   "stacked_unlocks_restore_the_first"
+  ],
+  "verus-held-expiry-one-tick-late": [
+   "expiry_only_lowers"
+  ],
+  "verus-held-unlock-takes-a-lower-level": [
+   "held_inv_holds",
+   "grant_is_the_guard"
+  ],
+  "verus-held-product-skips-the-grant-rule": [
+   "grant_is_the_guard"
+  ],
   "verus-lockout-lower-grant-empties-count": [
    "wrong_attempts_are_bounded"
   ],

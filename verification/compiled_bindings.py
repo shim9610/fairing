@@ -923,6 +923,261 @@ def lockout(p):
             'The attempt count is not kept as proved')
 
 
+def cycles(body, nodes):
+    """The strongly connected parts of `nodes` that can go round."""
+    order, low, stack, held, found = {}, {}, [], set(), []
+    for root in nodes:
+        if root in order:
+            continue
+        work = [(root, iter(body.blocks[root]['successors']))]
+        order[root] = low[root] = len(order)
+        stack.append(root)
+        held.add(root)
+        while work:
+            at, following = work[-1]
+            for to in following:
+                if to not in nodes:
+                    continue
+                if to not in order:
+                    order[to] = low[to] = len(order)
+                    stack.append(to)
+                    held.add(to)
+                    work.append((to, iter(body.blocks[to]['successors'])))
+                    break
+                if to in held:
+                    low[at] = min(low[at], order[to])
+            else:
+                work.pop()
+                if work:
+                    low[work[-1][0]] = min(low[work[-1][0]], low[at])
+                if low[at] == order[at]:
+                    part = set()
+                    while at not in part:
+                        part.add(stack.pop())
+                    held -= part
+                    if len(part) > 1 or at in body.blocks[at]['successors']:
+                        found.append(part)
+    return found
+
+
+# Iterators of the standard library that end when what they were made from does.
+FINITE = re.compile(r'&mut (std::(ops::Range(Inclusive)?|slice::(Iter|IterMut|Chunks|Windows)|array::IntoIter|'
+                    r'vec::(IntoIter|Drain)|str::(Bytes|Lines)|collections::(btree_map::(Iter|IntoIter)|hash_map::ValuesMut)|'
+                    r'iter::(Enumerate|Zip|FlatMap|Chain|Map|Copied|Take|Rev|Filter|Skip|Flatten|FilterMap)))<')
+ENDLESS = re.compile(r'RangeFrom|Repeat|Cycle|Successors|FromFn')
+# Loops over an iterator the caller hands over: they end when the caller's iterator does.
+HANDED = {'fairing::access::prompt::choice_row_need',
+          'fairing::shell::settings_dispatch::<impl shell::Shell>::restore_settings'}
+# What each remaining loop uses up on every way round: a parent of a borrowed path, an item of
+# its own list, a lower tier, a counter, or another thread's success.
+SPENT = {
+    'fairing::access::mediation::AuthorityPath::<\'a>::allows_access': 'parent',
+    'fairing::access::operation_admission::OperationAdmission::new': 'parent',
+    'fairing_widgets::kernel::admits': 'parent',
+    'fairing::brand::abyss::Abyss::bake': 'fairing::brand::abyss::demote',
+    'fairing::inbox::bounded::BoundedSender::<T>::reserve': '::compare_exchange',
+    'fairing_widgets::memory::FixedPool::<T, N>::new': '::compare_exchange',
+    'fairing::notify::toast::ToastQueue::try_push': '::reclaim_oldest',
+    'fairing::notify::toast::ToastQueue::try_push_text': '::reclaim_oldest',
+    'fairing::workspace::instance::Instance::flush_lifecycle': '::pop_front',
+    'fairing::workspace::lifecycle::<impl workspace::Workspace>::bury_task': '::pop',
+    'fairing::workspace::lifecycle::<impl workspace::Workspace>::close_matching': '::pop',
+    'fairing_widgets::icons::painter::IconCache::try_get': '::remove',
+    'fairing_widgets::memory::display::prepared_warning': 'count',
+}
+
+
+def spends(p, body, block, part):
+    """Whether going through `block` uses up something no way round `part` puts back."""
+    name = body.callee(block) if block['kind'] == 'call' else ''
+    if re.search(r'::(next|next_back)$', name):
+        given = block['arguments'][0]
+        kind = given['type']
+        bare = re.sub(r"(std::iter::Zip<)std::ops::RangeFrom<\w+>, ", r'\1', kind)
+        handed = body.name in HANDED and re.match(r'&mut (<?impl (Into)?Iterator<)', kind)
+        if not handed and (not FINITE.match(kind) or ENDLESS.search(bare)):
+            return False
+        # The iterator itself is made outside the loop: one made anew each time never ends.
+        source, seen = given['value'].split()[-1], set()
+        while source not in seen:
+            seen.add(source)
+            made = [s.partition(' = ')[2] for b in body.blocks.values() for s in b['statements']
+                    if s.startswith(source + ' = ')]
+            if len(made) != 1:
+                return False
+            through = re.fullmatch(r'(?:&mut |copy |move )\(?\*?(_\d+)\)?', made[0])
+            if not through:
+                return False
+            source = through.group(1)
+            if re.fullmatch(r'&mut _\d+', made[0]):
+                break
+        return not any(s.startswith(source + ' = ') for n in part for s in body.blocks[n]['statements']) and not any(
+            body.blocks[n]['kind'] == 'call' and body.blocks[n]['destination_value'].get('local') == int(source[1:])
+            for n in part)
+    if name.endswith('MapAccess::next_key'):
+        return True
+    way = SPENT.get(body.name)
+    if way == 'parent':
+        # The cursor takes the parent of the very ancestor it held, and nothing else.
+        text = '\n'.join(block['statements'])
+        step = re.search(r'^(_\d+) = copy \(\(\*(_\d+)\)\.\d+: std::option::Option<&[^\n]*\n(_\d+) = move \1$', text, re.M)
+        within = [s for n in part for s in body.blocks[n]['statements']]
+        return bool(step) and sum(s.startswith(step.group(3) + ' = ') for s in within) == 1 and [
+            s for s in within if s.startswith(step.group(2) + ' = copy ((%s as Some).0: ' % step.group(3))] == [
+            s for b in body.blocks.values() for s in b['statements'] if s.startswith(step.group(2) + ' = ')]
+    if way == 'count':
+        for s in block['statements']:
+            up = re.fullmatch(r'_\d+ = Add(?:WithOverflow)?\(copy (_\d+), const 1_usize\)', s)
+            if up and sum(t.startswith(up.group(1) + ' = ') for n in part for t in body.blocks[n]['statements']) <= 1:
+                return True
+        return False
+    if way in ('::pop', '::pop_front', '::remove') and name.endswith(way):
+        # Taken from a list nothing on the way round puts back into.
+        taken = body.value(block['arguments'][0]['value'])
+        return not any(
+            body.blocks[n]['kind'] == 'call' and re.search(r'::(push|push_back|push_front|insert|append|extend)$', body.callee(body.blocks[n]))
+            and body.value(body.blocks[n]['arguments'][0]['value']) == taken for n in part)
+    return bool(way) and name.endswith(way)
+
+
+def goes_round(p, body, part):
+    """Whether some way round `part` spends nothing, however its inner loops end."""
+    spent = {n for n in part if spends(p, body, body.blocks[n], part)}
+    return not spent or any(goes_round(p, body, inner) for inner in cycles(body, part - spent))
+
+
+def avoids(body, start, stops):
+    """Whether a normal way from `start` to the return misses every block in `stops`."""
+    seen, todo = set(), [start]
+    while todo:
+        at = todo.pop()
+        block = body.blocks.get(at)
+        if at in seen or at in stops or block is None or block.get('cleanup'):
+            continue
+        seen.add(at)
+        if block['kind'] == 'return':
+            return True
+        todo += block['successors']
+    return False
+
+
+def progress(p):
+    """Every loop of the product uses something up each time round, and every update and every
+    frame goes through all of its stages, whatever each stage finds."""
+    looping = set()
+    for name, body in p.bodies.items():
+        for part in cycles(body, {n for n, b in body.blocks.items() if not b.get('cleanup')}):
+            looping.add(name)
+            require(not goes_round(p, body, part), 'A loop can go round without using anything up: ' + name)
+    gone = sorted((set(SPENT) | HANDED) & set(p.bodies) - looping)
+    require(not gone, 'A reviewed loop is gone: ' + ', '.join(gone))
+    shell = 'fairing::shell::'
+    auth, nav, back, draw = (shell + part + '::Impl::' for part in ('authentication', 'navigation', 'background', 'render'))
+    frame = p.body(shell + 'render::<impl shell::Shell>::frame_inner')
+    ready, state = frame.one(draw + 'fonts_ready'), frame.one(back + 'frame_state')
+    asked = frame.blocks[ready['successors'][0]]
+    require(asked['kind'] == 'switch' and not avoids(frame, 0, {ready['block']})
+            and not avoids(frame, asked['otherwise'], {state['block']}),
+            'A frame can end before its state is updated')
+    stages = {
+        frame.name: (state['block'], (
+            draw + 'update_chrome', draw + 'current_layout', shell + 'update::Impl::open_rail_home',
+            shell + 'gesture_regions::Impl::finish_region_guards', shell + 'gesture_regions::Impl::paint_regions',
+            draw + 'finish_frame', draw + 'paint_display_notice', shell + 'Impl::trim_events')),
+        shell + 'background::<impl shell::Shell>::poll_state': (0, (
+            draw + 'rebuild_registry', auth + 'observe_subject_change', auth + 'expire_access', nav + 'drain_commands',
+            shell + 'settings_dispatch::Impl::reconcile_pending_bools', auth + 'tick_access')),
+        shell + 'background::<impl shell::Shell>::logic_at': (0, (
+            back + 'advance_wall_time', back + 'poll_state', back + 'settle_requests', shell + 'Impl::trim_events',
+            back + 'schedule_logic')),
+        shell + 'background::<impl shell::Shell>::settle_requests': (0, (nav + 'process_requests', shell + 'Impl::flush_lifecycle')),
+    }
+    for name, (start, order) in stages.items():
+        body = p.body(name)
+        for stage in order:
+            blocks = {b['block'] for b in body.calls(stage)}
+            require(blocks and not avoids(body, start, blocks), f'A stage can be skipped: {name} {stage}')
+            start_at = next(iter(blocks)) if len(blocks) == 1 else None
+            if start_at is not None:
+                start = start_at
+
+
+def held(p):
+    """The subject and the temporary unlock of a session change only by the steps of the
+    proved machine (verus/access.py): an unlock the grant rule allowed, a reset to the start,
+    the end of a temporary unlock at its time, and the integrator naming the subject."""
+    access, shell = 'fairing::access::Access', 'fairing::shell::Shell'
+    session, mode, length, start = (p.field(access, name) for name in ('session', 'unlock_mode', 'temporary', 'initial'))
+    whole = re.compile(r'&mut \(\(\*_\d+\)\.\d+: access::Session\)$|^\(\(\*_\d+\)\.\d+: access::Session\) = ')
+    part = re.compile(r'access::Session\)\.(0|3): [^=]*$')
+    stored, lent = {}, {}
+    for where, body in p.bodies.items():
+        for block in body.blocks.values():
+            for statement in block['statements']:
+                target, _, value = statement.partition(' = ')
+                require(not whole.search(statement), 'A whole session is written or lent: ' + where)
+                found = part.search(target)
+                if found:
+                    stored.setdefault(where, []).append((found.group(1), body.value(value)))
+                elif re.match(r'&mut .*access::Session\)\.(0|3): ', value):
+                    lent[where] = lent.get(where, 0) + 1
+    none = ('3', 'std::option::Option::<access::Elevation>::None')
+    ends = f'std::option::Option::<T>::unwrap_or(std::time::Instant::checked_add(&a3, *a1.{length}), a3)'
+    first = (re.escape(f'std::option::Option::<T>::map_or_else(std::option::Option::<T>::take(&*a1.{session}.3), ')
+             + r'\{closure@[^}]*\} \{ self: move _\d+ \}, ZeroSized: \{closure@[^}]*\}\)')
+    unlock, tick = p.body(access + '::unlock'), p.body(access + '::tick')
+    kept = stored.pop(unlock.name, [('', '')] * 4)
+    require(stored == {
+        access + '::install_session': [('0', 'std::clone::Clone::clone(fairing::access::session::Impl::subject('
+                                              '&fairing::access::session::Impl::snapshot(&a2, a3) as Ok.0))'), none],
+        access + '::reset': [none, ('0', f'std::clone::Clone::clone(&*a1.{start})')],
+        access + '::set_subject_at': [('0', 'a2'), none],
+        tick.name: [('0', f'std::ops::Try::branch(std::option::Option::<T>::take(&*a1.{session}.3)) as Continue.0.0')],
+    } and lent == {tick.name: 1, unlock.name: 1}
+        and kept[:2] == [none, ('0', 'a2')] and kept[3:] == [('0', 'a2')] and kept[2][0] == '3'
+        and re.fullmatch(re.escape('std::option::Option::<access::Elevation>::Some(access::Elevation{restore: ')
+                         + first + re.escape(f', until: {ends}}})'), kept[2][1]),
+        'The held level is written otherwise than proved')
+    # An unlock: by the mode, and under a temporary one the level that comes back is the one
+    # already waiting, or the one held now where none is.
+    by_mode = unlock.blocks[0]
+    require(by_mode['kind'] == 'switch' and unlock.value(by_mode['discriminant']) == f'discriminant(((*_1).{mode}: access::UnlockMode))'
+            and p.body(unlock.name + '::{closure#0}').returned() == 'std::clone::Clone::clone(a1.0)'
+            and p.body(unlock.name + '::{closure#1}').returned() == 'a2.0'
+            and unlock.returned() == f'*a1.{session}.0.1',
+            'The held level is written otherwise than proved')
+    arms = {b['value']: unlock.blocks[b['target']] for b in by_mode['branches']}
+    waiting = unlock.one('std::option::Option::<T>::map_or_else')
+    require(set(arms) == {'0', '1'} and unlock.reaches(arms['1'], waiting) and not unlock.reaches(arms['0'], waiting),
+            'The held level is written otherwise than proved')
+    # The end of a temporary unlock: asked of its own time, at or past it.
+    over = [b for b in tick.calls('std::option::Option::<T>::is_some_and') if tick.call(b).startswith(
+        f'std::option::Option::<T>::is_some_and(std::option::Option::<T>::as_ref(&*a1.{session}.3), ')]
+    taken = tick.one('std::option::Option::<T>::take')
+    require(len(over) == 1 and p.body(tick.name + '::{closure#1}').returned() == 'std::cmp::PartialOrd::ge(a1.0, &*a2.1)'
+            and [tick.value('copy ' + local) for local in re.findall(r'\{ now: move (_\d+) \}', tick.call(over[0]))] == ['&a2']
+            and tick.blocks[over[0]['successors'][0]]['otherwise'] == taken['block']
+            and not tick.reaches(tick.blocks[tick.blocks[over[0]['successors'][0]]['branches'][0]['target']], taken),
+            'A temporary unlock does not end at its time')
+    # The shell takes a grant only past the proved rule, asked of the level held and the level granted.
+    apply = p.body('fairing::shell::authentication::<impl shell::Shell>::apply_auth_completion')
+    asked, takes = apply.one('fairing::access::rules::grant_allowed'), apply.one('fairing::access::Impl::unlock')
+    kernel = p.field(shell, 'access')
+    parts = 'fairing::shell::authentication::authorization::Impl::into_parts(a3)'
+    ruled = apply.blocks[asked['successors'][0]]
+    require(set(p.callers('fairing::access::Impl::unlock')) == {apply.name}
+            and apply.call(asked) == (
+                f'fairing::access::rules::grant_allowed(Not(std::option::Option::<T>::is_none(&fairing::access::Impl::get('
+                f'fairing::access::Impl::table(&*a1.{kernel}), {parts}.1 as Granted.0.1))), '
+                f'fairing::shell::authentication::Impl::is_lock(&{parts}.0), '
+                f'*fairing::access::Impl::session(&*a1.{kernel}).0.1.0, {parts}.1 as Granted.0.1.0)')
+            and apply.call(takes).startswith(f'fairing::access::Impl::unlock(&*a1.{kernel}, {parts}.1 as Granted.0, ')
+            and ruled['kind'] == 'switch' and [b['value'] for b in ruled['branches']] == ['0']
+            and apply.before(asked, takes)
+            and not apply.reaches(apply.blocks[ruled['branches'][0]['target']], takes),
+            'A grant is taken without the grant rule')
+
+
 def idle(p):
     """A session past its timeout is ended, the idle lock is asked for once per quiet
     stretch, and each update ends overdue sessions before it drains, ticks or draws."""
@@ -940,6 +1195,25 @@ def idle(p):
             and tick.blocks[away['successors'][0]]['otherwise'] == ends['block']
             and tick.call(ends) == 'fairing::access::Impl::reset(a1, a2, access::auth::SessionEnd::Timeout)',
             'A session past its timeout is not ended')
+    # A touch from later than now is read as now, before anything else is asked.
+    seen, touched = tick.blocks[0], re.compile(r'\(\(\(\*_1\)\.%d: access::Session\)\.2: ' % session)
+    require(seen['kind'] == 'call' and tick.call(seen) == f'std::cmp::Ord::min(*a1.{session}.2, a2)'
+            and [tick.value(s.partition(' = ')[2]) for b in tick.blocks.values() for s in b['statements'] if touched.match(s)]
+            == [tick.call(seen)]
+            and any(touched.match(s) for s in tick.blocks[seen['successors'][0]]['statements']),
+            'A touch from later than now puts the timeout off')
+    # The shell's clock only goes forward, and it is the one the stages above are given.
+    here, clock = shell + 'background::<impl shell::Shell>::', p.field('fairing::shell::Shell', 'mono')
+    onward = 'std::option::Option::<T>::unwrap_or(std::time::Instant::checked_add(&*a1.%d, %%s), *a1.%d)' % (clock, clock)
+    wall = p.field('fairing::shell::Shell', 'clock_wall')
+    require(writes(p, 'fairing::shell::Shell', 'mono') == ({
+                here + 'advance_frame_time': [onward % 'a2'],
+                here + 'advance_wall_time': [onward % f'std::time::Instant::saturating_duration_since(&a2, *a1.{wall})']}, {}),
+            'The clock of the shell can go back')
+    for name in ('poll_state', 'frame_state'):
+        body = p.body(here + name)
+        given = body.one(shell + 'authentication::Impl::expire_access')
+        require(body.call(given).endswith(f'expire_access(a1, *a1.{clock})'), 'Overdue sessions are asked on another clock')
     due = p.body(access + '::idle_lock_due')
     stored, lent = writes(p, access, 'idle_locked')
     late = due.one('std::cmp::PartialOrd::lt')
@@ -1297,7 +1571,7 @@ def registration(p):
 
 
 CHECKS = (session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared, builder,
-          registration, writer, deferred, lockout, idle)
+          registration, writer, deferred, lockout, idle, held, progress)
 
 
 def check(profile, crates):

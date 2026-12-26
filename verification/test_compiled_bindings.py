@@ -22,6 +22,8 @@ BUILDER = 'crates/fairing/src/shell/builder.rs'
 GUARDED = 'crates/fairing/src/shell/protected.rs'
 CX = 'crates/fairing/src/screen/cx.rs'
 BACKGROUND = 'crates/fairing/src/shell/background.rs'
+RELIEF = 'crates/fairing/src/overlay/relief.rs'
+DESKTOP = 'crates/fairing/src/desktop/mod.rs'
 REVOKE = '        self.revoked.store(next.revoked, Ordering::SeqCst);\n'
 READ = '        let after = self.revision.load(Ordering::SeqCst);\n        let live = before == expected\n'
 ISSUED = '            let issued = token_permission(self.token.as_ref(), self.token_now, gate.as_str());\n'
@@ -261,6 +263,49 @@ CASES = {
     'a highest level read from the PINs alone': (
         AUTH, '        pins.chain(patterns).max()\n', '        pins.chain(patterns.take(0)).max()\n',
         'A credential below the highest level empties the attempt count'),
+    'a switch that leaves a temporary unlock waiting': (
+        ACCESS, '                self.session.elevation = None;\n                self.session.subject = granted;\n',
+        '                self.session.subject = granted;\n', 'The held level is written otherwise than proved'),
+    'the two unlock modes exchanged': (
+        ACCESS, '            UnlockMode::Switch => {\n                self.session.elevation = None;\n',
+        '            UnlockMode::Temporary => {\n                self.session.elevation = None;\n',
+        'The held level is written otherwise than proved',
+        (ACCESS, '            UnlockMode::Temporary => {\n                let restore = self\n',
+         '            UnlockMode::Switch => {\n                let restore = self\n')),
+    'a stacked unlock that restores the last level': (
+        ACCESS, '.map_or_else(|| self.session.subject.clone(), |e| e.restore);',
+        '.map_or_else(|| self.session.subject.clone(), |_| self.session.subject.clone());',
+        'The held level is written otherwise than proved'),
+    'a temporary unlock kept one tick past its time': (
+        ACCESS, '            .is_some_and(|e| now >= e.until)\n', '            .is_some_and(|e| now > e.until)\n',
+        'A temporary unlock does not end at its time'),
+    'a grant judged as if on the lock screen': (
+        SHELL, 'grant_allowed(!unknown, lock, held.0, level.0)', 'grant_allowed(!unknown, true, held.0, level.0)',
+        'A grant is taken without the grant rule'),
+    'a touch from the future believed': (
+        ACCESS, '        self.session.last_activity = self.session.last_activity.min(now);\n', '',
+        'A touch from later than now puts the timeout off'),
+    'a clock of the shell that can go back': (
+        BACKGROUND, '        self.mono = self.mono.checked_add(elapsed).unwrap_or(self.mono);\n    }\n\n    pub(super) fn advance_auth_time',
+        '        self.mono = self.mono.checked_add(elapsed).unwrap_or(wall);\n    }\n\n    pub(super) fn advance_auth_time',
+        'The clock of the shell can go back'),
+    'a card cut into rungs without end': (
+        RELIEF, '    let mut y = r.min.y;\n    for _ in 0..MAX_RUNGS {\n', '    let mut y = r.min.y;\n    loop {\n',
+        'A loop can go round without using anything up'),
+    'a walk that stays at the same ancestor': (
+        MEDIATION, '            next = path.parent;\n', '            next = path.parent.map(|_| path);\n',
+        'A loop can go round without using anything up'),
+    'an iterator made anew each time round': (
+        DESKTOP, '    for _ in pages.len()..=index {\n', '    while let Some(_) = (pages.len()..=index).next() {\n',
+        'A loop can go round without using anything up'),
+    'a list emptied into itself': (
+        'crates/fairing/src/workspace/instance.rs', '            self.last = Some(event);\n',
+        '            self.last = Some(event);\n            self.pending.push_back(event);\n',
+        'A loop can go round without using anything up'),
+    'a frame that leaves before its events are trimmed': (
+        RENDER, '        self.paint_display_notice(&ctx);\n        // 16. The events go out through poll_events.\n',
+        '        self.paint_display_notice(&ctx);\n        if was_home {\n            return;\n        }\n',
+        'A stage can be skipped'),
     'a session kept one tick past its timeout': (
         ACCESS, '        if self.session_timeout.is_some_and(|t| idle >= t) && self.away_from_start() {',
         '        if self.session_timeout.is_some_and(|t| idle > t) && self.away_from_start() {',

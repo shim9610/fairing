@@ -575,9 +575,37 @@ value back to the arguments, fields and calls it is made of:
   the mark, which nothing else sets. On the compiled shell: the timeout and the idle lock
   are asked only from the stage that ends overdue sessions; that stage runs before
   commands are drained, pending settings reconciled and activity recorded; and a frame
-  runs only the six reviewed preparations before it. Three compiled defects are refused.
-  Not shown: that the time the shell is given is the present, or that reported activity
+  runs only the six reviewed preparations before it. The clock those stages are given
+  only goes forward: both of its writes add a length of time to it. A time of activity
+  later than now, which an integrator can stamp from the wall clock, is read as now, and
+  [`verus/access.py`](../verification/verus/access.py) proves that then, whatever was
+  stamped before, a session no one touches from one tick on is ended by any tick the
+  timeout past it. Five compiled defects and two mutations are refused.
+  Not shown: that the host's frame times add up to real time, or that reported activity
   was real input.
+
+- **The level a session holds.** The same file proves, for a level-mode session in either
+  unlock mode and histories of any length: the end of a temporary unlock never raises the
+  level and leaves none that has run out; a switch session never holds one; however many
+  temporary unlocks are stacked, the level that comes back is the one from before the
+  first; and the level rises only by a grant the production rule allows, by the
+  integrator, or by a reset to a higher starting level. On the compiled bodies: the
+  subject and the temporary unlock are written only by those steps, by the configured
+  mode, and the shell takes a grant only past the grant rule asked of the level held and
+  the level granted. Four mutations and five compiled defects are refused.
+
+- **Progress.** Every loop of the compiled product, in both profiles, is taken apart: each
+  way round must use something up that nothing on that way puts back. Almost all go
+  through a finite standard iterator made outside the loop. The rest are named with what
+  they spend: a parent of a borrowed path, an item of their own list, a lower drawing
+  tier, a counter, or an exchange that fails only when another thread's succeeded (so
+  those three are lock-free, not bounded). Two loops run over an iterator the caller hands
+  over, and reading a configuration ends when the input does. An update, a frame and the
+  settling of requests go through all of their stages in order on every way to their
+  return; the one frame that stops early is the one still waiting for its fonts. Five
+  compiled defects are refused. Not covered: recursion, the loops of dependencies
+  and of host callbacks, a panic (contained by the frame, not excluded), and that a
+  promised interaction is taken within a bounded number of frames.
 
 - **Work that waits.** The places that hold a request, a command, stamped work or a
   stamp are read from the type inventory and must be the reviewed ones; a new holder is
@@ -590,7 +618,7 @@ value back to the arguments, fields and calls it is made of:
   follows a lock is stored only by the request for it, dropped before a session is
   reset on logout, and run only after the access rule is asked again.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles fifty-eight
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles seventy
 defects into the product and requires the refusal that names each. `session_bindings.py`
 and `protected_bindings.py` no longer match text; they only list the files the receipts
 depend on.
@@ -648,23 +676,25 @@ Fairing's own code still to prove:
 - Of its deferred work, only the outputs: an event already handed to the host is not recalled
   when the session ends. The queues themselves are checked on the compiled product (see
   "Work that waits" above).
-- The authentication lifecycle of the routed shell beyond the bounded histories above:
-  the switch unlock mode and several methods. The pending slot and the attempt
-  count of the built-in table are proved for histories of any length.
+- The authentication lifecycle of the routed shell as a whole, beyond the bounded histories
+  above: its prompt under a lockout and subject or authenticator replacement in the prompt.
+  The pending slot, the attempt count (one count for PINs and patterns), the timeout and
+  the held level in both unlock modes are proved for histories of any length.
 - For its atomic publication, only what the memory model is assumed to give: one total order
   of sequentially consistent accesses, with a reader's loads in program order. Given that,
   the writer machine above is proved for histories of any length; Loom covers bounded scenarios
   of the assumption itself.
 - The rest of the joint abstraction: task and stack transitions with more than three live
   instances, desktop placement and paging beyond the bounds above, notifications beyond the
-  bounds above, per-widget state beyond the retained-owner protocol, caller fields, spring
-  convergence in `f32`, and the frame order that runs each tick.
+  bounds above, per-widget state beyond the retained-owner protocol, caller fields,
+  and spring convergence in `f32`.
 - Its adapter from egui responses and events to kernel admissions, as operability: that a
   promised input reaches its operation, for every response. This needs a model of egui's hit
   testing. The safety direction (no response reaches a protected effect unadmitted) is the
   sealed dispatch shape and the compiled-effect certificate, checked in the mediation run.
-- Its own progress given callbacks that return: every stage each frame, and every promised
-  interaction taken within a bounded number of frames.
+- That every promised interaction is taken within a bounded number of frames, and that its
+  recursions end. Loops and the stages of each update and frame are checked (see
+  "Progress" above).
 
 `--require-whole-app` reports `OPEN_PROOF_OBLIGATIONS` for these missing contracts,
 separately from Kani/Verus proof results.
