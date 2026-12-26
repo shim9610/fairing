@@ -24,6 +24,9 @@ CX = 'crates/fairing/src/screen/cx.rs'
 BACKGROUND = 'crates/fairing/src/shell/background.rs'
 RELIEF = 'crates/fairing/src/overlay/relief.rs'
 DESKTOP = 'crates/fairing/src/desktop/mod.rs'
+ELEMENTS = 'crates/fairing/src/elements/dispatch.rs'
+ABYSS = 'crates/fairing/src/brand/abyss.rs'
+ENDLESS = 'A recursion may not end'
 REVOKE = '        self.revoked.store(next.revoked, Ordering::SeqCst);\n'
 READ = '        let after = self.revision.load(Ordering::SeqCst);\n        let live = before == expected\n'
 ISSUED = '            let issued = token_permission(self.token.as_ref(), self.token_now, gate.as_str());\n'
@@ -298,6 +301,49 @@ CASES = {
     'an iterator made anew each time round': (
         DESKTOP, '    for _ in pages.len()..=index {\n', '    while let Some(_) = (pages.len()..=index).next() {\n',
         'A loop can go round without using anything up'),
+    'a folder walk that forgets how deep it is': (
+        'crates/fairing-widgets/src/fonts.rs', '            collect_fonts(&path, depth + 1, out);\n',
+        '            collect_fonts(&path, depth, out);\n', ENDLESS),
+    'a group of shapes read again for each shape in it': (
+        'crates/fairing/src/testing.rs', '.for_each(|s| collect_texts(s, clip, out))',
+        '.for_each(|_| collect_texts(shape, clip, out))', ENDLESS),
+    'a plan that checks itself for each child': (
+        ELEMENTS, '.all(|child| child.plan.validate(cx, stamp))', '.all(|_| self.validate(cx, stamp))', ENDLESS),
+    'a gate that hands back a gate': (
+        MEDIATION, '    invoke(Admission::Path(&path), cx, operation)\n',
+        '    let _ = &path;\n    invoke(Admission::Gate(gate), cx, operation)\n', ENDLESS),
+    'what a lock put off launched without being taken': (
+        SHELL, '        let Some((gate, then)) = self.after_lock.take() else {\n',
+        '        let Some((gate, then)) = self.after_lock.clone() else {\n', ENDLESS),
+    'a launch that puts something off before it asks': (
+        NAVIGATION, '            LaunchAction::Set(key, value) => self.set_setting(key, value),\n',
+        '            LaunchAction::Set(key, value) => {\n'
+        '                self.request_unlock(SPLIT_GATE, Some(LaunchAction::ToggleSplit));\n'
+        '                self.set_setting(key, value);\n            }\n', ENDLESS),
+    'an error that prints itself to print itself': (
+        'crates/fairing/src/services/mod.rs', '        write!(f, "{:?}: {}", self.kind, self.message)\n',
+        '        write!(f, "{:?}: {} {self}", self.kind, self.message)\n', ENDLESS),
+    'a watch that opens another as it closes': (
+        'crates/fairing/src/access/tracked.rs', '        KEYS.with_borrow_mut(Vec::pop);\n',
+        '        if KEYS.with_borrow_mut(Vec::pop).is_some() {\n'
+        '            drop(Self(std::marker::PhantomData));\n        }\n', ENDLESS),
+    'a stored painter that paints the wallpaper it is': (
+        ABYSS, '    Wallpaper::ThemedPainter(crate::once(Box::new(move |painter, rect, theme| {\n',
+        '    let under = Wallpaper::Solid(fairing_widgets::theme::ColorRole::Muted);\n'
+        '    Wallpaper::ThemedPainter(crate::once(Box::new(move |painter, rect, theme| {\n'
+        '        paint_under(&under, painter, rect, theme);\n', ENDLESS,
+        (ABYSS, None, '\nfn paint_under(under: &Wallpaper, painter: &egui::Painter, rect: Rect, theme: &Theme) {\n'
+         '    if let Wallpaper::ThemedPainter(cb) = under {\n'
+         '        fairing_widgets::kernel::scoped3(cb.by_ref(), painter, rect, theme).unwrap_or_default();\n    }\n}\n')),
+    'a region painted through the trait it stands behind': (
+        'crates/fairing/src/gesture/handle.rs',
+        '    fn paint(&mut self, painter: &egui::Painter, look: &mut RegionLook<\'_>) {\n        let swipe = self\n',
+        '    fn paint(&mut self, painter: &egui::Painter, look: &mut RegionLook<\'_>) {\n'
+        '        let again: &mut dyn GestureRegion = self;\n        again.paint(painter, look);\n        let swipe = self\n', ENDLESS),
+    'a card that shows a card like itself': (
+        'crates/fairing-widgets/src/widgets/feature_card.rs', '        let pad = m.content_inset;\n',
+        '        if widget.lit && widget.outlined {\n            crate::widgets::show(FeatureCard::new(widget.title), ui, cx);\n        }\n'
+        '        let pad = m.content_inset;\n', ENDLESS),
     'a deletion that is not counted': (
         'crates/fairing/src/osk/mod.rs', '                count -= 1;\n', '',
         'A loop can go round without using anything up'),

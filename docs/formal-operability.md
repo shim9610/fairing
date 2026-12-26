@@ -603,9 +603,26 @@ value back to the arguments, fields and calls it is made of:
   over, and reading a configuration ends when the input does. An update, a frame and the
   settling of requests go through all of their stages in order on every way to their
   return; the one frame that stops early is the one still waiting for its fonts. Six
-  compiled defects are refused. Not covered: recursion, the loops of dependencies
+  compiled defects are refused. Not covered: the loops of dependencies
   and of host callbacks, a panic (contained by the frame, not excluded), and that a
   promised interaction is taken within a bounded number of frames.
+
+- **Recursion.** [`recursion.py`](../verification/recursion.py) builds the call graph of
+  both compiled crates and errs towards too many edges: a call on a type parameter goes to
+  every implementation the types named on the way can stand for, one through a trait object
+  to every implementation of the trait, a stored function to every function stored under
+  its signature wherever one is handed over, a library call to every library trait of the
+  types handed to it, and a dropped value to its destructors. Each cycle left must end for
+  one of four checked reasons. Seven hand themselves only a proper part of the value they
+  were given or count their depth against a constant (element trees, wallpaper pairs, shape
+  groups, the font folder walk). A gate is entered once and comes back as a path. What a
+  lock put off is taken out before it is launched, and nothing between that launch and the
+  next time it is asked for puts anything in, so a launch made from there launches nothing
+  further. Writing airplane mode no longer calls itself for its two radios. Eleven compiled
+  defects are refused, one for each reason and each kind of edge. A method called on a type
+  parameter acts on a type inside the caller's own, and the compiler accepts only finitely
+  many types, so such steps alone cannot go on. Not covered: the depth of a structure the
+  host nests, which costs stack in proportion, and what dependencies and host code call.
 
 - **Work that waits.** The places that hold a request, a command, stamped work or a
   stamp are read from the type inventory and must be the reviewed ones; a new holder is
@@ -618,7 +635,7 @@ value back to the arguments, fields and calls it is made of:
   follows a lock is stored only by the request for it, dropped before a session is
   reset on logout, and run only after the access rule is asked again.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles seventy-one
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles eighty-two
 defects into the product and requires the refusal that names each. `session_bindings.py`
 and `protected_bindings.py` no longer match text; they only list the files the receipts
 depend on.
@@ -692,9 +709,9 @@ Fairing's own code still to prove:
   promised input reaches its operation, for every response. This needs a model of egui's hit
   testing. The safety direction (no response reaches a protected effect unadmitted) is the
   sealed dispatch shape and the compiled-effect certificate, checked in the mediation run.
-- That every promised interaction is taken within a bounded number of frames, and that its
-  recursions end. Loops and the stages of each update and frame are checked (see
-  "Progress" above).
+- That every promised interaction is taken within a bounded number of frames, and that no
+  stage panics. Loops, recursions and the stages of each update and frame are checked (see
+  "Progress" and "Recursion" above).
 
 `--require-whole-app` reports `OPEN_PROOF_OBLIGATIONS` for these missing contracts,
 separately from Kani/Verus proof results.

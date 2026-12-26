@@ -8,6 +8,7 @@ mediation analysis uses: where a value comes from, who calls what, and what runs
 """
 import re
 
+from recursion import recursion
 from validation import require
 
 ATOMIC = 'core::sync::atomic::Impl::'
@@ -1572,7 +1573,7 @@ def registration(p):
             'The controller takes a time from another clock')
 
 
-CHECKS = (session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared, builder,
+CHECKS = (recursion, session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared, builder,
           registration, writer, deferred, lockout, idle, held, progress)
 
 
