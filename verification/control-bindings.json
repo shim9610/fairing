@@ -343,8 +343,8 @@
    "expiry_only_lowers"
   ],
   "verus-held-unlock-takes-a-lower-level": [
-   "held_inv_holds",
-   "grant_is_the_guard"
+   "grant_is_the_guard",
+   "held_inv_holds"
   ],
   "verus-held-product-skips-the-grant-rule": [
    "grant_is_the_guard"

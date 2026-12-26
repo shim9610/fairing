@@ -1493,7 +1493,9 @@ impl Access {
     pub(crate) fn tick(&mut self, now: Instant) -> Option<SessionChange> {
         // [`Access::set_subject`] stamps the wall clock, which can be ahead of the shell's. A
         // touch from later than now would keep a session no one is at until the shell caught up.
-        self.session.last_activity = self.session.last_activity.min(now);
+        if self.session.last_activity > now {
+            self.session.last_activity = now;
+        }
         if let Some(change) = self.sync_token(now) {
             return Some(change);
         }

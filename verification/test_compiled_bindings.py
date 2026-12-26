@@ -283,7 +283,7 @@ CASES = {
         SHELL, 'grant_allowed(!unknown, lock, held.0, level.0)', 'grant_allowed(!unknown, true, held.0, level.0)',
         'A grant is taken without the grant rule'),
     'a touch from the future believed': (
-        ACCESS, '        self.session.last_activity = self.session.last_activity.min(now);\n', '',
+        ACCESS, '        if self.session.last_activity > now {\n', '        if self.session.last_activity > now && self.token_sessions {\n',
         'A touch from later than now puts the timeout off'),
     'a clock of the shell that can go back': (
         BACKGROUND, '        self.mono = self.mono.checked_add(elapsed).unwrap_or(self.mono);\n    }\n\n    pub(super) fn advance_auth_time',
@@ -297,6 +297,9 @@ CASES = {
         'A loop can go round without using anything up'),
     'an iterator made anew each time round': (
         DESKTOP, '    for _ in pages.len()..=index {\n', '    while let Some(_) = (pages.len()..=index).next() {\n',
+        'A loop can go round without using anything up'),
+    'a deletion that is not counted': (
+        'crates/fairing/src/osk/mod.rs', '                count -= 1;\n', '',
         'A loop can go round without using anything up'),
     'a list emptied into itself': (
         'crates/fairing/src/workspace/instance.rs', '            self.last = Some(event);\n',

@@ -465,8 +465,7 @@ impl Osk {
         self.check_buffer(ctx);
         let mut result = None;
         if let Some(composer) = self.composer.as_mut() {
-            let asked = count;
-            for _ in 0..asked {
+            while count > 0 {
                 let out = composer.backspace();
                 if !out.consumed {
                     break;

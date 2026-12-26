@@ -602,7 +602,7 @@ value back to the arguments, fields and calls it is made of:
   those three are lock-free, not bounded). Two loops run over an iterator the caller hands
   over, and reading a configuration ends when the input does. An update, a frame and the
   settling of requests go through all of their stages in order on every way to their
-  return; the one frame that stops early is the one still waiting for its fonts. Five
+  return; the one frame that stops early is the one still waiting for its fonts. Six
   compiled defects are refused. Not covered: recursion, the loops of dependencies
   and of host callbacks, a panic (contained by the frame, not excluded), and that a
   promised interaction is taken within a bounded number of frames.
@@ -618,7 +618,7 @@ value back to the arguments, fields and calls it is made of:
   follows a lock is stored only by the request for it, dropped before a session is
   reset on logout, and run only after the access rule is asked again.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles seventy
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles seventy-one
 defects into the product and requires the refusal that names each. `session_bindings.py`
 and `protected_bindings.py` no longer match text; they only list the files the receipts
 depend on.

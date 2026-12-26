@@ -984,6 +984,7 @@ SPENT = {
     'fairing::workspace::lifecycle::<impl workspace::Workspace>::close_matching': '::pop',
     'fairing_widgets::icons::painter::IconCache::try_get': '::remove',
     'fairing_widgets::memory::display::prepared_warning': 'count',
+    'fairing::osk::Osk::backspace': 'count',
 }
 
 
@@ -1027,7 +1028,7 @@ def spends(p, body, block, part):
             s for b in body.blocks.values() for s in b['statements'] if s.startswith(step.group(2) + ' = ')]
     if way == 'count':
         for s in block['statements']:
-            up = re.fullmatch(r'_\d+ = Add(?:WithOverflow)?\(copy (_\d+), const 1_usize\)', s)
+            up = re.fullmatch(r'_\d+ = (?:Add|Sub)(?:WithOverflow)?\(copy (_\d+), const 1_usize\)', s)
             if up and sum(t.startswith(up.group(1) + ' = ') for n in part for t in body.blocks[n]['statements']) <= 1:
                 return True
         return False
@@ -1197,10 +1198,11 @@ def idle(p):
             'A session past its timeout is not ended')
     # A touch from later than now is read as now, before anything else is asked.
     seen, touched = tick.blocks[0], re.compile(r'\(\(\(\*_1\)\.%d: access::Session\)\.2: ' % session)
-    require(seen['kind'] == 'call' and tick.call(seen) == f'std::cmp::Ord::min(*a1.{session}.2, a2)'
-            and [tick.value(s.partition(' = ')[2]) for b in tick.blocks.values() for s in b['statements'] if touched.match(s)]
-            == [tick.call(seen)]
-            and any(touched.match(s) for s in tick.blocks[seen['successors'][0]]['statements']),
+    asks = tick.blocks[seen['successors'][0]]
+    stamped = [(n, tick.value(t.partition(' = ')[2])) for n, b in tick.blocks.items() for t in b['statements'] if touched.match(t)]
+    require(seen['kind'] == 'call' and tick.call(seen) == f'std::cmp::PartialOrd::gt(&*a1.{session}.2, &a2)'
+            and asks['kind'] == 'switch' and [b['value'] for b in asks['branches']] == ['0']
+            and stamped == [(asks['otherwise'], 'a2')],
             'A touch from later than now puts the timeout off')
     # The shell's clock only goes forward, and it is the one the stages above are given.
     here, clock = shell + 'background::<impl shell::Shell>::', p.field('fairing::shell::Shell', 'mono')
