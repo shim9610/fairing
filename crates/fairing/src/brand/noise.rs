@@ -47,8 +47,8 @@ pub(super) fn stratified(seed: u32, cols: u32, rows: u32) -> impl Iterator<Item 
     let rows = rows.max(1);
     #[expect(clippy::cast_precision_loss, reason = "the cell count is small")]
     let (fc, fr) = (cols as f32, rows as f32);
-    (0..cols * rows).map(move |i| {
-        let (cx, cy) = (i % cols, i / cols);
+    (0..cols.saturating_mul(rows)).map(move |i| {
+        let (cx, cy) = (i % cols.max(1), i / cols.max(1));
         #[expect(clippy::cast_precision_loss, reason = "the cell index is small")]
         let (x, y) = (cx as f32, cy as f32);
         let u = (x + rand01(seed, i, 0)) / fc;

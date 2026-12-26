@@ -40,6 +40,10 @@ const SHEEN_DEPTH: f32 = 0.35;
 /// a fade, coarse enough that a whole card is a few hundred vertices.
 const STEP: f32 = 6.0;
 
+/// The most rungs one card is cut into. Coordinates so large that a step no longer moves them,
+/// or that are not numbers, end here instead of never.
+const MAX_RUNGS: usize = 4096;
+
 /// The most segments one corner is cut into.
 const ARC_MAX: u8 = 32;
 
@@ -134,7 +138,7 @@ pub(super) fn build(mesh: &mut Mesh, slab: &Slab) {
     // same address back, which the test below caught once in forty runs.
     mesh.indices.clear();
     mesh.vertices.clear();
-    if slab.relief.is_none() || !slab.rect.is_positive() {
+    if slab.relief.is_none() || !slab.rect.is_positive() || !slab.rect.is_finite() {
         return;
     }
     let radii = radii(slab.corner, slab.rect);
@@ -278,8 +282,7 @@ impl Strip<'_> {
         }
         if let Some(prev) = self.last {
             for k in 0..3 {
-                self.mesh.add_triangle(prev + k, prev + k + 1, base + k + 1);
-                self.mesh.add_triangle(prev + k, base + k + 1, base + k);
+                strip_quad(self.mesh, prev.saturating_add(k), base.saturating_add(k));
             }
         }
         self.last = Some(base);
@@ -303,7 +306,7 @@ impl Strip<'_> {
         let light_end = self.slab.rect.min.y + self.reach.0;
         let shade_start = self.slab.rect.max.y - self.reach.1;
         let mut y = from;
-        loop {
+        for _ in 0..MAX_RUNGS {
             let quiet = y >= light_end && y < shade_start;
             let mut next = if quiet { shade_start } else { y + STEP };
             if y < light_end && next > light_end {
@@ -316,6 +319,13 @@ impl Strip<'_> {
             y = next;
         }
     }
+}
+
+/// Two triangles between the vertices `prev`, `prev + 1` and the vertices `base`, `base + 1`.
+fn strip_quad(mesh: &mut Mesh, prev: u32, base: u32) {
+    let (prev_end, base_end) = (prev.saturating_add(1), base.saturating_add(1));
+    mesh.add_triangle(prev, prev_end, base_end);
+    mesh.add_triangle(prev, base_end, base);
 }
 
 /// **The sheen**: rungs across the face from the top down to [`SHEEN_DEPTH`] of the height, each
@@ -333,7 +343,7 @@ fn sheen(mesh: &mut Mesh, slab: &Slab, radii: [f32; 4]) {
     let corners_end = r.min.y + radii[0].max(radii[1]);
     let mut last: Option<u32> = None;
     let mut y = r.min.y;
-    loop {
+    for _ in 0..MAX_RUNGS {
         let rung = y.min(end);
         let (x0, x1) = span(r, radii, rung);
         let c =
@@ -342,8 +352,7 @@ fn sheen(mesh: &mut Mesh, slab: &Slab, radii: [f32; 4]) {
         mesh.colored_vertex(pos2(x0, rung), c);
         mesh.colored_vertex(pos2(x1, rung), c);
         if let Some(prev) = last {
-            mesh.add_triangle(prev, prev + 1, base + 1);
-            mesh.add_triangle(prev, base + 1, base);
+            strip_quad(mesh, prev, base);
         }
         last = Some(base);
         if rung >= end {
@@ -402,6 +411,21 @@ mod tests {
         let mut m = Mesh::default();
         build(&mut m, s);
         m
+    }
+
+    /// A card where a step no longer moves a coordinate, or with no end, is built all the same:
+    /// this used to run for ever, taking memory as it went.
+    #[test]
+    fn a_card_beyond_any_screen_is_still_built() {
+        let mut far = slab(Relief {
+            sheen: 0.2,
+            light: 0.5,
+            shade: 0.5,
+        });
+        for max in [pos2(1e9, 2e9), pos2(f32::INFINITY, f32::INFINITY)] {
+            far.rect = Rect::from_min_max(pos2(0.0, 1e9), max);
+            assert!(built(&far).vertices.len() < 100_000);
+        }
     }
 
     /// The vertices within `band` of height `y` that draw anything.

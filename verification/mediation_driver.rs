@@ -230,8 +230,40 @@ impl Callbacks for Inventory {
         let mut keys: Vec<_> = tcx.mir_keys(()).iter().copied().collect();
         keys.sort_by_key(|id| tcx.def_path_str(id.to_def_id()));
         let mut skipped = Vec::new();
+        let mut constants = Vec::new();
         for id in &keys {
             let def = id.to_def_id();
+            // The number a named constant holds: MIR names it and does not say its value.
+            if matches!(tcx.def_kind(def), rustc_hir::def::DefKind::Const { .. })
+                && !tcx.generics_of(def).requires_monomorphization(tcx)
+            {
+                let ty = tcx.type_of(def).instantiate_identity().skip_norm_wip();
+                if let (true, Ok(value)) = (
+                    ty.is_integral() || ty.is_floating_point(),
+                    tcx.const_eval_poly(def),
+                ) {
+                    let bits = value.try_to_scalar_int();
+                    if let Some(bits) = bits {
+                        let size = bits.size();
+                        let text = if ty.is_floating_point() {
+                            if size.bytes() == 4 {
+                                f32::from_bits(bits.to_u32()).to_string()
+                            } else {
+                                f64::from_bits(bits.to_u64()).to_string()
+                            }
+                        } else if ty.is_signed() {
+                            bits.to_int(size).to_string()
+                        } else {
+                            bits.to_uint(size).to_string()
+                        };
+                        constants.push(format!(
+                            "{}:{}",
+                            quote(&tcx.def_path_str(def)),
+                            quote(&text)
+                        ));
+                    }
+                }
+            }
             if !matches!(
                 tcx.def_kind(def),
                 rustc_hir::def::DefKind::Fn
@@ -430,10 +462,11 @@ impl Callbacks for Inventory {
         fs::write(
             output,
             format!(
-                "{{\"crate\":{},\"mir_keys\":{},\"skipped_non_functions\":{},\"bodies\":{},\"storage_schema\":{},\"contracts\":{}}}\n",
+                "{{\"crate\":{},\"mir_keys\":{},\"skipped_non_functions\":{},\"constants\":{{{}}},\"bodies\":{},\"storage_schema\":{},\"contracts\":{}}}\n",
                 quote(tcx.crate_name(rustc_hir::def_id::LOCAL_CRATE).as_str()),
                 keys.len(),
                 array(skipped),
+                constants.join(","),
                 array(records),
                 schema::schema(tcx),
                 schema::contracts(tcx)

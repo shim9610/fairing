@@ -58,7 +58,8 @@ impl Sum {
     /// The mean colour, rounded — the one division.
     fn color(self) -> Color32 {
         let n = self.n.max(1);
-        let c = |v: u64| u8::try_from(((v + n / 2) / n).min(255)).unwrap_or(u8::MAX);
+        let c =
+            |v: u64| u8::try_from((v.saturating_add(n / 2) / n.max(1)).min(255)).unwrap_or(u8::MAX);
         Color32::from_rgba_premultiplied(c(self.r), c(self.g), c(self.b), c(self.a))
     }
 }
@@ -97,34 +98,32 @@ pub(super) fn frost(image: &ColorImage) -> Result<ColorImage, FrostError> {
     if source > MAX_SOURCE_PIXELS {
         return Err(FrostError::TooLarge);
     }
-    let mut factor = SHRINK;
-    let (w, h) = loop {
-        let w = width.div_ceil(factor);
-        let h = height.div_ceil(factor);
-        if w.checked_mul(h).is_some_and(|n| n <= MAX_FROST_PIXELS) && w <= 512 {
-            break (w, h);
-        }
-        factor = factor.checked_mul(2).ok_or(FrostError::TooLarge)?;
-    };
+    let (factor, w, h) = (0..usize::BITS)
+        .map_while(|k| SHRINK.checked_mul(1usize.checked_shl(k)?))
+        .map(|f| (f, width.div_ceil(f.max(1)), height.div_ceil(f.max(1))))
+        .find(|&(_, w, h)| w.checked_mul(h).is_some_and(|n| n <= MAX_FROST_PIXELS) && w <= 512)
+        .ok_or(FrostError::TooLarge)?;
     let count = w.checked_mul(h).ok_or(FrostError::TooLarge)?;
     // Every buffer is fallible and bounded, including the column scratch formerly allocated per pass.
     let mut px = storage(count, Sum::default())?;
     let mut spare = storage(count, Sum::default())?;
     let mut columns = storage(w, Sum::default())?;
     let mut colors = storage(count, Color32::TRANSPARENT)?;
-    for (y, row) in image.pixels.chunks(width).enumerate() {
-        let start = (y / factor) * w;
+    for (y, row) in image.pixels.chunks(width.max(1)).enumerate() {
+        let start = (y / factor.max(1)).saturating_mul(w);
         let out = px
-            .get_mut(start..start + w)
+            .get_mut(start..start.saturating_add(w))
             .ok_or(FrostError::InvalidImage)?;
-        for (acc, block) in out.iter_mut().zip(row.chunks(factor)) {
+        for (acc, block) in out.iter_mut().zip(row.chunks(factor.max(1))) {
             for color in block {
-                acc.r += u64::from(color.r());
-                acc.g += u64::from(color.g());
-                acc.b += u64::from(color.b());
-                acc.a += u64::from(color.a());
+                *acc = acc.add(Sum {
+                    r: color.r().into(),
+                    g: color.g().into(),
+                    b: color.b().into(),
+                    a: color.a().into(),
+                    n: 1,
+                });
             }
-            acc.n += u64::try_from(block.len()).map_err(|_| FrostError::TooLarge)?;
         }
     }
     for _ in 0..PASSES {
@@ -153,10 +152,13 @@ fn box_rows(src: &[Sum], dst: &mut [Sum], w: usize, r: usize) {
             .take(r)
             .fold(Sum::default(), |acc, p| acc.add(*p));
         for (x, o) in out.iter_mut().enumerate() {
-            if let Some(p) = row.get(x + r) {
+            if let Some(p) = row.get(x.saturating_add(r)) {
                 acc = acc.add(*p);
             }
-            if let Some(p) = x.checked_sub(r + 1).and_then(|gone| row.get(gone)) {
+            if let Some(p) = x
+                .checked_sub(r.saturating_add(1))
+                .and_then(|gone| row.get(gone))
+            {
                 acc = acc.sub(*p);
             }
             *o = acc;
@@ -168,7 +170,7 @@ fn box_rows(src: &[Sum], dst: &mut [Sum], w: usize, r: usize) {
 /// above at each step, so the image is walked in the order it lies in memory.
 fn box_columns(src: &[Sum], dst: &mut [Sum], w: usize, r: usize, acc: &mut [Sum]) {
     let w = w.max(1);
-    let row = |y: usize| src.get(y * w..(y + 1) * w).unwrap_or_default();
+    let row = |y: usize| src.chunks(w.max(1)).nth(y).unwrap_or_default();
     acc.fill(Sum::default());
     for y in 0..r {
         for (a, p) in acc.iter_mut().zip(row(y)) {
@@ -176,15 +178,17 @@ fn box_columns(src: &[Sum], dst: &mut [Sum], w: usize, r: usize, acc: &mut [Sum]
         }
     }
     for (y, out) in dst.chunks_mut(w).enumerate() {
-        for (a, p) in acc.iter_mut().zip(row(y + r)) {
+        for (a, p) in acc.iter_mut().zip(row(y.saturating_add(r))) {
             *a = a.add(*p);
         }
-        if let Some(gone) = y.checked_sub(r + 1) {
+        if let Some(gone) = y.checked_sub(r.saturating_add(1)) {
             for (a, p) in acc.iter_mut().zip(row(gone)) {
                 *a = a.sub(*p);
             }
         }
-        out.copy_from_slice(acc);
+        for (o, a) in out.iter_mut().zip(&*acc) {
+            *o = *a;
+        }
     }
 }
 

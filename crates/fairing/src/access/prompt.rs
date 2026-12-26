@@ -705,7 +705,7 @@ impl Prompt {
         let until = self.open.as_ref()?.locked_until?;
         let left = until.checked_duration_since(now)?;
         let shown = left.as_secs_f32().ceil().max(1.0) as u64;
-        until.checked_sub(Duration::from_secs(shown - 1))
+        until.checked_sub(Duration::from_secs(shown.saturating_sub(1)))
     }
 
     /// Advance a docked panel's slide and dim towards where they belong, each from where it is.
@@ -948,7 +948,10 @@ fn draw(
         cover.min,
         egui::pos2(
             cover.max.x,
-            bottom.clamp(cover.min.y + target * 4.0, cover.max.y),
+            // A cover shorter than four controls keeps the room inside it; the bounds stay in order.
+            bottom
+                .max((cover.min.y + target * 4.0).min(cover.max.y))
+                .min(cover.max.y),
         ),
     )
     .shrink(theme.metrics.screen_inset);
@@ -1242,7 +1245,7 @@ fn panel(
                 let row = crate::widgets::show(
                     BigButton::new(cx.strings.get(label))
                         .kind(ButtonKind::Normal)
-                        .min_size(Vec2::new(body.x.clamp(target * 3.0, width), target))
+                        .min_size(Vec2::new(body.x.max(target * 3.0).min(width), target))
                         .enabled(look.live),
                     &mut inner,
                     &mut cx.widgets,
@@ -2130,7 +2133,7 @@ fn credential_event_bytes(event: &egui::Event) -> Option<usize> {
 
 fn filter_credential_events(events: &mut Vec<egui::Event>) -> bool {
     let mut bytes_left = 2 * MAX_CREDENTIAL_BYTES;
-    let mut events_left = 64;
+    let mut events_left = 64_u8;
     let mut rejected = false;
     events.retain(|event| {
         let Some(bytes) = credential_event_bytes(event) else {
@@ -2140,8 +2143,8 @@ fn filter_credential_events(events: &mut Vec<egui::Event>) -> bool {
             rejected = true;
             return false;
         }
-        bytes_left -= bytes;
-        events_left -= 1;
+        bytes_left = bytes_left.saturating_sub(bytes);
+        events_left = events_left.saturating_sub(1);
         true
     });
     rejected

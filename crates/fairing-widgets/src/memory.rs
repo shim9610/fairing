@@ -108,7 +108,7 @@ impl<T, const N: usize> FixedPool<T, N> {
                 if let Some(next) = next_generation(slot.generation) {
                     slot.generation = next;
                     slot.value = Some(value);
-                    self.len += 1;
+                    self.len = self.len.saturating_add(1);
                     return Ok(PoolKey {
                         pool: self.id,
                         index,
@@ -153,14 +153,14 @@ impl<T, const N: usize> FixedPool<T, N> {
             .get_mut(key.index)
             .filter(|s| s.generation == key.generation)?;
         let value = slot.value.take()?;
-        self.len -= 1;
+        self.len = self.len.saturating_sub(1);
         Some(value)
     }
     /// Drop all live values. Generations and retired slots are retained.
     pub fn clear(&mut self) {
         for slot in &mut self.slots {
             if let Some(value) = slot.value.take() {
-                self.len -= 1;
+                self.len = self.len.saturating_sub(1);
                 drop(value);
             }
         }

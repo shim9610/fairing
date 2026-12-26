@@ -1,0 +1,629 @@
+{
+ "note": "Every standard-library function the product calls. `returns`: reviewed against the documentation and source of the pinned toolchain; it comes back for every argument, given memory to allocate and a thread that is not being torn down. `conditions`: it can panic, and names the rule in panics.py that shows a call does not. A function in neither is refused.",
+ "checked": [
+  "core",
+  "alloc",
+  "std"
+ ],
+ "conditions": {
+  "alloc::slice::Impl::sort_by": "compared",
+  "alloc::vec::Impl::drain": "part",
+  "alloc::vec::Impl::insert": "front",
+  "alloc::vec::Impl::remove": "inside",
+  "alloc::vec::Impl::split_off": "upto",
+  "core::cmp::Ord::clamp": "ordered",
+  "core::f32::Impl::clamp": "ordered",
+  "core::f64::Impl::clamp": "ordered",
+  "core::iter::traits::iterator::Iterator::sum": "summed",
+  "core::num::Impl::div_ceil": "positive",
+  "core::num::Impl::div_euclid": "positive",
+  "core::num::Impl::from_str_radix": "literal",
+  "core::num::Impl::rem_euclid": "positive",
+  "core::ops::arith::Add::add": "floats",
+  "core::ops::arith::AddAssign::add_assign": "floats",
+  "core::ops::arith::Div::div": "floats",
+  "core::ops::arith::Mul::mul": "floats",
+  "core::ops::arith::Neg::neg": "floats",
+  "core::ops::arith::Sub::sub": "floats",
+  "core::option::Impl::expect": "held",
+  "core::slice::Impl::chunks": "positive",
+  "core::slice::Impl::chunks_exact_mut": "positive",
+  "core::slice::Impl::chunks_mut": "positive",
+  "core::slice::Impl::rotate_right": "upto",
+  "core::slice::Impl::swap": "slots",
+  "core::slice::Impl::windows": "positive",
+  "core::sync::atomic::Impl::compare_exchange": "order",
+  "core::sync::atomic::Impl::fetch_update": "order",
+  "core::sync::atomic::Impl::load": "order",
+  "core::sync::atomic::Impl::store": "order",
+  "core::time::Impl::from_mins": "literal",
+  "std::panic::resume_unwind": "resumed",
+  "std::thread::local::Impl::with_borrow": "leaf",
+  "std::thread::local::Impl::with_borrow_mut": "leaf"
+ },
+ "returns": {
+  "alloc::borrow::ToOwned": [
+   "clone_into",
+   "to_owned"
+  ],
+  "alloc::boxed": [
+   "box_assume_init_into_vec_unsafe"
+  ],
+  "alloc::boxed::Impl": [
+   "new",
+   "new_uninit"
+  ],
+  "alloc::boxed::convert::Impl": [
+   "downcast"
+  ],
+  "alloc::collections::btree::map::Impl": [
+   "clear",
+   "contains_key",
+   "entry",
+   "get",
+   "insert",
+   "is_empty",
+   "keys",
+   "len",
+   "new",
+   "remove",
+   "values"
+  ],
+  "alloc::collections::btree::map::entry::Impl": [
+   "or_default",
+   "or_insert"
+  ],
+  "alloc::collections::btree::set::Impl": [
+   "contains",
+   "insert",
+   "new"
+  ],
+  "alloc::collections::vec_deque::Impl": [
+   "back",
+   "clear",
+   "is_empty",
+   "iter",
+   "iter_mut",
+   "len",
+   "new",
+   "pop_front",
+   "push_back",
+   "truncate",
+   "try_reserve"
+  ],
+  "alloc::fmt": [
+   "format"
+  ],
+  "alloc::rc::Impl": [
+   "new"
+  ],
+  "alloc::slice::Impl": [
+   "join",
+   "sort_by_key",
+   "to_vec"
+  ],
+  "alloc::str::Impl": [
+   "repeat",
+   "replace",
+   "to_ascii_lowercase",
+   "to_lowercase"
+  ],
+  "alloc::string::Impl": [
+   "as_bytes",
+   "as_str",
+   "capacity",
+   "clear",
+   "into_bytes",
+   "is_empty",
+   "len",
+   "new",
+   "pop",
+   "push",
+   "push_str",
+   "try_reserve_exact"
+  ],
+  "alloc::string::ToString": [
+   "to_string"
+  ],
+  "alloc::sync::Impl": [
+   "get_mut",
+   "new",
+   "ptr_eq"
+  ],
+  "alloc::vec": [
+   "from_elem"
+  ],
+  "alloc::vec::Impl": [
+   "append",
+   "as_slice",
+   "clear",
+   "dedup",
+   "is_empty",
+   "len",
+   "new",
+   "pop",
+   "push",
+   "resize",
+   "retain",
+   "truncate",
+   "try_reserve",
+   "try_reserve_exact",
+   "with_capacity"
+  ],
+  "core::alloc::layout::Impl": [
+   "array"
+  ],
+  "core::any": [
+   "type_name"
+  ],
+  "core::any::Impl": [
+   "downcast_mut",
+   "downcast_ref",
+   "is",
+   "of"
+  ],
+  "core::array::Impl": [
+   "map"
+  ],
+  "core::bool::Impl": [
+   "then",
+   "then_some"
+  ],
+  "core::cell::Impl": [
+   "get",
+   "get_mut",
+   "into_inner",
+   "new",
+   "replace",
+   "set",
+   "try_borrow",
+   "try_borrow_mut"
+  ],
+  "core::char::methods::Impl": [
+   "from_u32",
+   "is_alphabetic",
+   "is_ascii",
+   "is_ascii_alphanumeric",
+   "is_whitespace"
+  ],
+  "core::clone::Clone": [
+   "clone",
+   "clone_from"
+  ],
+  "core::cmp::Ord": [
+   "cmp",
+   "max",
+   "min"
+  ],
+  "core::cmp::PartialEq": [
+   "eq",
+   "ne"
+  ],
+  "core::cmp::PartialOrd": [
+   "ge",
+   "gt",
+   "le",
+   "lt"
+  ],
+  "core::convert::AsMut": [
+   "as_mut"
+  ],
+  "core::convert::AsRef": [
+   "as_ref"
+  ],
+  "core::convert::From": [
+   "from"
+  ],
+  "core::convert::Into": [
+   "into"
+  ],
+  "core::convert::TryFrom": [
+   "try_from"
+  ],
+  "core::default::Default": [
+   "default"
+  ],
+  "core::f32::Impl": [
+   "abs",
+   "is_finite",
+   "is_nan",
+   "max",
+   "midpoint",
+   "min",
+   "signum",
+   "to_bits",
+   "to_degrees",
+   "to_radians",
+   "total_cmp"
+  ],
+  "core::f64::Impl": [
+   "abs",
+   "is_finite",
+   "max",
+   "min",
+   "to_bits"
+  ],
+  "core::fmt::Debug": [
+   "fmt"
+  ],
+  "core::fmt::Display": [
+   "fmt"
+  ],
+  "core::fmt::Impl": [
+   "debug_c_like_enum_write_str",
+   "debug_struct",
+   "debug_struct_field1_finish",
+   "debug_struct_field2_finish",
+   "debug_struct_field3_finish",
+   "debug_struct_field4_finish",
+   "debug_struct_field5_finish",
+   "debug_struct_fields_finish",
+   "debug_tuple_field1_finish",
+   "debug_tuple_field2_finish",
+   "debug_tuple_field4_finish",
+   "debug_tuple_fields_finish",
+   "from_str",
+   "new",
+   "write_fmt",
+   "write_str"
+  ],
+  "core::fmt::Write": [
+   "write_fmt"
+  ],
+  "core::fmt::builders::Impl": [
+   "field",
+   "finish",
+   "finish_non_exhaustive"
+  ],
+  "core::fmt::rt::Impl": [
+   "from_usize",
+   "new_debug",
+   "new_display"
+  ],
+  "core::hash::BuildHasher": [
+   "hash_one"
+  ],
+  "core::hash::Hash": [
+   "hash"
+  ],
+  "core::hint": [
+   "must_use"
+  ],
+  "core::io::error::Impl": [
+   "kind"
+  ],
+  "core::iter::adapters::peekable::Impl": [
+   "peek"
+  ],
+  "core::iter::sources::from_fn": [
+   "from_fn"
+  ],
+  "core::iter::traits::collect::Extend": [
+   "extend"
+  ],
+  "core::iter::traits::collect::IntoIterator": [
+   "into_iter"
+  ],
+  "core::iter::traits::iterator::Iterator": [
+   "all",
+   "any",
+   "chain",
+   "collect",
+   "copied",
+   "count",
+   "enumerate",
+   "eq",
+   "filter",
+   "filter_map",
+   "find",
+   "find_map",
+   "flat_map",
+   "flatten",
+   "fold",
+   "for_each",
+   "last",
+   "map",
+   "map_while",
+   "max",
+   "max_by_key",
+   "min",
+   "min_by_key",
+   "next",
+   "nth",
+   "partition",
+   "peekable",
+   "position",
+   "rev",
+   "rposition",
+   "skip",
+   "take",
+   "take_while",
+   "zip"
+  ],
+  "core::mem": [
+   "discriminant",
+   "drop",
+   "forget",
+   "replace",
+   "take"
+  ],
+  "core::num::Impl": [
+   "checked_add",
+   "checked_div",
+   "checked_mul",
+   "checked_rem",
+   "checked_shl",
+   "checked_sub",
+   "from_le_bytes",
+   "is_ascii_digit",
+   "is_ascii_hexdigit",
+   "is_multiple_of",
+   "saturating_add",
+   "saturating_mul",
+   "saturating_neg",
+   "saturating_pow",
+   "saturating_sub",
+   "unsigned_abs",
+   "wrapping_add",
+   "wrapping_mul",
+   "wrapping_sub"
+  ],
+  "core::ops::bit::BitAnd": [
+   "bitand"
+  ],
+  "core::ops::bit::BitXor": [
+   "bitxor"
+  ],
+  "core::ops::deref::Deref": [
+   "deref"
+  ],
+  "core::ops::deref::DerefMut": [
+   "deref_mut"
+  ],
+  "core::ops::drop::Drop": [
+   "drop"
+  ],
+  "core::ops::function::Fn": [
+   "call"
+  ],
+  "core::ops::function::FnMut": [
+   "call_mut"
+  ],
+  "core::ops::function::FnOnce": [
+   "call_once"
+  ],
+  "core::ops::range::Impl": [
+   "contains",
+   "end",
+   "new",
+   "start"
+  ],
+  "core::ops::try_trait::FromResidual": [
+   "from_residual"
+  ],
+  "core::ops::try_trait::Try": [
+   "branch"
+  ],
+  "core::option::Impl": [
+   "and_then",
+   "as_deref",
+   "as_deref_mut",
+   "as_mut",
+   "as_ref",
+   "cloned",
+   "copied",
+   "filter",
+   "flatten",
+   "get_or_insert",
+   "is_none",
+   "is_none_or",
+   "is_some",
+   "is_some_and",
+   "iter",
+   "iter_mut",
+   "map",
+   "map_or",
+   "map_or_else",
+   "ok_or",
+   "ok_or_else",
+   "or",
+   "or_else",
+   "take",
+   "transpose",
+   "unwrap_or",
+   "unwrap_or_default",
+   "unwrap_or_else",
+   "zip"
+  ],
+  "core::ptr": [
+   "eq"
+  ],
+  "core::ptr::const_ptr::Impl": [
+   "addr"
+  ],
+  "core::result::Impl": [
+   "and_then",
+   "is_err",
+   "is_ok",
+   "is_ok_and",
+   "map",
+   "map_err",
+   "map_or",
+   "ok",
+   "unwrap_or",
+   "unwrap_or_default",
+   "unwrap_or_else"
+  ],
+  "core::slice::Impl": [
+   "as_chunks",
+   "as_chunks_mut",
+   "as_ptr",
+   "binary_search_by",
+   "chunk_by",
+   "contains",
+   "fill",
+   "first",
+   "first_chunk",
+   "first_mut",
+   "get",
+   "get_mut",
+   "is_empty",
+   "iter",
+   "iter_mut",
+   "last",
+   "last_chunk_mut",
+   "last_mut",
+   "reverse",
+   "sort_unstable"
+  ],
+  "core::slice::raw": [
+   "from_ref"
+  ],
+  "core::str::Impl": [
+   "as_bytes",
+   "as_ptr",
+   "bytes",
+   "chars",
+   "contains",
+   "ends_with",
+   "eq_ignore_ascii_case",
+   "floor_char_boundary",
+   "get",
+   "is_empty",
+   "len",
+   "lines",
+   "parse",
+   "split",
+   "split_once",
+   "starts_with",
+   "strip_prefix",
+   "trim",
+   "trim_end_matches",
+   "trim_matches"
+  ],
+  "core::sync::atomic::Impl": [
+   "fetch_max",
+   "fetch_or",
+   "fetch_sub",
+   "new",
+   "swap"
+  ],
+  "core::time::Impl": [
+   "as_nanos",
+   "as_secs",
+   "as_secs_f32",
+   "as_secs_f64",
+   "from_millis",
+   "from_nanos",
+   "from_secs",
+   "is_zero",
+   "saturating_add",
+   "saturating_mul",
+   "saturating_sub",
+   "try_from_secs_f32",
+   "try_from_secs_f64"
+  ],
+  "std::collections::hash::map::Impl": [
+   "clear",
+   "entry",
+   "get",
+   "get_mut",
+   "insert",
+   "is_empty",
+   "len",
+   "new",
+   "or_default",
+   "or_insert_with",
+   "remove",
+   "retain",
+   "values",
+   "values_mut"
+  ],
+  "std::env": [
+   "var",
+   "var_os"
+  ],
+  "std::f32::Impl": [
+   "atan",
+   "atan2",
+   "ceil",
+   "cos",
+   "exp",
+   "floor",
+   "mul_add",
+   "powf",
+   "powi",
+   "rem_euclid",
+   "round",
+   "sin",
+   "sin_cos",
+   "sqrt",
+   "tan"
+  ],
+  "std::f64::Impl": [
+   "ceil",
+   "floor",
+   "mul_add",
+   "rem_euclid",
+   "round",
+   "sqrt",
+   "trunc"
+  ],
+  "std::ffi::os_str::Impl": [
+   "to_str"
+  ],
+  "std::fs": [
+   "read",
+   "read_dir",
+   "read_to_string"
+  ],
+  "std::fs::Impl": [
+   "file_type",
+   "is_dir",
+   "is_file",
+   "path"
+  ],
+  "std::hash::random::Impl": [
+   "new"
+  ],
+  "std::panic": [
+   "catch_unwind"
+  ],
+  "std::path::Impl": [
+   "display",
+   "extension",
+   "file_name",
+   "join",
+   "new"
+  ],
+  "std::sync::mpsc": [
+   "channel",
+   "sync_channel"
+  ],
+  "std::sync::mpsc::Impl": [
+   "send",
+   "try_recv",
+   "try_send"
+  ],
+  "std::sys::thread_local::native::eager::Impl": [
+   "get"
+  ],
+  "std::sys::thread_local::native::lazy::Impl": [
+   "get_or_init"
+  ],
+  "std::thread::local::Impl": [
+   "replace",
+   "set",
+   "with"
+  ],
+  "std::time::Impl": [
+   "checked_add",
+   "checked_duration_since",
+   "checked_sub",
+   "duration_since",
+   "elapsed",
+   "now",
+   "saturating_duration_since"
+  ]
+ }
+}

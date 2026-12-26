@@ -113,7 +113,7 @@ pub(crate) fn prepare_publication(
         None
     } else {
         Some(PublicationRevision {
-            writing: state.revision + 1,
+            writing: state.revision.wrapping_add(1),
             committed: next.revision,
         })
     }

@@ -13,6 +13,7 @@
 use super::model::{Notification, NotificationId};
 use super::{AdmissionError, Rejected, MAX_NOTIFICATION_TEXT_BYTES};
 use crate::access::Access;
+use crate::runtime::take_at;
 
 /// The result of [`NotificationCenter::push`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,7 +107,7 @@ impl NotificationCenter {
                 }
             } else {
                 // A change of source finds the group again and goes into it — a refresh, not a new notification.
-                self.items.remove(index);
+                take_at(&mut self.items, index);
                 self.insert_grouped(notification);
             }
             self.enforce_cap();
@@ -135,8 +136,7 @@ impl NotificationCenter {
                 value: notification,
             });
         }
-        if let Some(index) = evict {
-            let removed = self.items.remove(index);
+        if let Some(removed) = evict.and_then(|index| take_at(&mut self.items, index)) {
             self.unread.retain(|id| *id != removed.id);
         }
         self.unread.push(notification.id);
@@ -149,7 +149,7 @@ impl NotificationCenter {
     pub fn dismiss(&mut self, id: NotificationId) -> bool {
         match self.items.iter().position(|n| n.id == id) {
             Some(pos) if !self.items.get(pos).is_some_and(|n| n.persistent) => {
-                self.items.remove(pos);
+                take_at(&mut self.items, pos);
                 self.unread.retain(|kept| *kept != id);
                 true
             }
@@ -237,7 +237,7 @@ impl NotificationCenter {
         if !notification.source.is_empty() {
             if let Some((start, end)) = self.group_range(&notification.source) {
                 if let Some(prefix) = self.items.get_mut(..end) {
-                    prefix.rotate_right(end - start);
+                    prefix.rotate_right(end.saturating_sub(start).min(prefix.len()));
                 }
             }
         }
@@ -252,7 +252,7 @@ impl NotificationCenter {
             .iter()
             .skip(start)
             .position(|n| n.source != source)
-            .map_or(self.items.len(), |offset| start + offset);
+            .map_or(self.items.len(), |offset| start.saturating_add(offset));
         Some((start, end))
     }
 
@@ -274,11 +274,11 @@ impl NotificationCenter {
 
     /// Defensive cleanup; normal admission never exceeds the hard cap.
     fn enforce_cap(&mut self) {
-        while self.items.len() > self.max_items {
-            let Some(pos) = self.items.iter().rposition(|n| !n.persistent) else {
+        for _ in self.max_items..self.items.len() {
+            let spare = self.items.iter().rposition(|n| !n.persistent);
+            let Some(removed) = spare.and_then(|pos| take_at(&mut self.items, pos)) else {
                 break;
             };
-            let removed = self.items.remove(pos);
             self.unread.retain(|id| *id != removed.id);
         }
     }

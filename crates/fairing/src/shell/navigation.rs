@@ -441,7 +441,7 @@ impl Shell {
                         let pos = task.iter().position(|i| i.decl_id() == id)?;
                         Some(
                             task.iter()
-                                .skip(pos + 1)
+                                .skip(pos.saturating_add(1))
                                 .map(|i| (i.decl_id().to_owned(), i.id()))
                                 .collect(),
                         )

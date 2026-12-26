@@ -675,7 +675,7 @@ fn licences(ui: &mut Ui, cx: &mut Cx<'_>) {
         if name.is_empty() || name == "Crate" || name == "Asset" || name.starts_with("---") {
             continue;
         }
-        lines += 1;
+        lines = lines.saturating_add(1);
         ui.horizontal(|ui| {
             ui.add_space(inset);
             ui.label(

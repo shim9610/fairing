@@ -551,6 +551,8 @@ The MIR check in `verification/widget_gate.py` compares compiled public
 function bodies, trait implementations and widget kernel helper signatures
 in both crates against `verification/widget-signatures.json`. The fingerprints
 include argument and result types, owner, trait, visibility and trait bounds.
+A closure inside such a type is recorded by its file, without its line, which moves
+with every edit above it.
 Review a changed group by comparing the two compiler inventories before
 updating it. The API decision ledger covers public declarations. The separate
 entry list must also match the detected control implementations, shared
@@ -696,13 +698,36 @@ The proof assumes egui reports the correct focus and the host uses the shell's
 lifecycle methods. It ends at handoff to egui. Subsequent application callbacks
 can still manipulate egui directly.
 
-For both Linux feature profiles, verification/effect-sites.json records reviewed
-input code and caller/callee counts for service, authenticator, session and
-selected standard-library effects. New calls or changed counts require review.
-This inventory does not establish authorization of every backend operation.
-Indirect calls, arbitrary external libraries and other feature combinations
-need separate review. A changed fingerprint calls for inspecting the compiled
-operation and its guard before updating the individual entry.
+Effect discovery refuses by default. verification/foreign-calls.json classifies
+every callee outside the product crates that compiled product code calls, as
+`value`, `frame`, `static`, `log`, `dispatch` or `effect`; the file states what
+each class may reach. A callee that is in neither of its tables is refused, so a
+call into a new library, or a new function of a sensitive module such as
+`egui::context`, `std::env` or `std::os`, stops the check until the callee is
+read and classified.
+
+For both Linux feature profiles, verification/effect-sites.json records each
+site of an `effect` callee by caller, callee and count, together with service,
+authenticator and session calls and the reviewed input code. A new site or a
+changed count is refused. A closure that holds the host's platform output, the
+egui memory or the egui options by reference is recorded by a fingerprint of
+its compiled body, because a field write there names no call. A changed
+fingerprint calls for inspecting the compiled operation and its guard before
+updating the individual entry.
+
+verification/statics.json lists every static and thread-local the compiler holds
+for the product crates, with what it holds and its boundary. One that is not
+listed is refused.
+
+These three files are reviewed boundaries, not proofs. They establish that
+nothing reaches outside the frame, or keeps state outside a value, without
+having been read; they do not establish that each recorded site is authorized.
+A trait method called on a generic value is classified by the trait, not by the
+implementation that runs. verification/test_foreign_effects.py compiles seven
+bypasses into the shell (clipboard, address, working directory, socket, focus at
+a new site, a new static, a write through a held output field) and requires
+each to be refused for its own reason. Other feature combinations need separate
+review.
 
 verification/unmapped-state.json freezes the names and field shapes of existing
 types outside proof inputs. Regenerating state-schema.json alone cannot approve

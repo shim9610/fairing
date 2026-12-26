@@ -293,7 +293,7 @@ impl RegionZones {
     pub(crate) fn push(&mut self, rect: Rect, region: u8) {
         if let Some(slot) = self.zones.get_mut(self.len) {
             *slot = (rect, region);
-            self.len += 1;
+            self.len = self.len.saturating_add(1);
         }
     }
 

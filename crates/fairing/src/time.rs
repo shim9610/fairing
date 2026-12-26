@@ -247,14 +247,14 @@ const fn twelve_hour(hour: u8) -> (u8, bool) {
         0 => (12, false),
         1..=11 => (hour, false),
         12 => (12, true),
-        _ => (hour - 12, true),
+        _ => (hour.saturating_sub(12), true),
     }
 }
 
 /// Epoch days → (year, month, day). Howard Hinnant's `civil_from_days`.
 #[must_use]
 pub(crate) fn civil_from_days(days: i64) -> (i64, u8, u8) {
-    let z = days + 719_468;
+    let z = days.saturating_add(719_468);
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;

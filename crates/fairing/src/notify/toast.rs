@@ -15,6 +15,7 @@ use super::model::{Level, Toast};
 use crate::i18n::Strings;
 use crate::icons::{IconCache, IconRef, IconSet, IconStyle};
 use crate::motion::Animated;
+use crate::runtime::take_at;
 use crate::theme::{ColorRole, MotionTokens, Theme, ToastMetrics};
 use egui::{Color32, Rect};
 use std::collections::VecDeque;
@@ -180,7 +181,7 @@ impl ToastQueue {
         if self.visible.is_empty() {
             self.evict_pending()
         } else {
-            self.visible.remove(0);
+            take_at(&mut self.visible, 0);
             self.display_status.discarded = self.display_status.discarded.saturating_add(1);
             true
         }
@@ -241,7 +242,7 @@ impl ToastQueue {
         self.pending_capacity = capacity.min(65_536);
         let discarded = self.queue.len().saturating_sub(self.pending_capacity);
         if self.overflow == super::OverflowPolicy::KeepLatest {
-            while self.queue.len() > self.pending_capacity {
+            for _ in 0..discarded {
                 self.evict_pending();
             }
         } else {
@@ -353,10 +354,10 @@ impl ToastQueue {
             self.allocation_blocked = false;
             self.retry_after = None;
         }
-        while !self.allocation_blocked
-            && !self.queue.is_empty()
-            && self.visible.len() < self.max_visible
-        {
+        for _ in self.visible.len()..self.max_visible {
+            if self.allocation_blocked || self.queue.is_empty() {
+                break;
+            }
             if self.visible.try_reserve(1).is_err()
                 || self
                     .rests
@@ -432,7 +433,8 @@ impl ToastQueue {
         // leaves no toast lifted over one that is gone.
         let count = self.visible.len();
         for (index, item) in self.visible.iter_mut().enumerate() {
-            let later = u16::try_from(count - 1 - index).unwrap_or(u16::MAX);
+            let later =
+                u16::try_from(count.saturating_sub(1).saturating_sub(index)).unwrap_or(u16::MAX);
             let lift = m.lift_step * f32::from(later);
             if (item.lift.target() - lift).abs() > f32::EPSILON {
                 item.lift.to(lift, tokens.toast_shift);

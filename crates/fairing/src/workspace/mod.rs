@@ -300,7 +300,7 @@ impl Workspace {
     /// A fresh instance id.
     pub(crate) fn alloc_id(&mut self) -> InstanceId {
         let id = InstanceId(self.next_id);
-        self.next_id += 1;
+        self.next_id = self.next_id.wrapping_add(1);
         id
     }
 

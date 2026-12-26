@@ -1101,7 +1101,7 @@ impl<'a, T> Grid<'a, T> {
             // The cap can be below the floor — it is, in a very narrow column. `clamp` panics then, so
             // only a cap that beat the floor is used.
             let cap = (tile_w * aspect).max(min_h);
-            (avail_h / rows_f - gap).clamp(min_h, cap)
+            (avail_h / rows_f - gap).max(min_h).min(cap)
         });
         // The height left over under the cap is divided above and below.
         let lead = (avail_h - rows_f * (cell_h + gap)) * FILL_LEAD;

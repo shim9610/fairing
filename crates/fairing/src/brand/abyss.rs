@@ -311,9 +311,10 @@ impl Abyss {
     #[must_use]
     pub fn effective_tier(&self) -> AbyssTier {
         self.cache
-            .borrow()
-            .as_ref()
-            .map_or(self.params.tier, |b| b.tier)
+            .try_borrow()
+            .ok()
+            .and_then(|cache| cache.as_ref().map(|b| b.tier))
+            .unwrap_or(self.params.tier)
     }
 
     /// Draw. A cache hit reuses the mesh after deriving colours and comparing the key, using `Arc::clone`.
@@ -328,14 +329,16 @@ impl Abyss {
         let ground = theme.color(crate::theme::ColorRole::Background);
         let key = BakeKey::new(rect, ppp, colors, ground, &theme.metrics, self.params);
 
-        let mut cache = self.cache.borrow_mut();
+        let Ok(mut cache) = self.cache.try_borrow_mut() else {
+            return;
+        };
         let hit = matches!(&*cache, Some(b) if b.key == key);
         // Hold the retained mesh while the paint-call freeze budget is active,
         // avoiding repeated bakes as palette values change.
         let frozen = self.freeze_until_stable.get() > 0 && cache.is_some();
         if !hit && !frozen {
             *cache = Some(self.bake(rect, ppp, colors, ground, key, &theme.metrics));
-            self.rebuilds.set(self.rebuilds.get() + 1);
+            self.rebuilds.set(self.rebuilds.get().saturating_add(1));
         }
         if let Some(b) = &*cache {
             painter.add(egui::Shape::mesh(Arc::clone(&b.mesh)));
@@ -547,8 +550,7 @@ fn water_column(mesh: &mut Mesh, g: Geo, c: AbyssColors) {
             mesh.colored_vertex(pr, pc);
             mesh.colored_vertex(l, color);
             mesh.colored_vertex(r, color);
-            mesh.add_triangle(base, base + 1, base + 2);
-            mesh.add_triangle(base + 1, base + 3, base + 2);
+            ribbon::quad(mesh, base);
         }
         prev = Some((l, r, color));
     }
@@ -560,7 +562,7 @@ fn water_column(mesh: &mut Mesh, g: Geo, c: AbyssColors) {
 /// at a coverage of 0.38, and the alpha falls from 0.58 at the surface to 0.12 at the band's end.
 /// The first draft was six times sparser, three times fainter and half as deep.
 fn caustics(mesh: &mut Mesh, g: Geo, c: AbyssColors, seed: u32, lenses: u32) {
-    let band = (0.22 * g.h).clamp(0.12 * g.s, 0.40 * g.s);
+    let band = (0.22 * g.h).max(0.12 * g.s).min(0.40 * g.s);
     let cols = lenses.clamp(1, 18);
     let rows = lenses.div_ceil(cols).max(1);
     for (i, u, v) in stratified(seed ^ 0x0caa_0001, cols, rows) {
@@ -591,7 +593,7 @@ fn god_rays(mesh: &mut Mesh, g: Geo, c: AbyssColors, p: AbyssParams) {
     // handled by clamping, not by the formula.
     let above = (0.35 * g.h).min(0.6 * g.s);
     let origin = pos2(g.w.mul_add(p.light_x, g.rect.min.x), g.rect.min.y - above);
-    let length = (0.49 * g.h).clamp(0.4 * g.s, 1.0 * g.s);
+    let length = (0.49 * g.h).max(0.4 * g.s).min(1.0 * g.s);
     let rays = u32::from(p.rays);
     for i in 0..rays {
         #[expect(clippy::cast_precision_loss, reason = "the ray count is small")]
@@ -612,8 +614,7 @@ fn god_rays(mesh: &mut Mesh, g: Geo, c: AbyssColors, p: AbyssParams) {
         mesh.colored_vertex(origin + side * half, c.light.gamma_multiply(alpha));
         mesh.colored_vertex(far - side * (half * 3.0), Color32::TRANSPARENT);
         mesh.colored_vertex(far + side * (half * 3.0), Color32::TRANSPARENT);
-        mesh.add_triangle(base, base + 1, base + 2);
-        mesh.add_triangle(base + 1, base + 3, base + 2);
+        ribbon::quad(mesh, base);
     }
 }
 
@@ -678,7 +679,7 @@ fn reef(
     feather_pt: f32,
 ) {
     // The floor haze — it blends into the water at the top and brightens a little further down. It is haze, not ground.
-    let haze_h = (0.16 * g.h).clamp(0.10 * g.s, 0.30 * g.s);
+    let haze_h = (0.16 * g.h).max(0.10 * g.s).min(0.30 * g.s);
     let haze_top = g.rect.max.y - haze_h;
     let base = u32::try_from(mesh.vertices.len()).unwrap_or(0);
     let blend = c.floor.gamma_multiply(0.0);
@@ -687,15 +688,14 @@ fn reef(
     mesh.colored_vertex(pos2(g.rect.max.x, haze_top), blend);
     mesh.colored_vertex(pos2(g.rect.min.x, g.rect.max.y), lit);
     mesh.colored_vertex(pos2(g.rect.max.x, g.rect.max.y), lit);
-    mesh.add_triangle(base, base + 1, base + 2);
-    mesh.add_triangle(base + 1, base + 3, base + 2);
+    ribbon::quad(mesh, base);
 
     // The ridge is **one unbroken line**. Standing the peaks up separately gives a picket fence rather than
     // a reef — which is what happened. One noise curve crossing the screen's width is filled down to the
     // bottom, and domes are laid over it to give the silhouette its swell.
     let ridge = 0.30 * g.s;
     let floor_y = g.rect.max.y - 0.02 * g.h;
-    let steps = (rocks * 3).clamp(12, 48);
+    let steps = rocks.saturating_mul(3).clamp(12, 48);
     let mut top_edge: Vec<Pos2> = Vec::with_capacity(steps as usize + 1);
     let mut floor_edge: Vec<Pos2> = Vec::with_capacity(steps as usize + 1);
     for k in 0..=steps {
@@ -786,7 +786,8 @@ fn reef(
             // triangle rather than a wall. In the original the width is nearly constant at 0.10–0.13 w
             // over v 0.15..0.62 and only spreads lower down.
             let taper = 0.70f32.mul_add((1.0 - t).powi(3), 0.30);
-            let bulge = wall_w * 0.40f32.mul_add(rand01(p.seed, side * 16 + k, 21), 0.80) * taper;
+            let index = side.wrapping_mul(16).wrapping_add(k);
+            let bulge = wall_w * 0.40f32.mul_add(rand01(p.seed, index, 21), 0.80) * taper;
             poly.push(pos2(sign.mul_add(bulge, x0), y));
         }
         poly.push(pos2(x0, g.rect.max.y - wall_h));
@@ -824,8 +825,9 @@ fn mantas(mesh: &mut Mesh, g: Geo, c: AbyssColors, count: usize, ppp: f32) {
         let (u, v) = flight_path(g.a, t);
         let raw = g.at(u, v);
         let center = pos2(
-            raw.x.clamp(safe.min.x, safe.max.x),
-            raw.y.clamp(safe.min.y, safe.max.y),
+            // A rect thinner than the margin leaves no safe area; the bounds stay in order.
+            raw.x.max(safe.min.x).min(safe.max.x.max(safe.min.x)),
+            raw.y.max(safe.min.y).min(safe.max.y.max(safe.min.y)),
         );
         let width = wf * g.s;
         let rect = Rect::from_center_size(center, egui::vec2(width, width * GRID_H / GRID_W));
@@ -883,8 +885,10 @@ fn hexagon(mesh: &mut Mesh, center: Pos2, r: f32, color: Color32) {
 /// Its RGB colour comes from `Background`, with the configured top, grid and bottom
 /// alpha values. Geometry uses the content rectangle and resolved metrics.
 fn veil(mesh: &mut Mesh, g: Geo, ground: Color32, p: AbyssParams, m: &Metrics) {
-    let top_band = (1.6 * m.status_bar_height).clamp(0.10 * g.h, 0.28 * g.h);
-    let bottom_band = (m.dock_height + m.page_indicator_height).clamp(0.10 * g.h, 0.30 * g.h);
+    let top_band = (1.6 * m.status_bar_height).max(0.10 * g.h).min(0.28 * g.h);
+    let bottom_band = (m.dock_height + m.page_indicator_height)
+        .max(0.10 * g.h)
+        .min(0.30 * g.h);
     let base_color = ground;
     let stops = [
         (g.rect.min.y, p.veil_top),
@@ -905,8 +909,7 @@ fn veil(mesh: &mut Mesh, g: Geo, ground: Color32, p: AbyssParams, m: &Metrics) {
                 mesh.colored_vertex(pos2(g.rect.max.x, py), top);
                 mesh.colored_vertex(pos2(g.rect.min.x, y), bot);
                 mesh.colored_vertex(pos2(g.rect.max.x, y), bot);
-                mesh.add_triangle(base, base + 1, base + 2);
-                mesh.add_triangle(base + 1, base + 3, base + 2);
+                ribbon::quad(mesh, base);
             }
         }
         prev = Some((y, alpha));

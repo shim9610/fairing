@@ -131,7 +131,7 @@ impl Workspace {
             SwapTarget::Task(index) => index,
             SwapTarget::New(instance) => {
                 self.tasks.push(Task::new(*instance));
-                self.tasks.len() - 1
+                self.tasks.len().saturating_sub(1)
             }
         };
         self.set_pane_task(Some(index));

@@ -7,6 +7,7 @@ run. Two source checks cover what the template declares by hand: every write to 
 invariant lies in a proved body, and the helpers stubbed there write none of the modelled fields.
 """
 import argparse
+import json
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
@@ -27,20 +28,23 @@ WRITERS = {
     OVERVIEW: rf'returning = |presence(?: = |\.{MOVES})|\.going = |self\.throw = |throw\.dy\.{MOVES}|Drag::Throw \{{ start_y: ',
     SPLIT: rf'\.phase = |presence(?: = |\.{MOVES})',
 }
-# Helpers the template stubs, and the modelled fields they must leave alone.
-KEYBOARD = r'self\.(?:shown|manual|dismissed|press_held_while_dismissed|press_while_dismissed) = |self\.(?:hide|toggle|raise|update)\('
-REPLACES = r'self\.overview = |\.go_back\(|drop_overview|close_overview|finish_overview_return|Overview::open'
+# Each body that writes a field of the overview's invariant, and the harness that takes it from
+# any valid overview (the way back through its one caller) to a valid one.
+EVERY = 'every_other_writer_keeps_a_valid_overview_valid'
+HOLD = 'taking_hold_of_a_card_loses_no_earlier_throw'
+KEPT = {
+    'pub(crate) fn open(': 'an_opened_overview_is_valid',
+    'pub(crate) fn go_back(': 'a_returning_overview_goes_when_it_stops',
+    'pub(crate) fn take_thrown(': EVERY,
+    'pub(crate) fn tick(': EVERY,
+    'fn end_drag(': EVERY,
+    'if let Some(throw) = self.throw.as_mut() {': EVERY,
+    'if let Some(earlier) =': HOLD,
+    'self.drag = Some(Drag::Throw': HOLD,
+    'self.throw = key.map(': HOLD,
+}
 SLOTS = 'crates/fairing/src/shell/slots.rs'
 INERT = [('mod without_overlay {', 'fn is_closed(', 'true'), ('mod without_osk {', 'fn is_shown(', 'false')]
-FRAME = [
-    (OSK, 'fn release_press(', KEYBOARD),
-    (OSK, 'fn flush_composer(', KEYBOARD),
-    (OSK, 'fn invalidate_labels(', KEYBOARD),
-    (OSK, 'pub(crate) fn revoke_edits(', KEYBOARD),
-    ('crates/fairing/src/workspace/overview_flow.rs', 'pub(super) fn close_card(', REPLACES),
-    ('crates/fairing/src/workspace/mod.rs', 'pub(crate) fn queue_focused(', REPLACES),
-    ('crates/fairing/src/workspace/mod.rs', 'fn resume_focused(', REPLACES),
-]
 
 
 def production(text):
@@ -82,29 +86,29 @@ def expand(template, sources):
         path, scope, name = match.groups()
         text = sources(path)
         if name is None:
-            ranges.setdefault(path, []).append((0, len(text)))
+            ranges.setdefault(path, []).append((0, len(text), None))
             return re.sub(r'\A(?://!.*\n|\s*\n)*', '', text)
         base, limit = 0, len(text)
         for outer in filter(None, scope.strip().split(' >> ')):
             inner, end = locate(text[base:limit], outer, path)
             base, limit = base + inner, base + end
         start, end = locate(text[base:limit], name.strip(), path)
-        ranges.setdefault(path, []).append((base + start, base + end))
+        ranges.setdefault(path, []).append((base + start, base + end, name.strip()))
         return text[base + start:base + end]
     return MARKER.sub(item, template), ranges
 
 
-def check_sources(sources, ranges):
+def check_sources(sources, ranges, kept=None, proofs=None):
     for path, pattern in WRITERS.items():
         for write in re.finditer(pattern, sources(path)):
-            if not any(start <= write.start() < end for start, end in ranges[path]):
+            bodies = [name for start, end, name in ranges[path] if start <= write.start() < end]
+            if not bodies:
                 raise SystemExit(f'Unproved write to an invariant field: {path}: {write.group()}')
-    for path, name, forbidden in FRAME:
-        text = sources(path)
-        start, end = locate(text, name, path)
-        if re.search(forbidden, text[start:end]):
-            raise SystemExit(f'A stubbed helper writes modelled state: {path}: {name}')
-
+            # The overview's invariant: the body is one a named harness proves from every valid state.
+            if path == OVERVIEW and proofs is not None:
+                for body in bodies:
+                    if (KEPT if kept is None else kept).get(body) not in proofs:
+                        raise SystemExit(f'No proof that this body keeps the overview valid: {body} ({write.group()})')
 
     # Without their features the slots are constants, so those shells are among the proved states.
     for module, name, value in INERT:
@@ -117,7 +121,7 @@ def check_sources(sources, ranges):
 
 def inputs():
     template = TEMPLATE.read_text()
-    paths = {match.group(1) for match in MARKER.finditer(template)} | {p for p, _, _ in FRAME}
+    paths = {match.group(1) for match in MARKER.finditer(template)}
     return [TEMPLATE, Path(__file__).resolve(), *(ROOT / path for path in sorted(paths))]
 
 
@@ -139,6 +143,10 @@ CONTROLS = [
      OVERVIEW, '        !self.presence.is_animating()\n', '        tokens.reduce\n'),
     ('throw-waits-forever', 'overview::a_thrown_card_always_ends_its_task',
      OVERVIEW, 'if !throw.dy.is_animating() {', 'if reduce {'),
+    ('landed-throw-is-kept', 'overview::every_other_writer_keeps_a_valid_overview_valid',
+     OVERVIEW, '                }\n                self.throw = None;\n            }\n        }\n        ticked', '                }\n            }\n        }\n        ticked'),
+    ('released-card-stays-held', 'overview::every_other_writer_keeps_a_valid_overview_valid',
+     OVERVIEW, 'match self.drag.take() {\n            Some(Drag::Scroll { .. }) => {\n                let v =', 'match self.drag {\n            Some(Drag::Scroll { .. }) => {\n                let v ='),
     ('throw-replaced-and-lost', 'overview::taking_hold_of_a_card_loses_no_earlier_throw',
      OVERVIEW, 'self.gone = Some(earlier.key);', ''),
     ('split-waits-forever', 'split::a_split_never_waits_on_a_stopped_animation',
@@ -156,7 +164,7 @@ CONTROLS = [
     ('pane-slides-over-the-other', 'split::geometry::frame::panes_never_overlap',
      SPLIT, 'let sliding = beside(band, axis,', 'let sliding = beside(staying, axis,'),
     ('release-ignores-the-bounds', 'split::geometry::the_divider_comes_to_rest_inside_the_bounds',
-     SPLIT, 'let target = ratio.clamp(lo, hi);', 'let target = ratio;'),
+     SPLIT, 'let target = ratio.max(lo).min(hi);', 'let target = ratio;'),
     ('screen-taller-than-the-pane', 'split::geometry::a_minimum_is_a_touch_target_or_a_refusal',
      SPLIT, '(axis.across(size) <= axis.across(content.size()))', '(axis.across(size) >= 0.0)'),
     ('shade-never-closes', 'shade::a_closing_shade_closes_when_it_stops',
@@ -167,12 +175,20 @@ CONTROLS = [
      OSK, 'self.dismissed = Some(true);', 'self.dismissed = Some(false);'),
     ('tween-stops-short', 'motion::a_started_tween_runs_or_has_landed',
      'crates/fairing-widgets/src/motion/mod.rs', 'self.current = target;\n        self.target = target;\n        self.velocity = T::ZERO;', 'self.target = target;\n        self.velocity = T::ZERO;'),
+    ('tween-starts-behind', 'motion::a_started_tween_has_spent_no_time',
+     'crates/fairing-widgets/src/motion/mod.rs', 'from: self.current,\n            elapsed: 0.0,', 'from: self.current,\n            elapsed: -1.0,'),
+    ('step-that-is-no-number-is-kept', 'motion::a_running_tween_loses_no_time',
+     'crates/fairing-widgets/src/motion/mod.rs', 'let dt = if dt > 0.0 { dt.min(MAX_DT) } else { 0.0 };', 'let dt = dt.clamp(0.0, MAX_DT);'),
     ('tween-stands-still', 'motion::a_running_tween_makes_bounded_progress',
      'crates/fairing-widgets/src/motion/mod.rs', 'let elapsed = elapsed + dt;\n                let secs', 'let elapsed = elapsed + dt * 0.1;\n                let secs'),
     ('swipe-outlives-its-press', 'gesture::every_lifted_press_returns_the_recognizer_to_idle',
      'crates/fairing/src/gesture/mod.rs', 'if phase != Phase::Moved {\n            self.still = None;\n            return Recognizer::Idle;', 'if phase == Phase::Cancelled {\n            self.still = None;\n            return Recognizer::Idle;'),
     ('fresh-press-is-dropped', 'gesture::an_idle_recognizer_takes_every_fresh_press',
      'crates/fairing/src/gesture/mod.rs', 'let Some(origin) = pressed else {', 'let Some(origin) = pressed.filter(|_| frame.keyboard.is_none()) else {'),
+    ('held-over-end-said-every-frame', 'gesture::an_end_held_over_is_said_by_the_next_update_and_held_no_longer',
+     'crates/fairing/src/gesture/mod.rs', 'if let Some(end) = self.held_over.take() {', 'if let Some(end) = self.held_over {'),
+    ('held-over-end-is-dropped', 'gesture::an_end_held_over_is_said_by_the_next_update_and_held_no_longer',
+     'crates/fairing/src/gesture/mod.rs', 'if let Some(end) = self.held_over.take() {\n            self.current = Some(end);', 'if let Some(_end) = self.held_over.take() {'),
     ('cancel-goes-unreported', 'gesture::a_cancelled_gesture_is_reported_and_owns_nothing',
      'crates/fairing/src/gesture/mod.rs', 'self.held_over = self.current;', ''),
     ('refused-lease-is-kept', 'interaction::the_adapter_returns_exactly_the_live_owner',
@@ -190,11 +206,11 @@ def main():
     template = TEMPLATE.read_text()
     originals = {str(path.relative_to(ROOT)): production(path.read_text()) for path in inputs()[2:]}
     harness, ranges = expand(template, originals.__getitem__)
-    check_sources(originals.__getitem__, ranges)
+    proofs = set(re.findall(r'#\[kani::proof\]\s+(?:#\[.*\]\s+)?fn (\w+)', template))
+    check_sources(originals.__getitem__, ranges, None, proofs)
     (OUT / 'joint-state.rs').write_text(harness)
     if args.generate_only:
         return
-    proofs = set(re.findall(r'#\[kani::proof\]\s+(?:#\[.*\]\s+)?fn (\w+)', template))
     if proofs != {harness.split('::')[-1] for _, harness, *_ in CONTROLS}:
         raise SystemExit('Every joint-state proof needs a defect that it rejects')
     env = dict(os.environ, RUSTFLAGS='--cfg feature="osk"')
@@ -231,21 +247,43 @@ def main():
         mutant = dict(originals, **{path: originals[path].replace(old, new, 1)})
         (OUT / (name + '.rs')).write_text(expand(template, mutant.__getitem__)[0])
         code, log = kani(name, '--exact', '--harness', harness)
-        failed = [line for line in log.splitlines() if line.startswith('Failed Checks:')]
-        if not code or not failed or any('unwinding' in line or 'NaN' in line for line in failed):
-            raise SystemExit(f'Joint-state control was not rejected: {name} {failed}')
+        bound(name, code, log)
         return name
     with ThreadPoolExecutor(4) as pool:
         for name in pool.map(control, CONTROLS):
             print(name + ': rejected contract violation', flush=True)
-    check_source_controls(originals, ranges)
+    check_source_controls(originals, ranges, proofs)
+    try:
+        bound('tween-starts-behind', 1, 'Failed Checks: attempt to add with overflow\n')
+    except SystemExit:
+        print('control-broke-another-check: rejected', flush=True)
+    else:
+        raise SystemExit('A control that broke another check than the one it is bound to was accepted')
 
 
-def check_source_controls(originals, ranges):
-    """The source checks refuse a write outside the proved bodies, and a helper that writes."""
+def bound(name, code, log):
+    """The control failed, and by exactly the checks it is bound to: an assertion of the proof
+    it names (a panic in the product for one), not whatever else Kani found to fail."""
+    wanted = json.loads((ROOT / 'verification/control-bindings.json').read_text())['joint_state']
+    failed = sorted({line[len('Failed Checks: '):].strip() for line in log.splitlines() if line.startswith('Failed Checks:')})
+    if not code or not failed or failed != wanted.get(name):
+        raise SystemExit(f'Joint-state control did not break what it is bound to: {name} {failed}')
+
+
+def check_source_controls(originals, ranges, proofs):
+    """The source checks refuse a write outside the proved bodies and a writing body with no
+    harness that keeps the invariant. That a stubbed helper writes none of the modelled state is
+    checked on the compiled product (`stubs` in compiled_bindings.py)."""
+    for name, kept in [('writer-without-a-proof', {k: v for k, v in KEPT.items() if k != 'pub(crate) fn tick('}),
+                       ('writer-with-a-missing-proof', dict(KEPT, **{'fn end_drag(': 'no_such_harness'}))]:
+        try:
+            check_sources(originals.__getitem__, ranges, kept, proofs)
+        except SystemExit:
+            print(name + ': rejected', flush=True)
+        else:
+            raise SystemExit('Joint-state source control was not rejected: ' + name)
     stray = originals[OVERVIEW] + '\nfn stray(o: &mut Overview) { o.returning = true; }\n'
-    moved = originals[OSK].replace('fn release_press(&mut self) {', 'fn release_press(&mut self) { self.shown = true;', 1)
-    for name, path, text in [('stray-write', OVERVIEW, stray), ('helper-write', OSK, moved)]:
+    for name, path, text in [('stray-write', OVERVIEW, stray)]:
         try:
             check_sources(dict(originals, **{path: text}).__getitem__, ranges)
         except SystemExit:

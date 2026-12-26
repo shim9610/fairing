@@ -1,8 +1,10 @@
 //! Every state the workspace can reach with a few screens, on the production code.
 //!
 //! A breadth-first search runs the real `Workspace` from its first state through every operation
-//! the shell can ask of it, at every point of every transition, until no new state appears. What
-//! a frame's `dt` decides is left open: each running motion may end next, in any order. A state is
+//! the shell can ask of it until no new state appears: at rest, with any set of motions under
+//! way, and at the one sample a held drag has. A motion is not stopped between its start and
+//! its end. What a frame's `dt` decides is left open: each running motion may end next, in any
+//! order. A state is
 //! told apart by everything a later operation reads, screen positions and timings aside.
 //!
 //! The bounds are [`SCREENS`] and how many instances may be alive at once; within them the search
@@ -682,7 +684,19 @@ fn does_what_was_asked(before: &Workspace, op: Op, after: &Workspace) -> Result<
         .chain(&after.graveyard)
         .map(|i| i.id().0)
         .collect();
-    ensure(ended.is_subset(&gone), "a screen ends through `Destroyed`")?;
+    ensure(
+        ended.is_subset(&gone),
+        "a screen that ends is buried or on its way out",
+    )?;
+    // The graveyard is emptied between states: what it holds, this operation buried.
+    ensure(
+        after.graveyard.iter().all(|i| {
+            let told: Vec<Lifecycle> = i.queued().collect();
+            told.last() == Some(&Lifecycle::Destroyed)
+                && told.iter().filter(|e| **e == Lifecycle::Destroyed).count() == 1
+        }),
+        "a buried screen is told `Destroyed`, last and once",
+    )?;
     ensure(
         now.is_disjoint(&gone),
         "a live screen is not on its way out",
@@ -771,6 +785,28 @@ fn does_what_was_asked(before: &Workspace, op: Op, after: &Workspace) -> Result<
         }
     }
 
+    let held = |ws: &Workspace| {
+        matches!(
+            ws.stack,
+            StackTransition::DraggingBack {
+                confirmed: None,
+                ..
+            }
+        )
+        .then(|| {
+            (
+                ws.focus,
+                ws.active_task().and_then(Task::top).map(Instance::id),
+            )
+        })
+    };
+    if let (Op::OnItsOwn(..), Some(now)) = (op, held(after)) {
+        ensure(
+            held(before) == Some(now),
+            "a swipe carries on only on the screen it held",
+        )?;
+    }
+
     let rest = at_rest(after);
     let on_show = |pane: usize| {
         (rest.view == WorkspaceView::Tasks)
@@ -784,11 +820,29 @@ fn does_what_was_asked(before: &Workspace, op: Op, after: &Workspace) -> Result<
             focused.is_some_and(|t| t.find(id).is_some()),
             "what was launched is on show",
         ),
-        Op::OnItsOwn(id, _)
+        Op::OnItsOwn(id, beside)
             if matches!(before.split.as_ref().map(Split::phase), Some(Phase::Split)) =>
         {
+            // In the pane it asked from, or beside it: the user's, where both screens share the
+            // content. A screen already in a pane stays where it is, and one that ends the split
+            // has the only pane.
+            let own = 1 - before.focus.min(1);
+            let shares = before
+                .pane_task(own)
+                .and_then(Task::top)
+                .is_some_and(|top| top.split_support() != SplitSupport::No);
+            let held =
+                (0..2).any(|pane| before.pane_task(pane).is_some_and(|t| t.find(id).is_some()));
+            let pane = if beside && shares && id != "n" {
+                1 - own
+            } else {
+                own
+            };
             ensure(
-                (0..2).filter_map(on_show).any(|t| t.find(id).is_some()),
+                (0..2)
+                    .filter(|&p| held || !rest.is_split() || p == pane)
+                    .filter_map(on_show)
+                    .any(|t| t.find(id).is_some()),
                 "what a screen opened is on show",
             )
         }
@@ -908,4 +962,49 @@ fn three_alive() {
 #[ignore = "run optimized by verification/workspace_states.py"]
 fn three_alive_reduced() {
     check(true, 3);
+}
+
+/// One history the searches' three screens alive cannot hold: the user drags a screen back in
+/// their pane while the screen in the other pane brings a third task into it.
+#[test]
+fn a_swipe_is_not_put_back_on_a_task_that_took_its_pane() {
+    for reduce in [false, true] {
+        let mut ws = Workspace::new();
+        ws.set_motion(&MotionTokens {
+            reduce,
+            ..MotionTokens::default()
+        });
+        ws.seed_content(Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1000.0, 600.0),
+        ));
+        let history = [
+            Op::Launch("c", false),
+            Op::Home,
+            Op::Launch("a", false),
+            Op::Launch("b", false),
+            Op::Launch("d", true),
+            Op::Focus(0),
+            Op::Swipe,
+            Op::OnItsOwn("c", true),
+        ];
+        for (at, op) in history.into_iter().enumerate() {
+            let before = fork(&ws);
+            run(&mut ws, op);
+            let held = well_formed(&ws)
+                .and_then(|()| told_where_it_stands(&ws))
+                .and_then(|()| does_what_was_asked(&before, op, &ws));
+            let held = held.map_err(|what| format!("{what}: {:?}", history.get(..=at)));
+            assert!(held.is_ok(), "{held:?}, reduce: {reduce}");
+            for motion in motions(&ws) {
+                if !matches!(op, Op::Swipe) {
+                    land(&mut ws, motion);
+                }
+            }
+        }
+        assert!(
+            matches!(ws.stack, StackTransition::Idle),
+            "reduce: {reduce}"
+        );
+    }
 }

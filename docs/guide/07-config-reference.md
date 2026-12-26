@@ -515,7 +515,7 @@ the table is the authenticator `prompt` mode asks, unless
 
 | Key | Type | Default | Meaning | Validation |
 |---|---|---|---|---|
-| `attempt_limit` | `Option<u32>` | `None` | This many wrong tries in a row lock the prompt (counted in memory, **one count with the pattern table's**) | 0 is an **error** |
+| `attempt_limit` | `Option<u32>` | `None` | This many wrong tries lock the prompt (counted in memory, **one count with the pattern table's**; only a right credential of the highest level in the tables, or the lockout, starts the count again) | 0 is an **error** |
 | `lock_secs` | `Option<u64>` | `None` (60 s) | How long that lockout lasts | 0 is an **error**; set without any `attempt_limit` it warns and does nothing |
 | `shuffle` | `bool` | `false` | A fresh digit layout each time the prompt opens | |
 | `max_len` | `Option<u8>` | `None` (16) | The most digits a PIN may have: the table refuses a longer one, the keypad takes no more, `settings.credentials` sets no longer one | Outside 1–16 is an **error** |

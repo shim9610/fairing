@@ -1,0 +1,69 @@
+{
+ "note": "Every static and thread-local the compiler holds for the product crates. One that is not listed is refused. An entry says what the static holds and why it cannot carry authority past the kernel; it is a reviewed boundary, not a proof.",
+ "statics": {
+  "fairing::access::auth::AuthRequestId::issue::NEXT": {
+   "holds": "Counter that numbers authentication requests.",
+   "boundary": "Declared inside the function, so no other body can name it. kernel_frame accepts its one operation only as fetch_update stepping by checked_add."
+  },
+  "fairing::access::session::RECENT::{constant}::{closure}::__RUST_STD_INTERNAL_VAL": {
+   "holds": "Thread-local recall of recent grant answers, keyed by session id, generation and instant.",
+   "boundary": "Private to access::session. proofs.py checks session_recall.rs, the table it stores into."
+  },
+  "fairing::access::session::SessionClock::new::NEXT": {
+   "holds": "Counter that numbers session clocks.",
+   "boundary": "Declared inside the function, so no other body can name it."
+  },
+  "fairing::access::session::SessionController::issue::NEXT": {
+   "holds": "Counter that numbers issued sessions.",
+   "boundary": "Declared inside the function, so no other body can name it. kernel_frame accepts its one operation only as fetch_update stepping by checked_add."
+  },
+  "fairing::access::tracked::KEYS::{constant}::{closure}::__RUST_STD_INTERNAL_VAL": {
+   "holds": "Thread-local stack of watched registration keys, each with the gate it was registered under.",
+   "boundary": "Private to access::tracked. Holds requirements to recheck, never a grant; only sealed keys enter."
+  },
+  "fairing::runtime::CAUGHT": {
+   "holds": "Count of contained panics.",
+   "boundary": "Private to runtime.rs, which holds fault containment and no permission decision."
+  },
+  "fairing::runtime::LAST_CODE": {
+   "holds": "Code of the last contained fault.",
+   "boundary": "Private to runtime.rs, which holds fault containment and no permission decision."
+  },
+  "fairing::runtime::RELEASED": {
+   "holds": "Count of released fault payloads.",
+   "boundary": "Private to runtime.rs, which holds fault containment and no permission decision."
+  },
+  "fairing::runtime::RETAINED": {
+   "holds": "Count of retained fault payloads.",
+   "boundary": "Private to runtime.rs, which holds fault containment and no permission decision."
+  },
+  "fairing_widgets::<theme::ColorRole as std::fmt::Debug>::fmt::__NAMES": {
+   "holds": "Variant names for a derived Debug.",
+   "boundary": "Immutable data emitted by the compiler."
+  },
+  "fairing_widgets::<theme::ColorRole as std::fmt::Debug>::fmt::__OFFSET": {
+   "holds": "Offsets into the variant names for a derived Debug.",
+   "boundary": "Immutable data emitted by the compiler."
+  },
+  "fairing_widgets::kernel::CHECKING::{constant}::{closure}::__RUST_STD_INTERNAL_VAL": {
+   "holds": "Thread-local flag: a policy callback is running.",
+   "boundary": "Widget kernel. Set only around the policy call; makes a re-entrant check deny."
+  },
+  "fairing_widgets::kernel::POLICY": {
+   "holds": "Scoped thread-local: the policy scope of the callback being run.",
+   "boundary": "Widget kernel. Set only by restrict for the length of one callback; scope composition is proved in the kernel proofs."
+  },
+  "fairing_widgets::kernel::POLICY::FOO::{constant}::{closure}::__RUST_STD_INTERNAL_VAL": {
+   "holds": "Storage behind kernel::POLICY.",
+   "boundary": "As kernel::POLICY."
+  },
+  "fairing_widgets::memory::NEXT_POOL": {
+   "holds": "Counter that numbers memory pools.",
+   "boundary": "Private to memory.rs. Identifies a pool; no permission reads it."
+  },
+  "fairing_widgets::memory::display::WARNING_TILE": {
+   "holds": "Prepared pixels of the low-memory warning tile.",
+   "boundary": "Immutable data."
+  }
+ }
+}

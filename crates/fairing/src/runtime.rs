@@ -1,6 +1,7 @@
 //! Runtime unwind containment. This cannot intercept allocator aborts or panic=abort.
 
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 static CAUGHT: AtomicUsize = AtomicUsize::new(0);
 static RELEASED: AtomicUsize = AtomicUsize::new(0);
@@ -20,12 +21,26 @@ pub(crate) fn panic_cleanup_stats() -> crate::recovery::PanicCleanupStats {
         released: RELEASED.load(Ordering::Relaxed),
         last_code: match LAST_CODE.load(Ordering::Relaxed) {
             0 => None,
-            encoded => u16::try_from(encoded - 1)
+            encoded => u16::try_from(encoded.saturating_sub(1))
                 .ok()
                 .map(crate::recovery::PanicCode),
         },
         retained: RETAINED.load(Ordering::Relaxed),
     }
+}
+
+/// Take one element out, or nothing where the list is shorter than that.
+pub(crate) fn take_at<T>(list: &mut Vec<T>, at: usize) -> Option<T> {
+    if at < list.len() {
+        Some(list.remove(at))
+    } else {
+        None
+    }
+}
+
+/// The instant `by` after `at` — `at` itself where the host clock cannot count that far.
+pub(crate) fn later(at: Instant, by: Duration) -> Instant {
+    at.checked_add(by).unwrap_or(at)
 }
 
 /// Contain an unwind and dispose of its payload without formatting or logging it.

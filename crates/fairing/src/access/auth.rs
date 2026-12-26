@@ -157,7 +157,8 @@ impl AuthMethod {
             Self::Pattern {
                 grid, min_points, ..
             } => {
-                let (low, high) = (crate::widgets::MIN_GRID, crate::widgets::MAX_GRID);
+                let low = crate::widgets::MIN_GRID;
+                let high = crate::widgets::MAX_GRID;
                 let drawn = (*grid).clamp(low, high);
                 if drawn != *grid {
                     lines.push(format!(
@@ -479,7 +480,8 @@ const DEFAULT_LOCK: Duration = Duration::from_secs(60);
 /// [access.pin_table]
 /// operator = "1234"
 /// maintainer = "987654"
-/// attempt_limit = 5   # optional: this many wrong in a row locks the prompt...
+/// attempt_limit = 5   # optional: this many wrong locks the prompt; only a right credential
+///                     # of the highest level here, or the lockout, starts the count again...
 /// lock_secs = 60      # ...for this long (60 when left out)
 /// shuffle = true      # optional: a fresh digit layout each time the prompt opens
 /// max_len = 8         # optional: the most digits a PIN may have (16 when left out)
@@ -524,10 +526,12 @@ pub struct PinTable {
     attempt_limit: Option<u32>,
     /// The lockout, where a table set one.
     lock: Option<Duration>,
-    /// Wrong PINs in a row since the last right one the shell took, or the last lockout.
+    /// Wrong PINs in a row since the last right one of the highest level the shell took, or the
+    /// last lockout.
     failures: u32,
-    /// The count the last right PIN cleared, until the shell takes the grant: a grant it refuses
-    /// puts the count back, so a PIN someone knows does not start it again.
+    /// The count the last right PIN of the highest level cleared, until the shell takes the
+    /// grant: a grant it refuses puts the count back, so a PIN someone knows does not start it
+    /// again.
     cleared: u32,
     locked_until: Option<Instant>,
 }
@@ -672,6 +676,13 @@ impl PinTable {
         self.pins.is_empty() && self.patterns.is_empty()
     }
 
+    /// The highest level any PIN or pattern of the table grants.
+    fn highest(&self) -> Option<Level> {
+        let pins = self.pins.iter().map(|(level, _)| *level);
+        let patterns = self.patterns.iter().map(|(level, _)| *level);
+        pins.chain(patterns).max()
+    }
+
     /// A wrong attempt: count it, and lock once the limit is reached. `wrong` is what a refusal
     /// says.
     fn fail(&mut self, now: Instant, wrong: &str) -> AuthOutcome {
@@ -738,7 +749,11 @@ impl PinTable {
         };
         match granted {
             Some(level) => {
-                self.cleared = std::mem::take(&mut self.failures);
+                // Only the highest level the table holds empties the count. A lower credential
+                // someone knows would otherwise buy a fresh allowance against a higher one.
+                if self.highest() == Some(level) {
+                    self.cleared = std::mem::take(&mut self.failures);
+                }
                 AuthOutcome::Granted(Subject {
                     id: None,
                     level,
@@ -813,7 +828,7 @@ fn patterns_from(cfg: &PatternTableConfig, levels: &LevelTable) -> Result<Vec<(L
             cfg.grid
         )));
     }
-    let dots = cfg.grid * cfg.grid;
+    let dots = cfg.grid.saturating_mul(cfg.grid);
     if !(1..=dots).contains(&cfg.min_points) {
         return Err(Error::Config(format!(
             "[access.pattern_table] min_points = {} must be 1 to {dots} on a {g} × {g} grid",
@@ -872,12 +887,13 @@ pub(crate) fn parse_pattern(
             .ok_or_else(|| {
                 format!("\"{token}\" is not a dot - number them 1 to {dots}, row by row")
             })?;
-        if path.contains(&(dot - 1)) {
+        let index = dot.saturating_sub(1);
+        if path.contains(&index) {
             return Err(format!(
                 "dot {dot} comes twice - a path takes each dot once"
             ));
         }
-        path.push(dot - 1);
+        path.push(index);
     }
     if path.len() < usize::from(min_points.max(1)) {
         return Err(format!("{} dots - min_points is {min_points}", path.len()));
@@ -1217,6 +1233,44 @@ mod tests {
             granted(&pins.submit(test_request(), Credential::Pin("1234".to_owned()), later)),
             Some(Level(1))
         );
+        Ok(())
+    }
+
+    /// A credential below the table's highest level does not buy a fresh allowance against a
+    /// higher one: only the highest level empties the count.
+    #[test]
+    fn a_lower_credential_does_not_empty_the_count() -> crate::Result<()> {
+        let mut cfg = table(&[("operator", "1234"), ("maintainer", "987654")]);
+        cfg.attempt_limit = Some(3);
+        let mut pins = PinTable::from_config(&cfg, &levels())?;
+        let now = Instant::now();
+        let try_pin = |pins: &mut PinTable, pin: &str| {
+            pins.submit(test_request(), Credential::Pin(pin.to_owned()), now)
+        };
+        for _ in 0..2 {
+            assert!(matches!(
+                try_pin(&mut pins, "000000"),
+                AuthOutcome::Denied { .. }
+            ));
+        }
+        assert_eq!(granted(&try_pin(&mut pins, "1234")), Some(Level(1)));
+        assert!(matches!(
+            try_pin(&mut pins, "000000"),
+            AuthOutcome::Locked { .. }
+        ));
+
+        let mut pins = PinTable::from_config(&cfg, &levels())?;
+        for _ in 0..2 {
+            assert!(matches!(
+                try_pin(&mut pins, "000000"),
+                AuthOutcome::Denied { .. }
+            ));
+        }
+        assert_eq!(granted(&try_pin(&mut pins, "987654")), Some(Level(2)));
+        assert!(matches!(
+            try_pin(&mut pins, "000000"),
+            AuthOutcome::Denied { .. }
+        ));
         Ok(())
     }
 

@@ -146,7 +146,7 @@ jobs:
   compiled-faults:
     needs: inputs
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install pinned compiler development components and solver
@@ -172,6 +172,12 @@ jobs:
           python3 -O verification/test_callback_edges.py
           python3 -O verification/test_policy_read.py
           python3 -O verification/test_settled.py
+          python3 -O verification/test_foreign_effects.py
+      - name: Reject compiled changes to what the proved functions are handed
+        if: always()
+        run: |
+          python3 -O verification/test_panics.py
+          python3 -O verification/test_compiled_bindings.py
 
   permission-metadata:
     needs: inputs
@@ -243,7 +249,7 @@ jobs:
   workspace-states:
     needs: inputs
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Search the workspace's and the desktop's reachable states and refuse each injected defect
@@ -348,7 +354,7 @@ jobs:
   contract-controls:
     needs: inputs
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Reject broken public API wiring and dropped Inbox messages

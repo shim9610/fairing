@@ -9,6 +9,7 @@ use crate::chrome::NavItemDecl;
 use crate::chrome::StatusItemDecl;
 #[cfg(feature = "overlay")]
 use crate::overlay::TileDecl;
+use crate::runtime::take_at;
 
 /// The unit of `shell.add` (Decl).
 #[derive(Debug)]
@@ -195,24 +196,24 @@ impl Registry {
     pub(crate) fn remove(&mut self, id: &str) -> Option<Decl> {
         if let Some(i) = self.screens.iter().position(|d| d.id == id) {
             self.dirty = true;
-            return Some(Decl::Screen(self.screens.remove(i)));
+            return take_at(&mut self.screens, i).map(Decl::Screen);
         }
         if let Some(i) = self.actions.iter().position(|d| d.id == id) {
             self.dirty = true;
-            return Some(Decl::Action(self.actions.remove(i)));
+            return take_at(&mut self.actions, i).map(Decl::Action);
         }
         if let Some(i) = self.status_items.iter().position(|d| d.id == id) {
             self.dirty = true;
-            return Some(Decl::StatusItem(self.status_items.remove(i)));
+            return take_at(&mut self.status_items, i).map(Decl::StatusItem);
         }
         if let Some(i) = self.nav_items.iter().position(|d| d.id == id) {
             self.dirty = true;
-            return Some(Decl::NavItem(self.nav_items.remove(i)));
+            return take_at(&mut self.nav_items, i).map(Decl::NavItem);
         }
         #[cfg(feature = "overlay")]
         if let Some(i) = self.tiles.iter().position(|d| d.id() == id) {
             self.dirty = true;
-            return Some(Decl::Tile(self.tiles.remove(i)));
+            return take_at(&mut self.tiles, i).map(Decl::Tile);
         }
         None
     }

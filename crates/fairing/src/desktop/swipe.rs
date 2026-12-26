@@ -88,7 +88,7 @@ impl PageSwipe {
             let page_pos = self.pos.value() / self.width;
             let heading = (self.pos.is_animating() && !self.pos.is_dragging()).then(|| {
                 (
-                    (self.pos.target() / self.width).clamp(0.0, max),
+                    (self.pos.target() / self.width).max(0.0).min(max),
                     self.pos.velocity() / self.width,
                 )
             });
@@ -138,7 +138,8 @@ impl PageSwipe {
         } else {
             pos.round()
         }
-        .clamp(0.0, max);
+        .max(0.0)
+        .min(max);
         self.spring = tokens.spring;
         self.pos.release(target * self.width, tokens.spring);
         target as usize

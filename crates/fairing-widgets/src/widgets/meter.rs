@@ -312,7 +312,9 @@ impl<'a> Meter<'a> {
                 let galley = painter.layout_no_wrap(text.to_owned(), small.clone(), ink.tick);
                 let w = galley.rect.width();
                 let x = self.position(track, limit.at);
-                let left = (x - w * 0.5).clamp(track.min.x, (track.max.x - w).max(track.min.x));
+                let left = (x - w * 0.5)
+                    .max(track.min.x)
+                    .min((track.max.x - w).max(track.min.x));
                 (
                     Caption {
                         left,

@@ -770,6 +770,8 @@ def check(profile):
     widget_gate.check_surface(data[0], profile)
     widget_entries, widget_sites = widget_gate.check(data[1], profile)
     reviewed = effect_gate.check(profile, data)
+    import compiled_bindings
+    compiled_bindings.check(profile, data)
     result = analyze(data)
     gaps = effect_gate.obligations(graph, result['legacy_callable_fields_requiring_construction_proof'])
     # The separate state-schema job checks exact correspondence with rustdoc.

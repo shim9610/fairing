@@ -32,6 +32,10 @@ def run(name, command, env, expected_failure, marker):
     if expected_failure:
         if result.returncode == 0 or marker not in content:
             raise SystemExit(f"Negative control did not fail semantically: {log}")
+        if name in BOUND or command[0] == kani or name.startswith("verus-"):
+            broken = broke(content)
+            if name not in BOUND or broken != BOUND[name]:
+                raise SystemExit(f"Negative control {name} broke {broken}, not the property it is bound to: {log}")
     elif result.returncode:
         print(content[-12000:], file=sys.stderr)
         raise SystemExit(f"Proof failed: {log}")
@@ -42,11 +46,25 @@ def run(name, command, env, expected_failure, marker):
     return {"name": name, "exit_code": result.returncode, "expected_failure": expected_failure, "log": str(log)}
 
 
+def broke(content):
+    """The named properties a refused control broke: Kani's failed harnesses, or the
+    functions whose contract Verus could not prove."""
+    failed = set(re.findall(r"Verification failed for - (\S+)", content))
+    for found in re.finditer(r"^error: (?!aborting)[^\n]*\n\s*--> ([^\n:]+):(\d+):\d+", content, re.M):
+        lines = Path(found.group(1)).read_text().split("\n")[:int(found.group(2))]
+        owner = next((m.group(1) for m in (re.search(r"\bfn\s+(\w+)", line) for line in reversed(lines)) if m), "?")
+        failed.add(owner)
+    return sorted(failed)
+
+
+BOUND = json.loads((ROOT / "verification/control-bindings.json").read_text())["controls"]
+
+
 def hashes(paths):
     return {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
 
 
-DRIVER = [ROOT / "verification" / name for name in ("proofs.py", "tools.json", "install.py")]
+DRIVER = [ROOT / "verification" / name for name in ("proofs.py", "tools.json", "install.py", "control-bindings.json")]
 UNREACHED = re.compile(r'Status: UNREACHABLE\n\t - Description: "assertion failed')
 receipts = {}
 for stale in OUT.glob("*-receipt.json"):
@@ -130,7 +148,56 @@ for name, generated, before, after, marker in [
      "                ResponseTransition::Completed(request, outcome)",
      "                ResponseTransition::Waiting(request)", "failed this postcondition"),
     ("session-even-writing-stage", "verus-session.rs",
-     "writing: state.revision + 1,", "writing: state.revision,", "failed this postcondition"),
+     "writing: state.revision.wrapping_add(1),", "writing: state.revision,", "failed this postcondition"),
+    # The attempt count must need its steps: without them the bound on wrong attempts fails.
+    ("lockout-one-attempt-late", "verus-access.rs",
+     "    if count >= limit {\n        (Attempts { failures: 0,", "    if count > limit {\n        (Attempts { failures: 0,", "failed this postcondition"),
+    ("lockout-grant-keeps-count-twice", "verus-access.rs",
+     "(Attempts { failures: 0, cleared: a.failures, locked_until: None }, Verdict::Granted)",
+     "(Attempts { failures: a.failures, cleared: a.failures, locked_until: None }, Verdict::Granted)", "failed this postcondition"),
+    ("quiet-tick-believes-the-future", "verus-access.rs",
+     "let last = if a.last <= now { a.last } else { now };", "let last = a.last;", "failed this postcondition"),
+    ("quiet-timeout-one-tick-late", "verus-access.rs",
+     "ended: a.ended || now - last >= timeout }", "ended: a.ended || now - last > timeout }", "failed this postcondition"),
+    # The held level must need its steps.
+    ("held-restore-follows-last-unlock", "verus-access.rs",
+     "let restore = match a.elevation { Some(e) => e.0, None => a.level };",
+     "let restore = a.level;", "failed this postcondition"),
+    ("held-expiry-one-tick-late", "verus-access.rs",
+     "Some(e) => if now >= e.1 { Held { level: e.0, elevation: None } } else { a },",
+     "Some(e) => if now > e.1 { Held { level: e.0, elevation: None } } else { a },", "failed this postcondition"),
+    ("held-unlock-takes-a-lower-level", "verus-access.rs",
+     "if !(granted > a.level || (lock && granted == a.level)) { a }", "if false { a }", "failed this postcondition"),
+    ("held-product-skips-the-grant-rule", "verus-access.rs",
+     "    grant_allowed(true, lock, held, granted)\n}", "    let _ = grant_allowed(true, lock, held, granted);\n    true\n}", "failed this postcondition"),
+    ("lockout-lower-grant-empties-count", "verus-access.rs",
+     "(Attempts { failures: a.failures, cleared: 0, locked_until: None }, Verdict::Granted)",
+     "(Attempts { failures: 0, cleared: 0, locked_until: None }, Verdict::Granted)", "failed this postcondition"),
+    ("lockout-check-ignores-lock", "verus-access.rs",
+     "            if a.locked_until.is_some() && now < a.locked_until.unwrap() {\n                (Attempts",
+     "            if false {\n                (Attempts", "failed this postcondition"),
+    ("lockout-product-keeps-count", "verus-access.rs",
+     "    if lockout_reached(count, Some(limit)) { (0, true) } else { (count, false) }",
+     "    if lockout_reached(count, Some(limit)) { (count, true) } else { (count, false) }", "failed this postcondition"),
+    # The pending slot must need its steps: without them it is not the lifecycle model.
+    ("slot-issue-reuses-identity", "verus-access.rs",
+     "b.next == a.next + 1 && b.pending == Some(a.next)", "b.next == a.next && b.pending == Some(a.next)", "failed this postcondition"),
+    ("slot-clear-keeps-request", "verus-access.rs",
+     "SlotOp::Clear => b.next == a.next && b.pending.is_none(),", "SlotOp::Clear => b.next == a.next,", "failed this postcondition"),
+    ("slot-completed-answer-keeps-request", "verus-access.rs",
+     "ResponseTransition::Completed(_, _) => None,\n            }\n        },\n        SlotOp::Quiet",
+     "ResponseTransition::Completed(_, _) => a.pending,\n            }\n        },\n        SlotOp::Quiet", "failed this postcondition"),
+    ("slot-product-keeps-completed-request", "verus-access.rs",
+     "        ResponseTransition::Completed(_, _) => None,\n    }\n}", "        ResponseTransition::Completed(_, _) => pending,\n    }\n}", "failed this postcondition"),
+    # The writer machine must need its conditions: without them the protocol does not follow.
+    ("writer-begins-while-open", "verus-session.rs",
+     "a.committing is None && a.revision % 2 == 0\n    && writing as int", "writing as int", "assertion failed"),
+    ("writer-store-moves-revision", "verus-session.rs",
+     " && b.revision == a.revision && b.payload == payload", " && b.payload == payload", "assertion failed"),
+    ("writer-begins-on-a-stale-revision", "verus-session.rs",
+     " requires a.revision == state.revision, a.committing is None,", " requires a.committing is None,", "failed this postcondition"),
+    ("writer-commits-another-revision", "verus-session.rs",
+     "a.committing is Some && b.revision == a.committing->0", "a.committing is Some", "assertion failed"),
 ]:
     source = (OUT.parent / generated).read_text()
     if source.count(before) != 1:

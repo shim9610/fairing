@@ -92,6 +92,8 @@ Notable changes to the fairing crates are recorded here. The format follows
   place, and the next toast waiting, until some other frame came.
 - A heads-up banner that a layout takes off the screen while a finger rests on it still times
   out.
+- A frame time that is not a number no longer keeps a tween or a spring from ending. The time
+  it had spent became not a number too, and the motion ran for good.
 
 ### Added
 

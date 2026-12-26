@@ -300,18 +300,23 @@ impl Shell {
         value: SettingValue,
         origin: &WriteOrigin,
     ) {
+        if key.0.as_ref() != keys::RADIO_AIRPLANE {
+            self.write_one_setting(key, value, origin);
+        } else if self.accepts_setting_authority(&key, origin) {
+            self.settings.set(key.clone(), value.clone());
+            let on = matches!(value, SettingValue::Bool(true));
+            for radio in [keys::WIFI_ENABLED, keys::BLUETOOTH_ENABLED] {
+                self.write_one_setting(radio.into(), SettingValue::Bool(!on), origin);
+            }
+            self.events.push(ShellEvent::SettingChanged { key, value });
+        }
+    }
+    /// Any key but airplane mode, which is written as its two radios.
+    fn write_one_setting(&mut self, key: SettingKey, value: SettingValue, origin: &WriteOrigin) {
         if !self.accepts_setting_authority(&key, origin) {
             return;
         }
         self.settings.set(key.clone(), value.clone());
-        if key.0.as_ref() == keys::RADIO_AIRPLANE {
-            let on = matches!(value, SettingValue::Bool(true));
-            for radio in [keys::WIFI_ENABLED, keys::BLUETOOTH_ENABLED] {
-                self.write_admitted_setting(radio.into(), SettingValue::Bool(!on), origin);
-            }
-            self.events.push(ShellEvent::SettingChanged { key, value });
-            return;
-        }
         self.apply_setting_to_backend(&key, &value, origin);
         // Enabling one radio leaves airplane mode without changing the other radio.
         if matches!(key.0.as_ref(), keys::WIFI_ENABLED | keys::BLUETOOTH_ENABLED)
@@ -361,11 +366,7 @@ impl Shell {
             }
             keys::RADIO_AIRPLANE => {
                 for radio in [keys::WIFI_ENABLED, keys::BLUETOOTH_ENABLED] {
-                    self.apply_setting_to_backend(
-                        &radio.into(),
-                        &SettingValue::Bool(!as_bool),
-                        origin,
-                    );
+                    self.accept_bool_target(&radio.into(), !as_bool, origin);
                 }
                 return;
             }

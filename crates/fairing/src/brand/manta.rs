@@ -405,8 +405,10 @@ pub(super) fn paint_manta_in(
 ) {
     let ppp = painter.pixels_per_point();
     let key = key_for(rect, ppp, lod, tones, flip_x, stroke_px);
-    let mesh = cache.borrow_mut().get_or_bake(key, rect, ppp, stroke_px);
-    painter.add(egui::Shape::mesh(mesh));
+    if let Ok(mut cache) = cache.try_borrow_mut() {
+        let mesh = cache.get_or_bake(key, rect, ppp, stroke_px);
+        painter.add(egui::Shape::mesh(mesh));
+    }
 }
 
 /// Put it into [`crate::icons::IconSet::register_painter`] and the mark becomes an
@@ -570,7 +572,7 @@ fn taper(mesh: &mut Mesh, pts: &[Pos2], color: Color32, half0: f32, half1: f32) 
     for (i, &p) in pts.iter().enumerate() {
         // An endpoint takes itself as its neighbour — the one-sided difference becomes the tangent.
         let prev = pts.get(i.wrapping_sub(1)).copied().unwrap_or(p);
-        let next = pts.get(i + 1).copied().unwrap_or(p);
+        let next = pts.get(i.saturating_add(1)).copied().unwrap_or(p);
         let t = next - prev;
         let len = t.length();
         let normal = if len > f32::EPSILON {
@@ -579,7 +581,7 @@ fn taper(mesh: &mut Mesh, pts: &[Pos2], color: Color32, half0: f32, half1: f32) 
             egui::Vec2::ZERO
         };
         #[expect(clippy::cast_precision_loss, reason = "the sample index is small")]
-        let k = i as f32 / (n - 1) as f32;
+        let k = i as f32 / n.saturating_sub(1) as f32;
         let half = (half1 - half0).mul_add(k, half0);
         a.push(p + normal * half);
         b.push(p - normal * half);

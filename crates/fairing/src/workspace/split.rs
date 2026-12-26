@@ -216,7 +216,7 @@ impl Split {
             return Released::Close(1);
         }
         let (lo, hi) = bounds.unwrap_or((0.5, 0.5));
-        let target = ratio.clamp(lo, hi);
+        let target = ratio.max(lo).min(hi);
         if reduce {
             self.ratio.snap(target);
         } else {
@@ -232,7 +232,7 @@ impl Split {
     pub(crate) fn even(&mut self, bounds: Option<(f32, f32)>, tokens: &MotionTokens) {
         let reduce = tokens.reduce;
         let (lo, hi) = bounds.unwrap_or((0.5, 0.5));
-        let target = 0.5_f32.clamp(lo, hi);
+        let target = 0.5_f32.max(lo).min(hi);
         if reduce {
             self.ratio.snap(target);
         } else {
@@ -251,7 +251,7 @@ impl Split {
             return;
         };
         let ratio = self.ratio.value();
-        let held = ratio.clamp(lo, hi);
+        let held = ratio.max(lo).min(hi);
         if (held - ratio).abs() > f32::EPSILON {
             self.ratio.snap(held);
             self.resize_owed = true;
@@ -316,7 +316,7 @@ impl Split {
             }
             Phase::Entering(pane) | Phase::Leaving(pane) => (pane.min(1), self.presence.value()),
         };
-        let stay = 1 - moving;
+        let stay = 1usize.saturating_sub(moving);
         // The one staying grows between its share and the whole content.
         let staying = lerp_rect(content, pane_of(rest, stay), p);
         // The band rides its inner edge, and past the band the pane coming or going keeps its

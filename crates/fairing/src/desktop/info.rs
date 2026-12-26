@@ -326,7 +326,7 @@ fn lay_out(
         content_h += gap + galley.size().y;
     }
     let size = egui::vec2(
-        (content_w.min(inner) + 2.0 * pad).clamp(least, widest),
+        (content_w.min(inner) + 2.0 * pad).max(least).min(widest),
         content_h + 2.0 * pad,
     );
     let (rect, tip, below) = place(size, anchor, area, p.caret, radius);
@@ -387,14 +387,18 @@ fn place(
     } else {
         anchor.top() - caret - size.y
     };
-    let top = top.clamp(area.top(), (area.bottom() - size.y).max(area.top()));
+    let top = top
+        .max(area.top())
+        .min((area.bottom() - size.y).max(area.top()));
     let left = (anchor.center().x - size.x / 2.0)
-        .clamp(area.left(), (area.right() - size.x).max(area.left()));
+        .max(area.left())
+        .min((area.right() - size.x).max(area.left()));
     let rect = Rect::from_min_size(egui::pos2(left, top), size);
-    let caret_x = anchor.center().x.clamp(
-        rect.left() + radius + caret,
-        (rect.right() - radius - caret).max(rect.left() + radius + caret),
-    );
+    let caret_x = anchor
+        .center()
+        .x
+        .max(rect.left() + radius + caret)
+        .min((rect.right() - radius - caret).max(rect.left() + radius + caret));
     let tip = if below {
         egui::pos2(caret_x, rect.top() - caret)
     } else {

@@ -103,7 +103,7 @@ impl DesktopView {
         if pages.is_empty() {
             pages.push(Page::new(columns, rows));
         }
-        *page_index = (*page_index).min(pages.len() - 1);
+        *page_index = (*page_index).min(pages.len().saturating_sub(1));
         // The record list is built only here (the render path only refreshes values).
         records.clear();
         for slot in pages
