@@ -1,6 +1,7 @@
 """Negative controls over the fresh compiled keyboard hook and the state gate."""
 from copy import deepcopy
 import json
+import re
 import unittest
 
 import effect_gate as gate
@@ -346,7 +347,9 @@ class KernelFrameControls(unittest.TestCase):
             return "start_clock", "session.elevation written from"
 
         def restored_from_elsewhere(bodies):
-            block, index = self.statement(self.body(bodies, "tick"), " = move (_28.0: access::Subject)")
+            block, index = next((block, index) for block in self.body(bodies, "tick")["blocks"]
+                                for index, statement in enumerate(block["statements"])
+                                if re.search(r" = move \(_\d+\.0: access::Subject\)$", statement))
             block["statements"][index] = block["statements"][index].split(" = ")[0] + " = move _2"
             return "tick", "session.subject written from time"
 
