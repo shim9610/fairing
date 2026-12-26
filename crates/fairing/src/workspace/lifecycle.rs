@@ -66,10 +66,11 @@ impl Workspace {
         // Run it out: the longest step a tick takes, until nothing moves (a spring may take a
         // second or two of steps; the guard is only against one that never settles).
         let mut left = None;
-        let mut guard = 0;
-        while split.is_moving() && guard < 4096 {
+        for _ in 0..4096 {
+            if !split.is_moving() {
+                break;
+            }
             left = left.or(split.tick(crate::motion::MAX_DT));
-            guard += 1;
         }
         match (phase, left) {
             (_, Some(pane)) | (Phase::Leaving(pane), None) => self.finish_leaving(pane),
@@ -607,7 +608,7 @@ impl Workspace {
     }
     pub(super) fn prune_empty_tasks(&mut self, _tokens: &MotionTokens) {
         let mut index = 0;
-        while index < self.tasks.len() {
+        for _ in 0..self.tasks.len() {
             if self.tasks.get(index).is_some_and(Task::is_empty) {
                 self.tasks.remove(index);
                 self.shift_panes_after_remove(index);

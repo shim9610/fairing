@@ -526,11 +526,12 @@ impl Geometry {
     }
 }
 
-fn gcd(mut a: u16, mut b: u16) -> u16 {
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    a
+/// The greatest common divisor of two distances on a grid a few dots wide.
+fn gcd(a: u16, b: u16) -> u16 {
+    (1..=a.max(b))
+        .rev()
+        .find(|&d| a.is_multiple_of(d) && b.is_multiple_of(d))
+        .unwrap_or(0)
 }
 
 /// Take `dot` onto `path` — and first any dot not yet taken that the stroke to it crosses.

@@ -1491,6 +1491,9 @@ impl Access {
     /// End a temporary unlock that ran out and time the session out, before commands or input.
     /// Returns the change it made, for the shell to announce and propagate.
     pub(crate) fn tick(&mut self, now: Instant) -> Option<SessionChange> {
+        // [`Access::set_subject`] stamps the wall clock, which can be ahead of the shell's. A
+        // touch from later than now would keep a session no one is at until the shell caught up.
+        self.session.last_activity = self.session.last_activity.min(now);
         if let Some(change) = self.sync_token(now) {
             return Some(change);
         }
@@ -2025,6 +2028,23 @@ mod tests {
             ))
         );
         assert_eq!(book.borrow().calls, Vec::<String>::new());
+        Ok(())
+    }
+
+    /// An activity stamped ahead of the shell's clock does not put the timeout off: the quiet
+    /// stretch is measured from the first tick that sees it.
+    #[test]
+    fn a_touch_from_the_future_does_not_put_the_timeout_off() -> crate::Result<()> {
+        let mut cfg = three("switch");
+        cfg.session_timeout_secs = 60;
+        let mut access = Access::from_config(&cfg)?;
+        let start = Instant::now();
+        access.start_clock(start);
+        access.set_subject_at(level(2), start + Duration::from_hours(1));
+        assert!(access.tick(start).is_none());
+        assert!(access.tick(start + Duration::from_secs(59)).is_none());
+        let change = access.tick(start + Duration::from_secs(60));
+        assert_eq!(change.map(|c| c.reason), Some(ChangeReason::Timeout));
         Ok(())
     }
 

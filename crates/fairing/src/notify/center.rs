@@ -274,7 +274,7 @@ impl NotificationCenter {
 
     /// Defensive cleanup; normal admission never exceeds the hard cap.
     fn enforce_cap(&mut self) {
-        while self.items.len() > self.max_items {
+        for _ in self.max_items..self.items.len() {
             let Some(pos) = self.items.iter().rposition(|n| !n.persistent) else {
                 break;
             };

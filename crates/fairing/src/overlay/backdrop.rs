@@ -97,15 +97,11 @@ pub(super) fn frost(image: &ColorImage) -> Result<ColorImage, FrostError> {
     if source > MAX_SOURCE_PIXELS {
         return Err(FrostError::TooLarge);
     }
-    let mut factor = SHRINK;
-    let (w, h) = loop {
-        let w = width.div_ceil(factor);
-        let h = height.div_ceil(factor);
-        if w.checked_mul(h).is_some_and(|n| n <= MAX_FROST_PIXELS) && w <= 512 {
-            break (w, h);
-        }
-        factor = factor.checked_mul(2).ok_or(FrostError::TooLarge)?;
-    };
+    let (factor, w, h) = (0..usize::BITS)
+        .map_while(|k| SHRINK.checked_mul(1usize.checked_shl(k)?))
+        .map(|factor| (factor, width.div_ceil(factor), height.div_ceil(factor)))
+        .find(|&(_, w, h)| w.checked_mul(h).is_some_and(|n| n <= MAX_FROST_PIXELS) && w <= 512)
+        .ok_or(FrostError::TooLarge)?;
     let count = w.checked_mul(h).ok_or(FrostError::TooLarge)?;
     // Every buffer is fallible and bounded, including the column scratch formerly allocated per pass.
     let mut px = storage(count, Sum::default())?;

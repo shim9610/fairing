@@ -1135,7 +1135,7 @@ impl SlotPaint<'_> {
 
 /// Extend the pages so that `index` exists.
 fn ensure_page(pages: &mut Vec<Page>, index: usize, columns: u8, rows: u8) {
-    while pages.len() <= index {
+    for _ in pages.len()..=index {
         pages.push(Page::new(columns, rows));
     }
 }

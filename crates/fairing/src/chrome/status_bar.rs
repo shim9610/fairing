@@ -959,9 +959,12 @@ impl StatusBar {
     /// rightmost. The last one stays — overflowing and clipped still beats an empty bar. A
     /// collapsed item stays in the buffer, not shown, so a layout can still be told of it.
     fn collapse(&mut self, available: f32) {
-        while total_width(&self.layout, self.item_gap) > available
-            && self.layout.iter().filter(|placed| placed.shown).count() > 1
-        {
+        for _ in 0..self.layout.len() {
+            if total_width(&self.layout, self.item_gap) <= available
+                || self.layout.iter().filter(|placed| placed.shown).count() <= 1
+            {
+                break;
+            }
             let Some(victim) = self
                 .layout
                 .iter_mut()

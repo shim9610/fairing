@@ -278,14 +278,13 @@ impl Workspace {
         ];
         for (pane, want) in wanted.into_iter().enumerate() {
             let base = Self::slot_base(pane);
-            while self.warmed_slots.get(pane).is_some_and(|w| *w < want) {
-                let Some(warmed) = self.warmed_slots.get_mut(pane) else {
-                    break;
-                };
-                let slot = base.saturating_add(*warmed);
-                *warmed = warmed.saturating_add(1);
-                warm_slot(ctx, slot, content);
+            let Some(warmed) = self.warmed_slots.get_mut(pane) else {
+                continue;
+            };
+            for slot in *warmed..want {
+                warm_slot(ctx, base.saturating_add(slot), content);
             }
+            *warmed = want.max(*warmed);
         }
     }
     /// This frame's A2 values ([`HomeFrame::IDLE`] where there are none).

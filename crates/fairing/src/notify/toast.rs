@@ -241,7 +241,7 @@ impl ToastQueue {
         self.pending_capacity = capacity.min(65_536);
         let discarded = self.queue.len().saturating_sub(self.pending_capacity);
         if self.overflow == super::OverflowPolicy::KeepLatest {
-            while self.queue.len() > self.pending_capacity {
+            for _ in 0..discarded {
                 self.evict_pending();
             }
         } else {
@@ -353,10 +353,10 @@ impl ToastQueue {
             self.allocation_blocked = false;
             self.retry_after = None;
         }
-        while !self.allocation_blocked
-            && !self.queue.is_empty()
-            && self.visible.len() < self.max_visible
-        {
+        for _ in self.visible.len()..self.max_visible {
+            if self.allocation_blocked || self.queue.is_empty() {
+                break;
+            }
             if self.visible.try_reserve(1).is_err()
                 || self
                     .rests
