@@ -553,6 +553,20 @@ value back to the arguments, fields and calls it is made of:
   definition beside it. Four mutations of the machine each break the lemma they are bound
   to. Assumed: the counter is read and stepped as one atomic operation.
 
+- **The attempt count.** [`verus/access.py`](../verification/verus/access.py) proves, for
+  the built-in table and histories of any length: in a stretch with no lockout and no
+  grant, fewer wrong attempts than the limit are answered as denied, because the next one
+  locks; and a locked table grants nothing, right or wrong, before the time it names. The
+  production counting and limit rules applied as the table applies them are the step of
+  that machine. On the compiled table: the count, the set-aside count and the lock time
+  are written only by those steps; a table still locked answers before it compares
+  anything; a refused grant puts the set-aside count back and counts. Four mutations of
+  the machine and four compiled defects are refused. Not proved: that the time the table
+  is given never goes back, and that adding the lock to it does not overflow. Not a
+  property of the count at all: a grant the shell takes empties it, so someone who holds
+  a credential of a lower level can spend the allowance again after each of their own
+  logins when guessing a higher one.
+
 - **Work that waits.** The places that hold a request, a command, stamped work or a
   stamp are read from the type inventory and must be the reviewed ones; a new holder is
   refused. Nothing a request or a command can hold, through any product type, is an
@@ -564,7 +578,7 @@ value back to the arguments, fields and calls it is made of:
   follows a lock is stored only by the request for it, dropped before a session is
   reset on logout, and run only after the access rule is asked again.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles forty-nine
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles fifty-three
 defects into the product and requires the refusal that names each. `session_bindings.py`
 and `protected_bindings.py` no longer match text; they only list the files the receipts
 depend on.
@@ -623,8 +637,8 @@ Fairing's own code still to prove:
   when the session ends. The queues themselves are checked on the compiled product (see
   "Work that waits" above).
 - The authentication lifecycle of the routed shell beyond the bounded histories above:
-  lockout, idle lock, the switch unlock mode and several methods. The pending slot itself is
-  proved for histories of any length.
+  idle lock, the switch unlock mode and several methods. The pending slot and the attempt
+  count of the built-in table are proved for histories of any length.
 - For its atomic publication, only what the memory model is assumed to give: one total order
   of sequentially consistent accesses, with a reader's loads in program order. Given that,
   the writer machine above is proved for histories of any length; Loom covers bounded scenarios

@@ -239,6 +239,115 @@ pub fn answer_is_a_slot_step(pending: Option<usize>, request: usize, current: bo
         ResponseTransition::Completed(_, _) => None,
     }
 }
+
+// The attempt count of the built-in table as it holds it. `cleared` is the count a right
+// credential set aside until the shell takes or refuses the grant. Times are the table's
+// clock as integers. The compiled bodies are checked to be these steps (lockout in
+// compiled_bindings.py).
+pub struct Attempts { pub failures: u32, pub cleared: u32, pub locked_until: Option<int> }
+
+pub enum AttemptOp {
+    Check { now: int, right: bool },
+    Refused { now: int },
+}
+
+pub enum Verdict { Granted, Denied, Locked }
+
+pub open spec fn failed(failures: u32, limit: u32, now: int, lock: int) -> (Attempts, Verdict) {
+    let count = if failures < u32::MAX { (failures + 1) as u32 } else { failures };
+    if count >= limit {
+        (Attempts { failures: 0, cleared: 0, locked_until: Some(now + lock) }, Verdict::Locked)
+    } else {
+        (Attempts { failures: count, cleared: 0, locked_until: None }, Verdict::Denied)
+    }
+}
+
+pub open spec fn attempt(a: Attempts, op: AttemptOp, limit: u32, lock: int) -> (Attempts, Verdict) {
+    match op {
+        AttemptOp::Check { now, right } =>
+            if a.locked_until.is_some() && now < a.locked_until.unwrap() {
+                (Attempts { failures: a.failures, cleared: 0, locked_until: a.locked_until }, Verdict::Locked)
+            } else if right {
+                (Attempts { failures: 0, cleared: a.failures, locked_until: None }, Verdict::Granted)
+            } else {
+                failed(a.failures, limit, now, lock)
+            },
+        AttemptOp::Refused { now } => {
+            let back = if (a.failures as int) + (a.cleared as int) > (u32::MAX as int) { u32::MAX } else { (a.failures + a.cleared) as u32 };
+            let (next, verdict) = failed(back, limit, now, lock);
+            // A lock the table is already under is not shortened by a refusal.
+            (Attempts { locked_until: if verdict is Locked { next.locked_until } else { a.locked_until }, ..next }, verdict)
+        },
+    }
+}
+
+pub open spec fn attempts_inv(a: Attempts, limit: u32) -> bool {
+    (a.failures as int) + (a.cleared as int) < (limit as int)
+}
+
+pub open spec fn attempt_history(states: Seq<Attempts>, ops: Seq<AttemptOp>, limit: u32, lock: int) -> bool {
+    states.len() == ops.len() + 1 && limit >= 1 && attempts_inv(states[0], limit)
+    && forall|i: int| 0 <= i < ops.len() ==> states[i+1] == #[trigger] attempt(states[i], ops[i], limit, lock).0
+}
+
+proof fn attempts_inv_holds(states: Seq<Attempts>, ops: Seq<AttemptOp>, limit: u32, lock: int, n: int)
+    requires attempt_history(states, ops, limit, lock), 0 <= n < states.len(),
+    ensures attempts_inv(states[n], limit),
+    decreases n,
+{
+    if n > 0 {
+        attempts_inv_holds(states, ops, limit, lock, n - 1);
+        let i = n - 1;
+        assert(states[i+1] == attempt(states[i], ops[i], limit, lock).0);
+    }
+}
+
+// How many attempts in [lo, hi) were denied.
+pub open spec fn denials(states: Seq<Attempts>, ops: Seq<AttemptOp>, limit: u32, lock: int, lo: int, hi: int) -> int
+    decreases hi - lo,
+{
+    if hi <= lo { 0 } else {
+        denials(states, ops, limit, lock, lo, hi - 1)
+            + if attempt(states[hi - 1], ops[hi - 1], limit, lock).1 is Denied { 1int } else { 0int }
+    }
+}
+
+// In a stretch of any length with no lockout and no grant, fewer wrong attempts than the
+// limit are answered Denied: the next one locks.
+pub proof fn wrong_attempts_are_bounded(states: Seq<Attempts>, ops: Seq<AttemptOp>, limit: u32, lock: int, lo: int, hi: int)
+    requires attempt_history(states, ops, limit, lock), 0 <= lo <= hi <= ops.len(),
+             forall|i: int| lo <= i < hi ==> !(#[trigger] attempt(states[i], ops[i], limit, lock).1 is Locked)
+                 && !(attempt(states[i], ops[i], limit, lock).1 is Granted),
+    ensures states[hi].failures as int >= states[lo].failures as int + denials(states, ops, limit, lock, lo, hi),
+            denials(states, ops, limit, lock, lo, hi) < (limit as int),
+    decreases hi - lo,
+{
+    attempts_inv_holds(states, ops, limit, lock, hi);
+    if lo < hi {
+        let i = hi - 1;
+        wrong_attempts_are_bounded(states, ops, limit, lock, lo, i);
+        attempts_inv_holds(states, ops, limit, lock, i);
+        assert(states[i+1] == attempt(states[i], ops[i], limit, lock).0);
+        assert(!(attempt(states[i], ops[i], limit, lock).1 is Locked));
+    }
+}
+
+// Under a lock no credential is granted, right or wrong, until the time it names.
+pub proof fn locked_table_grants_nothing(a: Attempts, now: int, right: bool, limit: u32, lock: int)
+    requires a.locked_until.is_some(), now < a.locked_until.unwrap(),
+    ensures attempt(a, AttemptOp::Check { now, right }, limit, lock).1 is Locked,
+            attempt(a, AttemptOp::Check { now, right }, limit, lock).0.locked_until == a.locked_until,
+{
+}
+
+// The production count and limit rules, applied as the table applies them, are `failed`.
+pub fn fail_is_the_step(failures: u32, limit: u32, Ghost(now): Ghost<int>, Ghost(lock): Ghost<int>) -> (out: (u32, bool))
+    ensures out.1 == (failed(failures, limit, now, lock).1 is Locked),
+            out.0 == failed(failures, limit, now, lock).0.failures,
+{
+    let count = next_failure(failures);
+    if lockout_reached(count, Some(limit)) { (0, true) } else { (count, false) }
+}
 """
 args.output.parent.mkdir(parents=True, exist_ok=True)
 args.output.write_text(header + "\nuse vstd::prelude::*;\nverus! {\n" +

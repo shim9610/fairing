@@ -852,6 +852,56 @@ def deferred(p):
             'What follows a lock is kept past the session or run without the access rule')
 
 
+def lockout(p):
+    """The built-in table keeps its attempt count by the steps of the proved machine
+    (verus/access.py): a locked table answers before it compares anything, a wrong
+    attempt counts by the proved rule and locks at the limit with the count emptied, a
+    right one sets the count aside, and a refused grant puts it back and counts."""
+    table, rules = 'fairing::access::auth::PinTable', 'fairing::access::rules::'
+    failures, cleared, until, limit, lock = (p.field(table, name) for name in (
+        'failures', 'cleared', 'locked_until', 'attempt_limit', 'lock'))
+    check, fail = p.body(table + '::check'), p.body(table + '::fail')
+    refused = p.body('fairing::<access::auth::PinTable as access::auth::Authenticator>::refused')
+    never = 'std::option::Option::<std::time::Instant>::None'
+    length = f'std::option::Option::<T>::unwrap_or(*a1.{lock}, access::auth::DEFAULT_LOCK)'
+    ends = f'std::option::Option::<std::time::Instant>::Some(std::option::Option::<T>::unwrap_or(std::time::Instant::checked_add(&a2, {length}), a2))'
+    taken = f'core::num::<impl u32>::saturating_add(*a1.{failures}, std::mem::take(&*a1.{cleared}))'
+    require(writes(p, table, 'failures') == ({refused.name: [taken], fail.name: [f'{rules}next_failure(*a1.{failures})', '0_u32']},
+                                             {check.name: 1})
+            and writes(p, table, 'cleared') == ({check.name: ['0_u32', f'std::mem::take(&*a1.{failures})']}, {refused.name: 1})
+            and writes(p, table, 'locked_until') == ({check.name: [never], fail.name: [ends]}, {})
+            and set(p.callers('fairing::access::auth::Impl::fail')) == {check.name, refused.name},
+            'The attempt count is not kept as proved')
+    # A wrong attempt: count, ask the limit rule about the new count, and only at the limit lock and empty.
+    counted, asked = fail.one(rules + 'next_failure'), fail.one(rules + 'lockout_reached')
+    decided = fail.blocks[asked['successors'][0]]
+    locks = [b for b in fail.blocks.values() if any(re.match(r'\(\(\*_1\)\.(%d|%d): ' % (until, failures), s) and b is not asked
+                                                    for s in b['statements'])]
+    require(counted['block'] == 0 and counted['successors'] == [asked['block']]
+            and fail.call(asked) == f'{rules}lockout_reached(*a1.{failures}, *a1.{limit})'
+            and decided['kind'] == 'switch' and [b['value'] for b in decided['branches']] == ['0']
+            and len(locks) == 1 and fail.reaches(fail.blocks[decided['otherwise']], locks[0])
+            and not fail.reaches(fail.blocks[decided['branches'][0]['target']], locks[0]),
+            'The attempt count is not kept as proved')
+    # A check: the set-aside count is dropped first, and a table still locked answers at once.
+    first = check.blocks[0]
+    compares = check.calls('std::iter::Iterator::fold')
+    misses, sets = check.one('fairing::access::auth::Impl::fail'), check.one('std::mem::take')
+    early = check.one('std::cmp::PartialOrd::lt')
+    waits = check.blocks[early['successors'][0]]
+    require(first['statements'][0] == f'((*_1).{cleared}: u32) = const 0_u32' and first['kind'] == 'switch'
+            and check.blocks[next(b['target'] for b in first['branches'] if b['value'] == '1')] is early
+            and check.call(early) == f'std::cmp::PartialOrd::lt(&a3, &*a1.{until} as Some.0)'
+            and waits['kind'] == 'switch' and [b['value'] for b in waits['branches']] == ['0']
+            and len(compares) == 2
+            and not any(check.reaches(check.blocks[waits['otherwise']], b) for b in (*compares, misses, sets)),
+            'A locked table can still compare a credential')
+    require(check.call(misses).startswith('fairing::access::auth::Impl::fail(a1, a3, ')
+            and refused.call(refused.one('fairing::access::auth::Impl::fail')) == 'fairing::access::auth::Impl::fail(a1, a2, "")'
+            and refused.before(refused.one('core::num::<impl u32>::saturating_add'), refused.one('fairing::access::auth::Impl::fail')),
+            'The attempt count is not kept as proved')
+
+
 def session_ends(p):
     """A token that says it is over is taken out of the shell, a reading on another clock is
     refused before the session is looked at, and a shell with token sessions never treats its
@@ -1177,7 +1227,7 @@ def registration(p):
 
 
 CHECKS = (session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared, builder,
-          registration, writer, deferred)
+          registration, writer, deferred, lockout)
 
 
 def check(profile, crates):

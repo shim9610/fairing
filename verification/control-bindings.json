@@ -321,6 +321,19 @@
   ],
   "verus-slot-product-keeps-completed-request": [
    "answer_is_a_slot_step"
+  ],
+  "verus-lockout-one-attempt-late": [
+   "attempts_inv_holds",
+   "fail_is_the_step"
+  ],
+  "verus-lockout-grant-keeps-count-twice": [
+   "attempts_inv_holds"
+  ],
+  "verus-lockout-check-ignores-lock": [
+   "locked_table_grants_nothing"
+  ],
+  "verus-lockout-product-keeps-count": [
+   "fail_is_the_step"
   ]
  },
  "joint_state": {

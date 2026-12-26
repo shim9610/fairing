@@ -241,6 +241,19 @@ CASES = {
         SHELL, '            self.pending_auth = None;\n            self.after_lock = None;\n            let from = self.access.reset(self.mono, SessionEnd::Logout);\n',
         '            self.pending_auth = None;\n            let from = self.access.reset(self.mono, SessionEnd::Logout);\n',
         'What follows a lock is kept past the session or run without the access rule'),
+    'a locked table that still compares': (
+        AUTH, '            if now < until {\n                return AuthOutcome::Locked {',
+        '            if now < until && self.pins.is_empty() {\n                return AuthOutcome::Locked {',
+        'A locked table can still compare a credential'),
+    'a lockout that leaves the count standing': (
+        AUTH, '            // A fresh allowance once the lock runs out, not one more try.\n            self.failures = 0;\n', '',
+        'The attempt count is not kept as proved'),
+    'a right credential that forgets the count': (
+        AUTH, '                self.cleared = std::mem::take(&mut self.failures);\n', '                self.failures = 0;\n',
+        'The attempt count is not kept as proved'),
+    'a refused grant that does not put the count back': (
+        AUTH, '            .saturating_add(std::mem::take(&mut self.cleared));\n', '            .saturating_add(0);\n',
+        'The attempt count is not kept as proved'),
 }
 
 

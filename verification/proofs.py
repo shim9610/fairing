@@ -149,6 +149,18 @@ for name, generated, before, after, marker in [
      "                ResponseTransition::Waiting(request)", "failed this postcondition"),
     ("session-even-writing-stage", "verus-session.rs",
      "writing: state.revision + 1,", "writing: state.revision,", "failed this postcondition"),
+    # The attempt count must need its steps: without them the bound on wrong attempts fails.
+    ("lockout-one-attempt-late", "verus-access.rs",
+     "    if count >= limit {\n        (Attempts { failures: 0,", "    if count > limit {\n        (Attempts { failures: 0,", "failed this postcondition"),
+    ("lockout-grant-keeps-count-twice", "verus-access.rs",
+     "(Attempts { failures: 0, cleared: a.failures, locked_until: None }, Verdict::Granted)",
+     "(Attempts { failures: a.failures, cleared: a.failures, locked_until: None }, Verdict::Granted)", "failed this postcondition"),
+    ("lockout-check-ignores-lock", "verus-access.rs",
+     "            if a.locked_until.is_some() && now < a.locked_until.unwrap() {\n                (Attempts",
+     "            if false {\n                (Attempts", "failed this postcondition"),
+    ("lockout-product-keeps-count", "verus-access.rs",
+     "    if lockout_reached(count, Some(limit)) { (0, true) } else { (count, false) }",
+     "    if lockout_reached(count, Some(limit)) { (count, true) } else { (count, false) }", "failed this postcondition"),
     # The pending slot must need its steps: without them it is not the lifecycle model.
     ("slot-issue-reuses-identity", "verus-access.rs",
      "b.next == a.next + 1 && b.pending == Some(a.next)", "b.next == a.next && b.pending == Some(a.next)", "failed this postcondition"),
