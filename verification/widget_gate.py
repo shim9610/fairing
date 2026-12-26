@@ -71,7 +71,10 @@ OUTPUT = KERNEL + 'ControlOutput'
 def stable_predicate(predicate):
     # Rustc's debug spelling of late-bound regions contains session-local
     # indices and a crate disambiguator. Keep the crate and entire item path.
-    return re.sub(r'DefId\(\d+:\d+ ~ (\w+)\[[0-9a-f]+\]::', r'DefId(\1::', predicate)
+    predicate = re.sub(r'DefId\(\d+:\d+ ~ (\w+)\[[0-9a-f]+\]::', r'DefId(\1::', predicate)
+    # A closure type is spelled with where it stands. Its file is kept; its line
+    # moves with every edit above it and is no part of the signature.
+    return re.sub(r'(\{closure@[^{}:]+):\d+:\d+: \d+:\d+\}', r'\1}', predicate)
 
 
 def signatures(inventory):
@@ -82,10 +85,10 @@ def signatures(inventory):
         if b['closure'] or not (b['public'] or b['impl_protocol'] or b['id'].startswith('kernel::')):
             continue
         module = (b['impl_owner'] or inventory['crate'] + '::' + b['id']).split('::')[:2]
-        args = [a['type'] for a in b['locals'][1:b['argument_count'] + 1]]
+        args = [stable_predicate(a['type']) for a in b['locals'][1:b['argument_count'] + 1]]
         bounds = sorted(stable_predicate(c['predicate']) for c in b['bounds'])
         record = [b['id'], b['visibility'], b['impl_owner'], b['impl_protocol'], args,
-                  b['return_type'], bounds]
+                  stable_predicate(b['return_type']), bounds]
         modules.setdefault('::'.join(module), []).append(json.dumps(record))
     return {k: hashlib.sha256('\n'.join(sorted(v)).encode()).hexdigest() for k, v in modules.items()}
 

@@ -551,6 +551,8 @@ The MIR check in `verification/widget_gate.py` compares compiled public
 function bodies, trait implementations and widget kernel helper signatures
 in both crates against `verification/widget-signatures.json`. The fingerprints
 include argument and result types, owner, trait, visibility and trait bounds.
+A closure inside such a type is recorded by its file, without its line, which moves
+with every edit above it.
 Review a changed group by comparing the two compiler inventories before
 updating it. The API decision ledger covers public declarations. The separate
 entry list must also match the detected control implementations, shared

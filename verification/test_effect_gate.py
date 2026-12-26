@@ -777,6 +777,19 @@ class WidgetControls(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'Unreviewed compiled signature'):
             self.gate.check(dict(self.inventory, bodies=self.inventory['bodies'] + [raw]))
 
+    def test_a_closure_in_a_signature_may_move_down_its_file_and_no_more(self):
+        entry = next(b for b in self.inventory['bodies'] if b['id'].endswith('::recent'))
+        rest = [b for b in self.inventory['bodies'] if b is not entry]
+        place = re.search(r'display\.rs(:\d+:\d+: \d+:\d+)', entry['return_type'])
+        def check(old, new):
+            moved = dict(entry, return_type=entry['return_type'].replace(old, new))
+            self.assertNotEqual(moved, entry)
+            self.gate.check_surface(dict(self.inventory, bodies=rest + [moved]), 'all')
+        check(place.group(1), ':7:1: 7:9')
+        for old, new in ((place.group(), 'other.rs:7:1: 7:9'), ('FilterMap', 'Map')):
+            with self.assertRaisesRegex(AssertionError, 'Unreviewed compiled signature'):
+                check(old, new)
+
     def test_control_cannot_be_removed_retyped_or_retargeted(self):
         bodies = self.inventory['bodies']
         entry = next(b for b in bodies if b['id'].endswith('BigButton as kernel::Control>::render'))

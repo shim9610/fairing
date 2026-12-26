@@ -1232,6 +1232,7 @@ pub mod gesture {
     #[derive(Clone, Copy, PartialEq, Eq, kani::Arbitrary)]
     /*@ crates/fairing/src/gesture/edge.rs :: :: pub enum Edge { */
     impl Edge {
+        /*@ crates/fairing/src/gesture/edge.rs :: impl Edge { :: const fn bit( */
         /*@ crates/fairing/src/gesture/edge.rs :: impl Edge { :: pub fn index( */
         /*@ crates/fairing/src/gesture/edge.rs :: impl Edge { :: pub fn inward( */
         /*@ crates/fairing/src/gesture/edge.rs :: impl Edge { :: pub fn along( */
