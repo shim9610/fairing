@@ -824,8 +824,9 @@ fn mantas(mesh: &mut Mesh, g: Geo, c: AbyssColors, count: usize, ppp: f32) {
         let (u, v) = flight_path(g.a, t);
         let raw = g.at(u, v);
         let center = pos2(
-            raw.x.clamp(safe.min.x, safe.max.x),
-            raw.y.clamp(safe.min.y, safe.max.y),
+            // A rect thinner than the margin leaves no safe area; the bounds stay in order.
+            raw.x.clamp(safe.min.x, safe.max.x.max(safe.min.x)),
+            raw.y.clamp(safe.min.y, safe.max.y.max(safe.min.y)),
         );
         let width = wf * g.s;
         let rect = Rect::from_center_size(center, egui::vec2(width, width * GRID_H / GRID_W));

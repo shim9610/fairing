@@ -236,7 +236,9 @@ impl<'a> WheelPicker<'a> {
         let reach = f32::from(self.rows.max(1) / 2) + 1.0;
         for row in self.rows_at(rect, row_h, pos) {
             // The dimmest a row gets at the drum's edge is the theme's `fade_floor`.
-            let alpha = (1.0 - row.distance / reach).clamp(cx.theme.control.fade_floor, 1.0);
+            // A floor above one, or not a number, reads as one.
+            let alpha =
+                (1.0 - row.distance / reach).clamp(cx.theme.control.fade_floor.min(1.0), 1.0);
             let text = self.options.get(row.index).copied().unwrap_or_default();
             painter.text(
                 row.rect.center(),

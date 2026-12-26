@@ -948,7 +948,8 @@ fn draw(
         cover.min,
         egui::pos2(
             cover.max.x,
-            bottom.clamp(cover.min.y + target * 4.0, cover.max.y),
+            // A cover shorter than four controls keeps the room inside it; the bounds stay in order.
+            bottom.clamp((cover.min.y + target * 4.0).min(cover.max.y), cover.max.y),
         ),
     )
     .shrink(theme.metrics.screen_inset);

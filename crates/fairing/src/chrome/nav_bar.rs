@@ -579,9 +579,11 @@ impl NavBar {
 /// buffer has grown).
 fn even_cells(bar: Rect, count: usize, metrics: &crate::theme::Metrics, cells: &mut Vec<Rect>) {
     cells.clear();
+    // A span below one would put the most under the least; the bounds stay in order.
+    let least = metrics.touch_target.min(bar.width());
     let width = (bar.width() / count.max(1) as f32).clamp(
-        metrics.touch_target.min(bar.width()),
-        metrics.touch_target * metrics.nav_item_max_span,
+        least,
+        (metrics.touch_target * metrics.nav_item_max_span).max(least),
     );
     let start_x = bar.center().x - width * count as f32 / 2.0;
     cells.extend((0..count).map(|index| {

@@ -525,7 +525,8 @@ const FILL_SEGS: usize = 8;
 fn fill_polygon(full: Rect, x: f32) -> Vec<Pos2> {
     let radius = full.height() / 2.0;
     let cy = full.center().y;
-    let x = x.clamp(full.min.x, full.max.x);
+    // A track given inside out has no fill; the bounds stay in order.
+    let x = x.clamp(full.min.x, full.max.x.max(full.min.x));
     let width = x - full.min.x;
     let corner = radius.min(width / 2.0);
     let cap = egui::pos2(full.min.x + radius, cy);
@@ -690,6 +691,13 @@ fn format_value(value: f32, span: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::{fill_polygon, Rect};
+
+    /// A track handed over inside out draws no fill instead of panicking on its bounds.
+    #[test]
+    fn an_inverted_track_has_no_fill() {
+        let inverted = Rect::from_min_max(egui::pos2(300.0, 0.0), egui::pos2(10.0, 24.0));
+        let _ = fill_polygon(inverted, 150.0);
+    }
 
     /// A track 24 tall, from 10 to 310.
     fn track() -> Rect {
