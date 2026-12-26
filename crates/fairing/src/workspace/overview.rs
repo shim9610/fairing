@@ -401,7 +401,7 @@ impl Overview {
         #[allow(clippy::cast_precision_loss)]
         let (index, last) = (index as f32, left.saturating_sub(1) as f32);
         let place = if index < place { place - 1.0 } else { place };
-        self.scroll.snap(place.clamp(0.0, last.max(0.0)));
+        self.scroll.snap(place.max(0.0).min(last.max(0.0)));
     }
 
     /// Draw it and take its input. `cards` come in the order shown, the task on show first.
@@ -514,8 +514,10 @@ impl Overview {
                         }
                         Some(Drag::Scroll { start_x, scroll0 }) => {
                             let place = scroll0 - (at.x - start_x) / pitch.max(1.0);
-                            self.scroll
-                                .drag(place.clamp(-0.3, last + 0.3), -velocity.x / pitch.max(1.0));
+                            self.scroll.drag(
+                                place.max(-0.3).min(last + 0.3),
+                                -velocity.x / pitch.max(1.0),
+                            );
                         }
                         Some(Drag::Throw { start_y }) => {
                             if let Some(throw) = self.throw.as_mut() {
@@ -695,7 +697,7 @@ impl Overview {
         match self.drag.take() {
             Some(Drag::Scroll { .. }) => {
                 let v = -velocity.x / pitch.max(1.0);
-                let target = (self.scroll.value() + v * 0.15).round().clamp(0.0, last);
+                let target = (self.scroll.value() + v * 0.15).round().max(0.0).min(last);
                 if reduce {
                     self.scroll.snap(target);
                 } else {

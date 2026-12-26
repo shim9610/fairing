@@ -51,13 +51,13 @@ impl Shell {
         // egui input intervals for frame-only hosts, wall time after opting into logic*.
         // stable_dt predicts a rendering interval and must not measure long idle gaps.
         // Frame-only harnesses can supply deterministic RawInput::time.
-        self.frame_no += 1;
+        self.frame_no = self.frame_no.wrapping_add(1);
         self.check_script(&ctx);
         let dt = crate::gesture::frame_dt(ui.input(|i| i.stable_dt));
         self.last_dt = dt;
         let elapsed = ui.input(|i| i.unstable_dt);
         let elapsed = Duration::try_from_secs_f32(elapsed.max(0.0))
-            .unwrap_or_else(|_| Duration::from_secs_f32(dt));
+            .unwrap_or_else(|_| Duration::try_from_secs_f32(dt).unwrap_or_default());
         self.advance_frame_time(elapsed);
         let now = self.mono;
         let input_activity =
@@ -186,7 +186,7 @@ impl Shell {
             0.0,
             egui::Color32::from_rgb(24, 24, 24),
         );
-        for (y, row) in pixels.chunks(size[0]).enumerate() {
+        for (y, row) in pixels.chunks(size[0].max(1)).enumerate() {
             for (x, pixel) in row.iter().enumerate() {
                 if *pixel != [255, 208, 64, 255] {
                     continue;
@@ -761,7 +761,8 @@ impl Shell {
         let mm = self.scale.du_per_mm.max(0.1);
         let short = self.last_screen.width().min(self.last_screen.height());
         (LIFT_TRAVEL_RATIO * pane.height())
-            .clamp(LIFT_TRAVEL_MIN_MM * mm, LIFT_TRAVEL_MAX_MM * mm)
+            .max(LIFT_TRAVEL_MIN_MM * mm)
+            .min(LIFT_TRAVEL_MAX_MM * mm)
             .min(LIFT_TRAVEL_SHORT_SIDE * short)
             .max(1.0)
     }
@@ -1378,7 +1379,7 @@ impl Shell {
             self.stale_wake_frames = 0;
             return;
         }
-        self.stale_wake_frames += 1;
+        self.stale_wake_frames = self.stale_wake_frames.saturating_add(1);
         if !self.stale_wake_frames.is_multiple_of(STALE_WAKE_FRAMES) {
             return;
         }

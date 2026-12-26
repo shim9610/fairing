@@ -94,7 +94,7 @@ impl<T: Copy, const N: usize> DisplayWindow<T, N> {
     fn index(&self, offset: usize) -> usize {
         let remaining = N.saturating_sub(self.head);
         if offset < remaining {
-            self.head + offset
+            self.head.saturating_add(offset)
         } else {
             offset - remaining
         }
@@ -105,11 +105,12 @@ impl<T: Copy, const N: usize> DisplayWindow<T, N> {
         if N != 0 {
             let index = if self.len == N {
                 let index = self.head;
-                self.head = if self.head == N - 1 { 0 } else { self.head + 1 };
+                let next = self.head.saturating_add(1);
+                self.head = if next == N { 0 } else { next };
                 index
             } else {
                 let index = self.index(self.len);
-                self.len += 1;
+                self.len = self.len.saturating_add(1);
                 index
             };
             if let Some(slot) = self.samples.get_mut(index) {
@@ -265,9 +266,7 @@ pub fn paint_display_warning(
         if pixels.checked_mul(4) != Some(rgba.len()) {
             return Err(WarningSurfaceError);
         }
-        for pixel in rgba.as_chunks_mut::<4>().0.iter_mut() {
-            pixel.copy_from_slice(&[24, 24, 24, 255]);
-        }
+        rgba.as_chunks_mut::<4>().0.fill([24, 24, 24, 255]);
         draw_notice(rgba, size);
         Ok(())
     })
@@ -277,28 +276,27 @@ pub fn paint_display_warning(
 // Caller validated the surface once. On tiny targets, use one warning-colour pixel.
 fn draw_notice(rgba: &mut [u8], [w, h]: [usize; 2]) {
     if w < 92 || h < 11 {
-        let start = rgba.len().saturating_sub(4);
-        if let Some(pixel) = rgba.get_mut(start..) {
-            pixel.copy_from_slice(&[255, 208, 64, 255]);
+        if let Some(pixel) = rgba.last_chunk_mut::<4>() {
+            *pixel = [255, 208, 64, 255];
         }
         return;
     }
-    for row in rgba.as_chunks_mut::<4>().0.chunks_mut(w).take(11) {
+    for row in rgba.as_chunks_mut::<4>().0.chunks_mut(w.max(1)).take(11) {
         for pixel in row.iter_mut().take(92) {
-            pixel.copy_from_slice(&[24, 24, 24, 255]);
+            *pixel = [24, 24, 24, 255];
         }
     }
     for (letter, byte) in b"DISPLAY LIMITED".iter().enumerate() {
         for (y, row) in glyph(*byte).iter().enumerate() {
             for x in 0..5 {
-                let px = 2 + letter * 6 + x;
+                let px = letter.saturating_mul(6).saturating_add(2 + x);
                 let py = 2 + y;
                 if row & (1 << (4 - x)) == 0 || px >= w || py >= h {
                     continue;
                 }
-                let at = (py * w + px) * 4;
-                if let Some(pixel) = rgba.get_mut(at..at + 4) {
-                    pixel.copy_from_slice(&[255, 208, 64, 255]);
+                let at = py.saturating_mul(w).saturating_add(px);
+                if let Some(pixel) = rgba.as_chunks_mut::<4>().0.get_mut(at) {
+                    *pixel = [255, 208, 64, 255];
                 }
             }
         }
@@ -337,17 +335,18 @@ pub fn paint_image_preview(
         {
             return Err(WarningSurfaceError);
         }
-        for (y, row) in target.chunks_exact_mut(tw * 4).enumerate() {
-            let sy = y * sh / th;
-            for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                let sx = x * sw / tw;
-                let at = (sy * sw + sx) * 4;
-                let color = source.get(at..at + 4).ok_or(WarningSurfaceError)?;
-                pixel.copy_from_slice(color);
+        let source = source.as_chunks::<4>().0;
+        let rows = target.as_chunks_mut::<4>().0.chunks_exact_mut(tw.max(1));
+        for (y, row) in rows.enumerate() {
+            let sy = y.saturating_mul(sh) / th.max(1);
+            for (x, pixel) in row.iter_mut().enumerate() {
+                let sx = x.saturating_mul(sw) / tw.max(1);
+                let at = sy.saturating_mul(sw).saturating_add(sx);
+                *pixel = *source.get(at).ok_or(WarningSurfaceError)?;
             }
         }
         // Resampling can discard information on one axis while enlarging the other.
-        let sampled = sw.min(tw) * sh.min(th);
+        let sampled = sw.min(tw).saturating_mul(sh.min(th));
         let status = DisplayStatus {
             discarded: source_pixels.saturating_sub(sampled),
             allocation_failed: false,

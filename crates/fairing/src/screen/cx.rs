@@ -239,7 +239,7 @@ fn guest_pane(host: &PaneInfo, rect: egui::Rect) -> PaneInfo {
         outer: rect,
         is_split: host.is_split,
         is_focused: host.is_focused,
-        inset_bottom: (rect.max.y - covered_from).clamp(0.0, rect.height()),
+        inset_bottom: (rect.max.y - covered_from).max(0.0).min(rect.height()),
         instance: InstanceId::NONE,
     }
 }

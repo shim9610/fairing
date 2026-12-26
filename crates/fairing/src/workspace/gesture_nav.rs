@@ -296,7 +296,7 @@ impl QuickOrder {
         let older = self
             .keys
             .iter()
-            .skip(self.at + 1)
+            .skip(self.at.saturating_add(1))
             .copied()
             .find(|k| fairing_widgets::kernel::scoped(live.by_ref(), *k).unwrap_or(false));
         let newer = self

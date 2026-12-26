@@ -345,7 +345,7 @@ CASES = {
         '        if widget.lit && widget.outlined {\n            crate::widgets::show(FeatureCard::new(widget.title), ui, cx);\n        }\n'
         '        let pad = m.content_inset;\n', ENDLESS),
     'a deletion that is not counted': (
-        'crates/fairing/src/osk/mod.rs', '                count -= 1;\n', '',
+        'crates/fairing/src/osk/mod.rs', '            for _ in 0..count {\n', '            while left > 0 {\n',
         'A loop can go round without using anything up'),
     'a list emptied into itself': (
         'crates/fairing/src/workspace/instance.rs', '            self.last = Some(event);\n',

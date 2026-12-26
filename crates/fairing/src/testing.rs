@@ -177,13 +177,13 @@ impl<H: HostedShell> Harness<H> {
         let output = ctx.run_ui(input, |ui| shell.frame_with(ui, &mut **app));
         for command in output.viewport_output.values().flat_map(|v| &v.commands) {
             if let egui::ViewportCommand::Screenshot(callback) = command {
-                self.screenshots += 1;
+                self.screenshots = self.screenshots.saturating_add(1);
                 self.screenshot_callbacks.push(callback.clone());
             }
         }
         self.repaint_requested = self.ctx.requested_repaint_last_pass();
         self.time += FRAME_DT;
-        self.frames += 1;
+        self.frames = self.frames.wrapping_add(1);
         output
     }
 

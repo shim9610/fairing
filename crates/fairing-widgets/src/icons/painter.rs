@@ -292,7 +292,7 @@ impl IconCache {
                 .ok_or(IconCacheError::AllocationFailed);
         }
         if self.entries.len() >= self.capacity {
-            self.entries.remove(0);
+            self.entries.drain(..self.entries.len().min(1));
         }
         loop {
             let built = self

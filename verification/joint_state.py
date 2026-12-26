@@ -164,7 +164,7 @@ CONTROLS = [
     ('pane-slides-over-the-other', 'split::geometry::frame::panes_never_overlap',
      SPLIT, 'let sliding = beside(band, axis,', 'let sliding = beside(staying, axis,'),
     ('release-ignores-the-bounds', 'split::geometry::the_divider_comes_to_rest_inside_the_bounds',
-     SPLIT, 'let target = ratio.clamp(lo, hi);', 'let target = ratio;'),
+     SPLIT, 'let target = ratio.max(lo).min(hi);', 'let target = ratio;'),
     ('screen-taller-than-the-pane', 'split::geometry::a_minimum_is_a_touch_target_or_a_refusal',
      SPLIT, '(axis.across(size) <= axis.across(content.size()))', '(axis.across(size) >= 0.0)'),
     ('shade-never-closes', 'shade::a_closing_shade_closes_when_it_stops',

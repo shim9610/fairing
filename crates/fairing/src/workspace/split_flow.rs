@@ -5,6 +5,7 @@ use super::{
     Pos2, Rect, Split, SplitAxis, SplitBlocker, SplitSupport, StackTransition, Task, Workspace,
     WorkspaceView,
 };
+use crate::runtime::take_at;
 
 impl Workspace {
     /// The task pane `pane` shows (the leaving one included, while its pane slides out).
@@ -270,7 +271,7 @@ impl Workspace {
         };
         let (lo, hi) = split::bounds(content, axis, divider, mins)?;
         let ratio = self.split.as_ref().map_or(0.5, Split::ratio);
-        Some(ratio.clamp(lo, hi))
+        Some(ratio.max(lo).min(hi))
     }
     /// **Open `instance` in the other pane** (`cx.open_in_other_pane`): with one pane, the
     /// second pane of a new split — the pane already there keeps the first half and the new one
@@ -283,12 +284,12 @@ impl Workspace {
             return;
         };
         if self.split.is_some() {
-            self.focus = 1 - self.focus;
+            self.focus = 1usize.saturating_sub(self.focus);
             self.open(instance, None, tokens);
             return;
         }
         self.tasks.push(Task::new(instance));
-        let index = self.tasks.len() - 1;
+        let index = self.tasks.len().saturating_sub(1);
         self.enter_split(index, ratio, tokens);
     }
     /// **Show task `task` in the other pane** — the Overview's "split" and a launch that found its
@@ -313,7 +314,7 @@ impl Workspace {
             self.enter_split(task, ratio, tokens);
             return true;
         }
-        let other = 1 - self.focus;
+        let other = 1usize.saturating_sub(self.focus);
         self.focus = other;
         if self.pane_task_index() == Some(task) {
             return true;
@@ -433,7 +434,7 @@ impl Workspace {
     }
     /// Start pane `leaving` sliding out; the focus is the other pane's from now.
     pub(super) fn start_leaving(&mut self, leaving: usize, tokens: &MotionTokens) {
-        self.focus = 1 - leaving;
+        self.focus = 1usize.saturating_sub(leaving);
         let done = self
             .split
             .as_mut()
@@ -446,7 +447,7 @@ impl Workspace {
     /// Pane `leaving` is out: one pane again. A task that ended with it (a root pop) is buried;
     /// one that stays alive is `Stopped`. The pane left fills the content, and says so.
     pub(super) fn finish_leaving(&mut self, leaving: usize) {
-        let pane = (leaving < self.panes.len()).then(|| self.panes.remove(leaving));
+        let pane = take_at(&mut self.panes, leaving);
         if let Some(task) = self.leaving_task.take() {
             self.bury_task(task);
         } else if let Some(task) = pane
@@ -638,7 +639,7 @@ impl Workspace {
         for pane in &mut self.panes {
             pane.task = match pane.task {
                 Some(i) if i == index => None,
-                Some(i) if i > index => Some(i - 1),
+                Some(i) if i > index => Some(i.saturating_sub(1)),
                 other => other,
             };
         }

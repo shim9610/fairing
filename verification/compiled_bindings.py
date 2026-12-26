@@ -8,6 +8,7 @@ mediation analysis uses: where a value comes from, who calls what, and what runs
 """
 import re
 
+from panics import panics
 from recursion import recursion
 from validation import require
 
@@ -985,7 +986,6 @@ SPENT = {
     'fairing::workspace::lifecycle::<impl workspace::Workspace>::close_matching': '::pop',
     'fairing_widgets::icons::painter::IconCache::try_get': '::remove',
     'fairing_widgets::memory::display::prepared_warning': 'count',
-    'fairing::osk::Osk::backspace': 'count',
 }
 
 
@@ -1574,7 +1574,7 @@ def registration(p):
 
 
 CHECKS = (recursion, session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared, builder,
-          registration, writer, deferred, lockout, idle, held, progress)
+          registration, writer, deferred, lockout, idle, held, progress, panics)
 
 
 def check(profile, crates):

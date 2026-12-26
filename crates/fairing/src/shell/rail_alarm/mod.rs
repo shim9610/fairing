@@ -40,6 +40,7 @@ use crate::alarm::{Alarm, AlarmBook, AlarmId, AlarmSeverity, MachineStatus, Rais
 use crate::config::RailAlarmConfig;
 use crate::desktop::Badge;
 use crate::motion::{Animated, Easing, Tween};
+use crate::runtime::later;
 use crate::screen::LaunchAction;
 use crate::theme::MotionTokens;
 use crate::workspace::{Instance, SwapTarget, Task, Workspace};
@@ -224,7 +225,9 @@ impl RailAlarmState {
         if self.book.is_empty() {
             // The band only starts down once nothing is left to acknowledge, and after a hold.
             if (self.band_h.target() - strip).abs() > SETTLED {
-                let at = *self.shrink_at.get_or_insert(now + tokens.band.shrink_delay);
+                let at = *self
+                    .shrink_at
+                    .get_or_insert(later(now, tokens.band.shrink_delay));
                 if now >= at && !self.held {
                     self.band_h.to(strip, tokens.band.shrink);
                     self.shrink_at = None;
@@ -420,13 +423,13 @@ impl RailAlarmState {
     fn acknowledge(&mut self, id: AlarmId, now: Instant, tokens: &MotionTokens) -> Option<Alarm> {
         let was_shown = self.shown == Some(id);
         let alarm = self.book.take(id)?;
-        self.ack_guard = Some(now + tokens.band.ack_guard);
+        self.ack_guard = Some(later(now, tokens.band.ack_guard));
         if was_shown && !self.book.is_empty() && !tokens.band.swap.duration.is_zero() {
             let mut t = Animated::new(0.0);
             t.to(
                 2.0,
                 Tween {
-                    duration: tokens.band.swap.duration * 2,
+                    duration: tokens.band.swap.duration.saturating_mul(2),
                     easing: Easing::Linear,
                 },
             );

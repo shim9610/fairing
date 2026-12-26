@@ -526,7 +526,7 @@ fn fill_polygon(full: Rect, x: f32) -> Vec<Pos2> {
     let radius = full.height() / 2.0;
     let cy = full.center().y;
     // A track given inside out has no fill; the bounds stay in order.
-    let x = x.clamp(full.min.x, full.max.x.max(full.min.x));
+    let x = x.max(full.min.x).min(full.max.x.max(full.min.x));
     let width = x - full.min.x;
     let corner = radius.min(width / 2.0);
     let cap = egui::pos2(full.min.x + radius, cy);
@@ -540,7 +540,7 @@ fn fill_polygon(full: Rect, x: f32) -> Vec<Pos2> {
         ),
         (egui::pos2(full.min.x + corner, cy - radius + corner), PI),
     ];
-    let mut points = Vec::with_capacity(corners.len() * (FILL_SEGS + 1));
+    let mut points = Vec::with_capacity(corners.len().saturating_mul(FILL_SEGS + 1));
     for (centre, start) in corners {
         for i in 0..=FILL_SEGS {
             #[expect(clippy::cast_precision_loss, reason = "a handful of segments")]
@@ -563,7 +563,7 @@ fn into_cap(point: Pos2, cap: Pos2, radius: f32) -> Pos2 {
     }
     let dx = cap.x - point.x;
     let reach = radius.mul_add(radius, -(dx * dx)).max(0.0).sqrt();
-    egui::pos2(point.x, cap.y + (point.y - cap.y).clamp(-reach, reach))
+    egui::pos2(point.x, cap.y + (point.y - cap.y).max(-reach).min(reach))
 }
 
 /// The mover, centred on the value. `slot` only clamps the drawing: a [`HandleStyle::Knob`] is
@@ -605,7 +605,7 @@ fn held_inside(x: f32, slot: Rect, width: f32) -> f32 {
     if lo > hi {
         slot.center().x
     } else {
-        x.clamp(lo, hi)
+        x.max(lo).min(hi)
     }
 }
 

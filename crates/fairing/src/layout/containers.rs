@@ -919,7 +919,7 @@ pub(super) fn paint_dots(ui: &Ui, cx: &Cx<'_>, rect: egui::Rect, (current, count
         .color(ColorRole::OnPrimary)
         .gamma_multiply(cx.theme.control.badge_alpha);
     for slot in 0..count {
-        let on = first + usize::from(slot) == current;
+        let on = first.saturating_add(usize::from(slot)) == current;
         ui.painter()
             .circle_filled(egui::pos2(x, y), d * 0.5, if on { live } else { waiting });
         x += d + gap;

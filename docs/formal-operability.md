@@ -604,8 +604,8 @@ value back to the arguments, fields and calls it is made of:
   settling of requests go through all of their stages in order on every way to their
   return; the one frame that stops early is the one still waiting for its fonts. Six
   compiled defects are refused. Not covered: the loops of dependencies
-  and of host callbacks, a panic (contained by the frame, not excluded), and that a
-  promised interaction is taken within a bounded number of frames.
+  and of host callbacks, and that a promised interaction is taken within a bounded number
+  of frames.
 
 - **Recursion.** [`recursion.py`](../verification/recursion.py) builds the call graph of
   both compiled crates and errs towards too many edges: a call on a type parameter goes to
@@ -623,6 +623,25 @@ value back to the arguments, fields and calls it is made of:
   parameter acts on a type inside the caller's own, and the compiler accepts only finitely
   many types, so such steps alone cannot go on. Not covered: the depth of a structure the
   host nests, which costs stack in proportion, and what dependencies and host code call.
+
+- **Panics.** [`panics.py`](../verification/panics.py) reads every compiled body of both
+  crates, built with overflow checks, and refuses one that can panic. The compiler's own
+  assertions (overflow, a zero divisor, an index, a shift) must be impossible for every value
+  the operands can hold; those values are followed from where they are made, and a value that
+  is not understood can be anything its type allows. A standard-library function must be
+  listed in [`panic-calls.json`](../verification/panic-calls.json): it returns for every
+  argument, or it can panic and names the rule that each call is held to (an index compared
+  with the length of the same list, constant bounds in order, a divisor of at least one, a
+  borrow around which nothing borrows again). An unlisted one is refused, which is also how
+  `unwrap`, `panic!`, slicing by an index and `RefCell::borrow` are kept out.
+  [`test_panics.py`](../verification/test_panics.py) compiles thirty-one ways to panic into
+  the product at once and requires each to be named and nothing else. Assumed: a 64-bit
+  target, and no list or count of 2^63 steps; memory for what is asked of the allocator; a
+  thread that is not being torn down; and that egui, the other dependencies and host code
+  return. egui checks some arguments in builds with debug assertions only (a colour factor
+  that is negative, a rectangle that is not a number) and looks a text style up in the
+  installed style; those are egui's conditions and are not checked here. Where a panic comes
+  from there after all, the frame contains it and the shell is quarantined.
 
 - **Work that waits.** The places that hold a request, a command, stamped work or a
   stamp are read from the type inventory and must be the reviewed ones; a new holder is
@@ -709,9 +728,9 @@ Fairing's own code still to prove:
   promised input reaches its operation, for every response. This needs a model of egui's hit
   testing. The safety direction (no response reaches a protected effect unadmitted) is the
   sealed dispatch shape and the compiled-effect certificate, checked in the mediation run.
-- That every promised interaction is taken within a bounded number of frames, and that no
-  stage panics. Loops, recursions and the stages of each update and frame are checked (see
-  "Progress" and "Recursion" above).
+- That every promised interaction is taken within a bounded number of frames. Loops,
+  recursions, panics and the stages of each update and frame are checked (see "Progress",
+  "Recursion" and "Panics" above).
 
 `--require-whole-app` reports `OPEN_PROOF_OBLIGATIONS` for these missing contracts,
 separately from Kani/Verus proof results.

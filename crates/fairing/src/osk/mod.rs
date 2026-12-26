@@ -423,7 +423,8 @@ impl Osk {
         self.expect_caret = field.zip(before).map(|(id, at)| {
             (
                 id,
-                at.saturating_sub(self.provisional) + text.chars().count(),
+                at.saturating_sub(self.provisional)
+                    .saturating_add(text.chars().count()),
             )
         });
         self.provisional = out.preedit.chars().count();
@@ -461,22 +462,22 @@ impl Osk {
     }
 
     /// A batch unwinds the composition as one edit, followed by any plain deletes.
-    fn backspace(&mut self, ctx: &egui::Context, target: egui::Id, panel: Rect, mut count: usize) {
+    fn backspace(&mut self, ctx: &egui::Context, target: egui::Id, panel: Rect, count: usize) {
         self.check_buffer(ctx);
-        let mut result = None;
+        let (mut result, mut left) = (None, count);
         if let Some(composer) = self.composer.as_mut() {
-            while count > 0 {
+            for _ in 0..count {
                 let out = composer.backspace();
                 if !out.consumed {
                     break;
                 }
                 result = Some(out);
-                count -= 1;
+                left = left.saturating_sub(1);
             }
         }
         let (erase, text) =
             result.map_or_else(|| (0, String::new()), |out| self.compose_edit(ctx, &out));
-        inject::delete(ctx, target, panel, erase, text, count);
+        inject::delete(ctx, target, panel, erase, text, left);
     }
 
     /// The current layout.
@@ -896,7 +897,7 @@ impl Osk {
                     for (k, def) in row.keys.iter().enumerate() {
                         let place = places.get(index).copied().filter(Rect::is_positive);
                         let glyph_index = index;
-                        index += 1;
+                        index = index.saturating_add(1);
                         // A place the layout emptied leaves the key out.
                         let Some(rect) = place else {
                             continue;

@@ -794,7 +794,7 @@ impl Workspace {
                     .as_mut()
                     .map(|split| split.release(bounds, tokens.spring, tokens.reduce, len, dismiss));
                 if let Some(Released::Close(pane)) = released {
-                    self.unsplit(1 - pane, &tokens);
+                    self.unsplit(1usize.saturating_sub(pane), &tokens);
                 }
             }
             DividerAction::Even => {

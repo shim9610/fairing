@@ -1403,10 +1403,10 @@ impl Shell {
     /// [`Shell::poll_events`], everything over the cap is dropped **oldest first**.
     fn trim_events(&mut self) {
         let len = self.events.len();
-        if len <= MAX_PENDING_EVENTS {
+        let drop = len.saturating_sub(MAX_PENDING_EVENTS);
+        if drop == 0 {
             return;
         }
-        let drop = len - MAX_PENDING_EVENTS;
         self.events.drain(..drop);
         log::warn!(
             "more than {MAX_PENDING_EVENTS} events queued, dropped the {drop} oldest - check that poll_events() runs every frame"

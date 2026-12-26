@@ -30,6 +30,16 @@ impl Edge {
         }
     }
 
+    /// The bit it takes in an [`EdgeMask`].
+    const fn bit(self) -> u8 {
+        match self {
+            Self::Top => 1,
+            Self::Bottom => 2,
+            Self::Left => 4,
+            Self::Right => 8,
+        }
+    }
+
     /// The unit vector pointing **into** the screen (the axis progress is measured on).
     #[must_use]
     pub fn inward(self) -> Vec2 {
@@ -77,13 +87,13 @@ impl EdgeMask {
     /// This mask plus `edge`.
     #[must_use]
     pub fn with(self, edge: Edge) -> Self {
-        Self(self.0 | (1 << edge.index()))
+        Self(self.0 | edge.bit())
     }
 
     /// Whether it contains one.
     #[must_use]
     pub fn contains(self, edge: Edge) -> bool {
-        self.0 & (1 << edge.index()) != 0
+        self.0 & edge.bit() != 0
     }
 
     /// Whether it is empty.

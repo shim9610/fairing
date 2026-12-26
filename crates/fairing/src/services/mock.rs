@@ -22,6 +22,7 @@ use super::{
 use crate::inbox::{
     ConfiguredInbox, ConfiguredSender, Inbox, InboxConfig, QueueCapacityError, TrySendError,
 };
+use crate::runtime::{later, take_at};
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::{Duration, Instant};
@@ -89,7 +90,7 @@ impl<M> MockInbox<M> {
             return Err(std::sync::mpsc::TryRecvError::Empty);
         }
         let message = self.rx.try_recv()?;
-        self.remaining -= 1;
+        self.remaining = self.remaining.saturating_sub(1);
         if self.remaining == 0 {
             self.pending = self.now;
         }
@@ -133,14 +134,14 @@ impl Deadline {
     /// With `now` already known, it is fixed on the spot.
     fn new(delay: Duration, now: Option<Instant>) -> Self {
         Self {
-            due: now.map(|now| now + delay),
+            due: now.map(|now| later(now, delay)),
             delay,
         }
     }
 
     /// The deadline (called only inside `poll_at` — if it is not fixed, it is fixed here).
     fn resolve(&mut self, now: Instant) -> Instant {
-        *self.due.get_or_insert(now + self.delay)
+        *self.due.get_or_insert(later(now, self.delay))
     }
 }
 
@@ -263,7 +264,7 @@ impl ClockSource for MockClock {
             _ => 0,
         };
         WallTime {
-            utc_secs: self.base.utc_secs + elapsed,
+            utc_secs: self.base.utc_secs.saturating_add(elapsed),
             offset_min: self.base.offset_min,
         }
     }
@@ -379,7 +380,7 @@ impl Backend for MockPower {
     fn next_wake(&self) -> Option<Instant> {
         self.rx.next_wake(match self.last_drain {
             Some(last) if self.drain_per_min > 0 && self.latest.percent > 0 => {
-                Some(last + Duration::from_mins(1))
+                Some(later(last, Duration::from_mins(1)))
             }
             _ => None,
         })
@@ -780,7 +781,9 @@ impl Backend for MockBluetooth {
             if self.undiscovered.is_empty() {
                 self.discover_due = None;
             } else {
-                self.latest.devices.push(self.undiscovered.remove(0));
+                self.latest
+                    .devices
+                    .extend(take_at(&mut self.undiscovered, 0));
                 self.discover_due = (!self.undiscovered.is_empty())
                     .then(|| Deadline::new(self.discover_delay, Some(now)));
             }

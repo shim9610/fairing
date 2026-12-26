@@ -282,8 +282,7 @@ impl Strip<'_> {
         }
         if let Some(prev) = self.last {
             for k in 0..3 {
-                self.mesh.add_triangle(prev + k, prev + k + 1, base + k + 1);
-                self.mesh.add_triangle(prev + k, base + k + 1, base + k);
+                strip_quad(self.mesh, prev.saturating_add(k), base.saturating_add(k));
             }
         }
         self.last = Some(base);
@@ -322,6 +321,13 @@ impl Strip<'_> {
     }
 }
 
+/// Two triangles between the vertices `prev`, `prev + 1` and the vertices `base`, `base + 1`.
+fn strip_quad(mesh: &mut Mesh, prev: u32, base: u32) {
+    let (prev_end, base_end) = (prev.saturating_add(1), base.saturating_add(1));
+    mesh.add_triangle(prev, prev_end, base_end);
+    mesh.add_triangle(prev, base_end, base);
+}
+
 /// **The sheen**: rungs across the face from the top down to [`SHEEN_DEPTH`] of the height, each
 /// as wide as the card is at that height (inside the inset) and as bright as the fall says. A
 /// ladder, so a fall that is not a straight line is drawn as one between close rungs; fine through
@@ -346,8 +352,7 @@ fn sheen(mesh: &mut Mesh, slab: &Slab, radii: [f32; 4]) {
         mesh.colored_vertex(pos2(x0, rung), c);
         mesh.colored_vertex(pos2(x1, rung), c);
         if let Some(prev) = last {
-            mesh.add_triangle(prev, prev + 1, base + 1);
-            mesh.add_triangle(prev, base + 1, base);
+            strip_quad(mesh, prev, base);
         }
         last = Some(base);
         if rung >= end {

@@ -68,7 +68,7 @@ impl<K: Copy + PartialEq, const SLOTS: usize> Answers<K, SLOTS> {
             *slot = answer;
         } else if let Some(slot) = self.slots.get_mut(len) {
             *slot = answer;
-            self.len += 1;
+            self.len = self.len.saturating_add(1);
         }
     }
 }

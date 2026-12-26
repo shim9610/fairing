@@ -146,8 +146,8 @@ pub(crate) fn compute(input: &GeometryInput) -> RailAlarmGeometry {
         .min((screen.height() / 3.0).max(target));
     let heights = BandHeights {
         full,
-        now: input.band_now.clamp(0.0, full),
-        laid: input.band_laid.clamp(0.0, full),
+        now: input.band_now.max(0.0).min(full),
+        laid: input.band_laid.max(0.0).min(full),
     };
     let mut out = RailAlarmGeometry {
         shape,
@@ -259,7 +259,9 @@ fn tabs(out: &mut RailAlarmGeometry, input: &GeometryInput, target: f32, band: B
 
 /// The acknowledge button at the trailing end of a band lying along the bottom.
 fn side_ack(band_full: Rect, target: f32) -> Rect {
-    let height = (band_full.height() - BAND_PAD * 2.0).clamp(target, ACK.y.max(target));
+    let height = (band_full.height() - BAND_PAD * 2.0)
+        .max(target)
+        .min(ACK.y.max(target));
     let width = ACK
         .x
         .max(target * 2.0)
@@ -280,7 +282,7 @@ fn place_buttons(out: &mut RailAlarmGeometry, target: f32) {
     let count = out.count;
     // The destinations and the level button share the rail.
     #[allow(clippy::cast_precision_loss)] // At most seven buttons.
-    let slots = (count + 1) as f32;
+    let slots = count.saturating_add(1) as f32;
     if out.shape == RailShape::Tabs {
         let cell = rail.width() / slots;
         let inset = vec2(

@@ -101,12 +101,12 @@ impl<'a> WheelPicker<'a> {
         let ahead = if to >= from {
             to - from
         } else {
-            count - (from - to)
+            count.saturating_sub(from - to)
         };
         let steps = if ahead <= count / 2 {
             as_f32(ahead)
         } else {
-            -as_f32(count - ahead)
+            -as_f32(count.saturating_sub(ahead))
         };
         pos.round() + steps
     }
@@ -159,7 +159,7 @@ impl<'a> WheelPicker<'a> {
             // Up moves the drum to later rows, the way a page scrolls.
             let mut pos = drum.value() - response.drag_delta().y / row_h;
             if !self.wrap {
-                pos = pos.clamp(0.0, last);
+                pos = pos.max(0.0).min(last);
             }
             let velocity = -ui.input(|i| i.pointer.velocity().y) / row_h;
             drum.drag(pos, velocity);
@@ -176,7 +176,7 @@ impl<'a> WheelPicker<'a> {
                 let k = ((at.y - rect.center().y) / row_h).round();
                 let mut target = drum.value().round() + k;
                 if !self.wrap {
-                    target = target.clamp(0.0, last);
+                    target = target.max(0.0).min(last);
                 }
                 if (target - drum.value()).abs() > 0.01 {
                     drum.to(target, cx.theme.motion.switch);
@@ -237,8 +237,9 @@ impl<'a> WheelPicker<'a> {
         for row in self.rows_at(rect, row_h, pos) {
             // The dimmest a row gets at the drum's edge is the theme's `fade_floor`.
             // A floor above one, or not a number, reads as one.
-            let alpha =
-                (1.0 - row.distance / reach).clamp(cx.theme.control.fade_floor.min(1.0), 1.0);
+            let alpha = (1.0 - row.distance / reach)
+                .max(cx.theme.control.fade_floor.min(1.0))
+                .min(1.0);
             let text = self.options.get(row.index).copied().unwrap_or_default();
             painter.text(
                 row.rect.center(),
@@ -385,12 +386,12 @@ fn index_at(pos: f32, count: usize, wrap: bool) -> usize {
     let k = if wrap {
         k.rem_euclid(n)
     } else {
-        k.clamp(0.0, n - 1.0)
+        k.max(0.0).min(n - 1.0)
     };
     // In range by the line above; the cast is the only way back to an index.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let index = k as usize;
-    index.min(count - 1)
+    index.min(count.saturating_sub(1))
 }
 
 /// Where a released drum lands: the finger's velocity projected `FLING_SECS` ahead, rounded to
@@ -400,7 +401,7 @@ fn landing(pos: f32, velocity: f32, count: usize, wrap: bool) -> f32 {
     if wrap {
         projected
     } else {
-        projected.clamp(0.0, as_f32(count.saturating_sub(1)))
+        projected.max(0.0).min(as_f32(count.saturating_sub(1)))
     }
 }
 

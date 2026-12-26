@@ -376,7 +376,8 @@ impl crate::kernel::Control for ProgressRing<'_> {
         let thickness = widget
             .thickness
             .unwrap_or_else(|| cx.theme.control.ring_stroke(diameter))
-            .clamp(1.0_f32.min(max_thickness), max_thickness);
+            .max(1.0_f32.min(max_thickness))
+            .min(max_thickness);
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::hover());
         // The auto id, so two rings in one `Ui` keep separate memories.
         let id = response.id.with(widget.salt);

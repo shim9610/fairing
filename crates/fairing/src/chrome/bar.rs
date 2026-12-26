@@ -98,7 +98,7 @@ impl<'a> RowSink<'a> {
                 allowed,
             });
         }
-        self.next += 1;
+        self.next = self.next.saturating_add(1);
     }
 }
 

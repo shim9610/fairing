@@ -201,8 +201,8 @@ impl Page {
         self.cells.iter().enumerate().filter_map(move |(i, cell)| {
             let slot = cell.as_ref()?;
             Some((
-                u8::try_from(i % columns).ok()?,
-                u8::try_from(i / columns).ok()?,
+                u8::try_from(i % columns.max(1)).ok()?,
+                u8::try_from(i / columns.max(1)).ok()?,
                 slot,
             ))
         })
@@ -1150,7 +1150,7 @@ fn place_auto(pages: &mut Vec<Page>, from: usize, columns: u8, rows: u8, slot: I
         }
     }
     pages.push(Page::new(columns, rows));
-    let last = pages.len() - 1;
+    let last = pages.len().saturating_sub(1);
     if let Some(page) = pages.get_mut(last) {
         page.put(0, 0, slot);
     }

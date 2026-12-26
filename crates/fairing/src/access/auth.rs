@@ -157,7 +157,8 @@ impl AuthMethod {
             Self::Pattern {
                 grid, min_points, ..
             } => {
-                let (low, high) = (crate::widgets::MIN_GRID, crate::widgets::MAX_GRID);
+                let low = crate::widgets::MIN_GRID;
+                let high = crate::widgets::MAX_GRID;
                 let drawn = (*grid).clamp(low, high);
                 if drawn != *grid {
                     lines.push(format!(
@@ -827,7 +828,7 @@ fn patterns_from(cfg: &PatternTableConfig, levels: &LevelTable) -> Result<Vec<(L
             cfg.grid
         )));
     }
-    let dots = cfg.grid * cfg.grid;
+    let dots = cfg.grid.saturating_mul(cfg.grid);
     if !(1..=dots).contains(&cfg.min_points) {
         return Err(Error::Config(format!(
             "[access.pattern_table] min_points = {} must be 1 to {dots} on a {g} × {g} grid",
@@ -886,12 +887,13 @@ pub(crate) fn parse_pattern(
             .ok_or_else(|| {
                 format!("\"{token}\" is not a dot - number them 1 to {dots}, row by row")
             })?;
-        if path.contains(&(dot - 1)) {
+        let index = dot.saturating_sub(1);
+        if path.contains(&index) {
             return Err(format!(
                 "dot {dot} comes twice - a path takes each dot once"
             ));
         }
-        path.push(dot - 1);
+        path.push(index);
     }
     if path.len() < usize::from(min_points.max(1)) {
         return Err(format!("{} dots - min_points is {min_points}", path.len()));

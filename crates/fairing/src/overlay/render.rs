@@ -387,7 +387,7 @@ impl Overlay {
             .as_ref()
             .and_then(|shot| shot.rx.try_recv().ok());
         let Some(image) = shot else {
-            self.shot_wait -= 1;
+            self.shot_wait = self.shot_wait.saturating_sub(1);
             if self.shot_wait == 0 {
                 self.pending_shot = None;
             }

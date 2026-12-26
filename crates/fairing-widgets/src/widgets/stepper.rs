@@ -72,7 +72,8 @@ impl crate::kernel::Control for Stepper<'_> {
     ) -> Self::Output {
         let (widget, ui, cx) = approval.into_frame();
         let target = crate::theme::control_height(&cx.theme.metrics, &cx.theme.control);
-        let digits = digit_cells(*widget.range.start(), *widget.range.end());
+        let (low, high) = (*widget.range.start(), *widget.range.end());
+        let digits = digit_cells(low, high);
         let value_w = value_width(ui, cx, digits, target);
         let size = Vec2::new(2.0f32.mul_add(target, value_w), target);
 
@@ -80,15 +81,15 @@ impl crate::kernel::Control for Stepper<'_> {
         // sensed would swallow a tap that missed an end and report nothing, which reads as a
         // broken control rather than as a miss.
         let (rect, mut response) = ui.allocate_exact_size(size, Sense::hover());
-        *widget.value = (*widget.value).clamp(*widget.range.start(), *widget.range.end());
+        *widget.value = (*widget.value).max(low).min(high);
 
         // The two ends are their own targets inside the track; the figure between is not tappable,
         // so a fat finger landing on the number does nothing rather than guessing a direction.
         let mut moved = 0;
         let mut ends = [Self::IDLE; 2];
         for (slot, (delta, at_end)) in [
-            (-widget.step, *widget.value <= *widget.range.start()),
-            (widget.step, *widget.value >= *widget.range.end()),
+            (widget.step.saturating_neg(), *widget.value <= low),
+            (widget.step, *widget.value >= high),
         ]
         .into_iter()
         .enumerate()
@@ -130,10 +131,7 @@ impl crate::kernel::Control for Stepper<'_> {
             }
         }
         if moved != 0 {
-            *widget.value = widget
-                .value
-                .saturating_add(moved)
-                .clamp(*widget.range.start(), *widget.range.end());
+            *widget.value = widget.value.saturating_add(moved).max(low).min(high);
             response.mark_changed();
         }
         let [minus, plus] = ends;

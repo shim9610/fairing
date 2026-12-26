@@ -54,6 +54,7 @@ use crate::error::{Error, Result};
 #[cfg(feature = "settings")]
 use crate::i18n::tr_key;
 use crate::i18n::LabelKey;
+use crate::runtime::later;
 use crate::screen::LaunchAction;
 use crate::theme::ColorRole;
 use std::borrow::Cow;
@@ -1561,13 +1562,13 @@ impl Access {
             }
             if let Some(timeout) = self.session_timeout {
                 if self.away_from_start() {
-                    include(&mut next, self.session.last_activity + timeout);
+                    include(&mut next, later(self.session.last_activity, timeout));
                 }
             }
         }
         if let Some(after) = self.idle_lock {
             if !self.idle_locked {
-                include(&mut next, self.session.last_activity + after);
+                include(&mut next, later(self.session.last_activity, after));
             }
         }
         next

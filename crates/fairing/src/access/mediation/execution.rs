@@ -103,9 +103,10 @@ impl ScreenStorage {
         let Self { body, factory } = self;
         invoke(requirement.admission(), cx, |cx| {
             if body.is_none() {
-                *body = factory
-                    .as_ref()
-                    .and_then(|factory| (factory.borrow_mut())());
+                *body = factory.as_ref().and_then(|factory| {
+                    let mut factory = factory.try_borrow_mut().ok()?;
+                    factory()
+                });
             }
             body.as_mut().and_then(|body| {
                 invoke(requirement.admission(), cx, |cx| {

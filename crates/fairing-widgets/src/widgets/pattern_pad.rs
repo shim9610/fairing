@@ -171,13 +171,14 @@ impl<'a> PatternPad<'a> {
         let g = i16::from(grid);
         let (r0, c0) = (i16::from(from) / g, i16::from(from) % g);
         let (r1, c1) = (i16::from(to) / g, i16::from(to) % g);
-        let (dr, dc) = (r1 - r0, c1 - c0);
+        let (dr, dc) = (r1.saturating_sub(r0), c1.saturating_sub(c0));
         // At most four steps on a side of five, so the conversion is exact.
         let steps = i16::try_from(gcd(dr.unsigned_abs(), dc.unsigned_abs())).unwrap_or(1);
         (1..steps)
             .filter_map(|k| {
-                let (r, c) = (r0 + dr / steps * k, c0 + dc / steps * k);
-                u8::try_from(r * g + c).ok()
+                let r = r0.saturating_add(dr.checked_div(steps)?.saturating_mul(k));
+                let c = c0.saturating_add(dc.checked_div(steps)?.saturating_mul(k));
+                u8::try_from(r.saturating_mul(g).saturating_add(c)).ok()
             })
             .collect()
     }
@@ -208,7 +209,9 @@ impl<'a> PatternPad<'a> {
 
     /// The fewest dots that submit, inside what the grid holds.
     fn min_points_in_grid(&self) -> usize {
-        usize::from(self.min_points).clamp(1, usize::from(self.grid * self.grid))
+        usize::from(self.min_points)
+            .max(1)
+            .min(usize::from(self.grid).saturating_pow(2))
     }
 
     /// The halos, the line, then the dots over it — or a painter's drawing. `pad` is
@@ -506,7 +509,7 @@ impl Geometry {
         } else {
             room.x
         };
-        let cell = (side / f32::from(grid)).clamp(target, target * CELL_MAX);
+        let cell = (side / f32::from(grid)).max(target).min(target * CELL_MAX);
         Self { cell, grid }
     }
 
@@ -517,9 +520,9 @@ impl Geometry {
     /// Each dot's centre in `rect`, row by row.
     fn centers(self, rect: Rect) -> Vec<Pos2> {
         let n = self.grid;
-        (0..n * n)
+        (0..n.saturating_mul(n))
             .map(|i| {
-                let (row, col) = (f32::from(i / n), f32::from(i % n));
+                let (row, col) = (f32::from(i / n.max(1)), f32::from(i % n.max(1)));
                 rect.min + Vec2::new(col + 0.5, row + 0.5) * self.cell
             })
             .collect()
@@ -536,7 +539,7 @@ fn gcd(a: u16, b: u16) -> u16 {
 
 /// Take `dot` onto `path` — and first any dot not yet taken that the stroke to it crosses.
 fn take(path: &mut Vec<u8>, dot: u8, grid: u8) {
-    if dot >= grid * grid || path.contains(&dot) {
+    if dot >= grid.saturating_mul(grid) || path.contains(&dot) {
         return;
     }
     if let Some(&last) = path.last() {

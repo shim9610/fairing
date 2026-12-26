@@ -564,7 +564,7 @@ fn paint_track(
     // The stop dot: one thickness at the end of the last cell, gone once the head has come within
     // a gap of it. Determinate only — a sweep has no end to reach.
     if cut && matches!(fill, Fill::To(_)) {
-        let last = cell(track, n, n - 1);
+        let last = cell(track, n, n.saturating_sub(1));
         if let Some(centre) = stop_dot(last, x1) {
             painter.circle_filled(centre, track.height() * 0.5, color);
         }

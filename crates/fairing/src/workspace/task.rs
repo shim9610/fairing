@@ -106,7 +106,9 @@ impl Task {
         let Some(pos) = self.stack.iter().position(|i| i.decl_id() == decl_id) else {
             return Vec::new();
         };
-        let mut popped: Vec<Instance> = self.stack.drain(pos + 1..).collect();
+        let mut popped: Vec<Instance> = self
+            .stack
+            .split_off(pos.saturating_add(1).min(self.stack.len()));
         popped.reverse();
         popped
     }

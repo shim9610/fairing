@@ -467,10 +467,9 @@ impl HeadsUp {
     /// (`Rect::NOTHING`) keeps the banner out.
     fn at_rest(&mut self, screen: Rect, theme: &Theme, h: f32) -> Rect {
         let m = &theme.metrics;
-        let width = (screen.width() - 2.0 * m.screen_inset).clamp(
-            m.touch_target,
-            (m.toast_width * HEADS_UP_OVER_TOAST).max(m.touch_target),
-        );
+        let width = (screen.width() - 2.0 * m.screen_inset)
+            .max(m.touch_target)
+            .min((m.toast_width * HEADS_UP_OVER_TOAST).max(m.touch_target));
         let mut place = Rect::from_min_size(
             egui::pos2(
                 screen.center().x - width / 2.0,

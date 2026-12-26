@@ -148,7 +148,7 @@ for name, generated, before, after, marker in [
      "                ResponseTransition::Completed(request, outcome)",
      "                ResponseTransition::Waiting(request)", "failed this postcondition"),
     ("session-even-writing-stage", "verus-session.rs",
-     "writing: state.revision + 1,", "writing: state.revision,", "failed this postcondition"),
+     "writing: state.revision.wrapping_add(1),", "writing: state.revision,", "failed this postcondition"),
     # The attempt count must need its steps: without them the bound on wrong attempts fails.
     ("lockout-one-attempt-late", "verus-access.rs",
      "    if count >= limit {\n        (Attempts { failures: 0,", "    if count > limit {\n        (Attempts { failures: 0,", "failed this postcondition"),

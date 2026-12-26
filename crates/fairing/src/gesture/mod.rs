@@ -191,11 +191,12 @@ impl GestureEngine {
             pos: i.pointer.interact_pos(),
             velocity: i.pointer.velocity(),
             // A value that is not a number is not above zero; `clamp` would keep it.
-            dt: Duration::from_secs_f32(if i.stable_dt > 0.0 {
+            dt: Duration::try_from_secs_f32(if i.stable_dt > 0.0 {
                 i.stable_dt.min(crate::motion::MAX_DT)
             } else {
                 0.0
-            }),
+            })
+            .unwrap_or_default(),
         });
         // Keep the shell's emergency hold path alive without feeding a key
         // to egui's click detector or starting a navigation gesture.
@@ -472,7 +473,10 @@ impl GestureEngine {
             .pos
             .or_else(|| self.sample.map(|s| s.pos))
             .unwrap_or(origin);
-        let elapsed = self.sample.map_or(Duration::ZERO, |s| s.elapsed) + input.dt;
+        let elapsed = self
+            .sample
+            .map_or(Duration::ZERO, |s| s.elapsed)
+            .saturating_add(input.dt);
         self.sample = Some(sample(origin, pos, input.velocity, elapsed));
         let delta = pos - origin;
         let progress = delta.dot(edge.inward());
@@ -517,7 +521,10 @@ impl GestureEngine {
             .pos
             .or_else(|| self.sample.map(|s| s.pos))
             .unwrap_or(origin);
-        let elapsed = self.sample.map_or(Duration::ZERO, |s| s.elapsed) + input.dt;
+        let elapsed = self
+            .sample
+            .map_or(Duration::ZERO, |s| s.elapsed)
+            .saturating_add(input.dt);
         self.sample = Some(sample(origin, pos, input.velocity, elapsed));
         let phase = if input.released {
             Phase::Ended
@@ -552,7 +559,10 @@ impl GestureEngine {
             return Recognizer::Idle;
         }
         if let Some(pos) = input.pos {
-            let elapsed = self.sample.map_or(Duration::ZERO, |s| s.elapsed) + input.dt;
+            let elapsed = self
+                .sample
+                .map_or(Duration::ZERO, |s| s.elapsed)
+                .saturating_add(input.dt);
             self.sample = Some(sample(origin, pos, input.velocity, elapsed));
         }
         Recognizer::Passed { origin }

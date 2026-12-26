@@ -5,6 +5,7 @@ use super::{
     Instant, Lifecycle, MotionTokens, PaneId, Phase, Rect, SplitSupport, StackTransition,
     TSTransform, Task, Tween, Workspace, WorkspaceView,
 };
+use crate::runtime::take_at;
 
 /// A public predicate is always checked before use. Mandatory cleanup is a
 /// closed data operation and cannot be vetoed by an unrelated UI policy.
@@ -133,7 +134,7 @@ impl Workspace {
         }
         if self.view == WorkspaceView::Home || self.active_task().is_none() {
             self.tasks.push(Task::new(instance));
-            let index = self.tasks.len() - 1;
+            let index = self.tasks.len().saturating_sub(1);
             self.set_pane_task(Some(index));
             self.view = WorkspaceView::Tasks;
             self.start_home_open(icon_rect, tokens);
@@ -411,10 +412,9 @@ impl Workspace {
         let Some(index) = self.pane_task_index() else {
             return false;
         };
-        if index >= self.tasks.len() {
+        let Some(mut task) = take_at(&mut self.tasks, index) else {
             return false;
-        }
-        let mut task = self.tasks.remove(index);
+        };
         self.shift_panes_after_remove(index);
         if let Some(top) = task.top_mut() {
             top.queue(Lifecycle::Paused);
@@ -610,10 +610,10 @@ impl Workspace {
         let mut index = 0;
         for _ in 0..self.tasks.len() {
             if self.tasks.get(index).is_some_and(Task::is_empty) {
-                self.tasks.remove(index);
+                take_at(&mut self.tasks, index);
                 self.shift_panes_after_remove(index);
             } else {
-                index += 1;
+                index = index.saturating_add(1);
             }
         }
         // A pane whose task has gone takes the split with it: the other pane fills the content.
