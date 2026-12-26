@@ -555,17 +555,18 @@ value back to the arguments, fields and calls it is made of:
 
 - **The attempt count.** [`verus/access.py`](../verification/verus/access.py) proves, for
   the built-in table and histories of any length: in a stretch with no lockout and no
-  grant, fewer wrong attempts than the limit are answered as denied, because the next one
-  locks; and a locked table grants nothing, right or wrong, before the time it names. The
+  grant of the table's highest level, fewer wrong attempts than the limit are answered as
+  denied, whatever lower credentials are granted in between, because the next one locks; and a locked table grants nothing, right or wrong, before the time it names. The
   production counting and limit rules applied as the table applies them are the step of
   that machine. On the compiled table: the count, the set-aside count and the lock time
   are written only by those steps; a table still locked answers before it compares
-  anything; a refused grant puts the set-aside count back and counts. Four mutations of
-  the machine and four compiled defects are refused. Not proved: that the time the table
-  is given never goes back, and that adding the lock to it does not overflow. Not a
-  property of the count at all: a grant the shell takes empties it, so someone who holds
-  a credential of a lower level can spend the allowance again after each of their own
-  logins when guessing a higher one.
+  anything; a right credential sets the count aside only where its level is the highest any PIN or
+  pattern of the table grants; a refused grant puts the set-aside count back and counts.
+  Five mutations of the machine and six compiled defects are refused. Not proved: that the time the table
+  is given never goes back, and that adding the lock to it does not overflow. The cost of
+  counting this way: wrong tries by holders of lower credentials add up across their
+  sessions until a lockout or a login at the highest level, and a holder of the highest
+  credential can still empty the count for anyone.
 
 - **Timeout, idle lock and the order of an update.** On the compiled kernel: a session
   whose quiet time has reached the timeout while away from the starting subject is reset,
@@ -589,7 +590,7 @@ value back to the arguments, fields and calls it is made of:
   follows a lock is stored only by the request for it, dropped before a session is
   reset on logout, and run only after the access rule is asked again.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles fifty-six
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles fifty-eight
 defects into the product and requires the refusal that names each. `session_bindings.py`
 and `protected_bindings.py` no longer match text; they only list the files the receipts
 depend on.

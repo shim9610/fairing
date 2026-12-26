@@ -250,11 +250,17 @@ CASES = {
         AUTH, '            // A fresh allowance once the lock runs out, not one more try.\n            self.failures = 0;\n', '',
         'The attempt count is not kept as proved'),
     'a right credential that forgets the count': (
-        AUTH, '                self.cleared = std::mem::take(&mut self.failures);\n', '                self.failures = 0;\n',
+        AUTH, '                    self.cleared = std::mem::take(&mut self.failures);\n', '                    self.failures = 0;\n',
         'The attempt count is not kept as proved'),
     'a refused grant that does not put the count back': (
         AUTH, '            .saturating_add(std::mem::take(&mut self.cleared));\n', '            .saturating_add(0);\n',
         'The attempt count is not kept as proved'),
+    'a lower credential that empties the count': (
+        AUTH, '                if self.highest() == Some(level) {\n', '                if self.highest() >= Some(level) {\n',
+        'A credential below the highest level empties the attempt count'),
+    'a highest level read from the PINs alone': (
+        AUTH, '        pins.chain(patterns).max()\n', '        pins.chain(patterns.take(0)).max()\n',
+        'A credential below the highest level empties the attempt count'),
     'a session kept one tick past its timeout': (
         ACCESS, '        if self.session_timeout.is_some_and(|t| idle >= t) && self.away_from_start() {',
         '        if self.session_timeout.is_some_and(|t| idle > t) && self.away_from_start() {',

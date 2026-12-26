@@ -856,7 +856,7 @@ def lockout(p):
     """The built-in table keeps its attempt count by the steps of the proved machine
     (verus/access.py): a locked table answers before it compares anything, a wrong
     attempt counts by the proved rule and locks at the limit with the count emptied, a
-    right one sets the count aside, and a refused grant puts it back and counts."""
+    right one of the highest level sets the count aside, and a refused grant puts it back and counts."""
     table, rules = 'fairing::access::auth::PinTable', 'fairing::access::rules::'
     failures, cleared, until, limit, lock = (p.field(table, name) for name in (
         'failures', 'cleared', 'locked_until', 'attempt_limit', 'lock'))
@@ -896,6 +896,27 @@ def lockout(p):
             and len(compares) == 2
             and not any(check.reaches(check.blocks[waits['otherwise']], b) for b in (*compares, misses, sets)),
             'A locked table can still compare a credential')
+    # A right credential: the count is set aside only where the level granted is the highest
+    # the table holds, and that level is the one in the subject it answers with.
+    top = p.body(table + '::highest')
+    pins, patterns = p.field(table, 'pins'), p.field(table, 'patterns')
+    levels = 'std::iter::Iterator::map(core::slice::<impl [T]>::iter(std::ops::Deref::deref(&*a1.%d)), ZeroSized: {closure@'
+    same, subject = check.calls('std::cmp::PartialEq::eq'), [
+        m for b in check.blocks.values() for s in b['statements']
+        for m in re.findall(r'= access::Subject \{ id: move _\d+, level: copy (_\d+), attrs: move _\d+ \}', s)]
+    require(len(same) == 1, 'A credential below the highest level empties the attempt count')
+    asked = same[0]
+    chosen = check.blocks[asked['successors'][0]]
+    require(re.fullmatch(re.escape('std::iter::Iterator::max(std::iter::Iterator::chain(' + levels % pins) + r'[^}]*\}\), '
+                         + re.escape(levels % patterns) + r'[^}]*\}\)\)\)', top.returned())
+            and all(p.body(f'{top.name}::{{closure#{n}}}').returned() == '*&*a2.0' for n in (0, 1))
+            and len(subject) == 1 and check.call(asked) == (
+                'std::cmp::PartialEq::eq(&fairing::access::auth::Impl::highest(&*a1), '
+                f'&std::option::Option::<access::Level>::Some({check.value("copy " + subject[0])}))')
+            and chosen['kind'] == 'switch' and [b['value'] for b in chosen['branches']] == ['0']
+            and chosen['otherwise'] == sets['block']
+            and not check.reaches(check.blocks[chosen['branches'][0]['target']], sets),
+            'A credential below the highest level empties the attempt count')
     require(check.call(misses).startswith('fairing::access::auth::Impl::fail(a1, a3, ')
             and refused.call(refused.one('fairing::access::auth::Impl::fail')) == 'fairing::access::auth::Impl::fail(a1, a2, "")'
             and refused.before(refused.one('core::num::<impl u32>::saturating_add'), refused.one('fairing::access::auth::Impl::fail')),

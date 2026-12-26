@@ -329,6 +329,9 @@
   "verus-lockout-grant-keeps-count-twice": [
    "attempts_inv_holds"
   ],
+  "verus-lockout-lower-grant-empties-count": [
+   "wrong_attempts_are_bounded"
+  ],
   "verus-lockout-check-ignores-lock": [
    "locked_table_grants_nothing"
   ],

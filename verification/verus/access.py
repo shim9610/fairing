@@ -247,7 +247,7 @@ pub fn answer_is_a_slot_step(pending: Option<usize>, request: usize, current: bo
 pub struct Attempts { pub failures: u32, pub cleared: u32, pub locked_until: Option<int> }
 
 pub enum AttemptOp {
-    Check { now: int, right: bool },
+    Check { now: int, right: bool, top: bool },
     Refused { now: int },
 }
 
@@ -264,11 +264,14 @@ pub open spec fn failed(failures: u32, limit: u32, now: int, lock: int) -> (Atte
 
 pub open spec fn attempt(a: Attempts, op: AttemptOp, limit: u32, lock: int) -> (Attempts, Verdict) {
     match op {
-        AttemptOp::Check { now, right } =>
+        AttemptOp::Check { now, right, top } =>
             if a.locked_until.is_some() && now < a.locked_until.unwrap() {
                 (Attempts { failures: a.failures, cleared: 0, locked_until: a.locked_until }, Verdict::Locked)
-            } else if right {
+            } else if right && top {
                 (Attempts { failures: 0, cleared: a.failures, locked_until: None }, Verdict::Granted)
+            } else if right {
+                // Below the highest level of the table the count stands.
+                (Attempts { failures: a.failures, cleared: 0, locked_until: None }, Verdict::Granted)
             } else {
                 failed(a.failures, limit, now, lock)
             },
@@ -312,12 +315,13 @@ pub open spec fn denials(states: Seq<Attempts>, ops: Seq<AttemptOp>, limit: u32,
     }
 }
 
-// In a stretch of any length with no lockout and no grant, fewer wrong attempts than the
-// limit are answered Denied: the next one locks.
+// In a stretch of any length with no lockout and no grant of the highest level, fewer wrong
+// attempts than the limit are answered Denied, whatever lower credentials are granted in
+// between: the next one locks.
 pub proof fn wrong_attempts_are_bounded(states: Seq<Attempts>, ops: Seq<AttemptOp>, limit: u32, lock: int, lo: int, hi: int)
     requires attempt_history(states, ops, limit, lock), 0 <= lo <= hi <= ops.len(),
              forall|i: int| lo <= i < hi ==> !(#[trigger] attempt(states[i], ops[i], limit, lock).1 is Locked)
-                 && !(attempt(states[i], ops[i], limit, lock).1 is Granted),
+                 && !(ops[i] matches AttemptOp::Check { right, top, .. } && right && top),
     ensures states[hi].failures as int >= states[lo].failures as int + denials(states, ops, limit, lock, lo, hi),
             denials(states, ops, limit, lock, lo, hi) < (limit as int),
     decreases hi - lo,
@@ -333,10 +337,10 @@ pub proof fn wrong_attempts_are_bounded(states: Seq<Attempts>, ops: Seq<AttemptO
 }
 
 // Under a lock no credential is granted, right or wrong, until the time it names.
-pub proof fn locked_table_grants_nothing(a: Attempts, now: int, right: bool, limit: u32, lock: int)
+pub proof fn locked_table_grants_nothing(a: Attempts, now: int, right: bool, top: bool, limit: u32, lock: int)
     requires a.locked_until.is_some(), now < a.locked_until.unwrap(),
-    ensures attempt(a, AttemptOp::Check { now, right }, limit, lock).1 is Locked,
-            attempt(a, AttemptOp::Check { now, right }, limit, lock).0.locked_until == a.locked_until,
+    ensures attempt(a, AttemptOp::Check { now, right, top }, limit, lock).1 is Locked,
+            attempt(a, AttemptOp::Check { now, right, top }, limit, lock).0.locked_until == a.locked_until,
 {
 }
 
