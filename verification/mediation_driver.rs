@@ -256,7 +256,11 @@ impl Callbacks for Inventory {
                         } else {
                             bits.to_uint(size).to_string()
                         };
-                        constants.push(format!("{}:{}", quote(&tcx.def_path_str(def)), quote(&text)));
+                        constants.push(format!(
+                            "{}:{}",
+                            quote(&tcx.def_path_str(def)),
+                            quote(&text)
+                        ));
                     }
                 }
             }
