@@ -902,6 +902,55 @@ def lockout(p):
             'The attempt count is not kept as proved')
 
 
+def idle(p):
+    """A session past its timeout is ended, the idle lock is asked for once per quiet
+    stretch, and each update ends overdue sessions before it drains, ticks or draws."""
+    access, shell = 'fairing::access::Access', 'fairing::shell::'
+    session, timeout, after, flag = (p.field(access, name) for name in ('session', 'session_timeout', 'idle_lock', 'idle_locked'))
+    quiet = f'std::time::Instant::saturating_duration_since(&a2, *a1.{session}.2)'
+    tick = p.body(access + '::tick')
+    aged = [b for b in tick.calls('std::option::Option::<T>::is_some_and') if tick.call(b).startswith(
+        f'std::option::Option::<T>::is_some_and(*a1.{timeout}, ')]
+    ends, away = tick.one('fairing::access::Impl::reset'), tick.one('fairing::access::Impl::away_from_start')
+    require(len(aged) == 1 and tick.call(tick.one('std::time::Instant::saturating_duration_since')) == quiet
+            and [tick.value('copy ' + local) for local in re.findall(r'\{ idle: move (_\d+) \}', tick.call(aged[0]))] == ['&' + quiet]
+            and p.body(access + '::tick::{closure#0}').returned() == 'std::cmp::PartialOrd::ge(a1.0, &a2)'
+            and tick.blocks[aged[0]['successors'][0]]['otherwise'] == away['block']
+            and tick.blocks[away['successors'][0]]['otherwise'] == ends['block']
+            and tick.call(ends) == 'fairing::access::Impl::reset(a1, a2, access::auth::SessionEnd::Timeout)',
+            'A session past its timeout is not ended')
+    due = p.body(access + '::idle_lock_due')
+    stored, lent = writes(p, access, 'idle_locked')
+    late = due.one('std::cmp::PartialOrd::lt')
+    sets = [b for b in due.blocks.values() if f'((*_1).{flag}: bool) = const true' in b['statements']]
+    held = due.blocks[next(b['target'] for b in due.blocks[0]['branches'] if b['value'] == '1')]
+    require(due.returned() == 'phi(false | true)' and not lent
+            and {name for name, values in stored.items() if values != ['false'] * len(values)} == {due.name}
+            and stored[due.name] == ['true'] and len(sets) == 1
+            and held['kind'] == 'switch' and due.value(held['discriminant']) == f'*a1.{flag}'
+            and due.call(late) == f'std::cmp::PartialOrd::lt(&{quiet}, &*a1.{after} as Some.0)'
+            and due.blocks[late['successors'][0]]['branches'] == [{'value': '0', 'target': sets[0]['block']}]
+            and not due.reaches(due.blocks[held['otherwise']], sets[0]),
+            'The idle lock is not asked for once per quiet stretch')
+    auth, nav, back = shell + 'authentication::Impl::', shell + 'navigation::Impl::', shell + 'background::Impl::'
+    expire = auth + 'expire_access'
+    poll, inner = p.body(shell + 'background::<impl shell::Shell>::poll_state'), p.body(shell + 'render::<impl shell::Shell>::frame_inner')
+    first, state = poll.one(expire), inner.one(back + 'frame_state')
+    early = {inner.callee(b) for b in inner.blocks.values() if b['kind'] == 'call' and not b.get('cleanup')
+             and inner.callee(b).startswith(shell) and state['block'] not in inner.dominators[b['block']]}
+    require(set(p.callers('fairing::access::Impl::tick')) == set(p.callers('fairing::access::Impl::idle_lock_due')) == {
+                shell + 'authentication::<impl shell::Shell>::expire_access'}
+            and set(p.callers(nav + 'drain_commands')) == set(p.callers(auth + 'tick_access')) == {poll.name}
+            and all(poll.before(first, poll.one(later)) for later in (
+                nav + 'drain_commands', shell + 'settings_dispatch::Impl::reconcile_pending_bools', auth + 'tick_access'))
+            and p.body(shell + 'background::<impl shell::Shell>::frame_state').one(expire)
+            and set(p.callers(back + 'frame_state')) == {inner.name}
+            and early == {shell + 'render::Impl::fonts_ready', shell + 'update::Impl::resolve_scale',
+                          shell + 'Impl::check_added_nav_items', shell + 'Impl::check_script',
+                          back + 'advance_frame_time', shell + 'update::Impl::update_cursor'},
+            'An update does something before it ends overdue sessions')
+
+
 def session_ends(p):
     """A token that says it is over is taken out of the shell, a reading on another clock is
     refused before the session is looked at, and a shell with token sessions never treats its
@@ -1227,7 +1276,7 @@ def registration(p):
 
 
 CHECKS = (session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared, builder,
-          registration, writer, deferred, lockout)
+          registration, writer, deferred, lockout, idle)
 
 
 def check(profile, crates):

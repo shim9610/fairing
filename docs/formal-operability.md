@@ -567,6 +567,17 @@ value back to the arguments, fields and calls it is made of:
   a credential of a lower level can spend the allowance again after each of their own
   logins when guessing a higher one.
 
+- **Timeout, idle lock and the order of an update.** On the compiled kernel: a session
+  whose quiet time has reached the timeout while away from the starting subject is reset,
+  with the quiet time measured from the last recorded activity; the idle lock is asked
+  for when the quiet time reaches its setting and then not again until activity clears
+  the mark, which nothing else sets. On the compiled shell: the timeout and the idle lock
+  are asked only from the stage that ends overdue sessions; that stage runs before
+  commands are drained, pending settings reconciled and activity recorded; and a frame
+  runs only the six reviewed preparations before it. Three compiled defects are refused.
+  Not shown: that the time the shell is given is the present, or that reported activity
+  was real input.
+
 - **Work that waits.** The places that hold a request, a command, stamped work or a
   stamp are read from the type inventory and must be the reviewed ones; a new holder is
   refused. Nothing a request or a command can hold, through any product type, is an
@@ -578,7 +589,7 @@ value back to the arguments, fields and calls it is made of:
   follows a lock is stored only by the request for it, dropped before a session is
   reset on logout, and run only after the access rule is asked again.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles fifty-three
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles fifty-six
 defects into the product and requires the refusal that names each. `session_bindings.py`
 and `protected_bindings.py` no longer match text; they only list the files the receipts
 depend on.
@@ -637,7 +648,7 @@ Fairing's own code still to prove:
   when the session ends. The queues themselves are checked on the compiled product (see
   "Work that waits" above).
 - The authentication lifecycle of the routed shell beyond the bounded histories above:
-  idle lock, the switch unlock mode and several methods. The pending slot and the attempt
+  the switch unlock mode and several methods. The pending slot and the attempt
   count of the built-in table are proved for histories of any length.
 - For its atomic publication, only what the memory model is assumed to give: one total order
   of sequentially consistent accesses, with a reader's loads in program order. Given that,

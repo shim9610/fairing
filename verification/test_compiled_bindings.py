@@ -21,6 +21,7 @@ MEDIATION = 'crates/fairing/src/access/mediation.rs'
 BUILDER = 'crates/fairing/src/shell/builder.rs'
 GUARDED = 'crates/fairing/src/shell/protected.rs'
 CX = 'crates/fairing/src/screen/cx.rs'
+BACKGROUND = 'crates/fairing/src/shell/background.rs'
 REVOKE = '        self.revoked.store(next.revoked, Ordering::SeqCst);\n'
 READ = '        let after = self.revision.load(Ordering::SeqCst);\n        let live = before == expected\n'
 ISSUED = '            let issued = token_permission(self.token.as_ref(), self.token_now, gate.as_str());\n'
@@ -254,6 +255,17 @@ CASES = {
     'a refused grant that does not put the count back': (
         AUTH, '            .saturating_add(std::mem::take(&mut self.cleared));\n', '            .saturating_add(0);\n',
         'The attempt count is not kept as proved'),
+    'a session kept one tick past its timeout': (
+        ACCESS, '        if self.session_timeout.is_some_and(|t| idle >= t) && self.away_from_start() {',
+        '        if self.session_timeout.is_some_and(|t| idle > t) && self.away_from_start() {',
+        'A session past its timeout is not ended'),
+    'an idle lock asked for on every update': (
+        ACCESS, '            return false;\n        }\n        self.idle_locked = true;\n        true\n',
+        '            return false;\n        }\n        true\n', 'The idle lock is not asked for once per quiet stretch'),
+    'commands drained before overdue sessions end': (
+        BACKGROUND, '        self.expire_access(now);\n        let commands_pending = self.drain_commands(app);\n',
+        '        let commands_pending = self.drain_commands(app);\n        self.expire_access(now);\n',
+        'An update does something before it ends overdue sessions'),
 }
 
 
