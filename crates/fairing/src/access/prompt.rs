@@ -539,6 +539,17 @@ impl Prompt {
         matches!(self.open.as_ref().map(|o| &o.purpose), Some(Purpose::Lock))
     }
 
+    /// The methods it offers.
+    pub(crate) fn methods(&self) -> Vec<AuthMethod> {
+        let open = self.open.as_ref();
+        open.map(|open| open.methods.clone()).unwrap_or_default()
+    }
+
+    /// Whether what is up is under a lockout.
+    pub(crate) fn locked_out(&self, now: Instant) -> bool {
+        self.open.as_ref().is_some_and(|open| open.locked(now))
+    }
+
     /// The exact operation the current challenge was opened for.
     pub(crate) fn purpose(&self) -> Option<Purpose> {
         self.open.as_ref().map(|open| open.purpose.clone())

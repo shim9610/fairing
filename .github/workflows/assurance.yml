@@ -82,6 +82,7 @@ jobs:
           rustfmt --check verification/kani_input.rs
           rustfmt --check verification/kani_back.rs
           rustfmt --check verification/kani_joint_state.rs
+          rustfmt --check verification/kani_auth_shell.rs
           rustfmt --check verification/kani_interaction.rs
           rustfmt --check verification/kani_concrete.rs
           rustfmt --check verification/kani_session.rs
@@ -228,7 +229,7 @@ jobs:
     if: ${{ always() && github.repository == 'shim9610/fairing' }}
     needs: inputs
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - name: Require approved assurance inputs
         env:

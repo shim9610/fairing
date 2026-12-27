@@ -687,6 +687,20 @@ fn relocking_after_prompt_methods_disappear_retires_the_old_lock_challenge() -> 
 }
 
 #[test]
+fn a_logout_behind_the_lock_screen_leaves_it_up() -> fairing::Result<()> {
+    for offers in [true, false] {
+        let (mut h, state, _) = harness()?;
+        h.shell.launch(LaunchAction::Lock);
+        let before = state.borrow().request.expect("lock challenge");
+        state.borrow_mut().methods = offers;
+        h.shell.launch(LaunchAction::Logout);
+        assert!(h.shell.lock_screen_visible(), "offers {offers}");
+        assert_ne!(state.borrow().request, Some(before), "offers {offers}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_prompt_that_replaces_a_routed_request_cancels_the_routed_wait() -> fairing::Result<()> {
     let (mut h, state, _) = harness()?;
     state.borrow_mut().methods = false;

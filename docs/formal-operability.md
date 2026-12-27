@@ -263,6 +263,32 @@ backend inventory. A stale receipt or changed inventory fails CI. The status rep
 records the discharged Back/protocol obligations separately from concrete carrier
 partition/refinement, unbounded capture-product partition and payload noninterference.
 
+### Authentication of the routed shell
+
+[`kani_auth_shell.rs`](../verification/kani_auth_shell.rs), run by `joint_state.py --auth`,
+takes the production bodies that write the shell's authentication state the same way. Each
+proof starts from any consistent shell and runs one operation, so what it shows holds after a
+history of any length.
+
+- The prompt on show and the pending request are one operation. Work waits only behind a lock
+  screen, nobody is signed in under one, and a running lockout is on show.
+- An answer to any other request changes nothing. A refusal leaves the level and the lock
+  screen as they are. A grant runs the action asked for with that request, or what waited
+  behind the lock screen if it passes its gate now, and nothing else.
+- A lock, a logout, a new subject, a new authenticator and a cancel retire the request before
+  them. A cancel, a logout, a deadline and a late refusal leave a lock screen up, whatever the
+  authenticator offers at that moment. It goes for a grant, its Continue, a subject above the
+  starting one, and, with the host told, for a new authenticator or a new lock request while
+  no method is offered.
+- No credential goes to the authenticator while a lockout it set is running.
+
+The authenticator, the access policy and the token issuer are arbitrary: each answers anything,
+each time. A launched action is taken by induction on its depth. `auth_shell` in
+`compiled_bindings.py` checks on the compiled product that no other body writes this state,
+that the rest of the product enters only through proved operations, and that a new shell is
+consistent. The structs are declared by hand, as below. An operation that panics half way
+leaves a quarantined shell, which runs none of these.
+
 ### Joint shell state
 
 [`joint_state.py`](../verification/joint_state.py) copies production function bodies into
@@ -654,7 +680,7 @@ value back to the arguments, fields and calls it is made of:
   follows a lock is stored only by the request for it, dropped before a session is
   reset on logout, and run only after the access rule is asked again.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles eighty-two
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles eighty-six
 defects into the product and requires the refusal that names each. `session_bindings.py`
 and `protected_bindings.py` no longer match text; they only list the files the receipts
 depend on.
@@ -712,10 +738,10 @@ Fairing's own code still to prove:
 - Of its deferred work, only the outputs: an event already handed to the host is not recalled
   when the session ends. The queues themselves are checked on the compiled product (see
   "Work that waits" above).
-- The authentication lifecycle of the routed shell as a whole, beyond the bounded histories
-  above: its prompt under a lockout and subject or authenticator replacement in the prompt.
-  The pending slot, the attempt count (one count for PINs and patterns), the timeout and
-  the held level in both unlock modes are proved for histories of any length.
+- Of the authentication lifecycle, that the authenticator hears of the right refusals and is
+  left with the right credential after histories longer than those searched. The shell's own
+  state, the pending slot, the attempt count (one count for PINs and patterns), the timeout
+  and the held level in both unlock modes are proved for histories of any length.
 - For its atomic publication, only what the memory model is assumed to give: one total order
   of sequentially consistent accesses, with a reader's loads in program order. Given that,
   the writer machine above is proved for histories of any length; Loom covers bounded scenarios

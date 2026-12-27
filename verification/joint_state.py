@@ -5,6 +5,9 @@
 replaced by that item's exact source; an item that is missing, or that occurs twice, stops the
 run. Two source checks cover what the template declares by hand: every write to a field with an
 invariant lies in a proved body, and the helpers stubbed there write none of the modelled fields.
+
+`kani_auth_shell.rs` is a second template of the same kind, for the authentication of the routed
+shell (`--auth`). That nothing else writes its state is `auth_shell` in compiled_bindings.py.
 """
 import argparse
 import json
@@ -17,6 +20,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / 'verification/kani_joint_state.rs'
 OUT = ROOT / 'target/assurance/joint-state'
+AUTH_TEMPLATE = ROOT / 'verification/kani_auth_shell.rs'
 MARKER = re.compile(r'/\*@ (\S+)(?: :: (.*?):: (.*?))? \*/')
 OVERVIEW = 'crates/fairing/src/workspace/overview.rs'
 SPLIT = 'crates/fairing/src/workspace/split.rs'
@@ -119,10 +123,10 @@ def check_sources(sources, ranges, kept=None, proofs=None):
             raise SystemExit(f'An absent feature no longer has a constant state: {module} {name}')
 
 
-def inputs():
-    template = TEMPLATE.read_text()
+def inputs(source=TEMPLATE):
+    template = source.read_text()
     paths = {match.group(1) for match in MARKER.finditer(template)}
-    return [TEMPLATE, Path(__file__).resolve(), *(ROOT / path for path in sorted(paths))]
+    return [source, Path(__file__).resolve(), *(ROOT / path for path in sorted(paths))]
 
 
 # Each defect, and the harness that must reject it.
@@ -197,46 +201,107 @@ CONTROLS = [
      'crates/fairing-widgets/src/interaction/mod.rs', 'ctx.data_mut(|data| data.remove_temp_raw(raw))', 'ctx.data_mut(|data| data.remove_temp_raw(raw).filter(|_| false))'),
 ]
 
+AUTH = 'crates/fairing/src/shell/authentication.rs'
+ACCESS = 'crates/fairing/src/access/mod.rs'
+PROMPT = 'crates/fairing/src/access/prompt.rs'
+DOWN = ('&& !self.prompt.is_lock_screen()\n            {\n                self.cancel_prompt();',
+        '&& !self.prompt.is_lock_screen()\n            {\n                self.prompt.close(self.mono);')
+AUTH_CONTROLS = [
+    ('lock-leaves-the-prompt-unbound', 'shell::a_lock_retires_everything_before_it',
+     AUTH, 'self.prompt.open(Purpose::Lock, methods, None, self.mono);\n        self.prompt.bind_request(request);',
+     'self.prompt.open(Purpose::Lock, methods, None, self.mono);'),
+    ('logout-keeps-the-token-check', 'shell::a_logout_retires_everything_before_it',
+     AUTH, 'self.pending_auth = None;\n            self.after_lock = None;\n            let from = self.access.reset(self.mono, SessionEnd::Logout);\n            self.cancel_challenge();',
+     'let from = self.access.reset(self.mono, SessionEnd::Logout);'),
+    ('retired-answer-counts', 'shell::an_answer_to_another_request_changes_nothing',
+     'crates/fairing/src/access/rules.rs', 'if !response_completes_target(Some(id), response, target_current) {',
+     'if !response_completes_target(Some(id), id, target_current) {'),
+    ('work-behind-the-lock-skips-its-gate', 'shell::a_granted_subject_runs_only_what_was_asked',
+     AUTH, 'if self.access.allows(&gate) {\n            if let Some(action) = then {',
+     'if self.access.allows(&gate) || true {\n            if let Some(action) = then {'),
+    ('refused-grant-is-taken', 'shell::a_granted_token_runs_only_what_was_asked',
+     AUTH, 'if !self.access.install_session(token, time) {', 'if self.access.install_session(token, time) {'),
+    ('refusal-puts-the-prompt-away', 'shell::a_refusal_opens_nothing',
+     AUTH, 'self.prompt.denied(message, now);\n            }\n            authorization', 'self.prompt.close(now);\n            }\n            authorization'),
+    ('lock-carries-an-action', 'shell::nothing_is_left_to_do_after_a_launch',
+     AUTH, 'Self::Prompt(Purpose::Lock) => None,', 'Self::Prompt(Purpose::Lock) => Some(kani::any()),'),
+    ('timed-out-session-leaves-its-request', 'shell::an_answer_is_heard_by_an_up_to_date_shell', AUTH, *DOWN),
+    ('new-subject-keeps-the-old-check', 'shell::a_new_subject_retires_the_last_ones_check',
+     AUTH, '            } else {\n                self.ask_lock_again();\n            }', '            }'),
+    ('new-authenticator-keeps-what-waited', 'shell::a_new_authenticator_starts_afresh',
+     AUTH, 'goes unanswered goes with it.\n            self.after_lock = None;', 'goes unanswered goes with it.'),
+    ('new-authenticator-keeps-the-lockout', 'shell::a_new_authenticator_starts_afresh',
+     AUTH, 'self.prompt.forget_lockout();', ''),
+    ('unlock-asks-over-the-lock', 'shell::asking_for_an_unlock_grants_nothing',
+     AUTH, 'self.after_lock = Some((gate, then));\n            return;', 'self.after_lock = Some((gate.clone(), then.clone()));'),
+    ('credential-goes-out-under-a-lockout', 'shell::a_credential_is_sent_once_and_not_under_a_lockout',
+     AUTH, 'if self.prompt.locked_out(now) {', 'if false {'),
+    ('credential-goes-out-under-the-old-request', 'shell::a_credential_is_sent_once_and_not_under_a_lockout',
+     AUTH, 'let Some(request) = self.new_auth_request(target) else {\n            return;\n        };\n        self.prompt.bind_request(request);',
+     'let Some(request) = self.pending_auth.as_ref().map(PendingAuthorization::request) else {\n            return;\n        };'),
+    ('ended-elevation-raises-the-level', 'shell::a_deadline_only_takes_away',
+     ACCESS, 'self.session.subject = elevation.restore;', 'self.session.subject.level = Level(u16::MAX);'),
+    ('ended-session-leaves-its-request', 'shell::a_tick_keeps_the_shell_consistent', AUTH, *DOWN),
+    ('continue-without-an-offer', 'shell::continue_leaves_only_a_lock_screen_that_offers_it',
+     AUTH, 'if !self.prompt.is_lock_screen() || !self.access.lock_screen_continue() {', 'if !self.prompt.is_lock_screen() {'),
+    ('cancel-takes-the-lock-down', 'shell::cancelling_a_check_retires_it',
+     AUTH, 'if self.prompt.is_lock_screen() {\n            self.ask_lock_again();', 'if false {\n            self.ask_lock_again();'),
+    ('declaration-takes-the-lock-down', 'shell::a_changed_declaration_takes_its_work_with_it',
+     AUTH, 'Self::Prompt(Purpose::Lock) => return false,', 'Self::Prompt(Purpose::Lock) => return true,'),
+    ('named-subject-stays-elevated', 'shell::everything_else_keeps_the_shell_consistent',
+     ACCESS, 'self.subject_change.get_or_insert(from);\n        self.session.subject = subject;\n        self.session.elevation = None;',
+     'self.subject_change.get_or_insert(from);\n        self.session.subject = subject;'),
+    ('lapsed-lockout-stays-on-show', 'shell::everything_else_keeps_the_shell_consistent',
+     PROMPT, '|until| now >= until) {\n                open.locked_until = None;', '|_| true) {\n                open.locked_until = None;'),
+]
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--generate-only', action='store_true')
+    parser.add_argument('--auth', action='store_true', help='the authentication of the routed shell')
     args = parser.parse_args()
-    OUT.mkdir(parents=True, exist_ok=True)
-    template = TEMPLATE.read_text()
-    originals = {str(path.relative_to(ROOT)): production(path.read_text()) for path in inputs()[2:]}
+    source, controls, out, flags = TEMPLATE, CONTROLS, OUT, []
+    if args.auth:
+        source, controls, out, flags = AUTH_TEMPLATE, AUTH_CONTROLS, OUT.with_name('auth-shell'), ['-Z', 'stubbing']
+    out.mkdir(parents=True, exist_ok=True)
+    # The larger proofs take up to three gigabytes each.
+    width = 3 if args.auth else 4
+    template = source.read_text()
+    originals = {str(path.relative_to(ROOT)): production(path.read_text()) for path in inputs(source)[2:]}
     harness, ranges = expand(template, originals.__getitem__)
     proofs = set(re.findall(r'#\[kani::proof\]\s+(?:#\[.*\]\s+)?fn (\w+)', template))
-    check_sources(originals.__getitem__, ranges, None, proofs)
-    (OUT / 'joint-state.rs').write_text(harness)
+    if not args.auth:
+        check_sources(originals.__getitem__, ranges, None, proofs)
+    (out / 'joint-state.rs').write_text(harness)
     if args.generate_only:
         return
-    if proofs != {harness.split('::')[-1] for _, harness, *_ in CONTROLS}:
+    if proofs != {harness.split('::')[-1] for _, harness, *_ in controls}:
         raise SystemExit('Every joint-state proof needs a defect that it rejects')
-    env = dict(os.environ, RUSTFLAGS='--cfg feature="osk"')
+    env = dict(os.environ, RUSTFLAGS=('--edition=2021 ' if args.auth else '') + '--cfg feature="osk"')
 
     def kani(name, *options):
         # A directory each: Kani names its intermediate files after the crate.
-        place = OUT / name
+        place = out / name
         place.mkdir(exist_ok=True)
-        (OUT / (name + '.rs')).rename(place / 'joint_state.rs')
-        command = [os.environ['KANI'], '--default-unwind', '3', *options, 'joint_state.rs']
+        (out / (name + '.rs')).rename(place / 'joint_state.rs')
+        command = [os.environ['KANI'], '--default-unwind', '3', *flags, *options, 'joint_state.rs']
         result = subprocess.run(command, cwd=place, env=env, capture_output=True, text=True)
         log = result.stdout + result.stderr
-        (OUT / (name + '.log')).write_text(log)
+        (out / (name + '.log')).write_text(log)
         return result.returncode, log
-    full = {harness.split('::')[-1]: harness for _, harness, *_ in CONTROLS}
+    full = {harness.split('::')[-1]: harness for _, harness, *_ in controls}
 
     def prove(proof):
         # One run a proof, in full: the terse summary hides an assertion that no path reaches.
-        (OUT / (proof + '.rs')).write_text(harness)
+        (out / (proof + '.rs')).write_text(harness)
         code, log = kani(proof, '--exact', '--harness', full[proof])
         if code or 'VERIFICATION:- SUCCESSFUL' not in log:
             raise SystemExit(log[-12000:])
         if re.search(r'Status: UNREACHABLE\n\t - Description: "assertion failed', log):
             raise SystemExit('A joint-state proof passed with an assertion it never reached: ' + proof)
         return proof
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(width) as pool:
         list(pool.map(prove, sorted(proofs)))
     print(f'{len(proofs)} joint-state proofs verified', flush=True)
 
@@ -245,13 +310,15 @@ def main():
         if originals[path].count(old) != 1:
             raise SystemExit('Review joint-state control: ' + name)
         mutant = dict(originals, **{path: originals[path].replace(old, new, 1)})
-        (OUT / (name + '.rs')).write_text(expand(template, mutant.__getitem__)[0])
+        (out / (name + '.rs')).write_text(expand(template, mutant.__getitem__)[0])
         code, log = kani(name, '--exact', '--harness', harness)
         bound(name, code, log)
         return name
-    with ThreadPoolExecutor(4) as pool:
-        for name in pool.map(control, CONTROLS):
+    with ThreadPoolExecutor(width) as pool:
+        for name in pool.map(control, controls):
             print(name + ': rejected contract violation', flush=True)
+    if args.auth:
+        return
     check_source_controls(originals, ranges, proofs)
     try:
         bound('tween-starts-behind', 1, 'Failed Checks: attempt to add with overflow\n')

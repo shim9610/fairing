@@ -68,6 +68,13 @@ Notable changes to the fairing crates are recorded here. The format follows
 ### Fixed
 
 - `Shell::cancel_authentication` no longer takes the lock screen down. It cancels the check under way, drops what waited behind the lock and asks again; only an answer, or the screen's own Continue, leaves it.
+- A lock screen stays up when its check is cancelled, a new subject arrives or a token session
+  logs out while the authenticator offers no method. It keeps the methods it showed and starts
+  a new check. Before, a new subject left the previous person's check pending, and the other two
+  took the lock screen down without `LockScreenToggled(false)`.
+- An action that waited behind the lock screen is dropped when an authenticator that offers no
+  method replaces the one it waited for.
+- No credential reaches the authenticator while a lockout it set is running.
 - The overview, a thrown card and a split finish when their `[motion]` duration is 0 with
   `reduce` off. Back no longer stays on the overview, and split panes get their lifecycle events.
 - A split in a window squeezed smaller than its divider no longer panics under a very thin

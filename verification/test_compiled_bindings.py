@@ -355,6 +355,20 @@ CASES = {
         RENDER, '        self.paint_display_notice(&ctx);\n        // 16. The events go out through poll_events.\n',
         '        self.paint_display_notice(&ctx);\n        if was_home {\n            return;\n        }\n',
         'A stage can be skipped'),
+    'work behind the lock dropped outside its proofs': (
+        NAVIGATION, '                Command::Logout => self.end_session(),',
+        '                Command::Logout => {\n                    self.after_lock = None;\n                    self.end_session();\n                }',
+        'The authentication of the shell is written outside its proofs'),
+    'a lock screen taken down by its way out': (
+        RENDER, '            Some(PromptAction::Cancel) => self.cancel_challenge(),',
+        '            Some(PromptAction::Cancel) => self.cancel_prompt(),', 'A prompt is put away elsewhere'),
+    'a lock screen shown over a session still held': (
+        NAVIGATION, '                Command::Home => self.home(),',
+        '                Command::Home => {\n                    let methods = self.prompt_methods().unwrap_or_default();\n'
+        '                    self.show_lock(methods);\n                }', 'is entered with no proof of it'),
+    'a shell that starts with work waiting': (
+        BUILDER, '            after_lock: None,\n',
+        '            after_lock: Some((crate::access::Gate::from("a"), None)),\n', 'A shell does not start with nothing pending'),
     'a session kept one tick past its timeout': (
         ACCESS, '        if self.session_timeout.is_some_and(|t| idle >= t) && self.away_from_start() {',
         '        if self.session_timeout.is_some_and(|t| idle > t) && self.away_from_start() {',

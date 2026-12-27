@@ -6,6 +6,7 @@ hands them the fields they are specified on, used to be checked by looking for t
 sources, which a comment or dead code satisfies. This reads the MIR of the same build the
 mediation analysis uses: where a value comes from, who calls what, and what runs before what.
 """
+from pathlib import Path
 import re
 
 from panics import panics
@@ -684,6 +685,108 @@ def stubs(p):
                     b['kind'] == 'call' and b['callee'].endswith('::as_mut') and b['arguments'][0]['value'] ==
                     'move ' + statement.split(' = ')[0] for b in [body.blocks[block]])
                 require(inside, f'A stubbed helper replaces the overview: {helper} in {name}: {statement}')
+
+
+def auth_shell(p):
+    """The bodies in kani_auth_shell.rs are the only ones that write the authentication state of
+    the routed shell, and the rest of the product enters them only as operations proved there
+    from every consistent shell."""
+    template = (Path(__file__).resolve().parent / 'kani_auth_shell.rs').read_text()
+    shell, prompt, access = 'fairing::shell::Shell', 'fairing::access::prompt::Prompt', 'fairing::access::Access'
+    homes = {'crates/fairing/src/shell/authentication.rs': 'fairing::shell::authentication::',
+             'crates/fairing/src/access/prompt.rs': 'fairing::access::prompt::',
+             'crates/fairing/src/access/mod.rs': 'fairing::access::Access::'}
+    marked = {(homes[path], name) for path, name in re.findall(
+        r'/\*@ (\S+) :: .*?:: .*?fn (\w+)', template) if path in homes}
+    proved = {name for name in p.bodies if any(
+        name.startswith(home) and re.sub(r'(::\{closure#\d+\})+$', '', name).rsplit('::', 1)[1] == fn
+        for home, fn in marked)}
+    whole = 'fairing::shell::authentication::authorization::'
+    proved |= {name for name in p.bodies if name.startswith(whole)}
+    # A quarantined shell has no request and no token. The clock is set before the shell exists.
+    # A drawn frame ends a lapsed lockout, the one statement of it that the proof takes.
+    apart = {shell + '::quarantine': {'pending_auth'}, access + '::quarantine': {'token'},
+             access + '::start_clock': {'session'}, prompt + '::ui_placed': {'open', 'locked_until'},
+             'fairing::shell::render::<impl shell::Shell>::draw_chrome': {'prompt'},
+             'fairing::shell::render::<impl shell::Shell>::draw_late': {'prompt'}}
+    option = 'std::option::Option<%s>'
+    fields = [(shell, 'pending_auth', option % 'shell::authentication::PendingAuthorization'),
+              (shell, 'after_lock', option % '(access::Gate, std::option::Option<screen::LaunchAction>)'),
+              (shell, 'prompt', 'access::prompt::Prompt'),
+              (prompt, 'open', option % 'access::prompt::Open'),
+              (prompt, 'request', option % 'access::auth::AuthRequestId'),
+              (prompt, 'lockout', option % '(std::time::Instant, std::string::String)'),
+              ('fairing::access::prompt::Open', 'purpose', 'access::prompt::Purpose'),
+              ('fairing::access::prompt::Open', 'locked_until', option % 'std::time::Instant'),
+              (access, 'session', 'access::Session'), (access, 'token', option % 'access::session::SessionToken'),
+              (access, 'subject_change', option % 'access::Level'), (access, 'initial', 'access::Subject'),
+              (access, 'unlock_mode', 'access::UnlockMode'), (access, 'token_sessions', 'bool')]
+    seen = set()
+    for owner, field, kind in fields:
+        place = f'.{p.field(owner, field)}: {kind})'
+        module = owner.rsplit('::', 1)[0] + '::'
+        for name, body in p.bodies.items():
+            # A type as common as these two is told by the module that alone can name the field.
+            if kind in ('bool', option % 'std::time::Instant') and not (
+                    name.startswith(module) and field in ('locked_until', 'token_sessions')
+                    and (module.removeprefix('fairing::') + owner.rsplit('::', 1)[1])
+                    in ' '.join(local['type'] for local in body.body['locals'])):
+                continue
+            for block in body.blocks.values():
+                for statement in block['statements']:
+                    target, _, value = statement.partition(' = ')
+                    if place in target or re.match(r'&(raw )?mut ', value) and place in value:
+                        seen.add((name, field))
+                if place in block['terminator'].partition(' = ')[0] and block['kind'] == 'call':
+                    seen.add((name, field))
+    for name, field in sorted(seen):
+        require(name in proved or field in apart.get(name, ()),
+                f'The authentication of the shell is written outside its proofs: {field} in {name}')
+    require({(name, field) for name, held in apart.items() for field in held} <= seen
+            and {field for _, field, _ in fields} - {field for _, field in seen} == {'initial', 'unlock_mode', 'token_sessions'},
+            'The proofs of the shell no longer meet its state: ' + str(sorted(seen)))
+    # A shell starts consistent: nothing pending or waiting, no prompt, nobody signed in.
+    nothing = {'pending_auth', 'after_lock', 'open', 'request', 'lockout', 'token', 'subject_change', 'elevation'}
+    made = {}
+    for name, body in p.bodies.items():
+        for block in body.blocks.values():
+            for statement in block['statements']:
+                kind, _, rest = statement.partition(' = ')[2].partition(' {')
+                if kind in ('shell::Shell', 'access::Access', 'access::prompt::Prompt', 'access::Session'):
+                    for field, value in re.findall(r'(\w+): ((?:move|copy|const) [^,}]*)', rest):
+                        if field in nothing:
+                            made.setdefault(name, {})[field] = body.value(value.strip()).rsplit('::', 1)[1]
+    copied = made.pop('fairing::<access::Session as std::clone::Clone>::clone', None)
+    require(copied == {'elevation': 'clone(&*a1.3)'} and set().union(*made.values()) == nothing
+            and set(made) == {'fairing::shell::builder::ShellBuilder::build', access + '::from_config',
+                              'fairing::access::Session::new', 'fairing::<access::prompt::Prompt as std::default::Default>::default'}
+            and all(value in ('None', 'default()') for held in made.values() for value in held.values()),
+            'A shell does not start with nothing pending: ' + str(made))
+    # What the rest of the product may enter, or name: the operations the proofs start.
+    started = set(re.findall(r'\bshell\.(?:access\.|prompt\.)?(\w+)\(', template.split('/// The lock retires what', 1)[1]))
+    writers = {name.removeprefix('fairing::'): name for name in proved if '{closure' not in name and any(
+        local['local'] == 1 and local['type'].startswith('&mut ') for local in p.body(name).body['locals'])}
+    named = re.compile('|'.join(re.escape(short) + r'(?!\w)' for short in sorted(writers, key=len, reverse=True)))
+    inside, outside = {}, {}
+    for name, body in p.bodies.items():
+        if name in apart:
+            continue
+        for block in body.blocks.values():
+            for text in (*block['statements'], block['terminator']):
+                for short in named.findall(text):
+                    (inside if name in proved else outside).setdefault(writers[short], set()).add(name)
+    require(outside.get(access + '::install_authenticator') == {'fairing::shell::builder::ShellBuilder::build'},
+            'An authenticator is installed elsewhere')
+    # One that neither writes this state nor runs a body that does is nobody's concern.
+    writing = {name for name, _ in seen}
+    while more := {re.sub(r'(::\{closure#\d+\})+$', '', by) for name in writing for by in inside.get(name, ())} - writing:
+        writing |= more
+    outside = {name: callers for name, callers in outside.items() if name in writing}
+    # Back takes away an unlock prompt only (`back`), and its proof starts from no other.
+    require(outside.pop('fairing::shell::authentication::<impl shell::Shell>::cancel_prompt', None)
+            == {'fairing::shell::navigation::<impl shell::Shell>::back_in'}, 'A prompt is put away elsewhere')
+    for name, callers in sorted(outside.items()):
+        require(name.rsplit('::', 1)[1] in started, f'{name} is entered with no proof of it, from {sorted(callers)}')
 
 
 def writer(p):
@@ -1574,7 +1677,7 @@ def registration(p):
 
 
 CHECKS = (recursion, session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared, builder,
-          registration, writer, deferred, lockout, idle, held, progress, panics)
+          registration, writer, auth_shell, deferred, lockout, idle, held, progress, panics)
 
 
 def check(profile, crates):
@@ -1588,7 +1691,6 @@ def check(profile, crates):
 if __name__ == '__main__':
     import json
     import sys
-    from pathlib import Path
     out = Path(__file__).resolve().parents[1] / 'target/mediation'
     for profile in sys.argv[1:] or ('all', 'minimal'):
         print(profile, check(profile, [json.loads((out / profile / (c + '.json')).read_text())

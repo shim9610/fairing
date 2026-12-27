@@ -9,7 +9,8 @@ use crate::access::{AuthResponse, SessionEnd};
 
 mod authorization {
     use super::{
-        AppRef, AuthOutcome, AuthResponse, AuthorizationTarget, PendingAuthorization, Shell,
+        AppRef, AuthOutcome, AuthResponse, AuthorizationTarget, Instant, PendingAuthorization,
+        Shell,
     };
     use crate::access::SessionTime;
     use crate::access::{prompt::Prompt, rules::ResponseTransition};
@@ -21,7 +22,7 @@ mod authorization {
             message: crate::i18n::LabelKey,
         },
         Locked {
-            until: std::time::Instant,
+            until: Instant,
             message: crate::i18n::LabelKey,
         },
     }
@@ -211,6 +212,8 @@ impl Shell {
             return;
         };
         let Some(methods) = self.prompt_methods() else {
+            // What waited behind a lock screen that goes unanswered goes with it.
+            self.after_lock = None;
             if lock {
                 self.events
                     .push(ShellEvent::Access(AccessEvent::LockScreenToggled(false)));
@@ -402,14 +405,20 @@ impl Shell {
         self.contain_fault(crate::once(Self::cancel_challenge));
     }
 
-    fn cancel_challenge(&mut self) {
+    pub(super) fn cancel_challenge(&mut self) {
         if self.prompt.is_lock_screen() {
-            if let Some(methods) = self.prompt_methods() {
-                self.show_lock(methods);
-                return;
-            }
+            self.ask_lock_again();
+        } else {
+            self.cancel_prompt();
         }
-        self.cancel_prompt();
+    }
+
+    /// The lock screen up now, with a fresh challenge. An authenticator that offers nothing at
+    /// the moment neither takes it down nor keeps the old check: it stays with the methods it has.
+    fn ask_lock_again(&mut self) {
+        let methods = self.prompt_methods();
+        let methods = methods.unwrap_or_else(|| self.prompt.methods());
+        self.show_lock(methods);
     }
 
     fn receive_timed_auth_response(
@@ -525,8 +534,8 @@ impl Shell {
                 self.events
                     .push(ShellEvent::Access(AccessEvent::LockScreenToggled(false)));
                 self.ask_after_lock(app);
-            } else if let Some(methods) = self.prompt_methods() {
-                self.show_lock(methods);
+            } else {
+                self.ask_lock_again();
             }
         }
     }
@@ -603,7 +612,7 @@ impl Shell {
             self.pending_auth = None;
             self.after_lock = None;
             let from = self.access.reset(self.mono, SessionEnd::Logout);
-            self.cancel_prompt();
+            self.cancel_challenge();
             self.session_changed(SessionChange {
                 from,
                 to: self.access.initial_subject().level,
@@ -637,6 +646,10 @@ impl Shell {
     /// can accept new input while the previous authentication result is pending.
     pub(super) fn submit_credential(&mut self, credential: Credential, app: &mut AppRef<'_>) {
         let now = self.mono;
+        // The keys are dead under a lockout; nothing else gets past it either.
+        if self.prompt.locked_out(now) {
+            return;
+        }
         let Some(target) = self
             .pending_auth
             .as_ref()
@@ -943,6 +956,104 @@ mod tests {
                 "lock {lock}, allow {allow}"
             );
         }
+        Ok(())
+    }
+
+    /// Offers a PIN while `offers` is up, and decides later.
+    struct Moody {
+        offers: Rc<Cell<bool>>,
+        submits: Rc<Cell<u32>>,
+    }
+    impl Authenticator for Moody {
+        fn methods(&self) -> Vec<AuthMethod> {
+            let pin = AuthMethod::Pin {
+                len: 4,
+                max_len: 0,
+                shuffle: false,
+            };
+            self.offers.get().then_some(pin).into_iter().collect()
+        }
+        fn submit(
+            &mut self,
+            _: crate::access::AuthRequestId,
+            _: Credential,
+            now: Instant,
+        ) -> AuthOutcome {
+            self.submits.set(self.submits.get() + 1);
+            AuthOutcome::Locked {
+                until: now + Duration::from_secs(30),
+                message: "locked".into(),
+            }
+        }
+    }
+    type Moods = (Shell, Rc<Cell<bool>>, Rc<Cell<u32>>);
+
+    fn locked_by_a_moody_authenticator() -> crate::Result<Moods> {
+        let mut config = ShellConfig::default();
+        config.access.mode = "prompt".into();
+        config.access.levels = vec!["viewer".into(), "operator".into()];
+        config.access.default_gate = Some("top".into());
+        let (offers, submits) = (Rc::new(Cell::new(true)), Rc::new(Cell::new(0)));
+        let mut shell = Shell::builder(config)
+            .authenticator(Moody {
+                offers: Rc::clone(&offers),
+                submits: Rc::clone(&submits),
+            })
+            .build(&egui::Context::default())?;
+        shell.launch(LaunchAction::Lock);
+        shell.request_unlock(Gate::from("top"), None);
+        assert!(shell.prompt.is_lock_screen() && shell.after_lock.is_some());
+        Ok((shell, offers, submits))
+    }
+
+    /// An authenticator that offers nothing at the moment neither takes the lock screen down nor
+    /// keeps the check begun before.
+    #[test]
+    fn a_lock_screen_outlives_a_silent_authenticator() -> crate::Result<()> {
+        for new_subject in [false, true] {
+            let (mut shell, offers, _) = locked_by_a_moody_authenticator()?;
+            let before = shell
+                .pending_auth
+                .as_ref()
+                .map(PendingAuthorization::request);
+            offers.set(false);
+            if new_subject {
+                let start = shell.access().initial_subject().clone();
+                shell.access.set_subject(start);
+                shell.observe_subject_change(&mut None);
+            } else {
+                shell.cancel_authentication();
+            }
+            assert!(shell.prompt.is_lock_screen(), "new subject {new_subject}");
+            assert!(shell.after_lock.is_none());
+            let after = shell
+                .pending_auth
+                .as_ref()
+                .map(PendingAuthorization::request);
+            assert!(after.is_some() && after != before);
+            assert_eq!(shell.prompt.request(), after);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn work_behind_a_lock_screen_goes_with_it() -> crate::Result<()> {
+        let (mut shell, ..) = locked_by_a_moody_authenticator()?;
+        shell.set_authenticator(Moody {
+            offers: Rc::new(Cell::new(false)),
+            submits: Rc::default(),
+        });
+        assert!(!shell.prompt.is_open() && shell.after_lock.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn nothing_is_submitted_under_a_lockout() -> crate::Result<()> {
+        let (mut shell, _, submits) = locked_by_a_moody_authenticator()?;
+        for _ in 0..2 {
+            shell.submit_credential(Credential::Pin("1234".into()), &mut None);
+        }
+        assert_eq!(submits.get(), 1);
         Ok(())
     }
 

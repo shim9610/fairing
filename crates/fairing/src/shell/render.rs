@@ -1228,12 +1228,12 @@ impl Shell {
         }
         match late.prompt {
             Some(PromptAction::Submit(credential)) => self.submit_credential(credential, app),
-            Some(PromptAction::Cancel) => self.cancel_prompt(),
+            Some(PromptAction::Cancel) => self.cancel_challenge(),
             Some(PromptAction::Continue) => self.continue_from_lock(app),
             // The docked panel's two extras, each through a path the shell already has.
             Some(PromptAction::Choose(index)) => self.rail_choose_level(index, app),
             Some(PromptAction::SignOut) => {
-                self.cancel_prompt();
+                self.cancel_challenge();
                 self.launch_in(LaunchAction::Logout, app);
             }
             None => {}

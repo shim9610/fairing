@@ -466,6 +466,75 @@
   "take-leaves-a-copy": [
    "assertion failed: take::<u32>(&ctx, id) == live.then_some(payload)",
    "assertion failed: take::<u32>(&ctx, other) == Some(witness)"
+  ],
+  "lock-leaves-the-prompt-unbound": [
+   "\"the prompt and the pending request are one operation\""
+  ],
+  "logout-keeps-the-token-check": [
+   "assertion failed: shell.pending_id().is_none_or(|id| id >= issued)"
+  ],
+  "work-behind-the-lock-skips-its-gate": [
+   "\"what waited runs past its gate\""
+  ],
+  "retired-answer-counts": [
+   "\"only what was asked for runs\"",
+   "assertion failed: seen().next == issued && shell.pending_id() == before && shell.level() =="
+  ],
+  "refused-grant-is-taken": [
+   "\"nobody is signed in under a lock screen\""
+  ],
+  "refusal-puts-the-prompt-away": [
+   "\"work waits only behind a lock screen\"",
+   "assertion failed: shell.level() == level && shell.prompt.is_lock_screen() == lock"
+  ],
+  "new-authenticator-keeps-what-waited": [
+   "\"work waits only behind a lock screen\""
+  ],
+  "new-subject-keeps-the-old-check": [
+   "assertion failed: shell.pending_id().is_none_or(|id| id >= issued)"
+  ],
+  "new-authenticator-keeps-the-lockout": [
+   "assertion failed: shell.prompt.lockout_until().is_none()"
+  ],
+  "credential-goes-out-under-a-lockout": [
+   "\"a credential went out under a lockout\""
+  ],
+  "unlock-asks-over-the-lock": [
+   "\"work waits only behind a lock screen\"",
+   "assertion failed: shell.prompt.is_lock_screen() && shell.pending_id() == before"
+  ],
+  "timed-out-session-leaves-its-request": [
+   "\"the prompt and the pending request are one operation\""
+  ],
+  "credential-goes-out-under-the-old-request": [
+   "\"a credential went out under an earlier request\""
+  ],
+  "ended-session-leaves-its-request": [
+   "\"the prompt and the pending request are one operation\""
+  ],
+  "cancel-takes-the-lock-down": [
+   "\"work waits only behind a lock screen\"",
+   "assertion failed: !lock || shell.prompt.is_lock_screen() || shell.faulted"
+  ],
+  "declaration-takes-the-lock-down": [
+   "\"work waits only behind a lock screen\"",
+   "assertion failed: shell.prompt.is_lock_screen() == lock"
+  ],
+  "continue-without-an-offer": [
+   "\"only what was asked for runs\"",
+   "assertion failed: offered || shell.pending_id() == before"
+  ],
+  "ended-elevation-raises-the-level": [
+   "assertion failed: shell.level() <= level || shell.level() == initial"
+  ],
+  "named-subject-stays-elevated": [
+   "\"an elevation lowers when it ends\""
+  ],
+  "lock-carries-an-action": [
+   "assertion failed: AuthorizationTarget::Prompt(Purpose::Lock).into_action().is_none()"
+  ],
+  "lapsed-lockout-stays-on-show": [
+   "\"a running lockout is on show\""
   ]
  }
 }
