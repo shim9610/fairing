@@ -341,11 +341,12 @@ rest on a rounding estimate: a few operations, each off by at most one part in 2
 coordinate, stay under 0.01 px at these sizes.
 
 The overview and split phase results use an invariant. A source check requires every write to its
-fields to lie inside a proved body, and requires the stubbed helpers to leave modelled fields
-alone. For the overview it also pairs each writing body with a harness that takes it from any
+fields to lie inside a proved body. That the stubbed helpers leave modelled fields alone is
+checked on the compiled bodies. For the overview it also pairs each writing body with a harness that takes it from any
 valid overview to a valid one, and stops on a body with none. The release of a drag is taken
 at a finite speed; a tick that reports the return leaves an overview the workspace drops. Each proof has at least one injected defect that Kani must reject by failing one of
-the proof's own assertions, and the source checks have four.
+the proof's own assertions, the source checks have three, and the check that a control fails its
+own assertion has one.
 
 This proof found defects: with `[motion.overview]` or `[motion.panes]` durations of 0 and
 `reduce` off, a closing overview, a thrown card or a split never finished, and Back stayed on
@@ -617,8 +618,9 @@ value back to the arguments, fields and calls it is made of:
   are written only by those steps; a table still locked answers before it compares
   anything; a right credential sets the count aside only where its level is the highest any PIN or
   pattern of the table grants; a refused grant puts the set-aside count back and counts.
-  Five mutations of the machine and six compiled defects are refused. Not proved: that the time the table
-  is given never goes back, and that adding the lock to it does not overflow. The cost of
+  Five mutations of the machine and six compiled defects are refused. Not proved: that adding the lock
+  to the time does not overflow. The clock of the shell only goes forward (next item); a caller
+  that uses the table outside the shell must give it such a time. The cost of
   counting this way: wrong tries by holders of lower credentials add up across their
   sessions until a lockout or a login at the highest level, and a holder of the highest
   credential can still empty the count for anyone.
@@ -745,8 +747,9 @@ starting subject or an elevation written, a clock set from stored state, the sta
 to other code or borrowed out of sight, a decision function that starts to read a
 bookkeeping field, and a counter that wraps or is set.
 
-Not shown: that the time the shell passes is the present or never goes back, that reported
-activity was real input, or the order in which the shell calls these methods.
+Not shown: that the times the host reports add up to real time, or that reported activity was
+real input. That the clock of the shell only goes forward, and the order in which the shell
+calls these methods, are checked under "Timeout, idle lock and the order of an update".
 
 ### Trust boundaries and what is left to prove
 
@@ -776,7 +779,7 @@ Fairing's own code still to prove:
   the writer machine above is proved for histories of any length; Loom covers bounded scenarios
   of the assumption itself.
 - The rest of the joint abstraction: task and stack transitions with more than four tasks, six
-  screens or a task three deep (up to that they are checked for histories of any length), desktop placement and paging beyond the bounds above, notifications beyond the
+  screens or a task more than three deep (up to that they are checked for histories of any length), desktop placement and paging beyond the bounds above, notifications beyond the
   bounds above, per-widget state beyond the retained-owner protocol, caller fields,
   and spring convergence in `f32`.
 - Its adapter from egui responses and events to kernel admissions, as operability: that a

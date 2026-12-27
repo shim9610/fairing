@@ -16,6 +16,16 @@ Add `0.2.0-beta.4` from crates.io. APIs may change between beta releases.
 fairing = { version = "=0.2.0-beta.4", features = ["runner-x11"] }
 ```
 
+The samples here follow this checkout, `0.3.0-beta.1`, which is not on crates.io yet.
+To run them, use the repository:
+
+```toml
+[dependencies]
+fairing = { git = "https://github.com/shim9610/fairing", features = ["runner-x11"] }
+```
+
+For the published `0.2.0-beta.4`, follow [its documentation](https://docs.rs/fairing/0.2.0-beta.4/fairing/).
+
 The following app uses the ordinary `Shell` API with no login required by its
 default configuration. For typed, issuer-controlled UI, see **Sessions and
 protected UI** below.

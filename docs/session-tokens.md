@@ -205,7 +205,7 @@ revocation racing publication. Native public-API histories,
 512-case generated histories, Miri and the API fuzzer exercise the real capabilities.
 Positive and compile-fail clients check controller non-clonability and the reader's
 lack of revoke/promotion APIs. Negative controls must reject semantic defects in
-both verifiers, three additional concrete-storage mutations in Kani, and
+both verifiers, additional concrete-storage mutations in Kani, and
 separate defects through product witnesses.
 
 Verus also checks that a retired authentication request cannot complete after

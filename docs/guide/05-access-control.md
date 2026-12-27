@@ -139,7 +139,7 @@ Wi-Fi connection and management intents and power requests still go through
 the host's decision before the device acts on them.
 
 Direct radio toggles use `wifi.enabled` and `bluetooth.enabled`. Changing
-`radio.airplane` requires both radio grants in token mode. A pending follow-up
+`radio.airplane` requires its own gate and both radio gates, with or without session tokens. A pending follow-up
 radio or mute command retains its original authority and is discarded if that
 authority changes before the command can be sent.
 
@@ -355,7 +355,7 @@ default_gate = "top"
 [access.pin_table]   # level name = PIN, in clear text
 operator = "1234"
 maintainer = "987654"
-attempt_limit = 5    # optional: this many wrong in a row lock the prompt...
+attempt_limit = 5    # optional: this many wrong tries lock the prompt...
 lock_secs = 60       # ...for this long (60 when left out)
 shuffle = true       # optional: a fresh digit layout each time the prompt opens
 max_len = 8          # optional: the most digits a PIN may have (16 when left out)
@@ -384,7 +384,10 @@ show_path = true                # optional: draw the path as the finger draws it
   sharing a pattern is an `Error::Config` too.
 - Wrong PINs and wrong patterns count against **one** attempt limit — two ways in
   are not two allowances. A right PIN the shell refuses (an operator PIN typed
-  by an operator at a maintainer gate) counts too. Either table may set `attempt_limit` and `lock_secs`;
+  by an operator at a maintainer gate) counts too. Only a right credential of the
+  highest level the two tables grant, once the shell takes it, or a lockout starts the
+  count again: a lower one leaves it, so wrong attempts add up across the logins of
+  lower levels. Either table may set `attempt_limit` and `lock_secs`;
   where both do, the stricter limit and the longer lockout hold. The count lives
   in memory, and a restart clears it.
 - The file holds the secrets in clear text, and the shell says so once at start-up
@@ -755,7 +758,7 @@ footer's lock button and `LaunchAction::Lock` bring up the lock screen.
 In token mode, explicit lock, idle lock and logout detach the current session and
 cancel pending authentication even when the host provides the lock UI. In legacy
 mode without a usable prompt, the host handles explicit lock and logout requests.
-See [03 §2.4](03-chrome.md#24-controls-the-shell-draws-but-does-not-act-on).
+See [03 §2.4](03-chrome.md#24-lock-and-logout-controls).
 
 `status.lock` in a status-bar slot shows an open padlock while the session is
 above its start; a tap is a logout. Give it a gate everyone passes

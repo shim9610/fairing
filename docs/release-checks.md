@@ -27,6 +27,11 @@ uploading. A changed tag blocks publication. Existing tags are not moved.
 Ferrocene source compatibility runs on its own schedule. The publication
 workflow's required checks are listed in [the release validator](../tools/release_check.py).
 
+The release commit dates its section of the [changelog](../CHANGELOG.md), and moves the
+version and the documentation links in the three READMEs, the guide and `SECURITY.md` to
+the version being released, so that the archives name themselves. It also takes out the
+notes there that the checkout is not on crates.io yet.
+
 After the candidate is merged and its CI passes, tag that exact commit as
 `v<workspace-version>`. Publication tools run from `main` and build the selected tagged
 commit. The historical `v0.1.0-beta.1` tag points to
@@ -100,7 +105,7 @@ tests archives; it does not publish to a registry.
 To test an existing pair of sealed archives without repackaging it:
 
 ```sh
-python3 tools/package_check.py --archives /path/to/archives --version 0.1.0-beta.2
+python3 tools/package_check.py --archives /path/to/archives --version 0.3.0-beta.1
 ```
 
 ## What is checked

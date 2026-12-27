@@ -70,14 +70,14 @@ is called. The list is read again after each accepted change.
    observations, the retained admission between decisions, the policy, the
    mode, the ceiling and the list. A write must occur exactly when the stated
    authority holds, with the requested operands and the live actor, and the
-   next decision must see the previous change. Thirty-four injected faults
+   next decision must see the previous change. Forty injected faults
    (deleted checks, ignored results, stale observations, swapped operands or
    actors, a stale list) must each fail a named assertion before the receipt
    is written.
 2. The MIR check requires that mutating administrator calls occur only in
    the four kernel methods, once each, on the guarded path, and that no body
    outside the listed holders has a local of the administrator type.
-   `test_credential_writes.py` compiles eighteen violations and requires the
+   `test_credential_writes.py` compiles 24 violations and requires the
    check to reject each.
 
 `contract_controls.py` adds compile-failure controls for naming the guard,
@@ -195,7 +195,7 @@ effects of that code are separate obligations.
 | `GestureRegion::touch` | The touch, the frame's `egui::Context`, the application state and the shell's own `region_out` list. The requests left in that list are launched behind the same gate check. |
 | `GestureRegion::paint` | A layer painter of this frame's context and the shell's own theme, icons and handle painter. Nothing comes back. |
 
-`verification/test_auth_flow.py` compiles 28 faults and requires each to be
+`verification/test_auth_flow.py` compiles 30 faults and requires each to be
 rejected. Seven cover the trigger and region rows: an entry opened without its
 gate or under another record, an answer handled beside the gated handler, a
 trigger fed behind the prompt, a region launch without its gate, a request
@@ -208,8 +208,9 @@ revocation that delivers input, a request announced under another gate, with a
 previous identity or outside its issue, a credential submitted under a previous
 identity or before the prompt is bound, an ended session named by another
 token, a backend attached to a foreign waker, entries listed below the screen
-gate, an administrator listed where only its presence is asked, and a display
-kept awake without a declaration.
+gate, an administrator listed where only its presence is asked, a display
+kept awake without a declaration, and a level granted where the rule refused it
+or outside the completion.
 
 ### Reviewing a change
 

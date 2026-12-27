@@ -64,10 +64,16 @@ Notable changes to the fairing crates are recorded here. The format follows
   Without session tokens, a radio or mute target that waited behind an unacknowledged
   command is no longer sent after the session drops below the setting's gate, and
   airplane mode is refused when the session may not switch both radios.
+- `PinTable`: only a right credential of the highest level the tables grant clears the count
+  of wrong attempts. A lower one used to clear it, so its holder could log in and get a fresh
+  allowance against a higher credential. Wrong attempts by holders of lower credentials now
+  add up across logins until a lockout or a login at the highest level.
+- A session no longer outlives its timeout when activity was stamped later than the shell's
+  own clock.
 
 ### Fixed
 
-- `Shell::cancel_authentication` no longer takes the lock screen down. It cancels the check under way, drops what waited behind the lock and asks again; only an answer, or the screen's own Continue, leaves it.
+- `Shell::cancel_authentication` no longer takes the lock screen down. It cancels the check under way, drops what waited behind the lock and asks again.
 - A lock screen stays up when its check is cancelled, a new subject arrives or a token session
   logs out while the authenticator offers no method. It keeps the methods it showed and starts
   a new check. Before, a new subject left the previous person's check pending, and the other two
@@ -109,7 +115,12 @@ Notable changes to the fairing crates are recorded here. The format follows
 - A heads-up banner that a layout takes off the screen while a finger rests on it still times
   out.
 - A frame time that is not a number no longer keeps a tween or a spring from ending. The time
-  it had spent became not a number too, and the motion ran for good.
+  it had spent became not a number too, and the motion ran for good. A gesture frame and a
+  `ProgressBar::heartbeat` wait take such a time, or one too long to hold, without a panic.
+- A card with an infinite or enormous rect no longer takes memory until the process ends.
+- Sizes that leave no room (a prompt over a very short cover, a wallpaper safe area, a slider
+  track given inside out, the wheel's fade, navigation cells, a heads-up banner) no longer
+  panic on bounds in the wrong order.
 
 ### Added
 

@@ -719,13 +719,13 @@ across feature combinations.
 ```toml
 # Integrator Cargo.toml: a minimal shell with no shade and no keyboard
 [dependencies]
-fairing = { version = "=0.1.0-beta.2", default-features = false }
+fairing = { version = "=0.2.0-beta.4", default-features = false }
 ```
 
 ```toml
 # For development: including the runner
 [dependencies]
-fairing = { version = "=0.1.0-beta.2", features = ["runner-x11", "mock"] }
+fairing = { version = "=0.2.0-beta.4", features = ["runner-x11", "mock"] }
 ```
 
 See [Adding it to Cargo.toml](01-getting-started.md#2-adding-it-to-cargotoml)

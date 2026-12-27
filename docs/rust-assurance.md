@@ -28,9 +28,9 @@ and rejects successful commands that execute no tests. Ignored and filtered-out
 tests do not count as executed tests.
 
 Native test ownership is split between jobs: UI histories run their 18 widget
-tests and one deadline test; the general assurance job runs the other 62 tests.
+tests and one deadline test; the general assurance job runs the other 74 tests.
 The UI job owns three mutation controls, and the general control job runs the
-other 47, including protected construction, callback-store isolation, nested wallpapers,
+other 65, including protected construction, callback-store isolation, nested wallpapers,
 typed callback dispatch and structured-configuration controls. Coverage,
 Miri, Loom and cross-OS runs intentionally re-execute relevant tests under their
 own verification conditions.
@@ -42,9 +42,9 @@ conditional induction and sequentially consistent (SC) trace lemmas, concrete at
 
 | Tool | Pin | Scope |
 | --- | --- | --- |
-| Kani | 0.68.0; nightly 2026-08-21 | Forty-five harnesses covering ACK/access, owned authentication responses, pool/display, production input admission, Back dispatch, session publication, typed callback entry and retained-owner contracts |
-| Verus | 0.2026.10.26.d17fbd0; Rust 1.99.1 | Contracts on thirty-eight production functions plus quiet-pass progress, concrete-carrier obligations, authentication retirement and session trace lemmas |
-| Miri | nightly 2026-10-30 | Twenty-nine assurance tests, six production interaction-adapter tests, four issuer-admin tests, one typed-scope test and the production payload-cleanup test; rendering witnesses run natively |
+| Kani | 0.68.0; nightly 2026-08-21 | The harnesses `verification/proofs.py` compiles, covering the joint shell state, the authentication of the routed shell, ACK/access, owned authentication responses, pool/display, production input admission, Back dispatch, session publication, typed callback entry and retained-owner contracts |
+| Verus | 0.2026.10.26.d17fbd0; Rust 1.99.1 | Contracts on production functions plus quiet-pass progress, concrete-carrier obligations, and lemmas for histories of any length over authentication retirement, the attempt count, the held level, the session timeout and session publication |
+| Miri | nightly 2026-10-30 | Thirty-two assurance tests, six production interaction-adapter tests, eight issuer-admin tests, one typed-scope test and the production payload-cleanup test; rendering witnesses run natively |
 | Loom | 0.7.3 | Seven scenarios covering Inbox behavior, session publication and revocation |
 | proptest | 1.12.0 | CI: 512 cases per property, including shell ordering, transition traces and UI reachability; seed 20261101 |
 | cargo-fuzz | 0.13.2; libfuzzer-sys 0.4.13 | ASan with 20,000 ACK, 10,000 parser, 10,000 API, 2,000 shell and 2,000 routed authentication inputs |
@@ -274,6 +274,8 @@ verifiers reject a missing group and a refused permitted operation. Native contr
 also reject an incorrect product snapshot and an omitted handler.
 
 The [whole-application obligations](formal-operability.md) remain open beyond this
-projection. The proof artifact includes `state-obligations.json`; requiring the
+projection. The [same document](formal-operability.md) describes the joint-state and
+authentication proofs, the state searches and the checks of the compiled product for
+routing, effects, recursion and panics, and lists what is left. The proof artifact includes `state-obligations.json`; requiring the
 whole-app theorem currently fails with `OPEN_PROOF_OBLIGATIONS`. The CI check for
 this refusal guards against promoting component proofs to a whole-app guarantee.

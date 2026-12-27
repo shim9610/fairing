@@ -32,6 +32,16 @@ fairing-widgets = "=0.2.0-beta.4"
 egui = "0.37"
 ```
 
+The samples here follow this checkout, `0.3.0-beta.1`, which is not on crates.io yet.
+To run them, use the repository:
+
+```toml
+[dependencies]
+fairing-widgets = { git = "https://github.com/shim9610/fairing" }
+```
+
+For the published `0.2.0-beta.4`, follow [its documentation](https://docs.rs/fairing-widgets/0.2.0-beta.4/fairing_widgets/).
+
 A widget is drawn with a `WidgetCx`: the theme, the icon set and the animation store,
 which your app keeps between frames. Advance `AnimationStore::tick(dt, frame)` once
 per egui pass with elapsed seconds and an increasing pass number, and pass that same

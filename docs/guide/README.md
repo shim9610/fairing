@@ -118,7 +118,7 @@ at a time as you need it.
 
 ## Examples and compatibility
 
-The current beta is `0.1.0-beta.2`. APIs may change between
+The published beta is `0.2.0-beta.4`; this guide describes the checkout, `0.3.0-beta.1`, which is not published yet. APIs may change between
 betas. For changes since the `f4ca28c` checkout, see
 [migration](10-migration.md); for planned work, see the [roadmap](../roadmap.md).
 

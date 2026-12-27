@@ -6,8 +6,8 @@ described in the [integrator guide](guide/README.md); how they fit together is i
 
 ## 1. Where it stands
 
-`0.1.0-beta.2` is available on crates.io. Milestones M0 to M5 are done. Beta
-integration checks precede the stable 0.1.0 release.
+`0.2.0-beta.4` is available on crates.io; the checkout is `0.3.0-beta.1`, not published
+yet. Milestones M0 to M5 are done. Beta integration checks precede the first stable release.
 
 | M | Name | State | Where the guide covers it |
 |---|---|---|---|
@@ -15,11 +15,11 @@ integration checks precede the stable 0.1.0 release.
 | M1 | The shell skeleton | Done | 01 · 02 · [03 §1](guide/03-chrome.md#1-the-status-bar)–[§3](guide/03-chrome.md#3-the-desktop) · 06 |
 | M2a | Compile-time customization hooks | Done | [04](guide/04-customization.md) |
 | M2 | Shade, keyboard, icons and motion | Done | [03 §4](guide/03-chrome.md#4-the-shade)–[§8](guide/03-chrome.md#8-icons) · [04 §8](guide/04-customization.md#8-tuning-motion) |
-| M2b | Physical units · the dock on any edge and the icon rail · brand | Done, with part of the plan moved after 0.1 (§3) | [01 §4](guide/01-getting-started.md#4-a-minimal-app) · [03 §3](guide/03-chrome.md#3-the-desktop) · [09](guide/09-branding.md) |
+| M2b | Physical units · the dock on any edge and the icon rail · brand | Done, with part of the plan moved after the first stable release (§3) | [01 §4](guide/01-getting-started.md#4-a-minimal-app) · [03 §3](guide/03-chrome.md#3-the-desktop) · [09](guide/09-branding.md) |
 | M3 | Access control: the unlock prompt and lock screen, `Authenticator` and `PinTable`, the `PinPad` and `PatternPad` widgets, temporary unlocks, the session timeout and the idle lock, `settings.credentials` | Done | [05 §5](guide/05-access-control.md#5-the-shells-prompt-and-the-authenticator) · [05 §7](guide/05-access-control.md#7-the-session--temporary-unlocks-the-timeout-the-idle-lock) |
 | M4 | Settings screens and backend traits: the `settings.*` screens, the audio, network and device-information traits with their `Null` and `Mock`, backends of your own | Done. The backends and the saving of settings are yours | [06](guide/06-services.md) · [06 §7.1](guide/06-services.md#71-keeping-settings-across-a-restart) |
 | M5 | Two panes: `cx.open_in_other_pane`, the divider, the focus, `SplitSupport`; the recent screens; the split control and tile; `[workspace]` | Done | [02 §6.1](guide/02-screens.md#61-two-panes) · [03 §2.3](guide/03-chrome.md#23-recent-screens-and-the-split) · [07 §16](guide/07-config-reference.md#16-workspace) |
-| M6 | Finishing: the string table with Korean built in and live language switching; gesture navigation; the info popover on a held desktop icon; layouts and painters for the nav bar, toasts, banners, the keyboard and the shade; the status bar's items placed; painters for the lock screen, the unlock prompt, the recent screens and every kind of widget; thin gesture handles on the side and bottom edges; gesture regions of your own; the prelude and the `hello` example | Under way. What is left is the 0.1.0 release | [04 §9](guide/04-customization.md#9-text-and-translations) · [03 §2.6](guide/03-chrome.md#26-the-gesture-style) · [03 §3.8](guide/03-chrome.md#38-holding-an-icon-the-info-popover) · [04 §10](guide/04-customization.md#10-moving-and-redrawing-the-other-pieces) · [03 §9](guide/03-chrome.md#9-gestures) |
+| M6 | Finishing: the string table with Korean built in and live language switching; gesture navigation; the info popover on a held desktop icon; layouts and painters for the nav bar, toasts, banners, the keyboard and the shade; the status bar's items placed; painters for the lock screen, the unlock prompt, the recent screens and every kind of widget; thin gesture handles on the side and bottom edges; gesture regions of your own; the prelude and the `hello` example | Under way. What is left is the first stable release | [04 §9](guide/04-customization.md#9-text-and-translations) · [03 §2.6](guide/03-chrome.md#26-the-gesture-style) · [03 §3.8](guide/03-chrome.md#38-holding-an-icon-the-info-popover) · [04 §10](guide/04-customization.md#10-moving-and-redrawing-the-other-pieces) · [03 §9](guide/03-chrome.md#9-gestures) |
 
 The current pre-release also includes issuer-owned sessions, application-owned
 permission values, protected element trees and the
@@ -28,15 +28,15 @@ admission and host-controlled unwind recovery are described in
 [memory limits](memory-limits.md). These changes are implemented in the checkout;
 see the [migration guide](guide/10-migration.md) for their API and host boundaries.
 
-## 2. 0.1.0
+## 2. The first stable release
 
 The development workspace is `0.3.0-beta.1`. APIs may change between beta revisions.
 Publish `fairing-widgets` before `fairing` when distributing a beta on crates.io.
-The stable 0.1.0 release follows beta integration checks. From 0.1.0 on, changes
+The first stable release follows beta integration checks. Changes
 follow semantic versioning: before 1.0, a release that breaks the API raises the minor version
 (0.1 to 0.2), and a patch release never does. The [CHANGELOG](../CHANGELOG.md) records each one.
 
-## 3. After 0.1
+## 3. After the first stable release
 
 These are candidates, not promises. Each one waits for a real need.
 
