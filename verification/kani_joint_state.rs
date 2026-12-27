@@ -727,6 +727,8 @@ pub mod overview {
         /*@ crates/fairing/src/workspace/overview_flow.rs :: :: pub fn is_overview_open( */
         /*@ crates/fairing/src/workspace/overview_flow.rs :: :: pub(crate) fn close_overview( */
         /*@ crates/fairing/src/workspace/overview_flow.rs :: :: pub(super) fn finish_overview_return( */
+        /*@ crates/fairing/src/workspace/overview_flow.rs :: :: pub(super) fn drop_overview( */
+        /*@ crates/fairing/src/workspace/overview_flow.rs :: :: fn end_thrown( */
     }
     pub fn any_workspace() -> Workspace {
         Workspace {

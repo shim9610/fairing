@@ -303,22 +303,6 @@ impl Overview {
         }
     }
 
-    /// Card `key` on its way out.
-    #[cfg(test)]
-    pub(crate) fn throw(&mut self, key: InstanceId) {
-        let mut dy = Animated::new(0.0);
-        dy.to(-1.0, MotionTokens::default().overview_in);
-        let going = true;
-        self.gone = self.thrown();
-        self.throw = Some(Throw { key, dy, going });
-    }
-
-    /// The card on its way out.
-    #[cfg(test)]
-    pub(crate) fn thrown(&self) -> Option<InstanceId> {
-        self.gone.or(self.throw.filter(|t| t.going).map(|t| t.key))
-    }
-
     pub(crate) fn is_returning(&self) -> bool {
         self.returning
     }
@@ -949,12 +933,30 @@ fn ago(since: Instant, now: Instant, strings: &Strings) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{ago, handover, Deck, Mode, Overview, ScreenLook, CARD_SCALE};
+    use super::{ago, handover, Deck, Mode, Overview, ScreenLook, Throw, CARD_SCALE};
     use crate::i18n::Strings;
-    use crate::theme::OverviewMetrics;
-    use crate::workspace::scale_about;
+    use crate::motion::Animated;
+    use crate::theme::{MotionTokens, OverviewMetrics};
+    use crate::workspace::{scale_about, InstanceId};
     use egui::{pos2, vec2, Rect};
     use std::time::{Duration, Instant};
+
+    // What a search of the workspace puts there and reads back.
+    impl Overview {
+        /// Card `key` on its way out.
+        pub(crate) fn throw(&mut self, key: InstanceId) {
+            let mut dy = Animated::new(0.0);
+            dy.to(-1.0, MotionTokens::default().overview_in);
+            let going = true;
+            self.gone = self.thrown();
+            self.throw = Some(Throw { key, dy, going });
+        }
+
+        /// The card on its way out.
+        pub(crate) fn thrown(&self) -> Option<InstanceId> {
+            self.gone.or(self.throw.filter(|t| t.going).map(|t| t.key))
+        }
+    }
 
     const METRICS: OverviewMetrics = OverviewMetrics {
         card_gap: 24.0,

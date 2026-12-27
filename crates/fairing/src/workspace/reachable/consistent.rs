@@ -12,6 +12,7 @@ use super::*;
 use crate::motion::Spring;
 use crate::screen::cx::fixture::Fixture;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc};
 
 /// The most screens in tasks at once, the most tasks and the deepest task.
 const ALIVE: usize = 6;
@@ -132,7 +133,7 @@ fn screen(id: u64, name: &str, heard: Lifecycle) -> Instance {
     fork_instance(&instance)
 }
 
-/// The name of the screen `depth` up task `task`.
+/// The name of the screen `depth` up task `task`; past the last task, of what is on its way out.
 type Names<'a> = &'a dyn Fn(usize, usize) -> &'static str;
 
 impl Stance {
@@ -238,12 +239,12 @@ impl Stance {
             Going::Closing(_) => ws.home.close(None, moving.home_close),
         }
         if self.going == Going::Closing(true) {
-            ws.closing_task = Some(Task::new(one("b", Lifecycle::Paused)));
+            ws.closing_task = Some(Task::new(one(names(TASKS, 0), Lifecycle::Paused)));
         }
         if self.ends {
-            ws.leaving_task = Some(Task::new(one("b", Lifecycle::Paused)));
+            ws.leaving_task = Some(Task::new(one(names(TASKS, 0), Lifecycle::Paused)));
         }
-        let mut out = || one("b", Lifecycle::Paused);
+        let mut out = || one(names(TASKS, 0), Lifecycle::Paused);
         match self.slides {
             Slides::Nothing => {}
             Slides::Push => ws.stack.push(moving.push),
@@ -634,6 +635,13 @@ impl Ask<'_> {
     fn all(&self, fixture: &mut Fixture) -> Result<usize, String> {
         let mut steps = 0;
         let screens: usize = self.state.depths.iter().sum();
+        let none = self.stand(0, "b");
+        if consistent(&none).is_err() || Stance::of(&none) != Some(*self.state) {
+            return Err(format!(
+                "a workspace stands as it was put: {:?}",
+                self.state
+            ));
+        }
         if !self.stays(fixture) {
             let state = self.state;
             return Err(format!(
@@ -653,13 +661,6 @@ impl Ask<'_> {
                 })
             })
         };
-        let none = self.stand(0, "b");
-        if consistent(&none).is_err() || Stance::of(&none) != Some(*self.state) {
-            return Err(format!(
-                "a workspace stands as it was put: {:?}",
-                self.state
-            ));
-        }
         let mut ops = asked(&none);
         // What a name decides is asked below, of every screen that may have it.
         ops.retain(|op| {
@@ -686,8 +687,10 @@ impl Ask<'_> {
                 .chain([Op::Another("a"), Op::Another("n")]),
         );
         each(&none, 0, "b", &ops)?;
-        // Any set of screens may lose its gate; one may be the screen asked for.
-        for cast in 1_usize..1 << screens {
+        // Any set of screens may lose its gate, with what is on its way out or without; one may be
+        // the screen asked for.
+        let all = screens + usize::from(in_transit(&none).next().is_some());
+        for cast in 1_usize..1 << all {
             let ws = self.stand(cast, "a");
             let mut ops = vec![Op::Revoke("a")];
             if cast.is_power_of_two() || screens <= FULL {
@@ -762,8 +765,12 @@ impl Ask<'_> {
 
 /// The first state, and everything asked of one in `stride` of the states: the count of both, or
 /// a step that goes wrong.
-fn every_step(states: &[Stance], reduce: bool, stride: usize) -> Result<(usize, usize), String> {
-    let all: HashSet<Stance> = states.iter().copied().collect();
+fn every_step(
+    states: &Arc<[Stance]>,
+    reduce: bool,
+    stride: usize,
+) -> Result<(usize, usize), String> {
+    let all: Arc<HashSet<Stance>> = Arc::new(states.iter().copied().collect());
     let first = Stance::of(&Workspace::new());
     if !first.is_some_and(|first| all.contains(&first)) {
         return Err(format!("the first state is one of them: {first:?}"));
@@ -774,54 +781,57 @@ fn every_step(states: &[Stance], reduce: bool, stride: usize) -> Result<(usize, 
     };
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     // The first of them, whichever worker gets there first.
-    let failed = AtomicUsize::new(usize::MAX);
-    let work = |worker: usize| {
-        let mut steps = 0;
-        let mut fixture =
-            Fixture::new().map_err(|error| (0, format!("a screen can be told: {error}")))?;
-        // Widely spread first, so that a defect shows early; every one of them in the end.
-        let turns = (0..SPREAD).flat_map(|turn| states.iter().skip(turn).step_by(SPREAD));
-        for (at, state) in turns
-            .step_by(stride)
-            .enumerate()
-            .skip(worker)
-            .step_by(workers)
-        {
-            if failed.load(Ordering::Relaxed) < at {
-                break;
+    let failed = Arc::new(AtomicUsize::new(usize::MAX));
+    let work =
+        move |worker: usize, states: &[Stance], all: &HashSet<Stance>, failed: &AtomicUsize| {
+            let mut steps = 0;
+            let mut fixture =
+                Fixture::new().map_err(|error| (0, format!("a screen can be told: {error}")))?;
+            // Widely spread first, so that a defect shows early; every one of them in the end.
+            let turns = (0..SPREAD).flat_map(|turn| states.iter().skip(turn).step_by(SPREAD));
+            for (at, state) in turns
+                .step_by(stride)
+                .enumerate()
+                .skip(worker)
+                .step_by(workers)
+            {
+                if failed.load(Ordering::Relaxed) < at {
+                    break;
+                }
+                let ask = Ask {
+                    state,
+                    states: all,
+                    tokens,
+                };
+                steps += ask.all(&mut fixture).map_err(|wrong| {
+                    failed.fetch_min(at, Ordering::Relaxed);
+                    (at, wrong)
+                })?;
             }
-            let ask = Ask {
-                state,
-                states: &all,
-                tokens,
-            };
-            steps += ask.all(&mut fixture).map_err(|wrong| {
-                failed.fetch_min(at, Ordering::Relaxed);
-                (at, wrong)
-            })?;
-        }
-        Ok(steps)
-    };
-    let steps = std::thread::scope(|scope| {
-        let work = &work;
-        let workers: Vec<_> = (0..workers)
-            .map(|worker| scope.spawn(move || work(worker)))
-            .collect();
-        let panicked = |_| Err((0, "a step ends: a worker panicked".to_owned()));
-        let done = workers
-            .into_iter()
-            .map(|worker| worker.join().unwrap_or_else(panicked));
-        let (steps, wrong): (Vec<_>, Vec<_>) = done.partition(Result::is_ok);
-        match wrong.into_iter().filter_map(Result::err).min() {
-            Some((_, wrong)) => Err(wrong),
-            None => Ok(steps.into_iter().flatten().sum()),
-        }
-    })?;
+            Ok(steps)
+        };
+    let (done, results) = mpsc::channel();
+    for worker in 0..workers {
+        let (states, all, failed) = (states.clone(), all.clone(), failed.clone());
+        let done = done.clone();
+        std::thread::spawn(move || done.send(work(worker, &states, &all, &failed)));
+    }
+    drop(done);
+    // Ends once every worker has answered or gone.
+    let results: Vec<Result<usize, (usize, String)>> = results.into_iter().collect();
+    if results.len() < workers {
+        return Err("a step ends: a worker panicked".to_owned());
+    }
+    let (steps, wrong): (Vec<_>, Vec<_>) = results.into_iter().partition(Result::is_ok);
+    if let Some((_, wrong)) = wrong.into_iter().filter_map(Result::err).min() {
+        return Err(wrong);
+    }
+    let steps = steps.into_iter().flatten().sum();
     Ok((states.len(), steps))
 }
 
 #[allow(clippy::print_stdout)] // The count is what the runner reports.
-fn check(states: &[Stance], reduce: bool, stride: usize) {
+fn check(states: &Arc<[Stance]>, reduce: bool, stride: usize) {
     let done = every_step(states, reduce, stride);
     assert!(done.is_ok(), "{done:?}");
     println!("{done:?} states, steps, one in {stride}, reduce: {reduce}");
@@ -830,7 +840,7 @@ fn check(states: &[Stance], reduce: bool, stride: usize) {
 /// A sample of what the two below run whole.
 #[test]
 fn some_steps() {
-    let states = every_state();
+    let states = every_state().into();
     check(&states, false, 9973);
     check(&states, true, 9973);
 }
@@ -838,11 +848,11 @@ fn some_steps() {
 #[test]
 #[ignore = "run optimized by verification/workspace_states.py"]
 fn every_step_from_every_state() {
-    check(&every_state(), false, 1);
+    check(&every_state().into(), false, 1);
 }
 
 #[test]
 #[ignore = "run optimized by verification/workspace_states.py"]
 fn every_step_from_every_state_reduced() {
-    check(&every_state(), true, 1);
+    check(&every_state().into(), true, 1);
 }

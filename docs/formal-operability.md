@@ -388,9 +388,9 @@ does not start from the first state. It writes out every consistent workspace of
 tasks, three screens deep, with six screens in them, and what is on its way out besides: which
 are on show and in which pane, what is moving, the cards up or not, and what each screen last
 heard. That is 322,920 states. The production workspace is put in each and asked for
-everything the shell can ask, with every set of screens losing its gate, with every screen in
+everything the shell can ask, with every set of screens losing its gate, those on their way out included as one, with every screen in
 turn the one a launch names or one that is never split, and with animations on and with
-`reduce`: 136,885,160 steps. Each step must do what it was asked, leave a consistent workspace and,
+`reduce`: 158,092,700 steps. Each step must do what it was asked, leave a consistent workspace and,
 within those sizes, lead to a state on the list. The first state is on the list. So by induction
 on the steps, the statements hold after a history of any length, as long as it never has more
 tasks, deeper tasks or more screens than that at once. For more it proves nothing.
@@ -401,7 +401,7 @@ in the air, and screen sizes (two panes fit or they do not). With five or six sc
 names one of them at a time; up to four, every set of them.
 
 [`workspace_states.py steps`](../verification/workspace_states.py) runs it whole and requires it
-to refuse twenty-one injected defects, at least one for each statement. The test suite runs a
+to refuse twenty-two injected defects, at least one for each statement. The test suite runs a
 sample. `workspace` in [`compiled_bindings.py`](../verification/compiled_bindings.py) reads the
 compiled product for the other half of the argument: only the workspace module writes this
 state, every call from outside that can change it is one these checks start or is made of
@@ -709,7 +709,7 @@ value back to the arguments, fields and calls it is made of:
   follows a lock is stored only by the request for it, dropped before a session is
   reset on logout, and run only after the access rule is asked again.
 
-[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles ninety
+[`test_compiled_bindings.py`](../verification/test_compiled_bindings.py) compiles ninety-one
 defects into the product and requires the refusal that names each. `session_bindings.py`
 and `protected_bindings.py` no longer match text; they only list the files the receipts
 depend on.

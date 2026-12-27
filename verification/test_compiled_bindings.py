@@ -359,6 +359,13 @@ CASES = {
         'crates/fairing/src/workspace/split_flow.rs', '            self.last_content = content;\n        }\n    }\n',
         '            self.last_content = content;\n            self.focus = 0;\n        }\n    }\n',
         'is entered with no search of it'),
+    'a way into the workspace handed over as a value': (
+        'crates/fairing/src/workspace/split_flow.rs', '            self.last_content = content;\n        }\n    }\n',
+        '            self.last_content = content;\n            self.focus = 0;\n        }\n    }\n',
+        'is entered with no search of it',
+        ('crates/fairing/src/shell/background.rs', '        self.workspace.seed_content(self.layout.content);\n',
+         '        let seed: fn(&mut crate::workspace::Workspace, egui::Rect) = crate::workspace::Workspace::seed_content;\n'
+         '        seed(&mut self.workspace, self.layout.content);\n')),
     'a drawn frame that moves the focus': (
         'crates/fairing/src/workspace/render.rs', '        self.hold_split(content);\n        if self.layers_dirty {\n',
         '        self.hold_split(content);\n        self.focus = 0;\n        if self.layers_dirty {\n',

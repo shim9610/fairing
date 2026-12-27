@@ -800,12 +800,16 @@ def workspace(p):
     writing = {whole(name) for name in p.bodies if touched(p, name, owner, set(state))}
     require(len(writing) > 40 and all(name.startswith(home) for name in writing),
             'The workspace is written outside its module: ' + str(sorted(n for n in writing if not n.startswith(home))))
+    # Called, or named: a function handed over as a value is entered by whoever calls the value.
+    named = {name.removeprefix('fairing::'): name for name in p.bodies if name.startswith(home) and '{closure' not in name}
+    words = re.compile('|'.join(re.escape(short) + r'(?!\w)' for short in sorted(named, key=len, reverse=True)))
     runs, enters = {}, {}
     for name, body in p.bodies.items():
         for block in body.blocks.values():
-            if block['kind'] == 'call':
-                for other in p.owners.get(block['canonical_callee'], ()):
-                    (runs if name.startswith(home) else enters).setdefault(whole(other), set()).add(whole(name))
+            called = p.owners.get(block.get('canonical_callee'), ()) if block['kind'] == 'call' else ()
+            said = [named[short] for text in (*block['statements'], block['terminator']) for short in words.findall(text)]
+            for other in (*called, *said):
+                (runs if name.startswith(home) else enters).setdefault(whole(other), set()).add(whole(name))
     direct = set(writing)
     while more := {by for name in writing for by in runs.get(name, ())} - writing:
         writing |= more
