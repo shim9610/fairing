@@ -146,7 +146,7 @@ SHELL_CONTROLS = [
 ACCESS = ('every_history_of_four_asks_leaves_the_session_and_the_prompt_as_stated',)
 A = 'shell/authentication.rs'
 ACCESS_CONTROLS = [
-    ('lock-screen-cancelled-away', A, '        if self.prompt.is_lock_screen() {\n            if let Some(methods) = self.prompt_methods() {\n                self.show_lock(methods);\n                return;', '        if false {\n            if let Some(methods) = self.prompt_methods() {\n                self.show_lock(methods);\n                return;', 'the lock screen after Cancel'),
+    ('lock-screen-cancelled-away', A, '        if self.prompt.is_lock_screen() {\n            self.ask_lock_again();', '        if false {\n            self.ask_lock_again();', 'the lock screen after Cancel'),
     ('lower-grant-lowers-the-session', 'access/rules.rs', '            candidate > held', '            candidate != held', 'the level held after Answer(Some(0))'),
     ('lock-keeps-the-level', A, '        let now = self.mono;\n        if self.access.away_from_start() {\n            let from = self.access.reset(now, SessionEnd::Lock);', '        let now = self.mono;\n        if false {\n            let from = self.access.reset(now, SessionEnd::Lock);', 'the level held after Lock'),
     ('relock-keeps-what-waited', A, '        // A new lock starts with nothing waiting behind it.\n        self.after_lock = None;\n', '        // A new lock starts with nothing waiting behind it.\n', 'the prompt after Answer(Some(0))'),
