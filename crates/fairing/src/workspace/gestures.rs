@@ -1,8 +1,8 @@
 //! Gestures for `Workspace`.
 
 use super::{
-    root_key, HomeFrame, InstanceId, Lifecycle, Lift, MotionTokens, Overview, OverviewMode, Pos2,
-    QuickOrder, Rect, StackTransition, Switch, Task, Workspace, WorkspaceView, LIFT_SPLIT_FADE,
+    HomeFrame, InstanceId, Lifecycle, Lift, MotionTokens, Overview, OverviewMode, Pos2, QuickOrder,
+    Rect, StackTransition, Switch, Task, Workspace, WorkspaceView, LIFT_SPLIT_FADE,
 };
 
 impl Workspace {
@@ -187,7 +187,7 @@ impl Workspace {
         };
         self.layers_dirty = true;
         let tokens = theme.motion;
-        let current = self.active_task().and_then(root_key);
+        let current = self.active_task().map(Task::key);
         let mut overview = Overview::open(current, mode, false, &tokens);
         if self.split.is_none() && !tokens.reduce {
             overview.carry_from(lift.rect(self.last_content));
@@ -246,7 +246,7 @@ impl Workspace {
         }
         order
             .into_iter()
-            .filter_map(|i| self.tasks.get(i).and_then(root_key))
+            .filter_map(|i| self.tasks.get(i).map(Task::key))
             .collect()
     }
     /// The task used last — what a slide along the indicator at home brings back.
@@ -268,7 +268,7 @@ impl Workspace {
         {
             return false;
         }
-        let Some(from) = self.active_task().and_then(root_key) else {
+        let Some(from) = self.active_task().map(Task::key) else {
             return false;
         };
         // A run goes on while it stands on the task on show; anything else began a new one.

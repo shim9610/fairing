@@ -816,11 +816,6 @@ fn paint_divider(
         });
 }
 
-/// A task's key: its root instance (stable while its index in `tasks` is not).
-fn root_key(task: &Task) -> Option<InstanceId> {
-    task.iter().next().map(Instance::id)
-}
-
 /// The item of a pair at `index` (the second for anything past it).
 fn pane_of<T: Copy>(pair: [T; 2], index: usize) -> T {
     let [first, second] = pair;

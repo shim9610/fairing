@@ -110,7 +110,7 @@ impl Workspace {
             if let Some(root) = task.root_id().map(str::to_owned) {
                 popped = task.clear_top(&root);
             }
-            leaving = super::root_key(task);
+            leaving = Some(task.key());
             match popped.first_mut() {
                 Some(top) => top.queue(Lifecycle::Paused),
                 None => {
@@ -180,7 +180,7 @@ impl Workspace {
             || swap.leaving.is_some_and(|key| {
                 self.tasks
                     .iter()
-                    .filter(|task| super::root_key(task) == Some(key))
+                    .filter(|task| task.key() == key)
                     .flat_map(Task::iter)
                     .any(|v| rule.matches(v))
             })

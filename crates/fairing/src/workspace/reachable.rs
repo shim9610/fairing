@@ -13,8 +13,8 @@
 use super::lifecycle::CloseRule;
 use super::overview::Mode as OverviewMode;
 use super::{
-    root_key, HomeTransition, Instance, InstanceId, InstanceScreen, Lifecycle, Phase, Picked, Rect,
-    Split, SplitSupport, StackTransition, Task, Workspace, WorkspaceView,
+    HomeTransition, Instance, InstanceId, InstanceScreen, Lifecycle, Phase, Picked, Rect, Split,
+    SplitSupport, StackTransition, Task, Workspace, WorkspaceView,
 };
 use crate::motion::{Animated, Easing, Tween};
 use crate::screen::{screen_with, Cx, Screen, ScreenDecl};
@@ -22,6 +22,8 @@ use crate::theme::MotionTokens;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::time::Duration;
+
+mod consistent;
 
 /// The screens declared; the last is never split.
 const SCREENS: [&str; 3] = ["a", "b", "n"];
@@ -53,12 +55,17 @@ enum Motion {
     Overview,
     Lift,
     Switch,
+    Swap,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Op {
     /// This motion ends on the next tick.
     Land(Motion),
+    /// Every motion ends on the same tick.
+    Together,
+    /// A frame is drawn, in the content or in one with no room for two panes.
+    Draw(bool),
     /// `launch`, or `open_in_other_pane` with `beside`.
     Launch(&'static str, bool),
     /// `launch` of a `LaunchMode::Multi` screen.
@@ -71,6 +78,8 @@ enum Op {
     Finish(InstanceId),
     /// `evict_after` ran out.
     Evict(InstanceId),
+    /// A destination on the rail: a task, or a new one.
+    Swap(Option<usize>),
     /// The session lost the screen's gate.
     Revoke(&'static str),
     Overview(OverviewMode),
@@ -145,6 +154,10 @@ fn fork(ws: &Workspace) -> Workspace {
         lift: ws.lift,
         switch: ws.switch,
         quick: ws.quick.clone(),
+        swap: ws.swap.as_ref().map(|swap| super::swap::Swap {
+            popped: swap.popped.iter().map(fork_instance).collect(),
+            ..*swap
+        }),
         ..Workspace::new()
     }
 }
@@ -267,6 +280,7 @@ fn in_transit(ws: &Workspace) -> impl Iterator<Item = &Instance> {
         .chain(&ws.leaving_task)
         .flat_map(Task::iter)
         .chain(&ws.clearing)
+        .chain(ws.swap.iter().flat_map(|swap| &swap.popped))
         .chain(outgoing)
 }
 
@@ -298,6 +312,7 @@ fn motions(ws: &Workspace) -> Vec<Motion> {
             Motion::Switch,
             ws.switch.is_some_and(|s| s.confirmed().is_some()),
         ),
+        (Motion::Swap, ws.swap.is_some()),
     ]
     .into_iter()
     .filter_map(|(motion, on)| on.then_some(motion))
@@ -326,6 +341,11 @@ fn to_last_step<T: Clone>(motion: &mut T, tick: fn(&mut T, f32) -> bool) {
 }
 
 fn land(ws: &mut Workspace, motion: Motion) {
+    bring_to_end(ws, motion);
+    ws.tick(LAST_STEP);
+}
+
+fn bring_to_end(ws: &mut Workspace, motion: Motion) {
     match motion {
         Motion::Home => {
             if let HomeTransition::Opening { t, .. } | HomeTransition::Closing { t, .. } =
@@ -359,8 +379,13 @@ fn land(ws: &mut Workspace, motion: Motion) {
         }
         Motion::Lift => ws.lift.iter_mut().for_each(super::Lift::land),
         Motion::Switch => ws.switch.iter_mut().for_each(super::Switch::land),
+        Motion::Swap => {
+            if let Some(swap) = &mut ws.swap {
+                last_step(&mut swap.out);
+                last_step(&mut swap.inn);
+            }
+        }
     }
-    ws.tick(LAST_STEP);
 }
 
 /// Let every motion end, and lift the finger from whatever it still holds.
@@ -424,10 +449,21 @@ fn back(ws: &mut Workspace) {
     }
 }
 
+#[allow(clippy::too_many_lines)] // One operation after another.
 fn run(ws: &mut Workspace, op: Op) {
     let tokens = ws.tokens;
     match op {
         Op::Land(motion) => land(ws, motion),
+        Op::Together => {
+            for motion in motions(ws) {
+                bring_to_end(ws, motion);
+            }
+            ws.tick(LAST_STEP);
+        }
+        Op::Draw(small) => {
+            let size = ws.last_content.size() * if small { 0.01 } else { 1.0 };
+            ws.hold_split(Rect::from_min_size(egui::Pos2::ZERO, size));
+        }
         Op::Launch(id, beside) => launch(ws, id, beside, true),
         Op::Another(id) => launch(ws, id, false, false),
         Op::OnItsOwn(id, beside) => {
@@ -465,6 +501,17 @@ fn run(ws: &mut Workspace, op: Op) {
         }
         Op::Revoke(id) => {
             ws.close_matching(CloseRule::Decl(id), &tokens);
+        }
+        Op::Swap(task) => {
+            let target = task.map_or_else(
+                || {
+                    let screen = InstanceScreen::owned(Blank);
+                    let new = Instance::new(ws.alloc_id(), &decl("a"), screen);
+                    super::swap::SwapTarget::New(Box::new(new))
+                },
+                super::swap::SwapTarget::Task,
+            );
+            ws.swap_to(target, 1.0, &tokens);
         }
         Op::Overview(mode) => {
             if ws.is_overview_open() {
@@ -550,7 +597,7 @@ fn asked(ws: &Workspace) -> Vec<Op> {
         ops.push(Op::Overview(OverviewMode::Picker));
     }
     if ws.is_overview_open() {
-        for root in ws.tasks.iter().filter_map(root_key) {
+        for root in ws.tasks.iter().map(Task::key) {
             let picks = [
                 Picked::Resume(root),
                 Picked::Beside(root),
@@ -639,7 +686,7 @@ fn well_formed(ws: &Workspace) -> Result<(), &'static str> {
                 && ws.overview.is_none()
                 && !ws.is_split()
                 && ws.view == WorkspaceView::Tasks
-                && ws.active_task().and_then(root_key) == Some(s.from)
+                && ws.active_task().map(Task::key) == Some(s.from)
         }),
         "a slide leaves the task on show",
     )
@@ -710,6 +757,9 @@ fn does_what_was_asked(before: &Workspace, op: Op, after: &Workspace) -> Result<
     // Where the operation finds things: what was moving lands first.
     let mut found = fork(before);
     found.settle();
+    if matches!(op, Op::Launch(..) | Op::Another(_) | Op::OnItsOwn(..)) {
+        found.clear_overview();
+    }
     let ids = |task: Option<&Task>| -> BTreeSet<u64> {
         task.into_iter()
             .flat_map(Task::iter)
@@ -752,6 +802,14 @@ fn does_what_was_asked(before: &Workspace, op: Op, after: &Workspace) -> Result<
             .map(|i| i.id().0)
             .into_iter()
             .collect(),
+        // The task left goes back to its root.
+        Op::Swap(task) => found
+            .active_task()
+            .filter(|_| !found.is_home() && (task.is_none() || task != found.pane_task_index()))
+            .into_iter()
+            .flat_map(|left| left.iter().skip(1))
+            .map(|i| i.id().0)
+            .collect(),
         // Single: what stands over the screen in its own task goes.
         Op::Launch(id, _) => over(found.active_task(), id),
         // From a pane that was leaving, it lands in the one left.
@@ -761,6 +819,22 @@ fn does_what_was_asked(before: &Workspace, op: Op, after: &Workspace) -> Result<
         }
         _ => BTreeSet::new(),
     };
+    let mut expected = expected;
+    // A card thrown away ends its task once it is no longer flying, whatever ends the flight.
+    let flying = |ws: &Workspace| ws.overview.as_ref().and_then(super::Overview::thrown);
+    if let Some(thrown) = flying(before).filter(|key| flying(after) != Some(*key)) {
+        expected.extend(ids(before
+            .task_by_key(thrown)
+            .and_then(|i| before.tasks.get(i))));
+        let picked = matches!(
+            op,
+            Op::Land(Motion::Overview) | Op::Together | Op::Pick(Picked::Resume(_))
+        );
+        ensure(
+            after.overview.is_none() || picked || !before.tasks.iter().any(|t| t.key() == thrown),
+            "a card thrown away flies until it is out of sight",
+        )?;
+    }
     ensure(ended == expected, "exactly what was asked to end ends")?;
 
     if let Op::Evict(id) = op {
@@ -814,14 +888,15 @@ fn does_what_was_asked(before: &Workspace, op: Op, after: &Workspace) -> Result<
             .flatten()
     };
     let focused = on_show(rest.focus);
-    let root = |task: Option<&Task>| task.and_then(root_key);
+    let root = |task: Option<&Task>| task.map(Task::key);
     match op {
         Op::Launch(id, _) | Op::Another(id) => ensure(
             focused.is_some_and(|t| t.find(id).is_some()),
             "what was launched is on show",
         ),
         Op::OnItsOwn(id, beside)
-            if matches!(before.split.as_ref().map(Split::phase), Some(Phase::Split)) =>
+            if found.is_split()
+                && matches!(before.split.as_ref().map(Split::phase), Some(Phase::Split)) =>
         {
             // In the pane it asked from, or beside it: the user's, where both screens share the
             // content. A screen already in a pane stays where it is, and one that ends the split
@@ -833,7 +908,13 @@ fn does_what_was_asked(before: &Workspace, op: Op, after: &Workspace) -> Result<
                 .is_some_and(|top| top.split_support() != SplitSupport::No);
             let held =
                 (0..2).any(|pane| before.pane_task(pane).is_some_and(|t| t.find(id).is_some()));
-            let pane = if beside && shares && id != "n" {
+            // A task that holds it comes as it stands: its top is what must fit beside.
+            let coming = found.find_task(id).and_then(|i| found.tasks.get(i));
+            let fits = match coming.and_then(Task::top) {
+                Some(top) => top.split_support() != SplitSupport::No,
+                None => id != "n",
+            };
+            let pane = if beside && shares && fits {
                 1 - own
             } else {
                 own
@@ -847,7 +928,19 @@ fn does_what_was_asked(before: &Workspace, op: Op, after: &Workspace) -> Result<
             )
         }
         Op::Home => ensure(rest.is_home(), "home is home"),
-        Op::Pick(Picked::Resume(key)) => {
+        Op::Swap(task) => {
+            let left = found.active_task().filter(|_| !found.is_home());
+            ensure(
+                match task.and_then(|i| before.tasks.get(i)) {
+                    Some(to) => root(focused) == Some(to.key()),
+                    None => {
+                        focused.is_some_and(|new| new.len() == 1) && root(focused) != root(left)
+                    }
+                },
+                "the destination is on show",
+            )
+        }
+        Op::Pick(Picked::Resume(key)) if flying(before) != Some(key) => {
             ensure(root(focused) == Some(key), "the card tapped is on show")
         }
         Op::Focus(pane) if matches!(found.split.as_ref().map(Split::phase), Some(Phase::Split)) => {

@@ -88,7 +88,16 @@ Notable changes to the fairing crates are recorded here. The format follows
   - Pressing the split control on the way home no longer leaves later launches hidden.
   - A split called back on its way home resumes both screens.
   - A screen that opens another from its own pane does so while a pane is still coming in.
+  - Tapping a card while another is flying out shows the task that was tapped, not the one after
+    it. Two cards in the air both end when the overview closes at once.
+  - Tapping a card or pressing home while a screen is closing under the cards no longer leaves it
+    sliding over the desktop, or a screen on show without `Resumed`.
+  - A card or a task slide keeps its task when the first screen of that task closes.
+  - With the rail, a screen brought back while a swap was taking it away is drawn once, and a
+    removed screen no longer stays on the glass until the swap ends.
   - Evicting a background screen no longer cuts a closing pane's animation short.
+- A resident screen replaced while it fades out or leaves with a swap gets its own `Destroyed`.
+  The new screen used to get it.
 - A screen that comes up under the shade or the unlock prompt is `Paused` until they go. A screen
   sent to the background before it heard `Resumed` is `Stopped`, so `evict_after` applies to it.
 - `dismiss_notification` takes the notification's heads-up banner down with it. The banner

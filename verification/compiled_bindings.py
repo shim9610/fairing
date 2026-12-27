@@ -789,6 +789,85 @@ def auth_shell(p):
         require(name.rsplit('::', 1)[1] in started, f'{name} is entered with no proof of it, from {sorted(callers)}')
 
 
+def workspace(p):
+    """The product changes what is on show only by the calls that `workspace/reachable` makes: its
+    searches start every operation, and what is not one of them is required to move nothing."""
+    owner, home = 'fairing::workspace::Workspace', 'fairing::workspace::'
+    state = {p.field(owner, name): name for name in (
+        'view', 'tasks', 'panes', 'home', 'stack', 'closing_task', 'leaving_task', 'graveyard', 'clearing', 'clear_fade',
+        'focus', 'split', 'overview', 'covered', 'lift', 'switch', 'quick', 'swap', 'next_id')}
+    whole = lambda name: re.sub(r'(::\{closure#\d+\})+$', '', name)
+    writing = {whole(name) for name in p.bodies if touched(p, name, owner, set(state))}
+    require(len(writing) > 40 and all(name.startswith(home) for name in writing),
+            'The workspace is written outside its module: ' + str(sorted(n for n in writing if not n.startswith(home))))
+    runs, enters = {}, {}
+    for name, body in p.bodies.items():
+        for block in body.blocks.values():
+            if block['kind'] == 'call':
+                for other in p.owners.get(block['canonical_callee'], ()):
+                    (runs if name.startswith(home) else enters).setdefault(whole(other), set()).add(whole(name))
+    direct = set(writing)
+    while more := {by for name in writing for by in runs.get(name, ())} - writing:
+        writing |= more
+    # What the searches start: the operations, and the calls that must leave every state alone.
+    source = Path(__file__).resolve().parents[1] / 'crates/fairing/src/workspace/reachable'
+    text = source.with_suffix('.rs').read_text()
+    asked = text[text.index('fn bring_to_end('):text.index('fn at_rest(')] + text[
+        text.index('fn launch('):text.index('fn asked(')]
+    asked = {'tick'} | set(re.findall(r'\bws\.(\w+)\(', asked))
+    steps = (source / 'consistent.rs').read_text()
+    still = set(re.findall(r'\bws\.(\w+)\(', steps[steps.index('fn stays('):steps.index('    /// `op` asked of `before`')]))
+    started = {name for name in writing if name.rsplit('::', 1)[1] in asked | still}
+
+    def composed(name, seen=()):
+        """Writes nothing itself, and runs no writer but operations the searches start."""
+        inner = {other for other, by in runs.items() if other in writing and name in by}
+        return name in started or name not in direct and name not in seen and bool(inner) and all(
+            composed(other, seen + (name,)) for other in inner)
+
+    # These lend an instance; `queue`, the one thing of it that is state here, is the module's alone.
+    lends = {owner + '::active_task_mut', owner + '::instance_mut'}
+    queue = 'fairing::workspace::instance::Instance::queue'
+    require(queue in p.bodies and not enters.get(queue), 'A screen is told where it stands from outside: ' + str(enters.get(queue)))
+    draws = 'fairing::workspace::render::<impl workspace::Workspace>::ui'
+    for name in sorted(name for name in writing if enters.get(name)):
+        require(name in lends or name == draws or composed(name),
+                f'{name} is entered with no search of it, from {sorted(enters[name])}')
+    # Drawing, short of the operations it hands on, finds its way to what it draws and tells it a
+    # size, a place or a finger: it stores nothing of the state and calls nothing that could.
+    finds = {'first_mut', 'get_mut', 'iter_mut', 'last_mut', 'top_mut', 'deref_mut', 'as_mut', 'as_deref_mut', 'next', 'nth', 'find',
+             'position', 'and_then', 'is_some_and', 'map', 'or',
+             # Of a screen, the split and the cards; the last two are the joint-state proofs'.
+             'ui', 'set_layer_slot', 'keep_size', 'next_closure_event', 'note_back', 'drag', 'even', 'release', 'end_drag'}
+    held = re.compile(r'&mut .*workspace::(task::Task|Pane|transition::\w+|instance::Instance|swap::Swap|split::Split|'
+                      r'overview::Overview|gesture_nav::\w+)(?!\w)')
+    seen, todo = set(), [draws]
+    while todo:
+        name = todo.pop()
+        if name in seen or name in started:
+            continue
+        seen.add(name)
+        # Its own helpers are read too; a method of what it draws is one of those above or refused.
+        inner = {other for other, by in runs.items() if name in by and other.startswith(home) and not any(
+            local['local'] == 1 and local['type'].startswith('&mut workspace::')
+            and not local['type'].endswith('::Workspace') for local in p.body(other).body['locals'])}
+        todo += inner
+        for part in (part for part in p.bodies if whole(part) == name):
+            body = p.body(part)
+            require(all(lent for _, lent, _, _ in touched(p, part, owner, set(state))), 'Drawing changes what is on show: ' + part)
+            types = {str(local['local']): local['type'] for local in body.body['locals']}
+            for block in body.blocks.values():
+                stored = [place for place in (re.match(r'\(+\*_(\d+)\)', statement) for statement in block['statements'])
+                          if place and held.match(types[place.group(1)])]
+                given = [types[local] for value in block.get('arguments', ()) if block['kind'] == 'call'
+                         for local in re.findall(r'^(?:move|copy) _(\d+)$', value['value'])]
+                callee = body.callee(block).rsplit('::', 1)[-1] if block['kind'] == 'call' else ''
+                require(not stored and (callee in finds or inner & set(map(whole, p.owners.get(block.get('canonical_callee'), ())))
+                                        or not any(held.search(kind) for kind in given)),
+                        f'Drawing changes what is on show: {part}, {callee or stored}')
+    require(len(seen) > 5 and any(name.endswith('::draw_panes') for name in seen), 'Drawing is not read')
+
+
 def writer(p):
     """The premises of the writer machine (verus/session.py): one writer, which runs begin,
     the payload stores and commit in that order, on a session no other controller holds."""
@@ -1677,7 +1756,7 @@ def registration(p):
 
 
 CHECKS = (recursion, session, back, challenge, authority, latches, cleared_prompt, stubs, session_ends, declared, builder,
-          registration, writer, auth_shell, deferred, lockout, idle, held, progress, panics)
+          registration, writer, auth_shell, workspace, deferred, lockout, idle, held, progress, panics)
 
 
 def check(profile, crates):

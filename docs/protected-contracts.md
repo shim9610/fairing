@@ -779,6 +779,13 @@ Tests in `tests/rail_alarm.rs`: `an_insufficient_level_cannot_acknowledge`,
 taken out of `close_matching`, the last one sees the revoked screen drawn for
 three more frames.
 
+`Task` gained `key`, the `InstanceId` it started with. It names the task to an animation, a
+card or a run of slides, and used to be read off the first screen, so a task was renamed
+when that screen closed. It is written once, in `Task::new`, holds nothing that can be
+called, and no gate reads it: `Access` is asked of each screen's own declaration.
+`a_task_keeps_its_name_when_its_first_screen_ends` fails when the name follows the first
+screen again, and `workspace_states.py steps` compares what every key names after each step.
+
 ### Unresolved effects block assurance
 
 The protected-contracts summary includes per-profile `unresolved_effects`.

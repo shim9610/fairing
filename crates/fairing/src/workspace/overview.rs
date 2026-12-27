@@ -303,6 +303,22 @@ impl Overview {
         }
     }
 
+    /// Card `key` on its way out.
+    #[cfg(test)]
+    pub(crate) fn throw(&mut self, key: InstanceId) {
+        let mut dy = Animated::new(0.0);
+        dy.to(-1.0, MotionTokens::default().overview_in);
+        let going = true;
+        self.gone = self.thrown();
+        self.throw = Some(Throw { key, dy, going });
+    }
+
+    /// The card on its way out.
+    #[cfg(test)]
+    pub(crate) fn thrown(&self) -> Option<InstanceId> {
+        self.gone.or(self.throw.filter(|t| t.going).map(|t| t.key))
+    }
+
     pub(crate) fn is_returning(&self) -> bool {
         self.returning
     }
@@ -358,13 +374,16 @@ impl Overview {
     }
 
     /// A card on its way out whose task has not ended yet — taken, for whoever takes the overview
-    /// down at once to end it: a throw is a decision, not an animation to lose.
+    /// down at once to end it: a throw is a decision, not an animation to lose. Called until
+    /// `None`, it hands over an earlier throw and then the one still flying.
     pub(crate) fn take_thrown(&mut self) -> Option<InstanceId> {
-        let flying = self.throw.filter(|t| t.going).map(|t| t.key);
-        if flying.is_some() {
-            self.throw = None;
-        }
-        self.gone.take().or(flying)
+        self.gone.take().or_else(|| {
+            let flying = self.throw.filter(|t| t.going);
+            if flying.is_some() {
+                self.throw = None;
+            }
+            flying.map(|t| t.key)
+        })
     }
 
     /// Advance.

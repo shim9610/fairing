@@ -355,6 +355,22 @@ CASES = {
         RENDER, '        self.paint_display_notice(&ctx);\n        // 16. The events go out through poll_events.\n',
         '        self.paint_display_notice(&ctx);\n        if was_home {\n            return;\n        }\n',
         'A stage can be skipped'),
+    'a way into the workspace that nothing searched': (
+        'crates/fairing/src/workspace/split_flow.rs', '            self.last_content = content;\n        }\n    }\n',
+        '            self.last_content = content;\n            self.focus = 0;\n        }\n    }\n',
+        'is entered with no search of it'),
+    'a drawn frame that moves the focus': (
+        'crates/fairing/src/workspace/render.rs', '        self.hold_split(content);\n        if self.layers_dirty {\n',
+        '        self.hold_split(content);\n        self.focus = 0;\n        if self.layers_dirty {\n',
+        'Drawing changes what is on show'),
+    'a drawn frame that empties a list of screens': (
+        'crates/fairing/src/workspace/split_flow.rs', '        let mut shown: [Option<(usize, Rect)>; 2] = [None; 2];\n',
+        '        let mut shown: [Option<(usize, Rect)>; 2] = [None; 2];\n        self.clearing.clear();\n',
+        'Drawing changes what is on show'),
+    'a screen told it is out of sight by the shell': (
+        NAVIGATION, '                        i.set_chrome(policy);\n',
+        '                        i.set_chrome(policy);\n                        i.queue(crate::screen::Lifecycle::Paused);\n',
+        'A screen is told where it stands from outside'),
     'work behind the lock dropped outside its proofs': (
         NAVIGATION, '                Command::Logout => self.end_session(),',
         '                Command::Logout => {\n                    self.after_lock = None;\n                    self.end_session();\n                }',

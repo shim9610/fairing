@@ -25,7 +25,7 @@ CONTROLS = [
     ('revoked-swipe-stays-drawn', 'workspace/lifecycle.rs', '                | StackTransition::DraggingBack { outgoing: Some(out), .. } if rule', '                    if rule', 'a revoked screen is off the glass'),
     ('revoked-fade-stays-drawn', 'workspace/lifecycle.rs', '            || self.clearing.iter().any(|v| rule.matches(v))\n', '', 'a revoked screen is off the glass'),
     ('finish-pops-another-screen', 'workspace/lifecycle.rs', '            if on_top(self) {\n                return', '            if true {\n                return', 'exactly what was asked to end ends'),
-    ('launch-lost-to-a-leaving-pane', 'workspace/lifecycle.rs', '        self.settle_stack();\n        self.settle_split();\n        let from_home', '        self.settle_stack();\n        let from_home', 'what was launched is on show'),
+    ('launch-lost-to-a-leaving-pane', 'workspace/lifecycle.rs', '        self.settle_split();\n        self.finish_swap();\n        let from_home', '        self.finish_swap();\n        let from_home', 'what was launched is on show'),
     ('eviction-cuts-the-motion', 'workspace/split_flow.rs', 'all(|pane| self.task_of_pane(pane).is_some());', 'all(|pane| self.panes[pane].task.is_some());', 'memory policy leaves the motion alone'),
     ('unsplit-on-the-way-home', 'workspace/split_flow.rs', '        if self.split.is_none() {\n            return true;\n        }\n', '', 'the focus is on a pane'),
     ('focus-past-the-last-pane', 'workspace/split_flow.rs', '        if pane < self.panes.len() {\n            self.focus = pane;\n        }\n', '        self.focus = pane;\n', 'the focus is on a pane'),
@@ -55,6 +55,32 @@ CONTROLS = [
     ('press-ignored-while-something-moves', 'workspace/split_flow.rs', '        if pane == self.focus || pane >= self.panes.len() {\n            return;\n        }\n        self.settle();\n', '        if pane == self.focus || pane >= self.panes.len() || self.blocks_input() {\n            return;\n        }\n        self.settle();\n', 'the pane pressed has the focus'),
     ('opened-beside-lands-in-the-same-pane', 'workspace/split_flow.rs', '        if self.split.is_some() {\n            self.focus = 1usize.saturating_sub(self.focus);\n            self.open(instance, None, tokens);', '        if self.split.is_some() {\n            self.open(instance, None, tokens);', 'what a screen opened is on show'),
     ('held-swipe-put-back-on-another-screen', 'workspace/split_flow.rs', '            && top == held.top\n', '', 'a swipe carries on only on the screen it held'),
+]
+
+# What every step from every state of up to six screens must say of each defect.
+STEPS = ('every_step_from_every_state', 'every_step_from_every_state_reduced')
+STEP_CONTROLS = [
+    ('card-tapped-found-before-the-thrown-one-goes', 'workspace/overview_flow.rs', '        self.settle();\n        self.end_thrown();\n        let Some(index) = self.task_by_key(key) else {\n            return;\n        };\n', '        self.settle();\n        let Some(index) = self.task_by_key(key) else {\n            return;\n        };\n        self.end_thrown();\n', 'the card tapped is on show'),
+    ('card-tapped-while-a-screen-ends-under-it', 'workspace/overview_flow.rs', '        self.settle();\n        self.end_thrown();\n', '        self.end_thrown();\n', 'each screen has heard where it stands'),
+    ('home-from-the-cards-leaves-a-pop-behind', 'workspace/lifecycle.rs', '            self.settle();\n            self.drop_overview();\n', '            self.drop_overview();\n', 'nothing slides over the desktop'),
+    ('task-renamed-when-its-first-screen-ends', 'workspace/task.rs', '        self.key\n', '        self.stack.first().map_or(self.key, Instance::id)\n', 'a slide leaves the task on show'),
+    ('thrown-card-lost-with-the-cards', 'workspace/overview_flow.rs', '        self.end_thrown();\n        self.overview = None;', '        self.overview = None;', 'exactly what was asked to end ends'),
+    ('thrown-card-goes-at-once', 'workspace/overview.rs', '        let _ = self.scroll.tick(dt);\n', '        let _ = self.scroll.tick(dt);\n        ticked.thrown = ticked.thrown.or(self.take_thrown());\n', 'a card thrown away flies until it is out of sight'),
+    ('home-with-a-swap-under-way', 'workspace/lifecycle.rs', '        self.finish_swap();\n        self.drop_gestures();\n        // Split', '        self.drop_gestures();\n        // Split', 'a swap has the whole content'),
+    ('task-brought-back-while-a-swap-leaves-it', 'workspace/lifecycle.rs', '        self.finish_swap();\n        let from_home', '        let from_home', 'a swap leaves another task'),
+    ('removed-screen-still-swapped-out', 'workspace/lifecycle.rs', 'CloseRule::Revoked(_) | CloseRule::Decl(_))', 'CloseRule::Revoked(_))', 'a revoked screen is off the glass'),
+    ('swap-comes-to-the-wrong-task', 'workspace/swap.rs', '            SwapTarget::Task(index) => index,\n            SwapTarget::New', '            SwapTarget::Task(index) => index.saturating_sub(1),\n            SwapTarget::New', 'the destination is on show'),
+    ('slide-to-the-task-it-leaves', 'workspace/gestures.rs', '            order.retain(|&i| i != current);\n', '', 'another task slides in'),
+    ('home-reached-with-the-way-out-still-moving', 'workspace/lifecycle.rs', '        self.home.finish();\n        self.layers_dirty', '        self.layers_dirty', 'home opens over a task'),
+    ('home-with-a-pane-still-moving', 'workspace/lifecycle.rs', '        self.settle_split();\n        self.finish_swap();\n        self.drop_gestures();', '        self.finish_swap();\n        self.drop_gestures();', 'nothing else moves on the way home or from it'),
+    ('lift-over-a-motion', 'workspace/gestures.rs', '            || self.is_animating()\n            || self.active_task().is_none()', '            || self.active_task().is_none()', 'one motion at a time over a task'),
+    ('cards-over-a-push', 'workspace/overview_flow.rs', '            return;\n        }\n        self.settle();\n        let over_tasks', '            return;\n        }\n        self.drop_gestures();\n        let over_tasks', 'only a screen that ends moves under the cards'),
+    ('swipe-with-nothing-under-it', 'workspace/gestures.rs', '        if task.len() < 2 {\n            return false;\n        }\n', '', 'there is a screen under the one that slides'),
+    ('slide-through-to-nothing', 'workspace/gesture_nav.rs', 'through && self.side(sign).is_some()', 'through', 'a step leads to one of the states'),
+    ('run-of-slides-ends-the-slide', 'workspace/gestures.rs', '        self.quick = None;\n', '        self.quick = None;\n        self.switch = None;\n', 'what moves nothing leaves the state alone'),
+    ('workspace-starts-in-a-task', 'workspace/mod.rs', '            view: WorkspaceView::Home,\n            tasks: Vec::new(),', '            view: WorkspaceView::Tasks,\n            tasks: Vec::new(),', 'the first state is one of them'),
+    ('return-of-the-cards-not-told', 'workspace/overview.rs', '        self.returning\n    }', '        false\n    }', 'a workspace stands as it was put'),
+    ('split-ended-past-its-panes', 'workspace/split_flow.rs', '        let kept = self.panes.get(self.focus).copied();', '        let kept = Some(self.panes[self.focus + 1]);', 'a step ends'),
 ]
 
 DESKTOP = (('two_icons', 'pages_reduced', 'three_icons', 'pages_sprung'),)
@@ -169,6 +195,7 @@ MODULES = {
     'workspace': (('two_alive', 'two_alive_reduced', 'three_alive', 'three_alive_reduced'),
                   (('two_alive', 'two_alive_reduced'), ('three_alive',),
                    ('a_swipe_is_not_put_back_on_a_task_that_took_its_pane',)), CONTROLS),
+    'steps': (STEPS, tuple((name,) for name in STEPS), STEP_CONTROLS),
     'desktop': (DESKTOP[0], DESKTOP, DESKTOP_CONTROLS),
     'notify': (NOTIFY, (NOTIFY,), NOTIFY_CONTROLS),
     'shell': (('histories::every_history_of_five_asks_keeps_the_centre_the_banner_and_the_shade_together',), (SHELL,),
@@ -184,7 +211,9 @@ def search(root, module, *tests):
     env = dict(os.environ, CARGO_TARGET_DIR=str(OUT / 'build'), CARGO_PROFILE_TEST_OPT_LEVEL='2',
                CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_TEST_DEBUG='0')
     where, names = ((['--test', SUITES[module]], tests) if module in SUITES else
-                    (['--lib'], [f'{module}::reachable::{name}' for name in tests]))
+                    (['--lib'],
+                    [f'{module}::reachable::{name}' if module != 'steps' else f'workspace::reachable::consistent::{name}'
+                     for name in tests]))
     command = ['cargo', 'test', '--locked', '-p', 'fairing', '--all-features', *where, '--', '--include-ignored',
                '--exact', '--nocapture', *names]
     result = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
@@ -192,20 +221,24 @@ def search(root, module, *tests):
 
 
 # Strings in a search that are not statements of it.
-ASIDES = {'reduce: {reduce}', 'run optimized by verification/workspace_states.py'}
+ASIDES = {'reduce', 'a screen can be told', 'run optimized by verification/workspace_states.py'}
 
 
 def uncontrolled(text, controls):
     """The statements a search makes that no control is refused by: nothing shows they can fail."""
     refusals = {control[4] for control in controls}
-    said = set(re.findall(r'"([a-zA-Z][^"\n]{9,})"', text)) - ASIDES
+    said = {s.partition(': {')[0].partition(': a ')[0]
+            for s in re.findall(r'"([a-zA-Z][^"\n]{9,})"', text)} - ASIDES
     return sorted(s for s in said if not any(r.startswith(s) for r in refusals))
 
 
 def main():
-    for module in ('workspace', 'desktop', 'notify'):
-        text = (ROOT / SOURCE / module / 'reachable.rs').read_text()
-        if missing := uncontrolled(text, MODULES[module][2]):
+    for module, source in (('workspace', 'workspace/reachable.rs'), ('desktop', 'desktop/reachable.rs'),
+                           ('notify', 'notify/reachable.rs'), ('steps', 'workspace/reachable/consistent.rs')):
+        text = (ROOT / SOURCE / source).read_text()
+        # The two searches of the workspace share what an operation was asked to do.
+        controls = MODULES[module][2] + (STEP_CONTROLS if module == 'workspace' else [])
+        if missing := uncontrolled(text, controls):
             raise SystemExit(f'Statements of the {module} search with no control: {missing}')
     if not uncontrolled('ensure(true, "a statement nobody challenges")', CONTROLS):
         raise SystemExit('A statement with no control was accepted')

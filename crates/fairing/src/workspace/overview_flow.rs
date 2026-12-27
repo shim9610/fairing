@@ -1,8 +1,8 @@
 //! Overview flow for `Workspace`.
 
 use super::{
-    root_key, Card, DrawnCard, Instance, InstanceId, Lifecycle, MotionTokens, Overview,
-    OverviewMode, Picked, Rect, Task, Workspace, WorkspaceView,
+    Card, DrawnCard, Instance, InstanceId, Lifecycle, MotionTokens, Overview, OverviewMode, Picked,
+    Rect, Task, Workspace, WorkspaceView,
 };
 
 impl Workspace {
@@ -47,7 +47,7 @@ impl Workspace {
         self.settle();
         let over_tasks = self.view == WorkspaceView::Tasks;
         let current = over_tasks
-            .then(|| self.active_task().and_then(root_key))
+            .then(|| self.active_task().map(Task::key))
             .flatten();
         if over_tasks {
             self.queue_focused(Lifecycle::Paused);
@@ -72,36 +72,32 @@ impl Workspace {
             self.finish_overview_return();
         }
     }
-    /// The overview is gone, back to what it covered: those screens are `Resumed`. A card thrown
-    /// away and still flying ends its task all the same.
+    /// The overview is gone, back to what it covered: those screens are `Resumed`.
     pub(super) fn finish_overview_return(&mut self) {
-        let thrown = self.overview.as_mut().and_then(Overview::take_thrown);
-        self.overview = None;
-        self.layers_dirty = true;
-        if let Some(key) = thrown {
-            let closed = self.close_card(key);
-            self.overview_closed.extend(closed);
-        }
+        self.drop_overview();
         if self.view == WorkspaceView::Tasks {
             self.resume_focused();
         }
     }
     /// The overview gone at once — something else takes over the motion.
     pub(super) fn drop_overview(&mut self) {
-        // A card thrown away and still flying ends its task all the same.
-        let thrown = self.overview.as_mut().and_then(Overview::take_thrown);
+        self.end_thrown();
         self.overview = None;
         self.layers_dirty = true;
-        if let Some(key) = thrown {
-            let closed = self.close_card(key);
-            self.overview_closed.extend(closed);
+    }
+    /// A card thrown away and still flying ends its task all the same, and so does one before it.
+    fn end_thrown(&mut self) {
+        // Two at most: the one that flies, and one it took the place of.
+        for _ in 0..2 {
+            if let Some(key) = self.overview.as_mut().and_then(Overview::take_thrown) {
+                let closed = self.close_card(key);
+                self.overview_closed.extend(closed);
+            }
         }
     }
-    /// The task whose root instance is `key`.
+    /// The task named `key`.
     pub(super) fn task_by_key(&self, key: InstanceId) -> Option<usize> {
-        self.tasks
-            .iter()
-            .position(|task| root_key(task) == Some(key))
+        self.tasks.iter().position(|task| task.key() == key)
     }
     /// The cards, in the order the overview shows them: the task on show first, then the rest by
     /// when they were last used. The picker shows only the tasks that can go beside the focused
@@ -148,7 +144,7 @@ impl Workspace {
                 let beside =
                     can_beside && !shown.contains(&index) && self.can_split(top.split_support());
                 Some(Card {
-                    key: root.id(),
+                    key: task.key(),
                     title: root.title().to_owned(),
                     icon: root.icon().cloned(),
                     last_active: task.last_active(),
@@ -217,6 +213,10 @@ impl Workspace {
     /// comes forward — over a task, through the A2 fallback as a screen opened with no icon does
     /// (A10); in a split, into the focused pane.
     pub(super) fn resume_card(&mut self, key: InstanceId, tokens: &MotionTokens) {
+        // A screen ending under the cards lands first, and the task of a card still flying ends:
+        // either may change which pane shows what.
+        self.settle();
+        self.end_thrown();
         let Some(index) = self.task_by_key(key) else {
             return;
         };
