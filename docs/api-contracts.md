@@ -16,7 +16,7 @@ Open whole-application proof obligations are listed in
 | Documented contract | Production path | Executable evidence |
 | --- | --- | --- |
 | Typed application elements require a permission binding; denied protected dispatch does not invoke the body or return its payload | `ProtectedShell::add`, `Protected<P, T>`, `PermissionBinding`, `protected_dispatch::admitted/invoke` ([typed requirements](session-tokens.md#typed-permission-requirements)) | Exact admission predicate in Kani/Verus; source-bound Kani clients check actual callback branches; the [common mediation contract](protected-contracts.md) connects the shared kernel to all compiler-discovered protected entries. Positive/compile-fail binding and external-element clients; guarded adapter witnesses, independent fixed/generated value-based dispatch histories, Miri scope and production mutation controls. Raw effects inside admitted callbacks remain trusted. |
-| Application-owned permission values govern library-owned element measurement, layout and paint; denied children reserve no space or gaps, and stale authority/metadata plans do not paint | `PermissionKey`, `ElementTree::prepare`, `Plan::validate/paint`, `ProtectedShell::add_screen/add_elements`, token-mode nav placement | External enum/trait integration, nested reflow and identity witnesses, measurement/paint revocation, revision/metadata drift and invalid-size regressions. Eight connected production mutations test this refactor. Five source-bound layout-token harnesses, ten proof mutations and compiled verdict-use checks cover the frame/time/authority binding. The restricted metadata checker covers selected workspace implementations; the [common mediation contract](protected-contracts.md) separately proves the shared kernel and checks all compiler-discovered protected entry paths. |
+| Application-owned permission values govern library-owned element measurement, layout and paint; denied children reserve no space or gaps, and stale authority/metadata plans do not paint | `PermissionKey`, `ElementTree::prepare`, `Plan::validate/paint`, `ProtectedShell::add_screen/add_elements`, token-mode nav placement | External enum/trait integration, nested reflow and identity witnesses, measurement/paint revocation, revision/metadata drift and invalid-size regressions. Eight connected production mutations test this refactor. Five source-bound layout-token harnesses, eleven proof mutations and compiled verdict-use checks cover the frame/time/authority binding. The restricted metadata checker covers selected workspace implementations; the [common mediation contract](protected-contracts.md) separately proves the shared kernel and checks all compiler-discovered protected entry paths. |
 | Permission declaration/mapping methods return metadata without effects or divergence in the accepted subset | `verification/check_extension.py`, compiled-MIR metadata driver ([usage and scope](permission-metadata-check.md)) | Production workspace methods and available helpers checked; one accepted external enum/field client and six rejected effect/divergence/missing-method clients. Imported implementation crates, business mappings and callback coverage require separate evidence. |
 | Optional application transport traits support ownership transfer/refusal, caller-scoped borrows and trait objects without imposed Clone/Send/Sync/static bounds | `bridge::CommandSink`, `UpdateSource` ([service guide](guide/06-services.md#application-owned-uibusiness-boundary)) | `tests/bridge.rs`: three public-API tests use caller adapters to check non-Clone/non-Send payload ownership and buffer identity, borrowed mutable messages, and empty/closed receive distinctions. These establish interface usability, not arbitrary adapter delivery, lock freedom or timing guarantees. |
 | Issuer-owned sessions expose read-only tokens, independent explicit permissions, terminal revocation and exact grant deadlines | `access::SessionController` / `SessionToken`, token-mode `Access::allows`, shell auth/update/dispatch | Seven production functions checked with Kani and Verus, including revision preparation for the typed publisher. Verus trace lemmas, three Loom scenarios using actual atomics, capability and history tests, Miri, fuzzing and product mutation checks also cover this contract. [Scope and assumptions](session-tokens.md#security-evidence-and-assumptions). |
@@ -67,9 +67,11 @@ not the entire shell, layout and application callbacks; see
 
 ## Bounds and assumptions
 
-- The component pipeline verifies seventy-three Kani harnesses and thirty-eight production Verus functions,
-  quiet-pass progress, four concrete-carrier obligations and two session-history/SC-trace lemmas.
-  The common mediation gate adds four source-bound Kani harnesses, among them the nested
+- The component pipeline verifies the Kani harnesses and Verus functions that `verification/proofs.py`
+  compiles: contracts on production functions, quiet-pass progress, concrete-carrier
+  obligations, and history lemmas for sessions, their publication, the pending request,
+  the attempt count, the held level and the timeout.
+  The common mediation gate adds source-bound Kani harnesses, among them the nested
   scope composition, and the unbounded ancestor-path, scope-node and scope-chain proofs; its compiler
   certificate checks protected routing in both feature profiles.
   Pool sequence proof is bounded to four operations on a two-slot u8 pool; the generation
@@ -94,7 +96,7 @@ not the entire shell, layout and application callbacks; see
   shell must resume ordinary UI on a quiet pass and satisfy each edge after intentional
   blockers stand aside. Kani/Verus prove the shared input decision, not the rendered
   correspondence; native witnesses check that separately. See [UI reachability](ui-reachability.md).
-- Miri interprets twenty-nine assurance tests, six production storage-adapter tests, four issuer-admin tests, one typed-scope test and the production supported-payload cleanup test
+- Miri interprets thirty-two assurance tests, six production storage-adapter tests, eight issuer-admin tests, one typed-scope test and the production supported-payload cleanup test
   with normal isolation, validity and race
   checks. It covers the actual Access, PinTable, notification, calendar, unit,
   service, fixed-pool and bounded/unbounded Inbox APIs, plus a fixed logic-only
@@ -122,7 +124,8 @@ not the entire shell, layout and application callbacks; see
   of interval rounding in the frame's f32 representation. Existing product
   background/logic-only regressions continue in the strict audit.
 - ASan (AddressSanitizer) campaigns run 20,000 ACK inputs, 10,000 parser inputs,
-  10,000 public non-UI API inputs and 2,000 shell/backend/grant inputs.
+  10,000 public non-UI API inputs, 2,000 shell/backend/grant inputs and 2,000 routed
+  authentication inputs.
 
 Rendering, arbitrary gestures, every optional runner/platform combination,
 integrator callbacks, schedulability and hardware behavior are covered only
@@ -131,7 +134,7 @@ universal proof here. SBOM validation establishes inventory structure and
 graph consistency, not runtime behavior.
 
 The session extension adds ten semantic mutations rejected by both verifiers,
-three actual-storage mutations rejected by Kani, and
+mutations of the actual storage and of recalled answers rejected by Kani, and
 six product-connected controls for revocation, issued authority, policy narrowing,
 temporary expiry, local detachment and post-policy revalidation. See [session tokens](session-tokens.md).
 
@@ -153,17 +156,20 @@ modules and coverage below a reviewed floor fail the gate. New source files unde
 the mediation module require policy entries before the gate can pass. These measurements
 describe this API suite; product unit tests have separate coverage.
 
-`verification/proofs.py` defines 37 production mutations: 33 checked by both
-Kani and Verus, and four checked by Kani alone (70 expected-rejection runs).
-The shared-verifier set includes these 21 component mutations:
+`verification/control-bindings.json` lists every control of `verification/proofs.py` and
+what it must break: the Kani harnesses, or the functions Verus cannot prove. Decision
+mutations are checked by both verifiers; storage and callback mutations by Kani alone;
+mutations of history lemmas by Verus alone. The joint-state and authentication-shell
+proofs have their own controls in the same file. The shared set includes these
+component mutations:
 reversed ACK condition, stale-response acceptance, reversed level order, accepting
 an unknown grant, wrapping failure count, excluding lockout equality, wrapping a
-pool generation, broken display clipping, excessive input deferral, modal capture, a missing Back group, ignoring a permitted Back operation, accepting future owner timestamps, retaining an expired owner, refusing a new start due to stale ownership, retaining activity after completion, ignoring concrete disablement, confusing cached/active holds, reusing capture on a fresh unowned press, losing the completion latch, and treating arbitrary cached animation as capture.
+pool generation, broken display clipping, excessive input deferral, modal capture, a missing Back group, ignoring a permitted Back operation, accepting future owner timestamps, retaining an expired owner, refusing a new start due to stale ownership, retaining activity after completion, ignoring concrete disablement, confusing cached/active holds, reusing capture on a fresh unowned press, losing the completion latch, treating arbitrary cached animation as capture, and three that send a keyboard edit to another owner, scope or target.
 It also includes ten session decision mutations and two protected-admission
-predicate mutations. The Kani-only set checks three concrete atomic-storage
-mutations and one protected callback-invocation mutation. The common mediation
+predicate mutations. The Kani-only set checks concrete atomic-storage and
+recalled-answer mutations and one protected callback-invocation mutation. The common mediation
 pipeline has its own kernel/path and compiled-routing controls; those are not
-included in these 37. The controls require a semantic verification error; compilation errors fail
+in that file. The controls require a semantic verification error; compilation errors fail
 the control instead of counting as a successful rejection.
 
 `verification/controls.py` copies the sources into a disposable directory,

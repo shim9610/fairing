@@ -166,9 +166,8 @@ fn hold_admission_decodes_the_actual_stored_phase_not_cache_presence() {
 #[kani::proof]
 fn capture_admission_refines_the_actual_stored_state_and_raw_pointer() {
     let saved = any_capture();
-    let mut pass = any_pass();
+    let pass = any_pass();
     let p = any_pointer();
-    pass.fresh_press = p.fresh;
     let restored = restore_capture(saved.as_ref(), pass);
     let active = live(saved.as_ref(), pass) && saved.as_ref().is_some_and(|s| s.payload.captured);
     assert_eq!(

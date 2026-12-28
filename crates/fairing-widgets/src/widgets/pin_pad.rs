@@ -262,13 +262,13 @@ impl<'a> PinPad<'a> {
         let mut order = PHONE_ORDER;
         for i in (1..order.len()).rev() {
             // `i + 1` is at most 10, so both conversions are lossless.
-            let bound = u64::try_from(i + 1).unwrap_or(1);
+            let bound = u64::try_from(i + 1).unwrap_or(1).max(1);
             state ^= state >> 12;
             state ^= state << 25;
             state ^= state >> 27;
             let random = state.wrapping_mul(0x2545_F491_4F6C_DD1D);
             let j = usize::try_from(random % bound).unwrap_or(0);
-            order.swap(i, j);
+            order.swap(i, j.min(i));
         }
         order
     }
@@ -524,7 +524,9 @@ impl Geometry {
         if room.y.is_finite() {
             key_h = key_h.min(((room.y - dots_h - gap * 4.0) / 4.0).max(target));
         }
-        let key_w = ((room.x - gap * 2.0) / 3.0).clamp(target, key_h * MAX_ASPECT);
+        let key_w = ((room.x - gap * 2.0) / 3.0)
+            .max(target)
+            .min(key_h * MAX_ASPECT);
         Self {
             key_w,
             key_h,

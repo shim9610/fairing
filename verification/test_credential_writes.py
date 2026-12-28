@@ -98,16 +98,22 @@ def run(proof, cases, touched, baseline, whole=False):
 
         accepted = proof.check(compiled())
         require(baseline is None or baseline == len(accepted), 'Missing baseline proof')
-        for label, (file, old, new) in cases.items():
-            path = root / file
-            original = path.read_text()
-            if old is not None:
-                require(original.count(old) == 1, 'Mutation site changed: ' + label)
-            path.write_text(original + new if old is None else original.replace(old, new))
+        for label, edits in cases.items():
+            # One defect is one edit, or several where the compiler needs them together.
+            edits = [edits] if isinstance(edits[0], str) else list(edits)
+            originals = {}
             try:
+                for file, old, new in edits:
+                    path = root / file
+                    current = path.read_text()
+                    originals.setdefault(path, current)
+                    if old is not None:
+                        require(current.count(old) == 1, 'Mutation site changed: ' + label)
+                    path.write_text(current + new if old is None else current.replace(old, new))
                 bodies = compiled()
             finally:
-                path.write_text(original)
+                for path, original in originals.items():
+                    path.write_text(original)
             try:
                 proof.check(bodies)
             except AssertionError as exc:

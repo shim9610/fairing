@@ -83,6 +83,16 @@ For a Linux desktop, enable `runner-x11`. A Wayland device can use `runner`.
 fairing = { version = "=0.2.0-beta.4", features = ["runner-x11"] }
 ```
 
+The samples here follow this checkout, `0.3.0-beta.1`, which is not on crates.io yet.
+To run them, use the repository:
+
+```toml
+[dependencies]
+fairing = { git = "https://github.com/shim9610/fairing", features = ["runner-x11"] }
+```
+
+For the published `0.2.0-beta.4`, follow [its documentation](https://docs.rs/fairing/0.2.0-beta.4/fairing/).
+
 This minimal app uses the ordinary `Shell` API. Its default configuration does
 not require a login; typed session enforcement is a separate choice below.
 
@@ -227,8 +237,8 @@ shows nested UI and independent operation permissions.
 
 The `runner::run_shell*`/`run_app*` helpers accept both shell modes through a sealed
 host interface. `testing::Harness::from_builder` also accepts `build_protected`.
-Register built-in settings with `settings::add_all_protected`, supplying your
-permission mapping for each screen ID. Viewing a settings screen does not grant
+Register built-in settings with `settings::add_all_protected`, supplying a
+default key and overrides per screen ID. Viewing a settings screen does not grant
 writes: issue the setting-key grants needed by `Cx::set_setting` or queued
 `set_setting` commands separately. The [protected example](crates/fairing/examples/protected.rs)
 connects an authenticator, typed screen/action registration, application state and
@@ -341,6 +351,7 @@ reports layout and shape geometry for pointer-driven tests. The repository also 
 | Strict audit | Formatting, Clippy, workspace/guide doctests, API docs, dependency approvals, generated files, aarch64 type-check and blocking-call scan |
 | API and UI regressions | Native/generated histories, retained widget state, independent expectations and production mutation controls |
 | Protected execution | Source-bound Kani/Verus kernel proofs, compiler-derived routing checks and extension/bypass controls |
+| State and compiled-code checks | Joint-state and authentication proofs, bounded state searches, and checks of the compiled product for effects, recursion and panics; [what is still open](docs/formal-operability.md#trust-boundaries-and-what-is-left-to-prove) |
 | Additional assurance | Miri, Loom concurrency scenarios, sanitizer fuzzing, coverage and dependency inventories |
 | Release archives | Extracted-package tests and an external consumer for minimal/default/all features |
 | Code scanning | GitHub-managed CodeQL for Rust, Python and Actions |

@@ -638,14 +638,16 @@ impl StatusBar {
 
     /// Remove a built-in item (`shell.remove("status.clock")`). `true` if it was there.
     pub fn remove(&mut self, id: &str) -> bool {
-        let before = self.left.len() + self.center.len() + self.right.len();
-        self.left.retain(|s| s.id != id);
-        self.center.retain(|s| s.id != id);
-        self.right.retain(|s| s.id != id);
+        let mut found = false;
+        for slot in [&mut self.left, &mut self.center, &mut self.right] {
+            let before = slot.len();
+            slot.retain(|s| s.id != id);
+            found |= slot.len() != before;
+        }
         self.item_rects.retain(|(i, _)| i != id);
         self.measured.retain(|(i, _)| i != id);
         self.texts.retain(|t| t.id != id);
-        before != self.left.len() + self.center.len() + self.right.len()
+        found
     }
 
     /// The spec in the slot list (both built-in and integrator places).
@@ -959,9 +961,12 @@ impl StatusBar {
     /// rightmost. The last one stays — overflowing and clipped still beats an empty bar. A
     /// collapsed item stays in the buffer, not shown, so a layout can still be told of it.
     fn collapse(&mut self, available: f32) {
-        while total_width(&self.layout, self.item_gap) > available
-            && self.layout.iter().filter(|placed| placed.shown).count() > 1
-        {
+        for _ in 0..self.layout.len() {
+            if total_width(&self.layout, self.item_gap) <= available
+                || self.layout.iter().filter(|placed| placed.shown).count() <= 1
+            {
+                break;
+            }
             let Some(victim) = self
                 .layout
                 .iter_mut()
@@ -1212,7 +1217,7 @@ fn total_width(layout: &[Placed], gap: f32) -> f32 {
         .filter(|p| p.shown)
         .map(|p| p.width)
         .sum::<f32>()
-        + gap * (shown - 1) as f32
+        + gap * shown.saturating_sub(1) as f32
 }
 
 /// The width one slot's shown items take up (`gap`s included).
@@ -1221,12 +1226,12 @@ fn slot_span(layout: &[Placed], slot: Slot, gap: f32) -> f32 {
     let mut count = 0usize;
     for placed in layout.iter().filter(|p| p.shown && p.slot == slot) {
         total += placed.width;
-        count += 1;
+        count = count.saturating_add(1);
     }
     if count == 0 {
         0.0
     } else {
-        total + gap * (count - 1) as f32
+        total + gap * count.saturating_sub(1) as f32
     }
 }
 
@@ -1280,7 +1285,7 @@ fn cache_index(texts: &mut Vec<TextCache>, id: &str) -> usize {
         key: 0,
         clock: None,
     });
-    texts.len() - 1
+    texts.len().saturating_sub(1)
 }
 
 /// Unchanged content is left alone. Otherwise the buffer is overwritten (with no allocation while the capacity holds) and `true`.
@@ -1422,9 +1427,13 @@ fn write_badge(buf: &mut String, unread: u32) {
         return;
     }
     if unread >= 10 {
-        buf.push(char::from(b'0' + u8::try_from(unread / 10).unwrap_or(9)));
+        buf.push(char::from(
+            b'0'.saturating_add(u8::try_from(unread / 10).unwrap_or(9)),
+        ));
     }
-    buf.push(char::from(b'0' + u8::try_from(unread % 10).unwrap_or(9)));
+    buf.push(char::from(
+        b'0'.saturating_add(u8::try_from(unread % 10).unwrap_or(9)),
+    ));
 }
 
 /// Lay out the badge number for this draw, reusing its text buffer. Return `None` at 0.

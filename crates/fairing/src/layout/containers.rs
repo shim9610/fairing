@@ -532,14 +532,10 @@ pub fn grid<T>(
 }
 /// How many columns fit the width (at least 1).
 pub(super) fn columns_for(avail: f32, min_cell: f32, gap: f32) -> usize {
-    let mut cols = 1usize;
-    while gap.mul_add(f32_from(cols + 1) + 1.0, min_cell * f32_from(cols + 1)) <= avail {
-        cols += 1;
-        if cols >= 12 {
-            break;
-        }
-    }
-    cols
+    (2..=12usize)
+        .take_while(|&cols| gap.mul_add(f32_from(cols) + 1.0, min_cell * f32_from(cols)) <= avail)
+        .last()
+        .unwrap_or(1)
 }
 /// Convert layout counts to `f32`. Column counts are capped at 12; row counts
 /// depend on item count and can lose precision when sufficiently large.
@@ -923,7 +919,7 @@ pub(super) fn paint_dots(ui: &Ui, cx: &Cx<'_>, rect: egui::Rect, (current, count
         .color(ColorRole::OnPrimary)
         .gamma_multiply(cx.theme.control.badge_alpha);
     for slot in 0..count {
-        let on = first + usize::from(slot) == current;
+        let on = first.saturating_add(usize::from(slot)) == current;
         ui.painter()
             .circle_filled(egui::pos2(x, y), d * 0.5, if on { live } else { waiting });
         x += d + gap;

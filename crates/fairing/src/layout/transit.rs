@@ -335,47 +335,51 @@ pub fn transit<K: Transit>(
     }
 
     // Advance — at most twice, because an exit that has just finished starts the entry in the
-    // same frame rather than leaving the page empty for one.
-    let cue = loop {
-        match stage.phase.clone() {
-            Phase::Rest => {
-                break Cue {
-                    page: &stage.shown,
-                    moving: None,
-                }
-            }
-            Phase::Leaving { to, motion, since } => {
-                let tween = motion.tween.unwrap_or(clock.exit_default);
-                let gone = clock.progress(since, tween);
-                if gone < 1.0 {
-                    break Cue {
+    // same frame rather than leaving the page empty for one, and the third look finds it settled.
+    let cue = 'cue: {
+        for _ in 0..3 {
+            match stage.phase.clone() {
+                Phase::Rest => {
+                    break 'cue Cue {
                         page: &stage.shown,
-                        moving: Some((motion, tween.easing.apply(gone), false)),
+                        moving: None,
+                    }
+                }
+                Phase::Leaving { to, motion, since } => {
+                    let tween = motion.tween.unwrap_or(clock.exit_default);
+                    let gone = clock.progress(since, tween);
+                    if gone < 1.0 {
+                        break 'cue Cue {
+                            page: &stage.shown,
+                            moving: Some((motion, tween.easing.apply(gone), false)),
+                        };
+                    }
+                    let Some(motion) =
+                        Callback::new(K::enter).call2(cx.security(), &to, &stage.shown)
+                    else {
+                        return;
+                    };
+                    let from = std::mem::replace(&mut stage.shown, to);
+                    stage.phase = Phase::Arriving {
+                        from,
+                        motion,
+                        since: clock.now,
                     };
                 }
-                let Some(motion) = Callback::new(K::enter).call2(cx.security(), &to, &stage.shown)
-                else {
-                    return;
-                };
-                let from = std::mem::replace(&mut stage.shown, to);
-                stage.phase = Phase::Arriving {
-                    from,
-                    motion,
-                    since: clock.now,
-                };
-            }
-            Phase::Arriving { motion, since, .. } => {
-                let tween = motion.tween.unwrap_or(clock.enter_default);
-                let come = clock.progress(since, tween);
-                if come < 1.0 {
-                    break Cue {
-                        page: &stage.shown,
-                        moving: Some((motion, 1.0 - tween.easing.apply(come), true)),
-                    };
+                Phase::Arriving { motion, since, .. } => {
+                    let tween = motion.tween.unwrap_or(clock.enter_default);
+                    let come = clock.progress(since, tween);
+                    if come < 1.0 {
+                        break 'cue Cue {
+                            page: &stage.shown,
+                            moving: Some((motion, 1.0 - tween.easing.apply(come), true)),
+                        };
+                    }
+                    stage.phase = Phase::Rest;
                 }
-                stage.phase = Phase::Rest;
             }
         }
+        return;
     };
 
     match cue.moving {

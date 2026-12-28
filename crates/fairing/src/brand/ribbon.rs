@@ -68,7 +68,7 @@ pub(super) fn sample_chain_n(chain: &[Cubic], total: usize, out: &mut Vec<Pos2>)
             clippy::cast_sign_loss,
             reason = "t is inside 0..segs"
         )]
-        let seg = (t.floor() as usize).min(chain.len() - 1);
+        let seg = (t.floor() as usize).min(chain.len().saturating_sub(1));
         let local = (t - t.floor()).clamp(0.0, 1.0);
         // The last point is the last segment's t = 1.
         let local = if i + 1 == total { 1.0 } else { local };
@@ -97,16 +97,17 @@ pub(super) fn strip(mesh: &mut Mesh, a: &[Pos2], b: &[Pos2], ca: Color32, cb: Co
         mesh.colored_vertex(pa, ca);
         mesh.colored_vertex(pb, cb);
     }
-    for i in 0..u32::try_from(a.len() - 1).unwrap_or(0) {
-        let (v0, v1, v2, v3) = (
-            base + i * 2,
-            base + i * 2 + 1,
-            base + i * 2 + 2,
-            base + i * 2 + 3,
-        );
-        mesh.add_triangle(v0, v1, v2);
-        mesh.add_triangle(v1, v3, v2);
+    for i in 0..u32::try_from(a.len().saturating_sub(1)).unwrap_or(0) {
+        quad(mesh, base.saturating_add(i.saturating_mul(2)));
     }
+}
+
+/// Two triangles over the four vertices from `base` on: two on one side, then the two across.
+/// An index past `u32` names no vertex, and egui skips such a mesh.
+pub(super) fn quad(mesh: &mut Mesh, base: u32) {
+    let [v1, v2, v3] = [1, 2, 3].map(|k| base.saturating_add(k));
+    mesh.add_triangle(base, v1, v2);
+    mesh.add_triangle(v1, v3, v2);
 }
 
 /// Put an alpha-0 band outside a closed outline. `width_pt` is a width in **logical points**.
@@ -125,8 +126,11 @@ pub(super) fn feather(mesh: &mut Mesh, outline: &[Pos2], inner: Color32, width_p
     let n = outline.len();
     let base = u32::try_from(mesh.vertices.len()).unwrap_or(u32::MAX);
     for (i, &here) in outline.iter().enumerate() {
-        let prev = outline.get((i + n - 1) % n).copied().unwrap_or(here);
-        let next = outline.get((i + 1) % n).copied().unwrap_or(here);
+        let prev = outline
+            .get(i.checked_sub(1).unwrap_or(n.saturating_sub(1)))
+            .copied()
+            .unwrap_or(here);
+        let next = outline.get((i + 1) % n.max(1)).copied().unwrap_or(here);
         let tangent = next - prev;
         let len = tangent.length();
         // A point coincident with its neighbour yields no normal — it becomes a zero-width quad, which is harmless.
@@ -139,9 +143,12 @@ pub(super) fn feather(mesh: &mut Mesh, outline: &[Pos2], inner: Color32, width_p
         mesh.colored_vertex(here + normal * width_pt, FEATHER_EDGE);
     }
     for i in 0..u32::try_from(n).unwrap_or(0) {
-        let j = (i + 1) % u32::try_from(n).unwrap_or(1);
-        let (a0, a1) = (base + i * 2, base + i * 2 + 1);
-        let (b0, b1) = (base + j * 2, base + j * 2 + 1);
+        let j = (i + 1) % u32::try_from(n).unwrap_or(1).max(1);
+        let pair = |k: u32| {
+            let first = base.saturating_add(k.saturating_mul(2));
+            (first, first.saturating_add(1))
+        };
+        let ((a0, a1), (b0, b1)) = (pair(i), pair(j));
         mesh.add_triangle(a0, a1, b0);
         mesh.add_triangle(a1, b1, b0);
     }
@@ -152,7 +159,7 @@ fn signed_area(poly: &[Pos2]) -> f32 {
     let n = poly.len();
     let mut sum = 0.0;
     for (i, &a) in poly.iter().enumerate() {
-        let b = poly.get((i + 1) % n).copied().unwrap_or(a);
+        let b = poly.get((i + 1) % n.max(1)).copied().unwrap_or(a);
         sum += a.x.mul_add(b.y, -(b.x * a.y));
     }
     sum * 0.5
@@ -168,8 +175,9 @@ pub(super) fn convex(mesh: &mut Mesh, points: &[Pos2], color: Color32) {
     for &p in points {
         mesh.colored_vertex(p, color);
     }
-    for i in 1..u32::try_from(points.len() - 1).unwrap_or(0) {
-        mesh.add_triangle(base, base + i, base + i + 1);
+    for i in 1..u32::try_from(points.len().saturating_sub(1)).unwrap_or(0) {
+        let edge = base.saturating_add(i);
+        mesh.add_triangle(base, edge, edge.saturating_add(1));
     }
 }
 

@@ -122,7 +122,10 @@ impl HangulComposer {
     fn render(&self) -> String {
         match (self.cho, self.jung, self.jong) {
             (Some(cho), Some(jung), jong) => {
-                let jong = jong.map_or(0, |j| u32::from(j) + 1);
+                let jong = match jong {
+                    Some(jong) => u32::from(jong) + 1,
+                    None => 0,
+                };
                 let code = SYLLABLE_BASE
                     + (u32::from(cho) * JUNG_COUNT + u32::from(jung)) * JONG_COUNT
                     + jong;
@@ -347,7 +350,7 @@ fn jung_index(ch: char) -> Option<u8> {
         reason = "the vowel block is 21 characters, so the index fits in a u8"
     )]
     if is_vowel(ch) {
-        Some((ch as u32 - COMPAT_VOWEL_BASE) as u8)
+        Some((ch as u32).saturating_sub(COMPAT_VOWEL_BASE) as u8)
     } else {
         None
     }

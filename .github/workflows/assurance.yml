@@ -26,7 +26,7 @@ env:
 jobs:
   assurance-gate:
     if: ${{ always() && github.repository == 'shim9610/fairing' }}
-    needs: [inputs, callback-mediation, compiled-faults, permission-metadata, state-schema, proofs, workspace-states, notification-states, access-states, properties-and-loom, miri, contract-controls, contract-coverage, fuzz, memory-modes, fixed-display, sbom]
+    needs: [inputs, callback-mediation, compiled-faults, permission-metadata, state-schema, proofs, workspace-states, workspace-steps, notification-states, access-states, properties-and-loom, miri, contract-controls, contract-coverage, fuzz, memory-modes, fixed-display, sbom]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -82,6 +82,7 @@ jobs:
           rustfmt --check verification/kani_input.rs
           rustfmt --check verification/kani_back.rs
           rustfmt --check verification/kani_joint_state.rs
+          rustfmt --check verification/kani_auth_shell.rs
           rustfmt --check verification/kani_interaction.rs
           rustfmt --check verification/kani_concrete.rs
           rustfmt --check verification/kani_session.rs
@@ -146,7 +147,7 @@ jobs:
   compiled-faults:
     needs: inputs
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install pinned compiler development components and solver
@@ -172,6 +173,12 @@ jobs:
           python3 -O verification/test_callback_edges.py
           python3 -O verification/test_policy_read.py
           python3 -O verification/test_settled.py
+          python3 -O verification/test_foreign_effects.py
+      - name: Reject compiled changes to what the proved functions are handed
+        if: always()
+        run: |
+          python3 -O verification/test_panics.py
+          python3 -O verification/test_compiled_bindings.py
 
   permission-metadata:
     needs: inputs
@@ -222,7 +229,7 @@ jobs:
     if: ${{ always() && github.repository == 'shim9610/fairing' }}
     needs: inputs
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - name: Require approved assurance inputs
         env:
@@ -243,7 +250,7 @@ jobs:
   workspace-states:
     needs: inputs
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Search the workspace's and the desktop's reachable states and refuse each injected defect
@@ -252,6 +259,21 @@ jobs:
         if: always()
         with:
           name: workspace-state-results
+          path: target/assurance/workspace-states/*.log
+          retention-days: 14
+
+  workspace-steps:
+    needs: inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Take every step from every consistent workspace and refuse each injected defect
+        run: python3 verification/workspace_states.py steps
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: workspace-step-results
           path: target/assurance/workspace-states/*.log
           retention-days: 14
 
@@ -348,7 +370,7 @@ jobs:
   contract-controls:
     needs: inputs
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Reject broken public API wiring and dropped Inbox messages

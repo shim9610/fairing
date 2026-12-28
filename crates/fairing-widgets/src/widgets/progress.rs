@@ -387,6 +387,13 @@ pub(crate) fn beat_of(value: Option<f32>, heartbeat: Option<u64>) -> u64 {
 /// The heartbeat as last remembered: the beat and the clock when it changed.
 type LastBeat = (u64, f64);
 
+/// How long to wait for the next look at a heartbeat: what is left, never less than a
+/// millisecond, and the whole period where the host's clock makes what is left not a
+/// length of time at all (a `Duration` cannot hold one, and building it would panic).
+fn wait(left: f64, after: Duration) -> Duration {
+    Duration::try_from_secs_f64(left.max(0.001)).unwrap_or(after)
+}
+
 /// Remember a heartbeat under `id` and report whether `after` has elapsed.
 /// A repaint is requested for that deadline; the host determines when another
 /// update is supplied.
@@ -399,8 +406,7 @@ pub(crate) fn stalled(ui: &egui::Ui, id: egui::Id, beat: u64, after: Duration) -
         Some(last.1 + after.as_secs_f64())
     } else {
         let left = after.as_secs_f64() - (now - last.1);
-        ui.ctx()
-            .request_repaint_after(Duration::from_secs_f64(left.max(0.001)));
+        ui.ctx().request_repaint_after(wait(left, after));
         None
     }
 }
@@ -558,7 +564,7 @@ fn paint_track(
     // The stop dot: one thickness at the end of the last cell, gone once the head has come within
     // a gap of it. Determinate only — a sweep has no end to reach.
     if cut && matches!(fill, Fill::To(_)) {
-        let last = cell(track, n, n - 1);
+        let last = cell(track, n, n.saturating_sub(1));
         if let Some(centre) = stop_dot(last, x1) {
             painter.circle_filled(centre, track.height() * 0.5, color);
         }
@@ -603,6 +609,20 @@ mod tests {
     use crate::theme::{contrast, ColorRole, ControlSpec, Palette, Preset};
     use crate::unit::{Scale, ScaleConfidence, ScalePolicy, ScaleSource};
     use egui::Rect;
+
+    /// A host clock that jumps to no time at all leaves a wait of the whole period, not a panic.
+    #[test]
+    fn wait_is_a_length_of_time_whatever_the_clock_says() {
+        use std::time::Duration;
+        let after = Duration::from_secs(5);
+        for left in [f64::INFINITY, f64::MAX, 1e300] {
+            assert_eq!(super::wait(left, after), after);
+        }
+        for left in [f64::NAN, f64::NEG_INFINITY, -1.0, 0.0] {
+            assert_eq!(super::wait(left, after), Duration::from_millis(1));
+        }
+        assert_eq!(super::wait(2.0, after), Duration::from_secs(2));
+    }
 
     /// **A non-finite value reads as empty rather than reaching epaint.** `NaN` in a rect is a
     /// shape the tessellator silently drops, so a bar handed one would lose its track as well as

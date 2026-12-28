@@ -251,8 +251,11 @@ pub fn authentication_contract(bytes: &[u8]) {
             assert!(
                 matches!(outcome, AuthOutcome::Granted(ref s) if s.level == Level(if op == 1 { 1 } else { 2 }))
             );
-            cleared = failures;
-            failures = 0;
+            // Only the highest level of the table (the pattern, here) sets the count aside.
+            if op == 3 {
+                cleared = failures;
+                failures = 0;
+            }
             last_granted = true;
         } else {
             failures += 1;

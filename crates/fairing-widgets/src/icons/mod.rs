@@ -276,13 +276,15 @@ impl IconSet {
     /// another icon draws nothing but this one.
     pub fn register(&mut self, def: IconDef) -> CustomIconId {
         self.custom.push(def);
-        CustomIconId(u32::try_from(self.custom.len() - 1).unwrap_or(u32::MAX))
+        CustomIconId(u32::try_from(self.custom.len().saturating_sub(1)).unwrap_or(u32::MAX))
     }
 
     /// Register an arbitrary drawing callback. The id space continues from the vector icons (with the top bit set).
     pub fn register_painter(&mut self, painter: IconPainter) -> CustomIconId {
         self.painters.push(painter);
-        CustomIconId(PAINTER_BIT | u32::try_from(self.painters.len() - 1).unwrap_or(0))
+        CustomIconId(
+            PAINTER_BIT | u32::try_from(self.painters.len().saturating_sub(1)).unwrap_or(0),
+        )
     }
 
     /// Resolve a reference and draw it. An unknown name draws nothing and returns `false`.

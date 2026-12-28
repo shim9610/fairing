@@ -364,7 +364,7 @@ impl Strip {
         let half = self.inner.height() / 2.0 - cx.theme.control.mark_radius;
         let mid = self.inner.center().y;
         for i in 1..self.n {
-            let fade = 1.0 - coverage(t_sel, i - 1).max(coverage(t_sel, i));
+            let fade = 1.0 - coverage(t_sel, i.saturating_sub(1)).max(coverage(t_sel, i));
             if fade <= 0.0 {
                 continue;
             }

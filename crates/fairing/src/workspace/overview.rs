@@ -358,13 +358,16 @@ impl Overview {
     }
 
     /// A card on its way out whose task has not ended yet — taken, for whoever takes the overview
-    /// down at once to end it: a throw is a decision, not an animation to lose.
+    /// down at once to end it: a throw is a decision, not an animation to lose. Called until
+    /// `None`, it hands over an earlier throw and then the one still flying.
     pub(crate) fn take_thrown(&mut self) -> Option<InstanceId> {
-        let flying = self.throw.filter(|t| t.going).map(|t| t.key);
-        if flying.is_some() {
-            self.throw = None;
-        }
-        self.gone.take().or(flying)
+        self.gone.take().or_else(|| {
+            let flying = self.throw.filter(|t| t.going);
+            if flying.is_some() {
+                self.throw = None;
+            }
+            flying.map(|t| t.key)
+        })
     }
 
     /// Advance.
@@ -401,7 +404,7 @@ impl Overview {
         #[allow(clippy::cast_precision_loss)]
         let (index, last) = (index as f32, left.saturating_sub(1) as f32);
         let place = if index < place { place - 1.0 } else { place };
-        self.scroll.snap(place.clamp(0.0, last.max(0.0)));
+        self.scroll.snap(place.max(0.0).min(last.max(0.0)));
     }
 
     /// Draw it and take its input. `cards` come in the order shown, the task on show first.
@@ -514,8 +517,10 @@ impl Overview {
                         }
                         Some(Drag::Scroll { start_x, scroll0 }) => {
                             let place = scroll0 - (at.x - start_x) / pitch.max(1.0);
-                            self.scroll
-                                .drag(place.clamp(-0.3, last + 0.3), -velocity.x / pitch.max(1.0));
+                            self.scroll.drag(
+                                place.max(-0.3).min(last + 0.3),
+                                -velocity.x / pitch.max(1.0),
+                            );
                         }
                         Some(Drag::Throw { start_y }) => {
                             if let Some(throw) = self.throw.as_mut() {
@@ -695,7 +700,7 @@ impl Overview {
         match self.drag.take() {
             Some(Drag::Scroll { .. }) => {
                 let v = -velocity.x / pitch.max(1.0);
-                let target = (self.scroll.value() + v * 0.15).round().clamp(0.0, last);
+                let target = (self.scroll.value() + v * 0.15).round().max(0.0).min(last);
                 if reduce {
                     self.scroll.snap(target);
                 } else {
@@ -928,12 +933,30 @@ fn ago(since: Instant, now: Instant, strings: &Strings) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{ago, handover, Deck, Mode, Overview, ScreenLook, CARD_SCALE};
+    use super::{ago, handover, Deck, Mode, Overview, ScreenLook, Throw, CARD_SCALE};
     use crate::i18n::Strings;
-    use crate::theme::OverviewMetrics;
-    use crate::workspace::scale_about;
+    use crate::motion::Animated;
+    use crate::theme::{MotionTokens, OverviewMetrics};
+    use crate::workspace::{scale_about, InstanceId};
     use egui::{pos2, vec2, Rect};
     use std::time::{Duration, Instant};
+
+    // What a search of the workspace puts there and reads back.
+    impl Overview {
+        /// Card `key` on its way out.
+        pub(crate) fn throw(&mut self, key: InstanceId) {
+            let mut dy = Animated::new(0.0);
+            dy.to(-1.0, MotionTokens::default().overview_in);
+            let going = true;
+            self.gone = self.thrown();
+            self.throw = Some(Throw { key, dy, going });
+        }
+
+        /// The card on its way out.
+        pub(crate) fn thrown(&self) -> Option<InstanceId> {
+            self.gone.or(self.throw.filter(|t| t.going).map(|t| t.key))
+        }
+    }
 
     const METRICS: OverviewMetrics = OverviewMetrics {
         card_gap: 24.0,

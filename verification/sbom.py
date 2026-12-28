@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import time
+import urllib.error
 import urllib.request
 
 from jsonschema import Draft7Validator, FormatChecker
@@ -25,8 +27,16 @@ schemas = {}
 for name, pin in install.PINS["sbom_schemas"].items():
     path = cache / name
     if not path.exists() or install.digest(path) != pin["sha256"]:
-        with urllib.request.urlopen(pin["url"], timeout=60) as response:
-            data = response.read()
+        # The host sheds load with 5xx; the checksum below still decides what is accepted.
+        for attempt in range(5):
+            try:
+                with urllib.request.urlopen(pin["url"], timeout=60) as response:
+                    data = response.read()
+                break
+            except (urllib.error.URLError, TimeoutError):
+                if attempt == 4:
+                    raise
+                time.sleep(5 * 2 ** attempt)
         if hashlib.sha256(data).hexdigest() != pin["sha256"]:
             raise SystemExit("CycloneDX schema checksum mismatch")
         path.write_bytes(data)

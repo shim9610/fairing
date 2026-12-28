@@ -414,7 +414,8 @@ impl<T: Lerp> Animated<T> {
 
     /// Advance. `true` while it is still moving → a repaint is needed. `dt` is clamped to [`MAX_DT`].
     pub fn tick(&mut self, dt: f32) -> bool {
-        let dt = dt.clamp(0.0, MAX_DT);
+        // Not `clamp`: that hands a NaN back, and a NaN elapsed time never reaches the end.
+        let dt = if dt > 0.0 { dt.min(MAX_DT) } else { 0.0 };
         match self.mode {
             Mode::Idle | Mode::Dragging => false,
             Mode::Tween {
@@ -638,6 +639,27 @@ mod tests {
         }
         assert!((a.value() - 100.0).abs() < f32::EPSILON);
         assert!(!a.is_animating());
+    }
+
+    /// A step that is not a number is no step: it used to make the time spent not a number,
+    /// which never reaches the end, so the tween (or the spring) ran for ever.
+    #[test]
+    fn a_step_that_is_not_a_number_does_not_keep_a_motion_from_ending() {
+        let mut tween = Animated::new(0.0_f32);
+        tween.to(100.0, Tween::cubic_out(Duration::from_millis(100)));
+        let mut spring = Animated::new(200.0_f32);
+        spring.drag(200.0, 0.0);
+        spring.release(0.0, Spring::default());
+        for a in [&mut tween, &mut spring] {
+            assert!(a.tick(f32::NAN), "no time passed");
+            let mut steps = 0;
+            while a.tick(1.0 / 60.0) {
+                steps += 1;
+                assert!(steps < 600, "it still ends");
+            }
+        }
+        assert!((tween.value() - 100.0).abs() < f32::EPSILON);
+        assert!(spring.value().abs() < f32::EPSILON);
     }
 
     #[test]

@@ -979,6 +979,30 @@ fn asked_was_done(
     Ok(())
 }
 
+/// What the banner says after a step: what it was shown with, or what the update of its own
+/// notification brought; another notification's update, and everything else, leaves its words.
+fn says_what_it_was_told(
+    before: &HeadsUp,
+    asked: Asked,
+    after: &HeadsUp,
+) -> Result<(), &'static str> {
+    let Some(words) = after.words() else {
+        return Ok(());
+    };
+    let wanted = match asked {
+        Asked::Show(_) => Some(("title", "")),
+        Asked::Update(id) if before.visible() == Some(NotificationId(id)) => {
+            Some(("title", "more"))
+        }
+        _ => before.words(),
+    };
+    if wanted == Some(words) {
+        Ok(())
+    } else {
+        Err("the banner says what it was last shown or told")
+    }
+}
+
 /// What a frame's tick does, `frames` frames after the last.
 fn tick_was_right(before: Option<Up>, after: Option<Up>, frames: i64) -> Result<(), &'static str> {
     let Some(was) = before else {
@@ -1143,6 +1167,7 @@ fn banner_states(reduce: bool) -> Result<usize, String> {
                     .and_then(|()| tick_was_right(step.asked, step.ticked, step.frames))
                     .and_then(|()| finger_was_right(touch, &step, now, &tokens))
                     .and_then(|()| banner_well_formed(clock, &state))
+                    .and_then(|()| says_what_it_was_told(&before.shown, asked, &state.shown))
                     .map_err(|what| format!("{what}: {}", way_to(&came_from, at, op)))?;
             }
             let key = banner_key(clock, &state);

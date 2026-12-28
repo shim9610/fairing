@@ -64,10 +64,23 @@ Notable changes to the fairing crates are recorded here. The format follows
   Without session tokens, a radio or mute target that waited behind an unacknowledged
   command is no longer sent after the session drops below the setting's gate, and
   airplane mode is refused when the session may not switch both radios.
+- `PinTable`: only a right credential of the highest level the tables grant clears the count
+  of wrong attempts. A lower one used to clear it, so its holder could log in and get a fresh
+  allowance against a higher credential. Wrong attempts by holders of lower credentials now
+  add up across logins until a lockout or a login at the highest level.
+- A session no longer outlives its timeout when activity was stamped later than the shell's
+  own clock.
 
 ### Fixed
 
-- `Shell::cancel_authentication` no longer takes the lock screen down. It cancels the check under way, drops what waited behind the lock and asks again; only an answer, or the screen's own Continue, leaves it.
+- `Shell::cancel_authentication` no longer takes the lock screen down. It cancels the check under way, drops what waited behind the lock and asks again.
+- A lock screen stays up when its check is cancelled, a new subject arrives or a token session
+  logs out while the authenticator offers no method. It keeps the methods it showed and starts
+  a new check. Before, a new subject left the previous person's check pending, and the other two
+  took the lock screen down without `LockScreenToggled(false)`.
+- An action that waited behind the lock screen is dropped when an authenticator that offers no
+  method replaces the one it waited for.
+- No credential reaches the authenticator while a lockout it set is running.
 - The overview, a thrown card and a split finish when their `[motion]` duration is 0 with
   `reduce` off. Back no longer stays on the overview, and split panes get their lifecycle events.
 - A split in a window squeezed smaller than its divider no longer panics under a very thin
@@ -81,7 +94,16 @@ Notable changes to the fairing crates are recorded here. The format follows
   - Pressing the split control on the way home no longer leaves later launches hidden.
   - A split called back on its way home resumes both screens.
   - A screen that opens another from its own pane does so while a pane is still coming in.
+  - Tapping a card while another is flying out shows the task that was tapped, not the one after
+    it. Two cards in the air both end when the overview closes at once.
+  - Tapping a card or pressing home while a screen is closing under the cards no longer leaves it
+    sliding over the desktop, or a screen on show without `Resumed`.
+  - A card or a task slide keeps its task when the first screen of that task closes.
+  - With the rail, a screen brought back while a swap was taking it away is drawn once, and a
+    removed screen no longer stays on the glass until the swap ends.
   - Evicting a background screen no longer cuts a closing pane's animation short.
+- A resident screen replaced while it fades out or leaves with a swap gets its own `Destroyed`.
+  The new screen used to get it.
 - A screen that comes up under the shade or the unlock prompt is `Paused` until they go. A screen
   sent to the background before it heard `Resumed` is `Stopped`, so `evict_after` applies to it.
 - `dismiss_notification` takes the notification's heads-up banner down with it. The banner
@@ -92,6 +114,13 @@ Notable changes to the fairing crates are recorded here. The format follows
   place, and the next toast waiting, until some other frame came.
 - A heads-up banner that a layout takes off the screen while a finger rests on it still times
   out.
+- A frame time that is not a number no longer keeps a tween or a spring from ending. The time
+  it had spent became not a number too, and the motion ran for good. A gesture frame and a
+  `ProgressBar::heartbeat` wait take such a time, or one too long to hold, without a panic.
+- A card with an infinite or enormous rect no longer takes memory until the process ends.
+- Sizes that leave no room (a prompt over a very short cover, a wallpaper safe area, a slider
+  track given inside out, the wheel's fade, navigation cells, a heads-up banner) no longer
+  panic on bounds in the wrong order.
 
 ### Added
 

@@ -209,7 +209,7 @@ impl<T> BoundedSender<T> {
                 while rejected != usize::MAX {
                     match self.budget.rejected.compare_exchange(
                         rejected,
-                        rejected + 1,
+                        rejected.saturating_add(1),
                         Ordering::Relaxed,
                         Ordering::Relaxed,
                     ) {
@@ -221,12 +221,14 @@ impl<T> BoundedSender<T> {
             }
             match self.budget.used.compare_exchange(
                 used,
-                used + 1,
+                used.saturating_add(1),
                 Ordering::AcqRel,
                 Ordering::Acquire,
             ) {
                 Ok(_) => {
-                    self.budget.peak.fetch_max(used + 1, Ordering::Relaxed);
+                    self.budget
+                        .peak
+                        .fetch_max(used.saturating_add(1), Ordering::Relaxed);
                     return Ok(Permit(Arc::clone(&self.budget)));
                 }
                 Err(actual) => used = actual,

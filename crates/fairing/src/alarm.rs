@@ -18,6 +18,7 @@
 //! in [`AlarmBook::refused`] and reported by the shell: an unacknowledged alarm is never
 //! evicted to make room for another.
 
+use crate::runtime::take_at;
 use crate::time::WallTime;
 
 /// An alarm's identity, chosen by the host and stable for as long as the condition lasts.
@@ -206,7 +207,7 @@ impl AlarmBook {
     /// raised.
     pub(crate) fn take(&mut self, id: AlarmId) -> Option<Alarm> {
         let at = self.latched.iter().position(|alarm| alarm.id == id)?;
-        Some(self.latched.remove(at))
+        take_at(&mut self.latched, at)
     }
 }
 

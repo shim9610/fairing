@@ -392,7 +392,7 @@ fn figure(value: f64, decimals: usize) -> String {
 /// format string that would print `NaN` into a machine's setpoint.
 fn clamp(value: f64, range: &RangeInclusive<f64>) -> f64 {
     if value.is_finite() {
-        value.clamp(*range.start(), *range.end())
+        value.max(*range.start()).min(*range.end())
     } else {
         *range.start()
     }
@@ -410,7 +410,7 @@ fn figure_cells(range: &RangeInclusive<f64>, decimals: usize) -> u16 {
         let whole = format!("{:.0}", v.abs().trunc()).chars().count().max(1);
         let sign = usize::from(v < 0.0);
         let point = usize::from(decimals > 0);
-        whole + sign + point + decimals
+        whole.saturating_add(sign + point).saturating_add(decimals)
     };
     let widest = digits(*range.start()).max(digits(*range.end()));
     u16::try_from(widest).unwrap_or(u16::MAX)

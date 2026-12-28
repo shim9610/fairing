@@ -20,12 +20,50 @@ def mutable_input(body):
             "&mut egui::Event", "*mut egui::", "&mut [egui::Event]"))
 
 
-def inventory(bodies):
+FOREIGN = Path(__file__).with_name("foreign-calls.json")
+STATICS = Path(__file__).with_name("statics.json")
+PRODUCT = ("fairing::", "fairing_widgets::")
+# A closure handed one of these holds the host's output, focus or options directly, so a
+# field write there is an effect that no call names.
+HOST_STATE = ("egui::PlatformOutput", "&mut egui::Memory", "&mut egui::Options")
+
+
+def foreign_class(callee, table):
+    """The reviewed class of a callee outside the product crates. Default: refused."""
+    if not callee or callee.startswith(PRODUCT):
+        return None
+    parts = callee.split("::")
+    module, rest = "::".join(parts[:2]), "::".join(parts[2:])
+    if module in table["modules"]:
+        return "value"
+    return table["calls"].get(module, {}).get(rest, "unclassified")
+
+
+def unclassified(bodies, table):
+    return sorted({block["canonical_callee"] for body in bodies for block in body["blocks"]
+                   if foreign_class(block.get("canonical_callee", ""), table) == "unclassified"})
+
+
+def statics(crates):
+    """Every static the compiler holds for the product crates, thread-locals included."""
+    found = set()
+    for crate in crates:
+        for item in crate["skipped_non_functions"]:
+            # A path may hold "::"; the kind follows the last single colon.
+            name, kind = item.rsplit(":Static", 1) if ":Static" in item else (item, "")
+            if kind:
+                found.add(re.sub(r"\{(closure|constant)#\d+\}", r"{\1}", crate["crate"] + "::" + name))
+    return sorted(found)
+
+
+def inventory(bodies, table=None):
     """Track mutable egui input access even in private helpers and closures."""
+    table = table or json.loads(FOREIGN.read_text())
     sites = Counter()
     for body in bodies:
         owner = body["canonical_id"]
-        if mutable_input(body) or owner.startswith(("fairing::osk::inject::", "fairing::osk::press::")):
+        if mutable_input(body) or owner.startswith(("fairing::osk::inject::", "fairing::osk::press::")) or any(
+                needle in local["type"] for local in body["locals"] for needle in HOST_STATE):
             # Include assignments, operands and branches. A second write in an
             # already reviewed helper must invalidate the review too.
             mir = [(b["statements"], b["terminator"]) for b in body["blocks"]]
@@ -36,7 +74,8 @@ def inventory(bodies):
             if callee.startswith(("fairing::services::", "fairing::access::auth::Authenticator::",
                                   "std::process::", "std::net::", "std::fs::")) or callee.endswith((
                     "::install_session", "::install_authenticator", "::revoke_edits",
-                    "::input_mut", "::input_mut_for", "::input_hook", "::bind_request")):
+                    "::input_mut", "::input_mut_for", "::input_hook", "::bind_request")) or (
+                    foreign_class(callee, table) == "effect"):
                 sites[owner + " -> " + callee] += 1
     return dict(sorted(sites.items()))
 
@@ -150,7 +189,16 @@ def check(profile, crates):
         input_binding(bodies)
         require(any(b.get("canonical_callee") == RULE for b in by_name[ADMIT]["blocks"]),
                 "Edit admission detached from production rule")
-    actual = inventory(bodies)
+    table = json.loads(FOREIGN.read_text())
+    unknown = unclassified(bodies, table)
+    require(not unknown, f"Unclassified foreign call ({profile}): " + str(unknown[:12]))
+    reviewed = json.loads(STATICS.read_text())
+    require(all(entry.get("holds") and entry.get("boundary") for entry in reviewed["statics"].values()),
+            "A reviewed static needs what it holds and its boundary")
+    found = statics(crates)
+    require(found == sorted(reviewed["statics"]), f"Unreviewed static ({profile}): " +
+            str(sorted(set(found) ^ set(reviewed["statics"]))[:12]))
+    actual = inventory(bodies, table)
     expected = json.loads(POLICY.read_text())[profile]
     require(actual == expected, f"Unreviewed effect sites ({profile}): " +
             str(sorted(set(actual.items()) ^ set(expected.items()))[:12]))
@@ -178,6 +226,7 @@ def obligations(graph, legacy_fields):
         if mutable_input(body) and body["canonical_id"] != HOOK:
             gaps.append({"kind": "mutable-input", "body": name})
     candidates = set(callbacks)
+    table = json.loads(FOREIGN.read_text())
     named = set()
     for node, block in nodes.items():
         if block["kind"] != "call":
@@ -196,7 +245,7 @@ def obligations(graph, legacy_fields):
         elif callee.endswith(("::install_session", "::install_authenticator", "::revoke_edits",
                               "::input_mut", "::input_mut_for", "::input_hook", "::bind_request")):
             kind = "authority-or-input"
-        elif node in candidates or not callee:
+        elif node in candidates or not callee or foreign_class(callee, table) == "dispatch":
             kind = "unresolved-dispatch"
         else:
             continue

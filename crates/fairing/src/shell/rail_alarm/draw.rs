@@ -154,7 +154,8 @@ fn draw_rail(
         let at = state
             .mark
             .value()
-            .clamp(0.0, buttons.len().saturating_sub(1) as f32);
+            .max(0.0)
+            .min(buttons.len().saturating_sub(1) as f32);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let (lo, hi) = (at.floor() as usize, at.ceil() as usize);
         if let (Some(a), Some(b)) = (buttons.get(lo), buttons.get(hi)) {

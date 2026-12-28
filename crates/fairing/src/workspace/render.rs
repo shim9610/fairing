@@ -2,12 +2,12 @@
 
 use super::{
     a3_mapping, draw_clearing, draw_instance, draw_outgoing, draw_painted_at, paint_divider,
-    paint_ground, painters, pane_of, raises_outgoing, root_key, scale_about, screen_of, split,
-    transition, warm_slot, CxParts, DesktopAction, DesktopCtx, DesktopView, DividerAction,
-    DividerLook, Draw, DrawParams, HomeFrame, HomeTransition, Layout, Lift, MotionTokens, Overview,
-    PaneFrame, PaneLook, Phase, RecentsPainters, Rect, Released, Seat, Split, SplitAxis,
-    StackTransition, TSTransform, Task, Workspace, WorkspaceOutput, WorkspaceView, DIVIDER_ID,
-    PANE_SLOTS, WARM_SLOTS,
+    paint_ground, painters, pane_of, raises_outgoing, scale_about, screen_of, split, transition,
+    warm_slot, CxParts, DesktopAction, DesktopCtx, DesktopView, DividerAction, DividerLook, Draw,
+    DrawParams, HomeFrame, HomeTransition, Layout, Lift, MotionTokens, Overview, PaneFrame,
+    PaneLook, Phase, RecentsPainters, Rect, Released, Seat, Split, SplitAxis, StackTransition,
+    TSTransform, Task, Workspace, WorkspaceOutput, WorkspaceView, DIVIDER_ID, PANE_SLOTS,
+    WARM_SLOTS,
 };
 
 impl Workspace {
@@ -278,14 +278,13 @@ impl Workspace {
         ];
         for (pane, want) in wanted.into_iter().enumerate() {
             let base = Self::slot_base(pane);
-            while self.warmed_slots.get(pane).is_some_and(|w| *w < want) {
-                let Some(warmed) = self.warmed_slots.get_mut(pane) else {
-                    break;
-                };
-                let slot = base.saturating_add(*warmed);
-                *warmed = warmed.saturating_add(1);
-                warm_slot(ctx, slot, content);
+            let Some(warmed) = self.warmed_slots.get_mut(pane) else {
+                continue;
+            };
+            for slot in *warmed..want {
+                warm_slot(ctx, base.saturating_add(slot), content);
             }
+            *warmed = want.max(*warmed);
         }
     }
     /// This frame's A2 values ([`HomeFrame::IDLE`] where there are none).
@@ -488,7 +487,7 @@ impl Workspace {
                 None => swap.leaving.and_then(|key| {
                     tasks
                         .iter_mut()
-                        .find(|t| root_key(t) == Some(key))
+                        .find(|t| t.key() == key)
                         .and_then(Task::top_mut)
                         .map(|top| (top, 0))
                 }),
@@ -560,7 +559,7 @@ impl Workspace {
         }
 
         if let Some((key, x_in)) = switch_in {
-            if let Some(task) = tasks.iter_mut().find(|t| root_key(t) == Some(key)) {
+            if let Some(task) = tasks.iter_mut().find(|t| t.key() == key) {
                 let depth = u64::try_from(task.len().saturating_sub(1)).unwrap_or(u64::MAX);
                 if let Some(top) = task.top_mut() {
                     top.set_layer_slot(pane_of(bases, 1).saturating_add(depth));
@@ -795,7 +794,7 @@ impl Workspace {
                     .as_mut()
                     .map(|split| split.release(bounds, tokens.spring, tokens.reduce, len, dismiss));
                 if let Some(Released::Close(pane)) = released {
-                    self.unsplit(1 - pane, &tokens);
+                    self.unsplit(1usize.saturating_sub(pane), &tokens);
                 }
             }
             DividerAction::Even => {

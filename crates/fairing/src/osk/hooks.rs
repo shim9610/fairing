@@ -90,7 +90,10 @@ impl<'a> OskKeyLayoutCx<'a> {
     /// How many keys the face has — one rect each.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.face.rows.iter().map(|row| row.keys.len()).sum()
+        self.face
+            .rows
+            .iter()
+            .fold(0, |keys: usize, row| keys.saturating_add(row.keys.len()))
     }
 
     /// Whether the face has no keys.

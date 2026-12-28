@@ -86,9 +86,10 @@ pub proof fn terminal_history(states: Seq<ControlState>, n: int)
  }
 }
 '''
-# Model individual steps of the single-writer publication protocol. The source
-# wiring checks and Loom tie these steps to concrete stores; Verus reasons over
-# arbitrary interleavings of the abstract steps.
+# Model individual steps of the single-writer publication protocol. Verus reasons over
+# arbitrary interleavings of the abstract steps, and further down proves that every
+# history of the writer machine is one; compiled_bindings.py ties the machine to the
+# concrete stores, and Loom exercises the memory model both rest on.
 lemma += r'''
 pub enum PublicationStep { Begin, Store, Commit, Other }
 
@@ -186,6 +187,140 @@ pub fn observe_coherent_payload(
     payload_preserved(payload, steps, lo, i);
    }
    assert(payload[deadline_read] == payload[lo]);
+  }
+ }
+ observed
+}
+
+// The writer as a machine. One thread runs it, because every function that stores holds
+// the controller exclusively, and under sequential consistency its stores are then the
+// only changes to this state: a load by anyone, a store to the revoked flag and a refused
+// publication are Quiet. `committing` is the revision the open publication will commit.
+pub struct World { pub revision: u64, pub committing: Option<u64>, pub payload: Seq<u64> }
+
+pub enum WriterOp {
+ Begin { writing: u64, committed: u64 },
+ Store { payload: Seq<u64> },
+ Commit,
+ Quiet,
+}
+
+pub open spec fn writer_inv(w: World) -> bool {
+ match w.committing {
+  None => w.revision % 2 == 0,
+  Some(c) => w.revision % 2 == 1 && c as int == w.revision as int + 1,
+ }
+}
+
+pub open spec fn writer_step(a: World, op: WriterOp, b: World) -> bool {
+ match op {
+  WriterOp::Begin { writing, committed } => a.committing is None && a.revision % 2 == 0
+    && writing as int == a.revision as int + 1 && committed as int == a.revision as int + 2
+    && b.revision == writing && b.committing == Some(committed) && b.payload == a.payload,
+  WriterOp::Store { payload } => a.committing is Some && b.committing == a.committing
+    && b.revision == a.revision && b.payload == payload,
+  WriterOp::Commit => a.committing is Some && b.revision == a.committing->0
+    && b.committing is None && b.payload == a.payload,
+  WriterOp::Quiet => b == a,
+ }
+}
+
+pub open spec fn step_of(op: WriterOp) -> PublicationStep {
+ match op {
+  WriterOp::Begin { .. } => PublicationStep::Begin,
+  WriterOp::Store { .. } => PublicationStep::Store,
+  WriterOp::Commit => PublicationStep::Commit,
+  WriterOp::Quiet => PublicationStep::Other,
+ }
+}
+
+pub open spec fn writer_history(worlds: Seq<World>, ops: Seq<WriterOp>) -> bool {
+ worlds.len() == ops.len() + 1 && writer_inv(worlds[0]) &&
+ forall|i: int| 0 <= i < ops.len() ==> #[trigger] writer_step(worlds[i], ops[i], worlds[i+1])
+}
+
+proof fn writer_inv_holds(worlds: Seq<World>, ops: Seq<WriterOp>, n: int)
+ requires writer_history(worlds, ops), 0 <= n < worlds.len(),
+ ensures writer_inv(worlds[n]),
+ decreases n,
+{
+ if n > 0 {
+  writer_inv_holds(worlds, ops, n - 1);
+  let i = n - 1;
+  assert(writer_step(worlds[i], ops[i], worlds[i+1]));
+ }
+}
+
+// The production revision step, when it prepares a publication, is the Begin of this
+// machine from any world whose revision is the one it was handed.
+pub fn begin_is_a_writer_step(state: ControlState, now: u64, until: u64, Ghost(a): Ghost<World>)
+ -> (result: Option<PublicationRevision>)
+ requires a.revision == state.revision, a.committing is None,
+ ensures match result {
+  Some(r) => writer_step(a, WriterOp::Begin { writing: r.writing, committed: r.committed },
+    World { revision: r.writing, committing: Some(r.committed), payload: a.payload }),
+  None => true,
+ },
+{
+ prepare_publication(state, now, until)
+}
+
+// Any history of the machine, of any length and with the Quiet steps of any number of
+// readers anywhere in it, is a history of the publication protocol.
+pub proof fn writer_machine_follows_protocol(worlds: Seq<World>, ops: Seq<WriterOp>)
+ requires writer_history(worlds, ops),
+ ensures
+  follows_publication(Seq::new(worlds.len(), |i: int| worlds[i].revision), Seq::new(ops.len(), |i: int| step_of(ops[i]))),
+  follows_payload(Seq::new(ops.len(), |i: int| step_of(ops[i])), Seq::new(worlds.len(), |i: int| worlds[i].payload)),
+  forall|i: int| 0 <= i < worlds.len() ==> #[trigger] writer_inv(worlds[i]),
+{
+ let epochs = Seq::new(worlds.len(), |i: int| worlds[i].revision);
+ let steps = Seq::new(ops.len(), |i: int| step_of(ops[i]));
+ let payload = Seq::new(worlds.len(), |i: int| worlds[i].payload);
+ assert forall|i: int| 0 <= i < worlds.len() implies #[trigger] writer_inv(worlds[i]) by {
+  writer_inv_holds(worlds, ops, i);
+ }
+ assert forall|i: int| 0 <= i < steps.len() implies publication_step(#[trigger] steps[i], epochs[i], epochs[i+1]) by {
+  writer_inv_holds(worlds, ops, i);
+  assert(writer_step(worlds[i], ops[i], worlds[i+1]));
+ }
+ assert forall|i: int| 0 <= i < steps.len() && !(steps[i] is Store) implies #[trigger] payload[i+1] == payload[i] by {
+  assert(writer_step(worlds[i], ops[i], worlds[i+1]));
+ }
+}
+
+// A reader among them: its first revision load at `lo`, its last at `hi`, its deadline
+// load anywhere between. If the production decision accepts, every world it could have
+// read from holds one payload, and no publication was open in any of them.
+pub fn observe_under_the_writer(
+ revoked: bool, before: u64, after: u64, now: u64, until: u64,
+ Ghost(worlds): Ghost<Seq<World>>, Ghost(ops): Ghost<Seq<WriterOp>>,
+ Ghost(lo): Ghost<int>, Ghost(hi): Ghost<int>, Ghost(deadline_read): Ghost<int>,
+) -> (observed: Observation)
+ requires writer_history(worlds, ops), 0 <= lo <= hi < worlds.len(),
+          before == worlds[lo].revision, after == worlds[hi].revision,
+          lo <= deadline_read <= hi, worlds[deadline_read].payload.len() > 0,
+          until == worlds[deadline_read].payload[0],
+ ensures observed is Active ==> !revoked && now < until
+          && forall|i: int| lo <= i <= hi ==> #[trigger] worlds[i].payload == worlds[lo].payload
+               && worlds[i].committing is None && worlds[i].revision == before,
+{
+ let observed = observe(revoked, before, after, now, until);
+ proof {
+  writer_machine_follows_protocol(worlds, ops);
+  let epochs = Seq::new(worlds.len(), |i: int| worlds[i].revision);
+  let steps = Seq::new(ops.len(), |i: int| step_of(ops[i]));
+  let payload = Seq::new(worlds.len(), |i: int| worlds[i].payload);
+  if observed is Active {
+   assert(epochs[lo] == before && epochs[hi] == after);
+   stable_even_interval(epochs, steps, lo, hi);
+   assert forall|i: int| lo <= i <= hi implies #[trigger] worlds[i].payload == worlds[lo].payload
+     && worlds[i].committing is None && worlds[i].revision == before by {
+    payload_preserved(payload, steps, lo, i);
+    assert(payload[i] == worlds[i].payload && payload[lo] == worlds[lo].payload);
+    assert(epochs[i] == epochs[lo] && epochs[i] % 2 == 0);
+    assert(writer_inv(worlds[i]));
+   }
   }
  }
  observed

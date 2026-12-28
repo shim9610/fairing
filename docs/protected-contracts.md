@@ -70,14 +70,14 @@ is called. The list is read again after each accepted change.
    observations, the retained admission between decisions, the policy, the
    mode, the ceiling and the list. A write must occur exactly when the stated
    authority holds, with the requested operands and the live actor, and the
-   next decision must see the previous change. Thirty-four injected faults
+   next decision must see the previous change. Forty injected faults
    (deleted checks, ignored results, stale observations, swapped operands or
    actors, a stale list) must each fail a named assertion before the receipt
    is written.
 2. The MIR check requires that mutating administrator calls occur only in
    the four kernel methods, once each, on the guarded path, and that no body
    outside the listed holders has a local of the administrator type.
-   `test_credential_writes.py` compiles eighteen violations and requires the
+   `test_credential_writes.py` compiles 24 violations and requires the
    check to reject each.
 
 `contract_controls.py` adds compile-failure controls for naming the guard,
@@ -195,7 +195,7 @@ effects of that code are separate obligations.
 | `GestureRegion::touch` | The touch, the frame's `egui::Context`, the application state and the shell's own `region_out` list. The requests left in that list are launched behind the same gate check. |
 | `GestureRegion::paint` | A layer painter of this frame's context and the shell's own theme, icons and handle painter. Nothing comes back. |
 
-`verification/test_auth_flow.py` compiles 28 faults and requires each to be
+`verification/test_auth_flow.py` compiles 30 faults and requires each to be
 rejected. Seven cover the trigger and region rows: an entry opened without its
 gate or under another record, an answer handled beside the gated handler, a
 trigger fed behind the prompt, a region launch without its gate, a request
@@ -208,8 +208,9 @@ revocation that delivers input, a request announced under another gate, with a
 previous identity or outside its issue, a credential submitted under a previous
 identity or before the prompt is bound, an ended session named by another
 token, a backend attached to a foreign waker, entries listed below the screen
-gate, an administrator listed where only its presence is asked, and a display
-kept awake without a declaration.
+gate, an administrator listed where only its presence is asked, a display
+kept awake without a declaration, and a level granted where the rule refused it
+or outside the completion.
 
 ### Reviewing a change
 
@@ -551,6 +552,8 @@ The MIR check in `verification/widget_gate.py` compares compiled public
 function bodies, trait implementations and widget kernel helper signatures
 in both crates against `verification/widget-signatures.json`. The fingerprints
 include argument and result types, owner, trait, visibility and trait bounds.
+A closure inside such a type is recorded by its file, without its line, which moves
+with every edit above it.
 Review a changed group by comparing the two compiler inventories before
 updating it. The API decision ledger covers public declarations. The separate
 entry list must also match the detected control implementations, shared
@@ -696,13 +699,36 @@ The proof assumes egui reports the correct focus and the host uses the shell's
 lifecycle methods. It ends at handoff to egui. Subsequent application callbacks
 can still manipulate egui directly.
 
-For both Linux feature profiles, verification/effect-sites.json records reviewed
-input code and caller/callee counts for service, authenticator, session and
-selected standard-library effects. New calls or changed counts require review.
-This inventory does not establish authorization of every backend operation.
-Indirect calls, arbitrary external libraries and other feature combinations
-need separate review. A changed fingerprint calls for inspecting the compiled
-operation and its guard before updating the individual entry.
+Effect discovery refuses by default. verification/foreign-calls.json classifies
+every callee outside the product crates that compiled product code calls, as
+`value`, `frame`, `static`, `log`, `dispatch` or `effect`; the file states what
+each class may reach. A callee that is in neither of its tables is refused, so a
+call into a new library, or a new function of a sensitive module such as
+`egui::context`, `std::env` or `std::os`, stops the check until the callee is
+read and classified.
+
+For both Linux feature profiles, verification/effect-sites.json records each
+site of an `effect` callee by caller, callee and count, together with service,
+authenticator and session calls and the reviewed input code. A new site or a
+changed count is refused. A closure that holds the host's platform output, the
+egui memory or the egui options by reference is recorded by a fingerprint of
+its compiled body, because a field write there names no call. A changed
+fingerprint calls for inspecting the compiled operation and its guard before
+updating the individual entry.
+
+verification/statics.json lists every static and thread-local the compiler holds
+for the product crates, with what it holds and its boundary. One that is not
+listed is refused.
+
+These three files are reviewed boundaries, not proofs. They establish that
+nothing reaches outside the frame, or keeps state outside a value, without
+having been read; they do not establish that each recorded site is authorized.
+A trait method called on a generic value is classified by the trait, not by the
+implementation that runs. verification/test_foreign_effects.py compiles seven
+bypasses into the shell (clipboard, address, working directory, socket, focus at
+a new site, a new static, a write through a held output field) and requires
+each to be refused for its own reason. Other feature combinations need separate
+review.
 
 verification/unmapped-state.json freezes the names and field shapes of existing
 types outside proof inputs. Regenerating state-schema.json alone cannot approve
@@ -753,6 +779,13 @@ Tests in `tests/rail_alarm.rs`: `an_insufficient_level_cannot_acknowledge`,
 `a_revoked_screen_leaving_in_a_swap_is_not_drawn_again`. With the swap check
 taken out of `close_matching`, the last one sees the revoked screen drawn for
 three more frames.
+
+`Task` gained `key`, the `InstanceId` it started with. It names the task to an animation, a
+card or a run of slides, and used to be read off the first screen, so a task was renamed
+when that screen closed. It is written once, in `Task::new`, holds nothing that can be
+called, and no gate reads it: `Access` is asked of each screen's own declaration.
+`a_task_keeps_its_name_when_its_first_screen_ends` fails when the name follows the first
+screen again, and `workspace_states.py steps` compares what every key names after each step.
 
 ### Unresolved effects block assurance
 

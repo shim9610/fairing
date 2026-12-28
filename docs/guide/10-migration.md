@@ -85,6 +85,19 @@ the frame it changes. Value editors signal updates with `changed()`.
 `SegmentedControl::fits` predicts the strip or stacked layout for the
 available width each frame.
 
+### Behaviour changes
+
+These need no source change, but an application can notice them.
+
+- `PinTable` clears the count of wrong attempts only when a credential of the highest level
+  its tables grant is taken. Wrong attempts add up across logins of lower levels.
+- `Shell::cancel_authentication` leaves the lock screen up and starts a new check.
+- The shell passes no credential to the authenticator while a lockout runs.
+- Without session tokens, a Wi-Fi scan and Bluetooth discovery, connection, pairing and
+  pairing replies need the gate of that operation at the current level.
+- `radio.airplane` needs the gates of both radios, with or without session tokens.
+- A session whose last activity was stamped later than the shell's clock still times out.
+
 ## Updating from 0.1.0-beta.1
 
 - The optional `chrono` feature and `ChronoClock` API now use `jiff` internally.
@@ -292,10 +305,10 @@ creation occurs at the first dispatched hook, including legacy shells; move
 launch-time setup that must run earlier into explicit application setup.
 
 `runner::run_shell*`, `run_app*` and `Harness::from_builder` accept both shell modes.
-For protected built-ins use `settings::add_all_protected(shell, config, permission_for)`
-or its custom-list variant. The mapper returns your application permission value
-for each registered screen ID. It selects requirements during construction and
-does not grant write permissions. Protected recovery accepts only protected replacements.
+For protected built-ins use
+`settings::add_all_protected(shell, config, default, &[("screen.id", KEY)])`
+or its custom-list variant. A screen that is not in the slice takes the default key.
+The keys select requirements during construction and do not grant write permissions. Protected recovery accepts only protected replacements.
 
 Protected operation adapters and their automatic coverage derive from the same
 [mediation contract](../protected-contracts.md). New operation declarations do not
@@ -304,13 +317,12 @@ require a new proof per screen or a separate verifier registration.
 
 ## Public API evolution after 217373f
 
-The following are intentional pre-release source changes; there is no published
-crate version to upgrade from yet.
+The following source changes were made after checkout `217373f`.
 
 | Before | Current migration |
 | --- | --- |
 | External literals for shell/widget configuration, including `..Default::default()` | `let mut c = Type::default(); c.field = value;` or direct field assignment on a default value; configuration structs in the product config modules are non-exhaustive |
-| Literals of `ControlMetrics`, `ControlSpec` or `ControlRatios` that name every field | Start from the default or a preset's value and assign the fields you set; each gained fields for the one-mode presets (`stroke_rule`, `status_marks`, `surface_edge`, `fade_floor`, `text_floor`) |
+| Literals of `ControlMetrics`, `ControlSpec` or `ControlRatios` that name every field | Start from the default or a preset's value and assign the fields you set; each gained fields for the one-mode presets (`stroke_rule`, `status_marks`, `surface_edge`, `fade_floor`, `text_floor`, `edge_floor`) |
 | Exhaustive matches on `theme::Preset` or `ElevationStyle` | Add arms for `Preset::Signal`, `Preset::Contrast` and `ElevationStyle::Outline`, or a fallback |
 | `Shell::set_theme_dark` or a `theme.dark` write expected to switch the mode | Under a one-mode preset (`Preset::fixed_mode()` is `Some`) both are ignored; read `theme.mode_fixed` to show the choice as unavailable |
 | `SessionGrant { gate, base, temporary_until }` | `SessionGrant::new(gate, base, temporary_until)`; read through `gate()`, `is_base()`, `temporary_until()` |

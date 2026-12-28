@@ -193,6 +193,13 @@ impl HeadsUp {
         self.current.as_ref().map(|b| (b.until, b.pressed))
     }
 
+    /// The title and the body the banner shows.
+    #[cfg(test)]
+    pub(super) fn words(&self) -> Option<(&str, &str)> {
+        let banner = self.current.as_ref()?;
+        Some((banner.title.as_str(), banner.body.as_str()))
+    }
+
     /// Where the banner is headed.
     #[cfg(test)]
     pub(super) fn heading(&self) -> Option<f32> {
@@ -461,7 +468,8 @@ impl HeadsUp {
     fn at_rest(&mut self, screen: Rect, theme: &Theme, h: f32) -> Rect {
         let m = &theme.metrics;
         let width = (screen.width() - 2.0 * m.screen_inset)
-            .clamp(m.touch_target, m.toast_width * HEADS_UP_OVER_TOAST);
+            .max(m.touch_target)
+            .min((m.toast_width * HEADS_UP_OVER_TOAST).max(m.touch_target));
         let mut place = Rect::from_min_size(
             egui::pos2(
                 screen.center().x - width / 2.0,

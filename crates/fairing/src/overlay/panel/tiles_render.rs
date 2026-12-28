@@ -31,7 +31,7 @@ pub(super) fn value_ring(
         reason = "STEPS is 32"
     )]
     let count = last as usize;
-    let mut points = Vec::with_capacity(count + 1);
+    let mut points = Vec::with_capacity(count.saturating_add(1));
     for i in 0..=count {
         #[expect(clippy::cast_precision_loss, reason = "i <= 32")]
         let t = (i as f32 / STEPS as f32).min(progress);
@@ -319,7 +319,7 @@ pub(super) fn place_tiles(
     homes.clear();
     for index in 0..count {
         let (line, col) = (index / cols, index % cols);
-        let in_line = (count - line * cols).min(cols);
+        let in_line = (count.saturating_sub(line.saturating_mul(cols))).min(cols);
         let gap = tile_gap(&theme.metrics);
         let line_w = in_line as f32 * (tile_px + gap) - gap;
         let x = rect.center().x - line_w / 2.0 + col as f32 * (tile_px + gap);
@@ -429,8 +429,8 @@ pub(super) fn draw_tiles(
     let mut moving_n = 0_usize;
 
     for r in 0..rows_n {
-        let first = r * cols;
-        let last = ((r + 1) * cols).min(n);
+        let first = r.saturating_mul(cols);
+        let last = r.saturating_add(1).saturating_mul(cols).min(n);
         let total = row_width(parts, first..last, expanded, tween, tile_px);
         let mut cursor_x = rect.center().x - total.max(0.0) / 2.0;
         for (index, (quick, state, allowed)) in row.tiles.iter().enumerate().take(last).skip(first)
@@ -460,7 +460,7 @@ pub(super) fn draw_tiles(
                 if let Some(hold) = moving.get_mut(moving_n) {
                     *hold = (index, cell, t);
                 }
-                moving_n += 1;
+                moving_n = moving_n.saturating_add(1);
             } else {
                 let tile = (quick, *state, *allowed);
                 let paint = CellPaint {

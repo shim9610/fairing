@@ -5,6 +5,7 @@ use super::{
     Instant, Lifecycle, MotionTokens, PaneId, Phase, Rect, SplitSupport, StackTransition,
     TSTransform, Task, Tween, Workspace, WorkspaceView,
 };
+use crate::runtime::take_at;
 
 /// A public predicate is always checked before use. Mandatory cleanup is a
 /// closed data operation and cannot be vetoed by an unrelated UI policy.
@@ -66,10 +67,11 @@ impl Workspace {
         // Run it out: the longest step a tick takes, until nothing moves (a spring may take a
         // second or two of steps; the guard is only against one that never settles).
         let mut left = None;
-        let mut guard = 0;
-        while split.is_moving() && guard < 4096 {
+        for _ in 0..4096 {
+            if !split.is_moving() {
+                break;
+            }
             left = left.or(split.tick(crate::motion::MAX_DT));
-            guard += 1;
         }
         match (phase, left) {
             (_, Some(pane)) | (Phase::Leaving(pane), None) => self.finish_leaving(pane),
@@ -80,7 +82,6 @@ impl Workspace {
     pub(super) fn settle_home(&mut self) {
         if self.home.is_active() {
             let closing = matches!(self.home, HomeTransition::Closing { .. });
-            self.home.finish();
             self.finish_home(closing);
         }
     }
@@ -132,7 +133,7 @@ impl Workspace {
         }
         if self.view == WorkspaceView::Home || self.active_task().is_none() {
             self.tasks.push(Task::new(instance));
-            let index = self.tasks.len() - 1;
+            let index = self.tasks.len().saturating_sub(1);
             self.set_pane_task(Some(index));
             self.view = WorkspaceView::Tasks;
             self.start_home_open(icon_rect, tokens);
@@ -193,6 +194,7 @@ impl Workspace {
         // A pane still moving lands first: it may be the one showing this task.
         self.settle_stack();
         self.settle_split();
+        self.finish_swap();
         let from_home = self.view == WorkspaceView::Home;
         let previous = self.pane_task_index();
         if !from_home && previous == Some(index) {
@@ -359,7 +361,9 @@ impl Workspace {
     /// Already home (a close in progress included), it does nothing.
     pub(crate) fn go_home(&mut self, icon_rect: Option<Rect>, tokens: &MotionTokens) {
         if self.overview.is_some() {
-            // Home from the overview: straight there — the screens are already in their cards.
+            // Home from the overview: straight there — the screens are already in their cards. A
+            // screen that ended under them is not left sliding over the desktop.
+            self.settle();
             self.drop_overview();
             if self.view == WorkspaceView::Tasks {
                 self.view = WorkspaceView::Home;
@@ -372,6 +376,7 @@ impl Workspace {
         }
         self.settle_stack();
         self.settle_split();
+        self.finish_swap();
         self.drop_gestures();
         // Split, both panes go with it: the focused one closes on its icon, the other fades
         // with the screens (A2), and the split ends once home is reached.
@@ -410,10 +415,9 @@ impl Workspace {
         let Some(index) = self.pane_task_index() else {
             return false;
         };
-        if index >= self.tasks.len() {
+        let Some(mut task) = take_at(&mut self.tasks, index) else {
             return false;
-        }
-        let mut task = self.tasks.remove(index);
+        };
         self.shift_panes_after_remove(index);
         if let Some(top) = task.top_mut() {
             top.queue(Lifecycle::Paused);
@@ -454,6 +458,8 @@ impl Workspace {
             .chain(self.leaving_task.iter_mut())
             .flat_map(Task::iter_mut)
             .chain(outgoing)
+            .chain(self.clearing.iter_mut())
+            .chain(self.swap.iter_mut().flat_map(|swap| swap.popped.iter_mut()))
             .chain(self.graveyard.iter_mut());
         if let Some(instance) = all.find(|i| i.decl_id() == decl_id && i.is_resident()) {
             instance.adopt(screen);
@@ -519,8 +525,9 @@ impl Workspace {
                 .flat_map(Task::iter)
                 .any(|v| rule.matches(v))
             || self.clearing.iter().any(|v| rule.matches(v))
-            // A swap is cut short for a revocation alone: memory policy stays out of sight.
-            || (matches!(rule, CloseRule::Revoked(_)) && self.swap_shows(&mut rule))
+            // A swap is cut short for a revocation or a removal: memory policy stays out of sight.
+            || (matches!(rule, CloseRule::Revoked(_) | CloseRule::Decl(_))
+                && self.swap_shows(&mut rule))
             || matches!(
                 &self.stack,
                 StackTransition::Popping { outgoing: Some(out), .. }
@@ -607,12 +614,12 @@ impl Workspace {
     }
     pub(super) fn prune_empty_tasks(&mut self, _tokens: &MotionTokens) {
         let mut index = 0;
-        while index < self.tasks.len() {
+        for _ in 0..self.tasks.len() {
             if self.tasks.get(index).is_some_and(Task::is_empty) {
-                self.tasks.remove(index);
+                take_at(&mut self.tasks, index);
                 self.shift_panes_after_remove(index);
             } else {
-                index += 1;
+                index = index.saturating_add(1);
             }
         }
         // A pane whose task has gone takes the split with it: the other pane fills the content.
@@ -636,6 +643,7 @@ impl Workspace {
     /// Handle the end of a home transition: on an open, `Resumed` on the top; on a close, `Stopped`
     /// throughout the task (or `Destroyed` for a task ended by a root pop).
     pub(super) fn finish_home(&mut self, closing: bool) {
+        self.home.finish();
         self.layers_dirty = true;
         let index = self.pane_task_index();
         if closing {

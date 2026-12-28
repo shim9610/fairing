@@ -752,3 +752,107 @@ fn revoked_predicate_does_not_close_but_internal_cleanup_still_runs() {
     );
     assert_eq!(result, Some(()));
 }
+
+/// Tasks `a`, `b` and `c` of one screen each, `c` on show; their keys.
+fn three_tasks(ws: &mut Workspace, tokens: &MotionTokens) -> [InstanceId; 3] {
+    ws.seed_content(Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(1000.0, 600.0),
+    ));
+    ["a", "b", "c"].map(|id| {
+        ws.go_home(None, tokens);
+        let screen = instance(ws, id);
+        let key = screen.id();
+        ws.open(screen, None, tokens);
+        ws.settle_transitions();
+        key
+    })
+}
+
+/// A card tapped while an earlier one still flies out: the thrown task ends, and the one tapped
+/// comes forward, though it stood after the other in the list.
+#[test]
+fn the_card_tapped_comes_forward_past_a_thrown_one() {
+    let tokens = animated();
+    let mut ws = Workspace::new();
+    let [a, b, _] = three_tasks(&mut ws, &tokens);
+    let recents = super::OverviewMode::Recents { beside: true };
+    ws.open_overview(recents, &tokens);
+    if let Some(overview) = ws.overview.as_mut() {
+        overview.throw(a);
+    }
+    ws.apply_overview(super::Picked::Resume(b));
+    assert!(ws.find("a").is_none());
+    assert_eq!(ws.active_task().and_then(super::Task::root_id), Some("b"));
+}
+
+/// Two cards in the air when a launch takes the overview down: both tasks end.
+#[test]
+fn an_overview_that_goes_ends_every_card_thrown() {
+    let tokens = animated();
+    let mut ws = Workspace::new();
+    let [a, b, _] = three_tasks(&mut ws, &tokens);
+    ws.open_overview(super::OverviewMode::Recents { beside: true }, &tokens);
+    if let Some(overview) = ws.overview.as_mut() {
+        overview.throw(a);
+        overview.throw(b);
+    }
+    ws.clear_overview();
+    assert!(ws.find("a").is_none() && ws.find("b").is_none());
+    assert!(ws.find("c").is_some());
+}
+
+/// The screen a task began with ends under the others: the task is still the one a card, a slide
+/// or a run of slides named.
+#[test]
+fn a_task_keeps_its_name_when_its_first_screen_ends() {
+    let tokens = animated();
+    let mut ws = Workspace::new();
+    let [.., c] = three_tasks(&mut ws, &tokens);
+    let over = instance(&mut ws, "over");
+    ws.open(over, None, &tokens);
+    ws.settle_transitions();
+    ws.open_overview(super::OverviewMode::Recents { beside: true }, &tokens);
+    assert!(ws.close_instance(c, &tokens));
+    assert_eq!(ws.active_task().map(super::Task::key), Some(c));
+    assert_eq!(
+        ws.active_task().and_then(super::Task::root_id),
+        Some("over")
+    );
+    let closed = ws.apply_overview(super::Picked::Close(c));
+    assert_eq!(closed.len(), 1, "the card still names its task");
+    assert!(ws.find("over").is_none());
+}
+
+/// A declaration replaced while its screen fades out under a relaunch, or leaves with a swap: the
+/// screen that instance ran goes to it, so its `Destroyed` does not reach the new one.
+#[test]
+fn a_screen_on_its_way_out_takes_the_resident_screen_of_a_replaced_declaration() {
+    let tokens = animated();
+    for swapping in [false, true] {
+        let mut ws = Workspace::new();
+        ws.set_motion(&tokens);
+        let root = instance(&mut ws, "root");
+        ws.open(root, None, &tokens);
+        let id = ws.alloc_id();
+        let resident = Instance::new(id, &decl("top"), super::InstanceScreen::Resident);
+        ws.open(resident, None, &tokens);
+        ws.settle_transitions();
+        if swapping {
+            let new = Box::new(instance(&mut ws, "new"));
+            ws.swap_to(super::swap::SwapTarget::New(new), 1.0, &tokens);
+        } else {
+            assert!(ws.clear_top_to("root"));
+        }
+        let leaving = |ws: &Workspace| {
+            let swap = ws.swap.iter().flat_map(|swap| swap.popped.iter());
+            let mut all = ws.clearing.iter().chain(swap).chain(&ws.graveyard);
+            all.find(|i| i.id() == id).map(Instance::is_resident)
+        };
+        assert_eq!(leaving(&ws), Some(true));
+        if let Some(screen) = crate::screen::screen("top", |_, _| {}).into_resident() {
+            ws.adopt_resident("top", screen);
+        }
+        assert_eq!(leaving(&ws), Some(false));
+    }
+}

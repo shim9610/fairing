@@ -441,14 +441,11 @@ impl GridShape {
     /// `max_width` — and never fewer than one.
     fn fit(n: u16, cell_w: f32, cell_h: f32, gap: f32, max_width: f32) -> Self {
         let n = n.max(1);
-        let mut wanted: u16 = 1;
-        while wanted.saturating_mul(wanted) < n {
-            wanted += 1;
-        }
-        let mut fits: u16 = 1;
-        while f32::from(fits + 1).mul_add(cell_w + gap, gap) <= max_width && fits < n {
-            fits += 1;
-        }
+        let wanted = (1..=n).find(|&c| c.saturating_mul(c) >= n).unwrap_or(n);
+        let fits = (2..=n)
+            .take_while(|&c| f32::from(c).mul_add(cell_w + gap, gap) <= max_width)
+            .last()
+            .unwrap_or(1);
         let cols = wanted.min(fits).min(n).max(1);
         let rows = n.div_ceil(cols);
         Self {

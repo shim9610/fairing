@@ -404,7 +404,7 @@ impl KnockTrigger for ZoneKnock {
                 r.contains(tap.press) && r.contains(tap.release)
             };
             if self.order.get(self.hit).is_some_and(inside) {
-                self.hit += 1;
+                self.hit = self.hit.saturating_add(1);
                 self.last = Some(input.now);
                 step = KnockStep::Advanced;
                 if self.hit >= self.order.len() {

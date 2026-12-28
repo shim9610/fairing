@@ -1138,7 +1138,7 @@ fn touch(
         .position(|t| t.key() == code)
         .unwrap_or_else(|| {
             texts.push(PanelText::new(key));
-            texts.len() - 1
+            texts.len().saturating_sub(1)
         });
     if let Some(entry) = texts.get_mut(index) {
         entry.refresh(text, font, fonts, frame, max_w);

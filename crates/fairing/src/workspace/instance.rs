@@ -351,6 +351,12 @@ impl Instance {
         latest.unwrap_or(Lifecycle::Created)
     }
 
+    /// What waits to be told, oldest first.
+    #[cfg(test)]
+    pub(crate) fn queued(&self) -> impl Iterator<Item = Lifecycle> + '_ {
+        self.pending.iter().copied()
+    }
+
     /// The same instance over `screen`, with everything queued so far delivered.
     #[cfg(test)]
     pub(crate) fn fork(&self, decl: &ScreenDecl, screen: InstanceScreen) -> Self {

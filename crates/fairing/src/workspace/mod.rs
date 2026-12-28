@@ -300,7 +300,7 @@ impl Workspace {
     /// A fresh instance id.
     pub(crate) fn alloc_id(&mut self) -> InstanceId {
         let id = InstanceId(self.next_id);
-        self.next_id += 1;
+        self.next_id = self.next_id.wrapping_add(1);
         id
     }
 
@@ -814,11 +814,6 @@ fn paint_divider(
                 );
             }
         });
-}
-
-/// A task's key: its root instance (stable while its index in `tasks` is not).
-fn root_key(task: &Task) -> Option<InstanceId> {
-    task.iter().next().map(Instance::id)
 }
 
 /// The item of a pair at `index` (the second for anything past it).

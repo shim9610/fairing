@@ -9,6 +9,7 @@ use std::time::Instant;
 /// An instance stack.
 #[derive(Debug)]
 pub struct Task {
+    key: InstanceId,
     stack: Vec<Instance>,
     last_active: Instant,
 }
@@ -18,9 +19,16 @@ impl Task {
     #[must_use]
     pub fn new(root: Instance) -> Self {
         Self {
+            key: root.id(),
             stack: vec![root],
             last_active: Instant::now(),
         }
+    }
+
+    /// The task's name for as long as it lives, whatever its index: the instance it started with,
+    /// which may have closed since under the others.
+    pub(crate) fn key(&self) -> InstanceId {
+        self.key
     }
 
     /// The root declaration id (the task's identity).
@@ -45,6 +53,7 @@ impl Task {
     #[cfg(test)]
     pub(crate) fn fork(&self, stack: Vec<Instance>) -> Self {
         Self {
+            key: self.key,
             stack,
             last_active: self.last_active,
         }
@@ -106,7 +115,9 @@ impl Task {
         let Some(pos) = self.stack.iter().position(|i| i.decl_id() == decl_id) else {
             return Vec::new();
         };
-        let mut popped: Vec<Instance> = self.stack.drain(pos + 1..).collect();
+        let mut popped: Vec<Instance> = self
+            .stack
+            .split_off(pos.saturating_add(1).min(self.stack.len()));
         popped.reverse();
         popped
     }

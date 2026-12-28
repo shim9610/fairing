@@ -1,6 +1,7 @@
 //! Transitions for `Overlay`.
 
 use super::*;
+use crate::runtime::later;
 
 impl Overlay {
     /// The driving value y (px).
@@ -376,7 +377,7 @@ impl Overlay {
                         let opened = self.shade.release(velocity, tokens);
                         // The peek: not opened, and moved ≥ half the status bar's height, leaves the status row up for a moment.
                         if !opened && input.status_hidden && progress >= input.status_height * 0.5 {
-                            self.shade.peek(input.now + self.peek_ms);
+                            self.shade.peek(later(input.now, self.peek_ms));
                         }
                     }
                 }
