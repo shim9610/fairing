@@ -26,7 +26,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       # Pin external actions to immutable commits; comments retain the reviewed major.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Remove unused SDK/toolchain directories to leave more space for compilation.
       # Available space and directory contents depend on the hosted runner image.
@@ -50,7 +50,7 @@ jobs:
       # The cache path is **the two audit plugin binaries alone**. Caching the whole of ~/.cargo/bin would
       # overwrite the runner's cargo, rustc and rustup proxies on restore.
       - name: Cache audit plugins
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/bin/cargo-audit
@@ -61,7 +61,7 @@ jobs:
       # `v1` cache holds a `target` built *with* debug info — restoring it would put the ten
       # gigabytes back before the first line compiles, and the disk would be spent again.
       - name: Cache cargo registry and target dir
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -119,7 +119,7 @@ jobs:
           python3 tools/api_surface.py
           python3 tools/api_decisions.py
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: public-api-inventory
@@ -145,7 +145,7 @@ jobs:
 
       - name: Keep release-package check logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-check
           path: |
@@ -172,7 +172,7 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Read the declared minimum from Cargo.toml
         run: |
@@ -197,7 +197,7 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The examples open a real window: winit loads libxkbcommon and libxkbcommon-x11 at run
       # time and glutin a GL through GLX or EGL, none of which the runner image is promised to
@@ -210,7 +210,7 @@ jobs:
             libxcursor1 libxi6 libxrandr2 libxinerama1
 
       - name: Cache cargo registry and target dir
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -225,7 +225,7 @@ jobs:
       # The pictures and each tour's log, for a failure to be looked at rather than guessed at.
       - name: Keep the tours' output
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tours
           path: target/tours
