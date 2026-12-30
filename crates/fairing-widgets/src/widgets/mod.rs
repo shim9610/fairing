@@ -5,7 +5,7 @@
 //! feedback where applicable; indicators such as progress bars are read-only.
 //! Animation state is held in the `AnimationStore` supplied through [`crate::WidgetCx`].
 //! Layout, input responses and painting use
-//! [egui `Ui`](https://docs.rs/egui/0.37.0/egui/struct.Ui.html).
+//! [egui `Ui`](https://docs.rs/egui/0.38.1/egui/struct.Ui.html).
 //!
 //! | Widget | For |
 //! |---|---|

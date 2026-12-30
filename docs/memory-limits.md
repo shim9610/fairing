@@ -10,7 +10,7 @@ The diagnostic allocator is isolated from the product dependency graph below.
 
 ## Host allocator alignment
 
-For the current egui 0.37.0 / vello_cpu 0.2.0 dependency set, use the platform
+For the current egui 0.38.1 / vello_cpu 0.4.0 dependency set, use the platform
 system allocator on Linux, Windows and macOS. A custom global allocator must
 return pointers aligned to at least four bytes for every successful nonzero
 allocation, including byte buffers and allocations returned by `alloc_zeroed`

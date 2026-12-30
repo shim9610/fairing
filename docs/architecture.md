@@ -20,17 +20,17 @@ application can host either shell mode directly.
 
 ### egui and eframe responsibilities
 
-The dependency APIs cited here are version 0.37.0. Fairing uses these mechanisms;
+The dependency APIs cited here are version 0.38.1. Fairing uses these mechanisms;
 its shell abstractions do not replace them.
 
 | Upstream mechanism | Fairing integration | Upstream reference |
 |---|---|---|
-| Immediate-mode layout, rectangle allocation and widget interaction | Screen containers, chrome regions, themed controls and shell gesture coordination | [egui `Ui`](https://docs.rs/egui/0.37.0/egui/struct.Ui.html), [`Response`](https://docs.rs/egui/0.37.0/egui/response/struct.Response.html) |
-| Pointer/keyboard state and scroll areas | Shell gestures, keyboard routing and themed page helpers | [`InputState`](https://docs.rs/egui/0.37.0/egui/struct.InputState.html), [`ScrollArea`](https://docs.rs/egui/0.37.0/egui/containers/scroll_area/struct.ScrollArea.html) |
-| Per-widget focus, clipping and shape submission | Fairing chooses shell pane focus, callback regions and admission; admitted UI uses egui | [`Response::request_focus`](https://docs.rs/egui/0.37.0/egui/response/struct.Response.html#method.request_focus), [`Ui::set_clip_rect`](https://docs.rs/egui/0.37.0/egui/struct.Ui.html#method.set_clip_rect), [`Painter`](https://docs.rs/egui/0.37.0/egui/struct.Painter.html) |
-| Point-to-pixel scale and texture allocation | Fairing converts its physical-size parameters and installs product fonts/images | [`Context::set_pixels_per_point`](https://docs.rs/egui/0.37.0/egui/struct.Context.html#method.set_pixels_per_point), [`Context::load_texture`](https://docs.rs/egui/0.37.0/egui/struct.Context.html#method.load_texture) |
-| Repaint requests | Fairing requests updates for pending work and animation; the host schedules execution | [`Context::request_repaint`](https://docs.rs/egui/0.37.0/egui/struct.Context.html#method.request_repaint), [`request_repaint_after`](https://docs.rs/egui/0.37.0/egui/struct.Context.html#method.request_repaint_after) |
-| Window/event-loop integration and renderer | The optional Fairing runner connects shell logic and UI to eframe; custom hosts provide their own integration | [eframe `App`](https://docs.rs/eframe/0.37.0/eframe/trait.App.html) |
+| Immediate-mode layout, rectangle allocation and widget interaction | Screen containers, chrome regions, themed controls and shell gesture coordination | [egui `Ui`](https://docs.rs/egui/0.38.1/egui/struct.Ui.html), [`Response`](https://docs.rs/egui/0.38.1/egui/response/struct.Response.html) |
+| Pointer/keyboard state and scroll areas | Shell gestures, keyboard routing and themed page helpers | [`InputState`](https://docs.rs/egui/0.38.1/egui/struct.InputState.html), [`ScrollArea`](https://docs.rs/egui/0.38.1/egui/containers/scroll_area/struct.ScrollArea.html) |
+| Per-widget focus, clipping and shape submission | Fairing chooses shell pane focus, callback regions and admission; admitted UI uses egui | [`Response::request_focus`](https://docs.rs/egui/0.38.1/egui/response/struct.Response.html#method.request_focus), [`Ui::set_clip_rect`](https://docs.rs/egui/0.38.1/egui/struct.Ui.html#method.set_clip_rect), [`Painter`](https://docs.rs/egui/0.38.1/egui/struct.Painter.html) |
+| Point-to-pixel scale and texture allocation | Fairing converts its physical-size parameters and installs product fonts/images | [`Context::set_pixels_per_point`](https://docs.rs/egui/0.38.1/egui/struct.Context.html#method.set_pixels_per_point), [`Context::load_texture`](https://docs.rs/egui/0.38.1/egui/struct.Context.html#method.load_texture) |
+| Repaint requests | Fairing requests updates for pending work and animation; the host schedules execution | [`Context::request_repaint`](https://docs.rs/egui/0.38.1/egui/struct.Context.html#method.request_repaint), [`request_repaint_after`](https://docs.rs/egui/0.38.1/egui/struct.Context.html#method.request_repaint_after) |
+| Window/event-loop integration and renderer | The optional Fairing runner connects shell logic and UI to eframe; custom hosts provide their own integration | [eframe `App`](https://docs.rs/eframe/0.38.1/eframe/trait.App.html) |
 
 Physical-size conversion uses the supplied panel dimensions and host scale. It is
 not automatic display calibration. Presentation timing, hardware input quality
@@ -73,7 +73,7 @@ behind `chrono`. Cargo dependency approvals are checked through `deps.allow` and
 the hand-maintained asset section of `THIRD_PARTY.md`; the dependency scanner does
 not inventory new image or font files.
 
-egui and eframe use the 0.37 API. The optional runner keeps GL, Wayland, bundled fonts and
+egui and eframe use the 0.38 API. The optional runner keeps GL, Wayland, bundled fonts and
 OS clipboard support explicit, with X11 added by `runner-x11`. For an overdue redraw,
 eframe can call `App::logic` while a Wayland compositor withholds frame callbacks. It
 does not run `App::ui` or force a frame to be presented. `run_shell*` and `run_app*` call

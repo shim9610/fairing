@@ -74,7 +74,7 @@ pub const STRONG_FAMILY: &str = "fairing-strong";
 
 /// **Whether this crate's named font families are live on `ctx` yet.**
 ///
-/// egui 0.37 applies font definitions immediately before text has been laid out in a pass.
+/// egui 0.38 applies font definitions immediately before text has been laid out in a pass.
 /// After layout it defers them to the next pass. A shell waits only while its named families
 /// are not installed, rather than drawing missing glyphs. `Shell` checks this for you; ask it
 /// yourself if you drive the widgets without one.
@@ -306,7 +306,7 @@ impl FontSet {
     /// construction. egui applies changed definitions; identical installed
     /// definitions are left unchanged by `Context::set_fonts`.
     ///
-    /// egui 0.37 installs definitions immediately before text layout in the current pass,
+    /// egui 0.38 installs definitions immediately before text layout in the current pass,
     /// and otherwise defers them to the next pass. Ask [`families_are_live`] before drawing;
     /// installation inside a pass does not always require a wait.
     pub fn install(&self, ctx: &egui::Context, security: crate::kernel::SecurityContext<'_>) {

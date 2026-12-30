@@ -13,7 +13,7 @@
 //!
 //! These helpers apply Fairing theme roles, margins and grouping conventions.
 //! Layout, scrolling, interaction and clipping use
-//! [egui `Ui`](https://docs.rs/egui/0.37.0/egui/struct.Ui.html) and its containers.
+//! [egui `Ui`](https://docs.rs/egui/0.38.1/egui/struct.Ui.html) and its containers.
 //! A grouped settings layout can be arranged as follows:
 
 //! ```text

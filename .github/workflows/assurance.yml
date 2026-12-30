@@ -48,8 +48,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/bin/cargo-audit
@@ -94,7 +94,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned compiler development components and solver
         run: python3 verification/install.py proofs
       - name: Install the compiler for the private type and seal check
@@ -129,7 +129,7 @@ jobs:
       - name: Check one-line extension and reject compiled bypasses
         if: always()
         run: python3 verification/contract_controls.py
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: callback-mediation-evidence
@@ -149,7 +149,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned compiler development components and solver
         run: python3 verification/install.py proofs
       - name: Install the compiler for the type inventory
@@ -185,14 +185,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned compiler development components
         run: python3 verification/install.py proofs
       - name: Check production permission metadata contracts
         run: python3 verification/check_extension.py --manifest-path Cargo.toml --all-features
       - name: Check downstream metadata acceptance and rejection fixtures
         run: python3 verification/metadata_controls.py
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: permission-metadata-contracts
@@ -208,14 +208,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned compiler for private type metadata
         run: |
           nightly="$(python3 -c 'import json; print(json.load(open("verification/tools.json"))["nightly"])')"
           rustup toolchain install "$nightly" --profile minimal
       - name: Require reviewed concrete fields and variants in both feature profiles
         run: python3 verification/state_schema.py
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: state-schema-results
@@ -235,12 +235,12 @@ jobs:
         env:
           ASSURANCE_INPUT_RESULT: ${{ needs.inputs.result }}
         run: test "$ASSURANCE_INPUT_RESULT" = success
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned Kani and Verus
         run: python3 verification/install.py proofs
       - name: Verify production code and reject broken-order controls
         run: python3 verification/proofs.py
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: proof-results
@@ -252,10 +252,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Search the workspace's and the desktop's reachable states and refuse each injected defect
         run: python3 verification/workspace_states.py workspace desktop
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: workspace-state-results
@@ -267,10 +267,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Take every step from every consistent workspace and refuse each injected defect
         run: python3 verification/workspace_states.py steps
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: workspace-step-results
@@ -282,10 +282,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Search the notifications' reachable states and refuse each injected defect
         run: python3 verification/workspace_states.py notify shell
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: notification-state-results
@@ -297,10 +297,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run every short history of the built-in prompt and refuse each injected defect
         run: python3 verification/workspace_states.py access
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: access-state-results
@@ -312,7 +312,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Generated input properties and real channels
         env:
           PROPTEST_CASES: "512"
@@ -328,7 +328,7 @@ jobs:
           CARGO_TARGET_DIR: target/assurance-loom
         run: |
           cargo test --locked --manifest-path verification/Cargo.toml --no-default-features --features loom --lib 2>&1 | tee target/assurance/logs/loom.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: property-model-results
@@ -345,7 +345,7 @@ jobs:
         env:
           ASSURANCE_INPUT_RESULT: ${{ needs.inputs.result }}
         run: test "$ASSURANCE_INPUT_RESULT" = success
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the pinned Miri toolchain
         run: python3 verification/install.py miri
       - name: Interpret the production kernel, parser and real Inbox
@@ -360,7 +360,7 @@ jobs:
           python3 verification/run_tests.py --log target/assurance/logs/miri-payloads.log -- cargo "+$nightly" miri test --locked -p fairing --lib runtime::tests::supported_payloads_are_released_and_numeric_codes_are_observable -- --exact
           python3 verification/run_tests.py --log target/assurance/logs/miri-session-admin.log -- cargo "+$nightly" miri test --locked -p fairing --lib access::session::tests
           python3 verification/run_tests.py --log target/assurance/logs/miri-protected-scope.log -- cargo "+$nightly" miri test --locked -p fairing --lib access::mediation::protected::tests::protected_scope_uses_current_context_and_never_caches_admission -- --exact
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: miri-results
@@ -372,10 +372,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Reject broken public API wiring and dropped Inbox messages
         run: python3 verification/controls.py --exclude focus-isolation --exclude popup-retirement --exclude deadline-reply
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: api-contract-controls
@@ -387,14 +387,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned coverage tool and matching LLVM tools
         run: python3 verification/install.py coverage
       - name: Measure production code exercised by the API contracts
         run: |
           python3 verification/test_coverage_policy.py
           python3 verification/coverage.py
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: api-contract-coverage
@@ -406,12 +406,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned nightly and cargo-fuzz
         run: python3 verification/install.py fuzz
       - name: Run bounded sanitizer fuzzing
         run: python3 verification/fuzz.py
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: fuzz-results
@@ -425,10 +425,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Verify recoverable display pressure and isolated allocator diagnostics
         run: python3 verification/memory.py
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: memory-modes
@@ -445,7 +445,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Execute the exact fixed-display source on this OS
         run: |
           mkdir -p target/assurance/fixed-display
@@ -461,7 +461,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo run --locked -p fairing-fixed-heap --example allocation_pressure --features global 2>&1 | tee target/assurance/fixed-display/pressure.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: fixed-display-${{ matrix.os }}
@@ -473,7 +473,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the pinned generator and schema validator
         run: |
           python3 verification/install.py sbom
@@ -481,7 +481,7 @@ jobs:
           "$RUNNER_TEMP/sbom-python/bin/python" -m pip install --disable-pip-version-check -r verification/requirements.txt
       - name: Generate target-scoped BOMs and validate CycloneDX schemas
         run: '"$RUNNER_TEMP/sbom-python/bin/python" verification/sbom.py'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: library-sboms

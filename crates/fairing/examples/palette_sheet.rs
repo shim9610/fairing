@@ -35,7 +35,7 @@ const SIZE: (f32, f32) = (1440.0, 5800.0);
 
 /// The one frame the tour takes.
 ///
-/// The sheet opens after the shell's startup and font readiness have settled. egui 0.37
+/// The sheet opens after the shell's startup and font readiness have settled. egui 0.38
 /// can install fonts immediately before text layout, or defer them to the next pass after
 /// layout; the same tour therefore works for either build timing.
 const PLAN: &[Act] = &[

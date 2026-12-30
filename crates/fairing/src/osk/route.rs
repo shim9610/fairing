@@ -67,7 +67,7 @@ impl Route {
                 if hit.is_some() {
                     // A key interrupts a click sequence. Otherwise tapping a field,
                     // typing and returning to the same caret selects the whole word.
-                    // egui 0.37 has no separate click-history reset. Only expire an
+                    // egui 0.38 has no separate click-history reset. Only expire an
                     // idle pointer with a recent click, never an active drag.
                     let delay = ctx.options(|o| o.input_options.max_double_click_delay);
                     ctx.input_mut_for(viewport, |i| {

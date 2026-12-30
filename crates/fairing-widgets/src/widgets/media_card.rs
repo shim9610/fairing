@@ -91,7 +91,7 @@ impl<'a> MediaCard<'a> {
     }
 
     /// The picture, and its own pixel size — which is what [`cover_uv`] needs to crop it without
-    /// squashing it. `TextureHandle::size_vec2()` is the value.
+    /// squashing it. `TextureHandle::resolution_vec2()` is the value.
     #[must_use]
     pub fn image(mut self, texture: egui::TextureId, source: Vec2) -> Self {
         self.image = Some((texture, source));

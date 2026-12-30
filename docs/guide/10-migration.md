@@ -36,6 +36,12 @@ arguments, with the style and resolved color in the last tuple. Use
 For `close_where`, wrap a boxed predicate. It may be queried more than once
 while deciding whether a transition must settle, and is checked every time.
 
+Update a direct `egui` or `eframe` dependency to 0.38, or use `fairing::egui`.
+egui 0.38 makes the `ColorImage` fields private: build an image with
+`ColorImage::new` or another constructor, and read it through `resolution()` and
+`pixels()`. `TextureHandle::size_vec2()` is now `resolution_vec2()`.
+Single-line text fields center their text vertically by default.
+
 For configuration, assign fields directly on a mutable default or pass
 `cx.security()` and a wrapped callback to `configure`. Denial returns `None`.
 `Unroll::show` and `kernel::restrict` take a `kernel::Callback`. The latter

@@ -64,7 +64,7 @@ These are the current implementation and verification boundaries.
   not establish complete concrete UI-state coverage or universal interaction progress.
   See [formal operability](formal-operability.md) and [API contracts](api-contracts.md).
 
-- **Background logic cannot present a frame.** The shell/state runners use eframe 0.37's
+- **Background logic cannot present a frame.** The shell/state runners use eframe 0.38's
   `App::logic` fallback for state processing, but drawing and animations still wait for a
   UI pass. Access can be revoked in state while a compositor retains its last presented
   frame. `runner::run` supplies only a UI closure. Hosts needing background shell work

@@ -7,9 +7,9 @@
 //! Applications register screen closures or [`Screen`] implementations and supply
 //! business state, credential verification and device backends. Fairing coordinates
 //! their lifecycle, shell layout, gesture routing, transitions and permission admission.
-//! [egui `Ui`](https://docs.rs/egui/0.37.0/egui/struct.Ui.html) provides the underlying
-//! layout and widget interaction; [egui `Painter`](https://docs.rs/egui/0.37.0/egui/struct.Painter.html)
-//! submits shapes. The optional runner uses [eframe](https://docs.rs/eframe/0.37.0/eframe/).
+//! [egui `Ui`](https://docs.rs/egui/0.38.1/egui/struct.Ui.html) provides the underlying
+//! layout and widget interaction; [egui `Painter`](https://docs.rs/egui/0.38.1/egui/struct.Painter.html)
+//! submits shapes. The optional runner uses [eframe](https://docs.rs/eframe/0.38.1/eframe/).
 //!
 //! Theme, metrics, declarations and supported drawing hooks customize the shell.
 //! Protected construction restricts untyped hooks, as described below. Physical-size

@@ -9,8 +9,8 @@
 //! layer IDs by pane/stack slot rather than issuing one per instance. The number used grows
 //! with stack depth; the high bit separates the two pane ranges.
 //! Transform and opacity handling use egui's
-//! [Context](https://docs.rs/egui/0.37.0/egui/struct.Context.html) and
-//! [Ui](https://docs.rs/egui/0.37.0/egui/struct.Ui.html) APIs.
+//! [Context](https://docs.rs/egui/0.38.1/egui/struct.Context.html) and
+//! [Ui](https://docs.rs/egui/0.38.1/egui/struct.Ui.html) APIs.
 //!
 //! The transition rules (A2 · A3):
 //! - **Interruption**: a new launch / back / close mid-transition finishes the one in progress at

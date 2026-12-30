@@ -14,8 +14,8 @@
 //! Search input takes focus when the field is tapped. Choose the presentation and
 //! option count after checking the available pane size and intended input device.
 //! Layout, input handling and scrolling build on
-//! [egui `Ui`](https://docs.rs/egui/0.37.0/egui/struct.Ui.html) and
-//! [`ScrollArea`](https://docs.rs/egui/0.37.0/egui/containers/scroll_area/struct.ScrollArea.html).
+//! [egui `Ui`](https://docs.rs/egui/0.38.1/egui/struct.Ui.html) and
+//! [`ScrollArea`](https://docs.rs/egui/0.38.1/egui/containers/scroll_area/struct.ScrollArea.html).
 
 mod painting;
 use painting::{

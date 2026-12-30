@@ -133,7 +133,7 @@ fn an_owned_wallpaper_keeps_the_texture_alive() -> fairing::Result<()> {
         return Err(Error::Config("it is not Owned".to_owned()));
     };
     assert_eq!(
-        texture.size(),
+        texture.resolution(),
         [4, 2],
         "it is alive after running frames too"
     );

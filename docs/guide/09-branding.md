@@ -1,7 +1,7 @@
 # 09. Product branding — giving the shell your machine's character
 
-Fonts and images use egui's [font configuration](https://docs.rs/egui/0.37.0/egui/struct.FontDefinitions.html)
-and [texture API](https://docs.rs/egui/0.37.0/egui/struct.Context.html#method.load_texture).
+Fonts and images use egui's [font configuration](https://docs.rs/egui/0.38.1/egui/struct.FontDefinitions.html)
+and [texture API](https://docs.rs/egui/0.38.1/egui/struct.Context.html#method.load_texture).
 Fairing adds installation helpers and theme/branding hooks; image decoding and
 asset selection belong to the application.
 

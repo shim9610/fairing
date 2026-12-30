@@ -2,8 +2,8 @@
 //!
 //! This crate is the widget layer used by the
 //! [fairing](https://github.com/shim9610/fairing) touchscreen shell and can also be
-//! used without that shell. [egui `Ui`](https://docs.rs/egui/0.37.0/egui/struct.Ui.html)
-//! supplies layout and interaction; [egui `Painter`](https://docs.rs/egui/0.37.0/egui/struct.Painter.html)
+//! used without that shell. [egui `Ui`](https://docs.rs/egui/0.38.1/egui/struct.Ui.html)
+//! supplies layout and interaction; [egui `Painter`](https://docs.rs/egui/0.38.1/egui/struct.Painter.html)
 //! supplies shape submission. Fairing adds widget appearance, theme conventions,
 //! animation state and configurable size conversion ([`unit`](mod@unit)).
 //! Physical size depends on panel metadata and host scale.

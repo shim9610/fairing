@@ -660,12 +660,12 @@ fn main() -> fairing::Result<()> {
 
 ## 8. Building the inside of a screen with `layout`
 
-Screen bodies use [egui `Ui`](https://docs.rs/egui/0.37.0/egui/struct.Ui.html).
+Screen bodies use [egui `Ui`](https://docs.rs/egui/0.38.1/egui/struct.Ui.html).
 Use egui directly or use `fairing::layout` for the theme and spacing conventions
 used by the built-in settings screens and `examples/demo.rs` / `examples/kiosk.rs`.
 
 The helpers build on egui layout and
-[`ScrollArea`](https://docs.rs/egui/0.37.0/egui/containers/scroll_area/struct.ScrollArea.html).
+[`ScrollArea`](https://docs.rs/egui/0.38.1/egui/containers/scroll_area/struct.ScrollArea.html).
 Fairing adds shared margins, touch-size parameters, card styling and theme roles;
 scrolling itself is provided by egui.
 
@@ -815,11 +815,11 @@ that knows the size is whoever uploaded the texture, so fit it there.
 # fn draw(ui: &mut egui::Ui, tex: &egui::TextureHandle, into: egui::Rect, tint: egui::Color32) {
 # let UV_FULL = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
 // Fit inside without cropping (object-fit: contain)
-let at = layout::contain(tex.size_vec2(), into);
+let at = layout::contain(tex.resolution_vec2(), into);
 ui.painter().image(tex.id(), at, UV_FULL, egui::Color32::WHITE);
 
 // Fill the slot (object-fit: cover) — the slot stays, the sampled region narrows
-ui.painter().image(tex.id(), into, layout::cover_uv(tex.size_vec2(), into), tint);
+ui.painter().image(tex.id(), into, layout::cover_uv(tex.resolution_vec2(), into), tint);
 # }
 ```
 

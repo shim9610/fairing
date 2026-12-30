@@ -10,7 +10,7 @@
 //! physical length of `1/160 in` for unit conversion. This is a Fairing convention,
 //! not a physical-size guarantee from egui. Actual display size depends on supplied
 //! panel dimensions and the host's point-to-pixel scale; see
-//! [egui's coordinate system](https://docs.rs/egui/0.37.0/egui/#coordinate-system).
+//! [egui's coordinate system](https://docs.rs/egui/0.38.1/egui/#coordinate-system).
 //!
 //! # Resolution
 //!

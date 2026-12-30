@@ -323,11 +323,16 @@
    "Impl::with_clip_rect": "frame"
   },
   "egui::style": {
-   "Impl::dark": "value",
-   "Impl::floating": "value",
-   "Impl::light": "value",
-   "Impl::none": "value",
-   "Impl::resolve": "value"
+   "scroll::Impl::floating": "value",
+   "scroll::Impl::none": "value",
+   "text_style::Impl::resolve": "value",
+   "visuals::Impl::dark": "value",
+   "visuals::Impl::light": "value"
+  },
+  "epaint::image": {
+   "Impl::new": "value",
+   "Impl::pixels": "value",
+   "Impl::resolution": "value"
   },
   "egui::id": {
    "Impl::unique": "value",
