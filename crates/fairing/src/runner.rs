@@ -3,7 +3,7 @@
 //! This module opens an `eframe` window and connects its UI callbacks to application
 //! code. Fullscreen mode is configurable. Applications still supply device backends.
 //!
-//! `eframe` 0.37 has the shape
+//! `eframe` 0.38 has the shape
 //! `eframe::App::ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame)`.
 //! The panel receives a `Ui`, so [`run`]'s callback and
 //! [`crate::Shell::frame`] take a root `Ui` too.

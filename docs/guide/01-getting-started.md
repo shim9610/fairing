@@ -1,6 +1,6 @@
 # 01. Getting started
 
-The optional runner adapts [eframe `App`](https://docs.rs/eframe/0.37.0/eframe/trait.App.html)
+The optional runner adapts [eframe `App`](https://docs.rs/eframe/0.38.1/eframe/trait.App.html)
 to Fairing's shell update methods. egui/eframe provide the UI context, window and
 rendering integration; Fairing supplies shell state and callback coordination.
 
@@ -22,7 +22,7 @@ requires issuer-owned sessions and typed permission declarations, also read
 |---|---|---|
 | Rust | 1.95 or newer | The crates' minimum supported Rust version (MSRV, `rust-version`). To work on fairing itself, `rust-toolchain.toml` at the repository root pins 1.99 and rustup fetches it |
 | Edition | 2021 | |
-| egui | `0.37` | `fairing` asks for egui 0.37 (any 0.37.x) and re-exports it as `fairing::egui`, so depending on egui directly is **optional** — if you do, ask for the same minor, `egui = "0.37"` |
+| egui | `0.38` | `fairing` asks for egui 0.38 (any 0.38.x) and re-exports it as `fairing::egui`, so depending on egui directly is **optional** — if you do, ask for the same minor, `egui = "0.38"` |
 | OS | Linux | The main target is Ubuntu Core with `ubuntu-frame` (a Wayland kiosk); `cage` and `weston` are meant to work too. None of the three has been tried on a real device yet — graphical tours run under X11. Selected CPU display and runtime-fault tests also run on Windows |
 | Graphics | OpenGL ES 2 or newer (Mesa/EGL) | The runner uses eframe's `glow` backend. wgpu is not used |
 
@@ -33,7 +33,7 @@ If you use the runner, a feature picks the windowing backend.
 | Device (Wayland kiosk) | `runner` |
 | Desktop development, X11 included | `runner-x11` — a superset of `runner` plus `eframe/x11`, so the Wayland backend is still in |
 
-The runner explicitly enables `clipboard` and `default_fonts` on eframe 0.37, preserving
+The runner explicitly enables `clipboard` and `default_fonts` on eframe 0.38, preserving
 OS copy/paste and bundled fallback faces with eframe's default features disabled. Its
 automatic system-font provider stays disabled; register device fonts through the builder.
 If you supply your own eframe host, choose those features in that host too.
@@ -81,7 +81,7 @@ fairing = { version = "=0.2.0-beta.4", features = ["runner"] }
 # Use `fairing::egui` to use the egui version selected by Fairing.
 # Put it in and it must be the same minor as fairing's, or you link two copies
 # of egui and the types stop matching.
-# egui = "0.37"
+# egui = "0.37"      # "0.38" with the checkout
 ```
 
 Screen closures take `&mut egui::Ui`, so the egui types have to be reachable.
@@ -89,7 +89,7 @@ Either of these works:
 
 ```rust
 use fairing::egui;          // the re-export - nothing to mismatch
-// use egui;                // a direct dependency, with `egui = "0.37"` in Cargo.toml
+// use egui;                // a direct dependency, with the matching `egui` line in Cargo.toml
 ```
 
 ### Feature list

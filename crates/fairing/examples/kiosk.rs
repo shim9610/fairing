@@ -640,7 +640,7 @@ const PAY_ART: &[(&str, &[u8])] = &[
 fn photo(ui: &egui::Ui, tex: &egui::TextureHandle, into: egui::Rect, tint: egui::Color32) {
     ui.painter().image(
         tex.id(),
-        layout::contain(tex.size_vec2(), into),
+        layout::contain(tex.resolution_vec2(), into),
         egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
         tint,
     );
@@ -651,7 +651,7 @@ fn backdrop(ui: &egui::Ui, tex: &egui::TextureHandle, into: egui::Rect) {
     ui.painter().image(
         tex.id(),
         into,
-        layout::cover_uv(tex.size_vec2(), into),
+        layout::cover_uv(tex.resolution_vec2(), into),
         egui::Color32::WHITE,
     );
 }
@@ -1283,7 +1283,7 @@ fn menu_tile(
         .selected(qty > 0)
         .action(icon::PLUS, t("담기", "Add one"));
     if let Some(tex) = art.item(item.id) {
-        card = card.image(tex.id(), tex.size_vec2());
+        card = card.image(tex.id(), tex.resolution_vec2());
     }
     if item.sold_out {
         card = card.veil(t("품절", "Sold out"));

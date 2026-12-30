@@ -6,7 +6,7 @@
   <a href="https://github.com/shim9610/fairing/actions/workflows/ci.yml"><img src="https://github.com/shim9610/fairing/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/rust-1.95%2B-orange.svg" alt="Rust 1.95+">
-  <a href="https://github.com/emilk/egui"><img src="https://img.shields.io/badge/egui-0.37-8a2be2.svg" alt="egui 0.37"></a>
+  <a href="https://github.com/emilk/egui"><img src="https://img.shields.io/badge/egui-0.38-8a2be2.svg" alt="egui 0.38"></a>
   <img src="https://img.shields.io/badge/UI_crates_unsafe-forbidden-success.svg" alt="unsafe forbidden in UI crates">
 </p>
 
@@ -20,9 +20,9 @@ device settings. Your application owns business state, credential verification a
 device backends. Fairing invokes registered screens and backend adapters through
 its runners or your egui host. Fairing adds shell coordination, touch-size conversion,
 and shared theme and motion tokens. egui supplies the underlying
-[UI layout and interaction](https://docs.rs/egui/0.37.0/egui/struct.Ui.html) and
-[painting primitives](https://docs.rs/egui/0.37.0/egui/struct.Painter.html); the optional
-runner uses [eframe](https://docs.rs/eframe/0.37.0/eframe/). See the
+[UI layout and interaction](https://docs.rs/egui/0.38.1/egui/struct.Ui.html) and
+[painting primitives](https://docs.rs/egui/0.38.1/egui/struct.Painter.html); the optional
+runner uses [eframe](https://docs.rs/eframe/0.38.1/eframe/). See the
 [responsibility map](docs/architecture.md#egui-and-eframe-responsibilities) for the boundary.
 
 **0.2.0-beta.4** is available on [crates.io](https://crates.io/crates/fairing/0.2.0-beta.4).

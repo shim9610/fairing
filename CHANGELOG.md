@@ -31,6 +31,10 @@ Notable changes to the fairing crates are recorded here. The format follows
 - Layout callbacks take an opaque wrapper such as `layout::content`, and
   result-bearing layout operations return `None` when the policy denies them.
   See [Updating to 0.3.0-beta.1](docs/guide/10-migration.md#updating-to-030-beta1).
+- Upgrade egui/eframe and their paint crates from 0.37.0 to 0.38.1. Applications that
+  depend on egui directly must use 0.38 too. `ColorImage` fields are private in egui 0.38:
+  build images with its constructors and read them through `resolution()` and `pixels()`.
+  The minimum Rust version stays 1.95.
 
 ### Security
 

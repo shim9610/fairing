@@ -80,8 +80,8 @@ before admission. The optional [application checker](permission-metadata-check.m
 covers application code that converts its own values into keys.
 
 Once a body is admitted, layout, interaction responses and shape submission use
-[egui `Ui`](https://docs.rs/egui/0.37.0/egui/struct.Ui.html) and
-[`Painter`](https://docs.rs/egui/0.37.0/egui/struct.Painter.html).
+[egui `Ui`](https://docs.rs/egui/0.38.1/egui/struct.Ui.html) and
+[`Painter`](https://docs.rs/egui/0.38.1/egui/struct.Painter.html).
 Fairing's admission checks govern entry to managed bodies; egui clipping is a
 drawing mechanism, not an additional permission boundary.
 

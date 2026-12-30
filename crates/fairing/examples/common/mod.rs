@@ -541,17 +541,14 @@ fn texts_reading(texts: &[(String, egui::Rect)], label: &str) -> Vec<egui::Rect>
 
 /// `image` from the row at `y` (in points; the shot is at the window's scale) to its bottom.
 fn below(image: &egui::ColorImage, y: f32) -> egui::ColorImage {
-    let [w, h] = image.size;
+    let [w, h] = image.resolution();
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "a row index"
     )]
     let top = (y.max(0.0).round() as usize).min(h);
-    let mut cropped = image.clone();
-    cropped.pixels.drain(..top * w);
-    cropped.size = [w, h - top];
-    cropped
+    image.region_by_pixels([0, top], [w, h - top])
 }
 
 /// The texts on the glass, for a message about what was not among them.
@@ -769,7 +766,7 @@ enum Flow {
 /// asks for a `Context`).
 ///
 /// # The one-frame delay
-/// `eframe` 0.37's glow backend gathers screenshot callbacks at the end of a frame and
+/// `eframe` 0.38's glow backend gathers screenshot callbacks at the end of a frame and
 /// reads the image **after drawing the next frame**. A command sent on frame N captures
 /// frame N+1; its callback queues the image for the tour's update on frame N+2.
 /// [`Tour::last_t`] holds the previous frame's progress (= the frame captured), so which `t` was
@@ -1087,7 +1084,7 @@ impl<S: std::any::Any> Tour<S> {
         let path = self.dir.join(name);
         match write_png(&path, image) {
             Ok(bytes) => {
-                let [w, h] = image.size;
+                let [w, h] = image.resolution();
                 if first {
                     self.written += 1;
                 }
@@ -1759,12 +1756,12 @@ fn png_chunk(out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
 
 /// A `ColorImage` → 8-bit truecolour (RGB) PNG bytes. The alpha is dropped (the window is opaque).
 fn encode_png(image: &egui::ColorImage) -> Option<Vec<u8>> {
-    let [w, h] = image.size;
-    if w == 0 || h == 0 || image.pixels.len() < w.saturating_mul(h) {
+    let [w, h] = image.resolution();
+    if w == 0 || h == 0 || image.pixels().len() < w.saturating_mul(h) {
         return None;
     }
     let mut raw = Vec::with_capacity(h.saturating_mul(w.saturating_mul(3).saturating_add(1)));
-    for row in image.pixels.chunks_exact(w) {
+    for row in image.pixels().chunks_exact(w) {
         raw.push(0); // filter 0 = None
         for px in row {
             raw.extend_from_slice(&[px.r(), px.g(), px.b()]);

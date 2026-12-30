@@ -246,7 +246,7 @@ pub(super) fn paint_rail_item(
         wrap: egui::text::TextWrapping {
             max_rows: 1,
             overflow_character: Some('…'),
-            ..job.wrap.clone()
+            ..job.wrap
         },
         ..job
     });

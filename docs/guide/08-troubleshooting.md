@@ -50,8 +50,8 @@ whether `shell.status_bar().item_rect("status.xxx")` is `None`.
 
 With `[shell] repaint = "reactive"` (the default), `Shell::schedule_repaint`
 requests immediate updates for active work and delayed updates for known wakes.
-These use egui's [`request_repaint`](https://docs.rs/egui/0.37.0/egui/struct.Context.html#method.request_repaint)
-and [`request_repaint_after`](https://docs.rs/egui/0.37.0/egui/struct.Context.html#method.request_repaint_after).
+These use egui's [`request_repaint`](https://docs.rs/egui/0.38.1/egui/struct.Context.html#method.request_repaint)
+and [`request_repaint_after`](https://docs.rs/egui/0.38.1/egui/struct.Context.html#method.request_repaint_after).
 egui input, application code and the host can also trigger updates. The OS and
 presentation host determine the delivered frame cadence. Three ways to investigate:
 

@@ -77,17 +77,17 @@ without application state, and the `_with` runner variants deliver shell events.
 ## Integration model
 
 - **egui provides UI primitives.** Layout, interaction responses, widget focus,
-  clipping and painting use [egui 0.37](https://docs.rs/egui/0.37.0/egui/struct.Ui.html).
+  clipping and painting use [egui 0.38](https://docs.rs/egui/0.38.1/egui/struct.Ui.html).
   Fairing adds screen registration and lifecycle, shell navigation and chrome,
   theme conventions and permission admission. The optional window runner uses
-  [eframe](https://docs.rs/eframe/0.37.0/eframe/).
+  [eframe](https://docs.rs/eframe/0.38.1/eframe/).
 - **Touch sizing uses panel metadata.** Fairing converts millimetre and finger-size
   parameters into egui points. Physical accuracy depends on the supplied panel
   dimensions and host scale; verify sizing on the target display.
 - **Gesture coordination builds on egui input.** Fairing coordinates shell edge
   gestures, shade and navigation with screen interaction. Pointer state and
-  scrolling primitives come from [egui input](https://docs.rs/egui/0.37.0/egui/struct.InputState.html)
-  and [ScrollArea](https://docs.rs/egui/0.37.0/egui/containers/scroll_area/struct.ScrollArea.html).
+  scrolling primitives come from [egui input](https://docs.rs/egui/0.38.1/egui/struct.InputState.html)
+  and [ScrollArea](https://docs.rs/egui/0.38.1/egui/containers/scroll_area/struct.ScrollArea.html).
 - **Command admission is non-waiting.** Shell queue APIs report admission or refusal
   without waiting for capacity. The source audit rejects application-level locks
   and blocking calls in product UI sources; standard channel internals may

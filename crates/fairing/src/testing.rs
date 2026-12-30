@@ -29,7 +29,7 @@ pub struct Harness<H: HostedShell = Shell> {
     pub frames: u64,
     /// Whether an immediate repaint was requested (`ctx.requested_repaint_last_pass`).
     ///
-    /// **It shows up one pass late.** egui 0.37 refreshes `prev_pass_paint_delay` in
+    /// **It shows up one pass late.** egui 0.38 refreshes `prev_pass_paint_delay` in
     /// `begin_pass`, so the value read after frame N is what frame N−1 requested. And one
     /// immediate request stays `true` for **two frames** by egui's rule ("each request results in
     /// two repaints", `outstanding = 1`) — so even on the frame E where a transition ends and

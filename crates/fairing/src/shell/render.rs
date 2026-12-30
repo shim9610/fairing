@@ -35,7 +35,7 @@ impl Shell {
         let ctx = ui.ctx().clone();
         // **Nothing is drawn until this crate's font families are live.**
         //
-        // egui 0.37 applies `set_fonts` immediately before text layout, and otherwise at the
+        // egui 0.38 applies `set_fonts` immediately before text layout, and otherwise at the
         // next pass. Building inside a pass therefore draws at once only when the families
         // are already live. A missing family would show replacement glyphs.
         //

@@ -715,7 +715,7 @@ The card shade (`reveal = "card"`, `card_width_ratio`, `card_anchor`, `card_glas
 the split's `split_ratio` and the two-step pull (`two_step`) are in
 [07 §6](07-config-reference.md#6-overlay-feature-overlay).
 
-Card backdrops use egui 0.37 screenshot callbacks. A callback wakes the UI and its image
+Card backdrops use egui 0.38 screenshot callbacks. A callback wakes the UI and its image
 is consumed on the UI thread. Each request belongs to its opening card, viewport and
 theme; a close, timeout, resize or theme change discards a late result. Hosts that do not
 complete screenshot requests leave the card solid.
@@ -1390,7 +1390,7 @@ queued for the next pass of the same viewport.
 
 Host widgets still receive pointer motion and raw touch metadata. They do not
 receive the keyboard's primary button edges. A key interrupts the editor's
-double-click sequence. Since egui 0.37 has no separate click-history reset,
+double-click sequence. Since egui 0.38 has no separate click-history reset,
 a key press after a recent click resets the viewport's idle pointer state,
 including velocity history. An active pointer drag is never reset this way.
 
@@ -1429,7 +1429,7 @@ do.
 
 ### 6.5 Text fields — `widgets::TextField`
 
-`TextField` wraps [egui `TextEdit`](https://docs.rs/egui/0.37.0/egui/widgets/text_edit/struct.TextEdit.html)
+`TextField` wraps [egui `TextEdit`](https://docs.rs/egui/0.38.1/egui/widgets/text_edit/struct.TextEdit.html)
 with Fairing sizing and styling. Its height has a `touch_target` floor, and its text
 is centred vertically. Applications can also configure an egui editor directly.
 

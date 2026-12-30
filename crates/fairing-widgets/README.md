@@ -6,8 +6,8 @@
 The element layer behind the [fairing](https://github.com/shim9610/fairing) touchscreen
 shell, also usable without the shell in an egui application. Fairing supplies widget
 appearance, theme tokens and size conversion; egui supplies
-[layout and interaction](https://docs.rs/egui/0.37.0/egui/struct.Ui.html) and
-[painting](https://docs.rs/egui/0.37.0/egui/struct.Painter.html). Millimetre, finger-size
+[layout and interaction](https://docs.rs/egui/0.38.1/egui/struct.Ui.html) and
+[painting](https://docs.rs/egui/0.38.1/egui/struct.Painter.html). Millimetre, finger-size
 and viewing-distance parameters resolve into egui points. Physical size depends on
 panel metadata and host scale, and needs checking on the target display.
 
@@ -33,11 +33,12 @@ egui = "0.37"
 ```
 
 The samples here follow this checkout, `0.3.0-beta.1`, which is not on crates.io yet.
-To run them, use the repository:
+It uses egui 0.38. To run them, use the repository:
 
 ```toml
 [dependencies]
 fairing-widgets = { git = "https://github.com/shim9610/fairing" }
+egui = "0.38"
 ```
 
 For the published `0.2.0-beta.4`, follow [its documentation](https://docs.rs/fairing-widgets/0.2.0-beta.4/fairing_widgets/).

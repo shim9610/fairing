@@ -585,7 +585,7 @@ impl Wallpaper {
     /// swapping the wallpaper, is the place for it.
     #[must_use]
     pub fn owned(texture: egui::TextureHandle, fit: Fit) -> Self {
-        let source_size = texture.size_vec2();
+        let source_size = texture.resolution_vec2();
         Self::Owned {
             texture,
             source_size,

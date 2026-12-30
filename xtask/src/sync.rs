@@ -47,7 +47,7 @@ use std::path::{Path, PathBuf};
 ///   signature can name a guard without naming its lock.
 ///
 /// `tex_manager` is not a type of ours but egui's accessor — `Context::tex_manager()` hands an
-/// `Arc<RwLock<TextureManager>>` back as it stands (`egui-0.37.0/src/context.rs`), so the calling
+/// `Arc<RwLock<TextureManager>>` back as it stands (`egui-0.38.1/src/context.rs`), so the calling
 /// side's source has no `RwLock` in it and clippy's type-based `disallowed-types` cannot catch it
 /// either. This scanner therefore rejects the accessor by name.
 const LOCK_TOKENS: [&str; 20] = [

@@ -1,5 +1,5 @@
 //! Shell gesture recognition and routing. egui supplies pointer/touch state and
-//! widget interaction through [its input APIs](https://docs.rs/egui/0.37.0/egui/struct.InputState.html).
+//! widget interaction through [its input APIs](https://docs.rs/egui/0.38.1/egui/struct.InputState.html).
 //! Fairing reads that state to recognize shell-level edge swipes, holds and gesture
 //! regions according to the configuration below.
 //!
@@ -10,7 +10,7 @@
 //! - Progress is **the inward-axis movement from the press point (px)** — the slop is not
 //!   subtracted (A1's "y = 146 at frame 6" is this contract).
 //! - Velocity and release position come from egui
-//!   [`PointerState`](https://docs.rs/egui/0.37.0/egui/struct.PointerState.html),
+//!   [`PointerState`](https://docs.rs/egui/0.38.1/egui/struct.PointerState.html),
 //!   including its velocity smoothing and `interact_pos` release-frame behavior.
 //! - **An edge tap**: released within the slop in an edge zone, the engine emits nothing. The
 //!   shield only goes up past the slop, so that tap reaches the widget underneath (the status

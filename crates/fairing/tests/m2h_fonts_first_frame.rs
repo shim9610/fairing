@@ -1,5 +1,5 @@
 //! A shell built inside a pass draws only once its named font families are live.
-//! egui 0.37 applies fonts immediately before text layout; after text layout the change
+//! egui 0.38 applies fonts immediately before text layout; after text layout the change
 //! is deferred; the tests check first-pass drawing and drawing on the following pass.
 
 #![cfg(feature = "mock")]

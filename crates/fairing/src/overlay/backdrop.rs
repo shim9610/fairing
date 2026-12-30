@@ -87,12 +87,12 @@ fn storage<T: Copy>(len: usize, value: T) -> Result<Vec<T>, FrostError> {
 
 /// Validate before allocation. Reduce optional backdrop resolution before growing buffers.
 pub(super) fn frost(image: &ColorImage) -> Result<ColorImage, FrostError> {
-    let [width, height] = image.size;
+    let [width, height] = image.resolution();
     let source = width
         .checked_mul(height)
         .filter(|&n| n != 0)
         .ok_or(FrostError::InvalidImage)?;
-    if image.pixels.len() != source {
+    if image.pixels().len() != source {
         return Err(FrostError::InvalidImage);
     }
     if source > MAX_SOURCE_PIXELS {
@@ -109,7 +109,7 @@ pub(super) fn frost(image: &ColorImage) -> Result<ColorImage, FrostError> {
     let mut spare = storage(count, Sum::default())?;
     let mut columns = storage(w, Sum::default())?;
     let mut colors = storage(count, Color32::TRANSPARENT)?;
-    for (y, row) in image.pixels.chunks(width.max(1)).enumerate() {
+    for (y, row) in image.pixels().chunks(width.max(1)).enumerate() {
         let start = (y / factor.max(1)).saturating_mul(w);
         let out = px
             .get_mut(start..start.saturating_add(w))
@@ -133,13 +133,7 @@ pub(super) fn frost(image: &ColorImage) -> Result<ColorImage, FrostError> {
     for (out, sum) in colors.iter_mut().zip(px) {
         *out = sum.color();
     }
-    let w16 = u16::try_from(w).map_err(|_| FrostError::TooLarge)?;
-    let h16 = u16::try_from(h).map_err(|_| FrostError::TooLarge)?;
-    Ok(ColorImage {
-        size: [w, h],
-        source_size: egui::vec2(f32::from(w16), f32::from(h16)),
-        pixels: colors,
-    })
+    Ok(ColorImage::new([w, h], colors))
 }
 
 /// One box pass along every row of a `w`-wide image: each texel becomes the sum of the up to
@@ -215,8 +209,8 @@ mod tests {
     }
 
     fn texel(img: &ColorImage, x: usize, y: usize) -> Color32 {
-        img.pixels
-            .get(y * img.size[0] + x)
+        img.pixels()
+            .get(y * img.resolution()[0] + x)
             .copied()
             .unwrap_or(Color32::TRANSPARENT)
     }
@@ -225,18 +219,16 @@ mod tests {
     /// output whose pixels remain white.
     #[test]
     fn malformed_images_are_rejected_and_larger_views_use_bounded_outputs() {
-        for size in [[0, 1], [usize::MAX, 2], [2, 2]] {
-            let bad = ColorImage {
-                size,
-                source_size: egui::Vec2::ZERO,
-                pixels: Vec::new(),
-            };
+        // egui 0.38 keeps the pixel buffer private and `ColorImage::new` refuses a buffer that
+        // does not match the resolution, so an empty image is the malformed input left to refuse.
+        for resolution in [[0, 1], [1, 0], [0, 0]] {
+            let bad = ColorImage::new(resolution, Vec::new());
             assert_eq!(try_frost(&bad), Err(FrostError::InvalidImage));
         }
         let big = image(2048, 2048, |_, _| Color32::WHITE);
         let output = frost(&big);
-        assert!(output.pixels.len() <= MAX_FROST_PIXELS);
-        assert!(output.pixels.iter().all(|&p| p == Color32::WHITE));
+        assert!(output.pixels().len() <= MAX_FROST_PIXELS);
+        assert!(output.pixels().iter().all(|&p| p == Color32::WHITE));
     }
 
     #[test]
@@ -254,7 +246,7 @@ mod tests {
     fn the_frost_is_an_eighth_of_the_size() {
         let out = frost(&image(1282, 801, |_, _| Color32::WHITE));
         assert_eq!(
-            out.size,
+            out.resolution(),
             [1282_usize.div_ceil(SHRINK), 801_usize.div_ceil(SHRINK)]
         );
     }
@@ -265,7 +257,7 @@ mod tests {
     fn a_flat_colour_stays_flat() {
         let teal = Color32::from_rgb(20, 140, 150);
         let out = frost(&image(323, 205, |_, _| teal));
-        for c in &out.pixels {
+        for c in out.pixels() {
             assert_eq!(*c, teal);
         }
     }
@@ -287,7 +279,7 @@ mod tests {
                     Color32::BLACK
                 }
             }));
-            for c in &out.pixels {
+            for c in out.pixels() {
                 assert!((126..=129).contains(&c.r()), "a mid grey, not {c:?}");
             }
         }
@@ -304,7 +296,7 @@ mod tests {
                 Color32::WHITE
             }
         }));
-        let y = out.size[1] / 2;
+        let y = out.resolution()[1] / 2;
         let far = RADIUS * PASSES + 2;
         let mid = 400 / SHRINK;
         assert_eq!(
@@ -343,8 +335,8 @@ mod tests {
             }
         });
         let out = frost(&input);
-        let total_in: u64 = input.pixels.iter().map(|c| u64::from(c.r())).sum();
-        let total_out: u64 = out.pixels.iter().map(|c| u64::from(c.r())).sum();
+        let total_in: u64 = input.pixels().iter().map(|c| u64::from(c.r())).sum();
+        let total_out: u64 = out.pixels().iter().map(|c| u64::from(c.r())).sum();
         // The frost has a sixty-fourth of the texels, so the same light is a sixty-fourth of the
         // sum, give or take the last rounding to eight bits.
         let expected = total_in / (SHRINK * SHRINK) as u64;
