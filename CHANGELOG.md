@@ -147,6 +147,8 @@ Notable changes to the fairing crates are recorded here. The format follows
 
 ### Changed
 
+- Update the optional `jiff` dependency behind the `chrono` feature from 0.2 to 1.1.
+  `ChronoClock` keeps its API.
 - A `SelectMark::Tint` row sets its selected title in the strong face: a tint alone was hue alone.
 - The shade footer's level dot is a hollow ring below the top level and a filled dot at it.
 - `Preset` has two new variants; an exhaustive `match` on it needs arms for them.
